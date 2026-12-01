@@ -141,8 +141,12 @@ test('existing required check names fail if units or a selected engine build fai
   for (const name of ['unit-tests', 'sandbox-engine']) {
     assert.equal(workflow('ci-tests').jobs[name]['runs-on'], "${{ matrix.os == 'macos-14' && 'macos-15' || matrix.os }}");
   }
+  // 🟡 LAWOSS: tip ubuntu failure must cancel queued macos-15 siblings (LWT 46666416328).
+  assert.equal(workflow('ci-tests').jobs['unit-tests'].strategy['fail-fast'], true);
+  assert.equal(gate.strategy['fail-fast'], true);
   // 🟡 LAWOSS: sandbox-engine len ubuntu; LegalWork sandbox bez darwin — uvoľní macos-15
   // na tip push (unit/legalwork + Desktop Package Smoke).
+  assert.equal(workflow('ci-tests').jobs['sandbox-engine'].strategy['fail-fast'], false);
   assert.deepEqual(workflow('ci-tests').jobs['sandbox-engine'].strategy.matrix.os, ['ubuntu-latest']);
   // Ručná diagnostika balíčkov dostáva darwin runtime od volajúceho (runtime_provided).
   assert.equal(workflow('ci-tests').jobs['sandbox-runtime'].with.targets,

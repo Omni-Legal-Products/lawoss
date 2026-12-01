@@ -298,7 +298,9 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-14' && 'macos-15' || matrix.os }}
 
     strategy:
-      fail-fast: false
+      # 🟡 LAWOSS: tip ubuntu failure must cancel queued macos-15 siblings so capacity
+      # cancels cannot jam the org queue (2026-12-01 tip LWT 46666416328).
+      fail-fast: true
       matrix:
         # 🟡 LAWOSS: macOS len po zlúčení do dev, PR nečaká na preťažené macOS runnery.
         # An operator-selected acceptance run uses the ordinary PR unit matrix.
@@ -497,7 +499,9 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
 
     strategy:
-      fail-fast: false
+      # 🟡 LAWOSS: tip ubuntu failure must cancel queued macos-15 siblings so capacity
+      # cancels cannot jam the org queue (2026-12-01 tip LWT 46666416328).
+      fail-fast: true
       matrix:
         # PR: Linux hneď na hostovanom runneri. macOS (povinné meno `legalwork-tests (macos-15)`) vznikne
         # len na pushi zamknutej vetvy PR, ktorá spúšťa iba macOS. Preskočenie by povinnú kontrolu splnilo,
