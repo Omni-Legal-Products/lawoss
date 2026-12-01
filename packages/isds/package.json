@@ -15,7 +15,8 @@
   "scripts": {
     "build": "bun build src/index.ts --outdir dist --target node --format esm --entry-naming \"[name].mjs\"",
     "typecheck": "tsc --noEmit",
-    "test": "bun test test"
+    "test": "bun test test",
+    "smoke": "bun scripts/smoke.ts"
   },
   "dependencies": {
     "fast-xml-parser": "5.11.1"
