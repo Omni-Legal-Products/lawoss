@@ -163,8 +163,21 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 install -y ninja-build libglib2.0-dev libpixman-1-dev libslirp-dev python3-venv
+          # 🟡 LAWOSS: outer retry for transient apt 503 (Acquire::Retries alone still fails;
+          # Package Smoke #647 / #615 on libslirp-dev). Re-run update before each install.
+          APT_OPTS=(-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3)
+          for attempt in 1 2 3; do
+            if sudo apt-get "${APT_OPTS[@]}" update \
+              && sudo apt-get "${APT_OPTS[@]}" install -y ninja-build libglib2.0-dev libpixman-1-dev libslirp-dev python3-venv; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt update/install failed after ${attempt} attempts" >&2
+              exit 1
+            fi
+            echo "apt update/install failed (attempt ${attempt}/3); retrying..." >&2
+            sleep $((attempt * 5))
+          done
           curl -fL https://download.qemu.org/qemu-11.1.2.tar.xz -o "$RUNNER_TEMP/qemu.tar.xz"
           echo "731b5681e4bb18be313231579b8efd0296c5b015fa36dc533874b639ba838016  $RUNNER_TEMP/qemu.tar.xz" | sha256sum -c -
           tar -xf "$RUNNER_TEMP/qemu.tar.xz" -C "$RUNNER_TEMP"

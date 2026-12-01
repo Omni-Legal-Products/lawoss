@@ -58,3 +58,17 @@ test('Windows runtimes install the reviewed QEMU package by SHA-256, never the r
   const pins = readFileSync(new URL('../sandbox/qemu-windows.sha256', import.meta.url), 'utf8');
   for (const { qemuPackage, qemuSha256 } of windows) assert.ok(pins.includes(`${qemuSha256}  ${qemuPackage}`), qemuPackage);
 });
+
+test('Linux QEMU apt install retries update+install outside Acquire::Retries', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sandbox-runtime.yml', import.meta.url), 'utf8');
+  const linux = workflow.match(/name: Build QEMU \(Linux\)[\s\S]*?(?=\n {6}- name: |\n {4}- name: |$)/);
+  assert.ok(linux, 'Build QEMU (Linux) step');
+  assert.match(linux[0], /for attempt in 1 2 3;/);
+  assert.match(linux[0], /Acquire::Retries=3/);
+  assert.match(linux[0], /apt-get "\$\{APT_OPTS\[@\]\}" update/);
+  assert.match(linux[0], /apt-get "\$\{APT_OPTS\[@\]\}" install -y ninja-build libglib2\.0-dev libpixman-1-dev libslirp-dev python3-venv/);
+  assert.match(linux[0], /sleep \$\(\(attempt \* 5\)\)/);
+  // Digest-verified QEMU source download stays outside the apt retry loop.
+  assert.match(linux[0], /sha256sum -c -/);
+  assert.ok(linux[0].indexOf('for attempt in 1 2 3;') < linux[0].indexOf('sha256sum -c -'));
+});

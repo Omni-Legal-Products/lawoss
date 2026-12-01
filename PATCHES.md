@@ -27,6 +27,15 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis 
 
 LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
 
+## Sandbox Linux apt: vonkajší retry pri 503 (2026-12-01)
+
+`Acquire::Retries=3` nestačí proti prechodnému 503 pri `libslirp-dev` (Package Smoke / sandbox-runtime na #647 a #615, exit 100). Vonkajší bash cyklus zopakuje `apt-get update` + `install` až 3× s krátkym backoffom. Zoznam balíkov a digest QEMU zdroja ostávajú nezmenené; macOS `source_archive` fallbacky sa netýkajú.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/sandbox-runtime.yml` | Krok Build QEMU (Linux): `APT_OPTS` + `for attempt in 1 2 3` okolo `update`/`install`; po 3. zlyhaní `exit 1`; `sleep $((attempt * 5))`. |
+| `scripts/ci/sandbox-matrix.test.mjs` | Kontrakt: outer retry, rovnaké balíky, `Acquire::Retries=3`, sha256 QEMU mimo cyklu. |
+
 ## Linux unit-tests: server build pred embedded-auth (2026-12-01)
 
 Po #650 tip pri `engine=false` na Linuxe reader kroky (embedded-auth, ISIR, packaged-import) skipoval. #647 restack na `63b04bec` namiesto toho na Linuxe vždy buildne server (`engine == 'true' \|\| runner.os == 'Linux'`), takže tieto kroky znova bežia s `apps/server/dist`. macOS ostáva na nepodmienenom build gate.
