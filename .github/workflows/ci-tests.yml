@@ -334,8 +334,10 @@ jobs:
         if: (runner.os == 'Linux') && (needs.changes.outputs.app == 'true')
         run: pnpm --filter @legalwork/app typecheck
 
+      # 🟡 LAWOSS: embedded-auth + packaged-import checks need apps/server/dist even when engine=false
+      # (tip 99e0aa59: tooling-only units skipped the engine-gated build and failed on missing embedded.js).
       - name: Build server and native plugins
-        if: needs.changes.outputs.engine == 'true'
+        if: needs.changes.outputs.engine == 'true' || runner.os == 'Linux'
         run: pnpm --filter legalwork-server build
 
       - name: Check packaged OpenCode plugins are self-contained
@@ -343,7 +345,7 @@ jobs:
         run: node apps/desktop/scripts/check-plugin-bundles.mjs apps/server/dist/opencode-plugins
 
       - name: Verify native server SQLite under Node
-        # Needs apps/server/dist from the engine-gated build above; tooling-only PRs skip that build.
+        # Needs apps/server/dist; keep the deeper Node SQLite suite on engine-selected Linux runs only.
         if: runner.os == 'Linux' && needs.changes.outputs.engine == 'true'
         run: pnpm --filter legalwork-server test:node
 
@@ -356,8 +358,7 @@ jobs:
         run: node --test apps/server/scripts/runtime-db-lifecycle.node.test.mjs apps/server/scripts/opencode-proxy-cancellation.node.test.mjs
 
       - name: Verify private desktop engine authentication after server build
-        # Needs apps/server/dist: Linux builds it only when engine is selected, macOS always builds it above.
-        if: needs.changes.outputs.engine == 'true' || runner.os == 'macOS'
+        # Needs apps/server/dist: Linux always builds above; macOS uses the unconditional gate build.
         run: node --test apps/desktop/electron/runtime-embedded-auth.node.test.mjs
 
       - name: Verify disposable pilot setup and feedback template
@@ -365,13 +366,12 @@ jobs:
         run: python3 -m unittest discover -s lawoss/testing/tester -p 'test_*.py'
 
       - name: Verify native ISIR bootstrap, diagnostics and owned resources
-        # bootstrap and provider tests import apps/server/dist, so they share the server build condition.
-        if: needs.changes.outputs.engine == 'true' || runner.os == 'macOS'
+        # bootstrap and provider tests import apps/server/dist (Linux always builds; macOS gate builds).
         run: node --test lawoss/testing/isir/native/*.test.mjs apps/app/scripts/word-addin-watch.test.mjs
 
       # LAWOSS: server/dist musí fungovať aj v rozložení app.asar, kde koreňový lawoss/ chýba.
       - name: Verify packaged server modules load
-        if: runner.os == 'Linux' && needs.changes.outputs.engine == 'true'
+        if: runner.os == 'Linux'
         run: node apps/desktop/scripts/check-packaged-server-imports.mjs apps/server/dist
 
       # LAWOSS: Eigenwelt nesmie byť aktívne pripojený a analytika je vypnutá
