@@ -555,6 +555,38 @@ function generationHostError(lines,index) {
   return result;
 }
 
+// Fixed console shapes from managed-opencode.ts and engine-supervisor.ts. They
+// describe observations in the current Electron output, not a proven crash cause.
+function managedEngineLifecycle(output) {
+  const limit = 64 * 1024;
+  const truncated = output.length > limit;
+  const tail = output.slice(-limit);
+  const lines = tail.split(/\r?\n/);
+  if (truncated && output[output.length - limit - 1] !== '\n') lines.shift();
+  lines.pop(); // The final unterminated line may still be arriving.
+  const counts = {exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0};
+  const signals = new Set(['SIGABRT','SIGBUS','SIGFPE','SIGILL','SIGINT','SIGKILL','SIGSEGV','SIGTERM','SIGTRAP']);
+  let lastExit = null;
+  for (const line of lines) {
+    if (!line.startsWith('[managed-opencode] ')) continue;
+    const message = line.slice('[managed-opencode] '.length);
+    const exit = /^engine exited after startup \(code (null|-?\d{1,10}), signal (null|SIG[A-Z0-9]{1,12})\)(?:: |$)/.exec(message);
+    if (exit) {
+      const code = exit[1] === 'null' ? null : Number(exit[1]);
+      if (code !== null && (code < -2147483648 || code > 4294967295)) continue;
+      if ((code === null) === (exit[2] === 'null')) continue;
+      const signal = exit[2] === 'null' ? null : (signals.has(exit[2]) ? exit[2] : 'other');
+      lastExit = {code,signal};
+      counts.exited++;
+    } else if (/^restarting the engine \(attempt \d{1,6}\/\d{1,6}\)$/.test(message)) counts.restartScheduled++;
+    else if (/^engine restart attempt \d{1,6} failed: /.test(message)) counts.restartFailed++;
+    else if (/^engine restart failed \d{1,6} times; retrying every \d{1,6} s$/.test(message)) counts.slowRetry++;
+    else if (message === 'engine restart requested by the user') counts.userRestart++;
+  }
+  const observed = Object.values(counts).some(count => count > 0);
+  return {capture:observed?'observed':'none-observed',truncated,counts,lastExit};
+}
+
 export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,ownedRoot,engineLogFs=fs,readGenerationResponseBody}) {
   if(enabled&&(!ci||mode!=='synthetic'||!outputFile))throw new Error('Published native diagnostics require explicit CI synthetic mode and output file');
   let phase='setup',caseIndex=null;
@@ -571,7 +603,7 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   const generationPrompts=[],generationRuns=[];
   const provisioning=[],provisioningRuns=[];
   let generationHostErrors=[],hostErrorsCaptured=false;
-  let provisioningHostErrors=[];
+  let provisioningHostErrors=[],engineLifecycle=null;
   let generationRun=null;
   let generationPanel=null;
   let provisioningRun=null;
@@ -773,10 +805,19 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       generationHostErrors=runs.filter(run=>generationRuns.includes(run)).map(project);
       provisioningHostErrors=runs.filter(run=>provisioningRuns.includes(run)).map(project);
     },
-    // #220: the same closed projection as the artifact, for the job log; null until captured or when empty.
+    captureManagedEngineLifecycle(owner){
+      if(!enabled||!ci||mode!=='synthetic'||!recoveryFrozen||engineLifecycle)return;
+      engineLifecycle={capture:'unavailable'};
+      if(!['electron','electron-relaunch'].includes(owner?.label)||typeof owner.output!=='function')return;
+      try {
+        const output=owner.output();
+        if(typeof output==='string')engineLifecycle={process:owner.label,...managedEngineLifecycle(output)};
+      } catch { /* Leave unavailable and preserve the primary failure. */ }
+    },
+    // The failure log can also describe the current managed engine before any generation POST exists.
     hostErrors(){
-      if(!hostErrorsCaptured||!generationHostErrors.length&&!provisioningHostErrors.length)return null;
-      return {generationHostErrors,provisioningHostErrors};
+      if(!engineLifecycle&&(!hostErrorsCaptured||!generationHostErrors.length&&!provisioningHostErrors.length))return null;
+      return {generationHostErrors,provisioningHostErrors,...(engineLifecycle?{managedEngineLifecycle:engineLifecycle}:{})};
     },
     async write({events=[],error=null,cleanupErrors=[]}={}){
       if(!enabled)return;

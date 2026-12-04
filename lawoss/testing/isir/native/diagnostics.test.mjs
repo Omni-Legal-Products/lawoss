@@ -1093,6 +1093,88 @@ test('host console capture performs no inspection before primary freeze, without
   });
 });
 
+test('managed engine lifecycle is read once after the synthetic failure and publishes closed fields before any POST', () => {
+  const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  const prefix = '[managed-opencode] ';
+  const output = [
+    'PRIVATE ' + prefix + 'engine restart requested by the user',
+    prefix + 'engine exited after startup (code null, signal SIGPRIVATE): PRIVATE stderr',
+    prefix + 'restarting the engine (attempt 1/5)',
+    prefix + 'engine restart attempt 1 failed: PRIVATE path / url / key',
+    prefix + 'engine restart failed 5 times; retrying every 300 s',
+    prefix + 'engine restart requested by the user',
+    prefix + 'engine exited after startup (code 3221225477, signal null): PRIVATE native error',
+    prefix + 'engine exited after startup (code 4294967296, signal null)',
+    prefix + 'engine exited after startup (code 1, signal SIGABRT)',
+    prefix + 'engine exited after startup (code 1, signal null)PRIVATE',
+    prefix + 'engine restart requested by the user', // incomplete write
+  ].join('\r\n');
+  let reads = 0;
+  const owner = {label:'electron',output:()=>{reads++;return output;}};
+  diagnostics.captureManagedEngineLifecycle(owner);
+  assert.equal(reads,0);
+  diagnostics.failure(new Error('PRIVATE'));
+  diagnostics.captureManagedEngineLifecycle(owner);
+  diagnostics.captureManagedEngineLifecycle(owner);
+  assert.equal(reads,1);
+  const receipt = diagnostics.hostErrors();
+  assert.deepEqual(receipt, {generationHostErrors:[],provisioningHostErrors:[],managedEngineLifecycle:{
+    process:'electron',capture:'observed',truncated:false,counts:{exited:2,restartScheduled:1,restartFailed:1,slowRetry:1,userRestart:1},
+    lastExit:{code:3221225477,signal:null},
+  }});
+  assert.doesNotMatch(JSON.stringify(receipt),/PRIVATE|stderr|key|native error/);
+});
+
+test('missing, unowned and truncated engine output cannot supply a native exit', () => {
+  const capture = owner => {
+    const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+    diagnostics.failure(new Error('PRIVATE'));
+    diagnostics.captureManagedEngineLifecycle(owner);
+    return diagnostics.hostErrors().managedEngineLifecycle;
+  };
+  let reads = 0;
+  assert.deepEqual(capture({label:'vite',output:()=>{reads++;return 'PRIVATE';}}),{capture:'unavailable'});
+  assert.equal(reads,0);
+  const disabled=createNativeDiagnostics({enabled:false});
+  disabled.failure(new Error('PRIVATE'));
+  disabled.captureManagedEngineLifecycle({label:'electron',output:()=>{reads++;return 'PRIVATE';}});
+  assert.equal(reads,0);
+  assert.equal(disabled.hostErrors(),null);
+  assert.deepEqual(capture(undefined),{capture:'unavailable'});
+  assert.deepEqual(capture({label:'electron',output:()=>{throw new Error('PRIVATE');}}),{capture:'unavailable'});
+  const exit='[managed-opencode] engine exited after startup (code 1, signal null)\n';
+  const result=capture({label:'electron-relaunch',output:()=>exit+'PRIVATE'+exit+'x'.repeat(64*1024-exit.length)});
+  assert.deepEqual(result,{process:'electron-relaunch',capture:'none-observed',truncated:true,counts:{exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0},lastExit:null});
+  const signal=capture({label:'electron',output:()=>'[managed-opencode] engine exited after startup (code null, signal SIGABRT): PRIVATE\n'});
+  assert.deepEqual(signal.lastExit,{code:null,signal:'SIGABRT'});
+});
+
+test('only an opted-in synthetic CI Electron launch enables credential failure observations in the real entry', async () => {
+  const harness = await readFile(new URL('../../../../scripts/test-isir-native.mjs',import.meta.url),'utf8');
+  const entry = await readFile(new URL('../../../../apps/desktop/scripts/isir-native-entry.mjs',import.meta.url),'utf8');
+  const section = (start,end) => {
+    const from = harness.indexOf(start), to = harness.indexOf(end,from);
+    assert.ok(from>=0 && to>from);
+    return harness.slice(from,to);
+  };
+  const prepare = [
+    section('const diagnosticsEnabled =','const diagnostics ='),
+    section('const osKeys=','Object.assign(env,'),
+    section('  const quitNonce =','  const child = spawn('),
+    'childEnv',
+  ].join('\n');
+  const install = entry.match(/globalThis\.fetch=observeNativeEngineFetch\([\s\S]*?\);/)[0];
+  for (const [ci,mode,flag,label,expected] of [
+    ['true','synthetic','1','electron',true],['true','synthetic','1','electron-relaunch',true],
+    ['true','synthetic','1','vite',false],['true','external','1','electron',false],
+    ['','synthetic','1','electron',false],['true','synthetic','0','electron',false],
+  ]) {
+    const env = runInNewContext(prepare,{process:{env:{CI:ci,LAWOSS_ISIR_NATIVE_DIAGNOSTICS:flag}},corpus:{mode},label,randomBytes:()=>Buffer.alloc(32)});
+    const result = runInNewContext(install,{process:{env},observeNativeEngineFetch:(_fetch,_emit,options)=>options});
+    assert.equal(result.syntheticCredentials,expected);
+  }
+});
+
 test('generation error bodies stay bounded and closed against malformed, hostile or unknown metadata',async()=>{
   const samples=[
     ['{"code":','unknown'],

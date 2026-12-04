@@ -19,7 +19,8 @@ function assertIntegratedHarness(source,startup) {
   assert.ok(source.indexOf('preparedEngine = await prepareNativeEngineFiles(')<source.indexOf('probeNativeEngineVersion(engine, preparedEngine.version)'));
   assert.ok(source.indexOf('probeNativeEngineVersion(engine, preparedEngine.version)')<source.indexOf('Object.assign(env, {'));
   assert.ok(source.indexOf('Object.assign(env, {')<source.indexOf('const launch ='));
-  assert.ok(source.includes('spawn(command, args, { cwd, env:quitNonce ? {...env,LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce} : env, detached:'));
+  assert.ok(source.includes("const childEnv = quitNonce ? {...env,LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce,...(syntheticCredentials?{LAWOSS_ISIR_NATIVE_DIAGNOSTICS:'1'}:{})} : env;"));
+  assert.ok(source.includes('spawn(command, args, { cwd, env:childEnv, detached:'));
   assert.ok(source.includes('child.isirNativeQuitAcceptance={root,nonce:quitNonce,pid:child.pid}'));
   assert.ok(source.includes('readQuitAcceptance:()=>readNativeQuitAcceptance(appChild.isirNativeQuitAcceptance)'));
   assert.match(source,/await awaitNativeStartup\(\{engineRequest,request:nativeFetch,serverInfo,workspace:workspaces\[0\],expectedVersion:preparedEngine\.version/);
@@ -37,6 +38,8 @@ function assertIntegratedHarness(source,startup) {
 test('integrated harness keeps the selected-engine identity and cold-to-selected startup proof without a location probe',async()=>{
   const source=await read('scripts/test-isir-native.mjs'),startup=await read('lawoss/testing/isir/native/startup-readiness.mjs');
   assertIntegratedHarness(source,startup);
+  assert.throws(()=>assertIntegratedHarness(source.replace('LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce','LAWOSS_ISIR_NATIVE_QUIT_NONCE:undefined'),startup));
+  assert.throws(()=>assertIntegratedHarness(source.replace('env:childEnv, detached:','env, detached:'),startup));
   assert.throws(()=>assertIntegratedHarness(source.replace('await awaitNativeStartup({engineRequest','await awaitNativeStartup({wrongRequest'),startup));
   assert.throws(()=>assertIntegratedHarness(source.replace("engineRequest('/info')","engineRequest('/global/health')"),startup));
   assert.throws(()=>assertIntegratedHarness(source,startup.replace('await engineRequest.ready();','')));
