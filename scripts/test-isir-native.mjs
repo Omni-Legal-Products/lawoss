@@ -83,6 +83,7 @@ const engine = preparedEngine.path;
 probeNativeEngineVersion(engine, preparedEngine.version);
 diagnostics.bindOwnedRoot(root);
 let engineLogLaunchWallMs=null,engineLogDeadlineWallMs=null;
+let caseStartWallMs=null;
 const children = [];
 let protectedApprovals;
 const approvalScopes = new Map();
@@ -137,6 +138,7 @@ const launch = (command, args, cwd, label) => {
   const quitNonce = label.startsWith("electron") ? randomBytes(32).toString("hex") : null;
   const childEnv = quitNonce ? {...env,LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce,...(syntheticCredentials?{LAWOSS_ISIR_NATIVE_DIAGNOSTICS:'1'}:{})} : env;
   const child = spawn(command, args, { cwd, env:childEnv, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+  diagnostics.observeManagedEngineStderr(child,label);
   if (quitNonce) child.isirNativeQuitAcceptance={root,nonce:quitNonce,pid:child.pid};
   let output = ""; child.stdout.on("data", c => output += c); child.stderr.on("data", c => output += c);
   child.on("error", e => output += String(e));
@@ -389,6 +391,7 @@ try {
   for(const [index,entry] of caseRuns) {
     const workspace=workspaces[index];
     diagnostics.phase("native-case",index+1);
+    caseStartWallMs=Date.now();
     await openFiles(workspace);
     await until(()=>cdp.evaluate(`!!document.querySelector('[data-project-folder="Dokumenty"]')`),'native source folder');
     const pickerReceipt=await picker([path.join(root,'originals',entry.id,entry.documents[0].name)],workspace);
@@ -854,6 +857,7 @@ try {
   console.log(`${debugPair?'DEBUG':'PASS'} actual application relaunch, native folder reconnect, same project/session/message IDs, all exercised original/output SHA-256`);
   diagnostics.phase("complete");
 } catch (error) {
+  const failureWallMs=Date.now();
   primaryError = error;
   for(const failure of relaunchCleanupErrors)console.error('Relaunch owned cleanup failure',JSON.stringify(errorMetadata(failure)));
   const failure = diagnostics.failure(error);
@@ -874,7 +878,10 @@ try {
     } catch { /* Failure diagnostics must preserve the primary native error. */ }
     finally {clearTimeout(timer);}
   }
-  await diagnostics.captureEngineLog({error,selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs}).catch(()=>undefined);
+  const logWindow=failure.phase==='generation'&&caseStartWallMs!==null
+    ? {selectedDirectory:workspaces[failure.caseIndex-1]?.path,launchWallMs:Math.max(caseStartWallMs,failureWallMs-600_000),deadlineWallMs:failureWallMs}
+    : {selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs};
+  await diagnostics.captureEngineLog({error,...logWindow}).catch(()=>undefined);
   const fetchPhases=ownedNativeEngineFetchRecords(children,{syntheticCredentials});
   console.error('Owned engine fetch boundaries',JSON.stringify(fetchPhases));
   if(corpus.mode==='synthetic'&&cdp&&recoveryVerificationStart!==undefined) {

@@ -364,6 +364,8 @@ const engineMarkers=new Map([
   ['INFO:cli starting','cli.start-observed'],['INFO:database schema bootstrap completed','database.bootstrap-observed'],
   ['INFO:location services reloaded','location.reload-observed'],
   ['WARN:failed to load plugin','plugin.load-error-observed'],['ERROR:configured plugin watch failed','plugin.watch-error-observed'],
+  ['WARN:managed service registration check failed; shutting down','service.registration-read-failed'],
+  ['WARN:managed service registration replaced; shutting down','service.registration-replaced'],
 ]);
 function parseEngineRecord(line){
   const fields=new Map();let offset=0;
@@ -445,10 +447,12 @@ function failedEngineLog(error,metadata={}){
   const status=error?.code==='ENOENT'?'missing':['UNSAFE','ELOOP'].includes(error?.code)?'unsafe':'unreadable';
   return {...emptyEngineLog(status),...metadata,clockWindowValid:true};
 }
-async function readOwnedEngineLog(io,root,context){
+async function readOwnedEngineLog(io,root,context,tail){
   const unsafe=()=>Object.assign(new Error(),{code:'UNSAFE'});
-  const file=path.join(root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
-  const parts=['', 'profile','legalwork-dev-data','xdg','data','opencode','log','opencode.log'];
+  // The fixture pins runtime.db in runtime/. The embedded engine overrides the
+  // desktop's XDG_DATA_HOME with its own engine-home/data on every platform.
+  const parts=['', 'runtime','engine-home','data','opencode','log','opencode.log'];
+  const file=path.join(root,...parts);
   async function inspect(){
     const snapshots=[];let current=root;
     for(let i=0;i<parts.length;i++){
@@ -479,12 +483,21 @@ async function readOwnedEngineLog(io,root,context){
     const checked=await inspect();
     if(!before.every((stat,i)=>sameFile(stat,checked[i])))throw unsafe();
     const buffer=Buffer.alloc(Number(opened.size>BigInt(LOG_BYTES)?BigInt(LOG_BYTES):opened.size));
-    const {bytesRead}=await handle.read(buffer,0,buffer.length,0);
+    const offset=tail?opened.size-BigInt(buffer.length):0n;
+    if(offset>BigInt(Number.MAX_SAFE_INTEGER))throw unsafe();
+    const {bytesRead}=await handle.read(buffer,0,buffer.length,Number(offset));
     metadata.bytesRead=bytesRead;metadata.unscannedBytesAtOpen=bounded(Number(opened.size-BigInt(bytesRead)));
     const after=await handle.stat({bigint:true}),final=await inspect();
     if(!sameFile(opened,after)||!before.every((stat,i)=>sameFile(stat,final[i])))throw unsafe();
     metadata.fileChanged=opened.size!==after.size||opened.mtimeNs!==after.mtimeNs||opened.ctimeNs!==after.ctimeNs;
-    result={...projectEngineLog(buffer.subarray(0,bytesRead),context),...metadata};
+    let bytes=buffer.subarray(0,bytesRead);
+    if(offset>0n){
+      // The first bytes might be a suffix that imitates a complete log record.
+      const newline=bytes.indexOf(10);
+      bytes=bytes.subarray(newline<0?bytes.length:newline+1);
+    }
+    result={...projectEngineLog(bytes,context),...metadata};
+    if(offset>0n)result.partialLineCount++;
   }catch(error){
     if(error?.code==='UNSAFE'&&metadata.bytesRead>0)metadata.fileChanged=true;
     result=failedEngineLog(error,metadata);
@@ -587,6 +600,60 @@ function managedEngineLifecycle(output) {
   return {capture:observed?'observed':'none-observed',truncated,counts,lastExit};
 }
 
+// Bound every partial line. Only fixed lifecycle counts, the last native status,
+// and fixed Bun 1.4.4 crash-handler markers survive the next unrelated write.
+function managedEngineStderrObserver() {
+  const counts = {exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0};
+  const bunStderrMarkers = new Set();
+  let lastExit = null, remainingStderr = 0, prefix = '', length = 0;
+  function observeFault(line) {
+    if (line === 'oh no: Bun has run out of memory.' || /^panic(?:\([^()]{1,64}\))?: Bun ran out of memory$/.test(line)) bunStderrMarkers.add('out-of-memory');
+    else if (line === 'oh no: Bun has crashed. This indicates a bug in Bun, not your code.') bunStderrMarkers.add('crash');
+    else {
+      const fault = /^panic(?:\([^()]{1,64}\))?: (Segmentation fault|Illegal instruction|Bus error) at address 0x[0-9A-Fa-f]{1,16}$/.exec(line);
+      if (fault) bunStderrMarkers.add({'Segmentation fault':'segmentation-fault','Illegal instruction':'illegal-instruction','Bus error':'bus-error'}[fault[1]]);
+    }
+  }
+  function completeLine() {
+    const line = prefix.replace(/\r$/, '');
+    if (line.startsWith('[managed-opencode] ')) {
+      remainingStderr = 0;
+      const receipt = managedEngineLifecycle(line+'\n');
+      for (const key of Object.keys(counts)) counts[key] = Math.min(65_535, counts[key]+receipt.counts[key]);
+      if (receipt.lastExit) {
+        lastExit = receipt.lastExit;
+        const separator = line.indexOf('): ');
+        if (separator >= 0) {
+          // managed-opencode attaches at most its final 2000 characters of child stderr.
+          if (length <= prefix.length) observeFault(line.slice(separator+3));
+          remainingStderr = Math.max(0,2000-(length-separator-3)-1);
+        }
+      }
+    } else if (remainingStderr > 0) {
+      if (length <= prefix.length && length <= remainingStderr) observeFault(line);
+      remainingStderr = Math.max(0,remainingStderr-length-1);
+    }
+    prefix = ''; length = 0;
+  }
+  return {
+    append(chunk) {
+      const text = typeof chunk === 'string' ? chunk : chunk.toString('latin1');
+      let start = 0;
+      while (start < text.length) {
+        const newline = text.indexOf('\n', start), end = newline < 0 ? text.length : newline;
+        prefix += text.slice(start,Math.min(end,start+256-prefix.length));
+        length = Math.min(4096,length+end-start);
+        if (newline < 0) break;
+        completeLine();
+        start = newline+1;
+      }
+    },
+    snapshot() {
+      return {capture:Object.values(counts).some(Boolean)?'observed':'none-observed',source:'live-stderr',counts:{...counts},lastExit,bunStderrMarkers:[...bunStderrMarkers]};
+    },
+  };
+}
+
 export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,ownedRoot,engineLogFs=fs,readGenerationResponseBody}) {
   if(enabled&&(!ci||mode!=='synthetic'||!outputFile))throw new Error('Published native diagnostics require explicit CI synthetic mode and output file');
   let phase='setup',caseIndex=null;
@@ -604,6 +671,7 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   const provisioning=[],provisioningRuns=[];
   let generationHostErrors=[],hostErrorsCaptured=false;
   let provisioningHostErrors=[],engineLifecycle=null;
+  const managedStderr = new WeakMap();
   let generationRun=null;
   let generationPanel=null;
   let provisioningRun=null;
@@ -682,6 +750,14 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   };
   return {
     observeNetworkEvent,
+    observeManagedEngineStderr(child,label){
+      if(!enabled||!ci||mode!=='synthetic'||recoveryFrozen||!['electron','electron-relaunch'].includes(label)||managedStderr.has(child))return;
+      const observer=managedEngineStderrObserver();
+      managedStderr.set(child,observer);
+      const append=chunk=>{if(!recoveryFrozen)observer.append(chunk);};
+      child.stderr.on('data',append);
+      child.stderr.once('close',()=>child.stderr.off('data',append));
+    },
     provisioningStart(index,events,start,context){
       if(recoveryFrozen||!Number.isInteger(index)||index<1||index>10||provisioning.some(row=>row.caseIndex===index))return;
       try {
@@ -768,12 +844,13 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       if(!enabled||!ci||mode!=='synthetic')return;
       if(ownedRoot===undefined){engineLog=emptyEngineLog('unavailable');return;}
       if(!ownedRootShape(ownedRoot)){engineLog=emptyEngineLog('unsafe');return;}
-      if(!context.error||phase!=='startup'){engineLog=emptyEngineLog('unavailable');return;}
+      const generation=phase==='generation'&&recoveryFrozen&&caseIndex>=1&&caseIndex<=10;
+      if(!context.error||phase!=='startup'&&!generation){engineLog=emptyEngineLog('unavailable');return;}
       if(typeof context.selectedDirectory!=='string'||!path.isAbsolute(context.selectedDirectory)||!within(ownedRoot,context.selectedDirectory)){engineLog=emptyEngineLog('unsafe');return;}
       const clockContext={...context,captureWallMs:context.captureWallMs??Date.now()};
       const validity=projectEngineLog(Buffer.alloc(0),clockContext);
       if(!validity.clockWindowValid){engineLog=validity;return;}
-      try{engineLog=await readOwnedEngineLog(engineLogFs,ownedRoot,clockContext);}
+      try{engineLog=await readOwnedEngineLog(engineLogFs,ownedRoot,clockContext,generation);}
       catch(error){engineLog=failedEngineLog(error);}
     },
     captureGenerationHostErrors(owners){
@@ -810,6 +887,8 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       engineLifecycle={capture:'unavailable'};
       if(!['electron','electron-relaunch'].includes(owner?.label)||typeof owner.output!=='function')return;
       try {
+        const observer=managedStderr.get(owner.child);
+        if(observer){engineLifecycle={process:owner.label,...observer.snapshot()};return;}
         const output=owner.output();
         if(typeof output==='string')engineLifecycle={process:owner.label,...managedEngineLifecycle(output)};
       } catch { /* Leave unavailable and preserve the primary failure. */ }

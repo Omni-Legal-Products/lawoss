@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs/promises';
 import { mkdtemp, readFile, rm, mkdir, writeFile, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -309,7 +310,7 @@ async function logFixture(run){
   try{
     const selectedDirectory=path.join(root,'cases','PRIVATE-CASE');
     await mkdir(selectedDirectory,{recursive:true});
-    const logFile=path.join(root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
+    const logFile=path.join(root,'runtime/engine-home/data/opencode/log/opencode.log');
     await mkdir(path.dirname(logFile),{recursive:true});
     const outputFile=path.join(root,'safe.json');
     const capture={error:new Error('PRIVATE-PRIMARY'),selectedDirectory,launchWallMs:logLaunch,deadlineWallMs:logLaunch+90000,captureWallMs:logLaunch+90001};
@@ -334,7 +335,7 @@ function assertClosedLog(value){
     assert.deepEqual(Object.keys(event).sort(),['event','evidenceScope']);
     assert.ok(['selected-directory','engine-run'].includes(event.evidenceScope));
     // LAWOSS v2: markers verified against the engine 2.1.4 derivative log.
-    assert.match(event.event,/^(location\.(boot|evict|reload)|cli\.start|database\.bootstrap|plugin\.(load-error|watch-error))-observed$/);
+    assert.match(event.event,/^(?:(location\.(boot|evict|reload)|cli\.start|database\.bootstrap|plugin\.(load-error|watch-error))-observed|service\.registration-(read-failed|replaced))$/);
   }
 }
 test('default engine log uses exact tuples, private fields and selected-directory scope only',async()=>{
@@ -379,7 +380,7 @@ test('engine records reject spoofed fields, duplicate keys, malformed, partial a
     assert.doesNotMatch(JSON.stringify(log),/PRIVATE/);
   });
 });
-test('engine log guard has zero filesystem operations without authorized primary startup context',async()=>{
+test('engine log guard has zero filesystem operations without an eligible primary failure',async()=>{
   await logFixture(async f=>{
     const io=new Proxy({}, {get(){throw new Error('PRIVATE-FS-MUST-NOT-RUN');}});
     for(const [options,capture,phase] of [[{enabled:false},f.capture,'startup'],[{enabled:false,ci:false,mode:'local'},f.capture,'startup'],[{}, {...f.capture,selectedDirectory:path.dirname(f.root)},'startup'],[{}, {...f.capture,error:null},'startup'],[{ownedRoot:path.dirname(f.root)},f.capture,'startup'],[{},f.capture,'complete']]){
@@ -403,8 +404,8 @@ test('engine log reports missing, unreadable and unsafe files without replacing 
     const outside=path.join(f.root,'PRIVATE-OUTSIDE');await writeFile(outside,logLine('cli starting'));
     await symlink(outside,f.logFile);
     assert.equal((await capturedLog(f)).engineLog.status,'unsafe');
-    await rm(f.logFile);await rm(path.join(f.root,'profile'),{recursive:true});
-    await symlink(f.root,path.join(f.root,'profile'),process.platform==='win32'?'junction':'dir');
+    await rm(f.logFile);await rm(path.join(f.root,'runtime'),{recursive:true});
+    await symlink(f.root,path.join(f.root,'runtime'),process.platform==='win32'?'junction':'dir');
     assert.equal((await capturedLog(f)).engineLog.status,'unsafe');
     const primary=f.capture.error;
     assert.equal((await settleCleanup(primary,[()=>f.make().captureEngineLog(f.capture)])).error,primary);
@@ -430,6 +431,35 @@ test('one prefix read bounds bytes, line and event retention and reports concurr
     await writeFile(f.logFile,'x\n'.repeat(5000));
     const limited=(await capturedLog(f)).engineLog;
     assert.equal(limited.scannedLines,4096);assert.equal(limited.lineLimitReached,true);assert.equal(limited.malformedCount,4096);
+  });
+});
+test('generation failure reads the current case window in the bounded private engine log tail',async()=>{
+  await logFixture(async f=>{
+    const retired=path.join(f.root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
+    await mkdir(path.dirname(retired),{recursive:true});
+    await writeFile(retired,logLine('cli starting'));
+    const readFailure='managed service registration check failed; shutting down';
+    const replaced='managed service registration replaced; shutting down';
+    const privateFields='cause="PRIVATE-KEY" registration="PRIVATE-PATH" serviceID="PRIVATE-ID"';
+    await writeFile(f.logFile,logLine('cli starting')+'x'.repeat(262144)+'\n'
+      +logLine(readFailure,privateFields,'WARN',logLaunch-1)
+      +logLine('location services evicted',`directory=${JSON.stringify(f.selectedDirectory)}`)
+      +logLine(readFailure,privateFields,'WARN')
+      +logLine(replaced,privateFields,'INFO')+logLine(replaced+' PRIVATE-DETAIL',privateFields,'WARN')
+      +logLine(replaced,privateFields,'WARN'));
+    const d=f.make();d.phase('generation',4);d.failure(f.capture.error);
+    const {engineLog:log}=await capturedLog(f,d);
+    assertClosedLog(log);assert.equal(log.bytesRead,262144);assert.ok(log.unscannedBytesAtOpen>0);
+    assert.equal(log.partialLineCount,1);assert.equal(log.timestampOutlierCount,1);
+    assert.deepEqual(log.events,[
+      {event:'location.evict-observed',evidenceScope:'selected-directory'},
+      {event:'service.registration-read-failed',evidenceScope:'engine-run'},
+      {event:'service.registration-replaced',evidenceScope:'engine-run'},
+    ]);
+    assert.doesNotMatch(JSON.stringify(log),/PRIVATE|shutting down|opencode\.log/);
+    await rm(f.logFile);
+    const missing=f.make();missing.phase('generation',4);missing.failure(f.capture.error);
+    assert.equal((await capturedLog(f,missing)).engineLog.status,'missing');
   });
 });
 test('engine log distinguishes ambiguous runs and directories; invalid clock cannot confer evidence',async()=>{
@@ -1147,6 +1177,49 @@ test('missing, unowned and truncated engine output cannot supply a native exit',
   assert.deepEqual(result,{process:'electron-relaunch',capture:'none-observed',truncated:true,counts:{exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0},lastExit:null});
   const signal=capture({label:'electron',output:()=>'[managed-opencode] engine exited after startup (code null, signal SIGABRT): PRIVATE\n'});
   assert.deepEqual(signal.lastExit,{code:null,signal:'SIGABRT'});
+});
+
+test('live Electron stderr keeps the earlier native exit and closed Bun markers after arbitrary output', () => {
+  const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  const child = {stderr:new EventEmitter()};
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  assert.equal(child.stderr.listenerCount('data'),1);
+  const send = text => child.stderr.emit('data',Buffer.from(text));
+  send('panic(main thread): Illegal instruction at address 0x1234\n');
+  send('[managed-opencode] engine exited af');
+  send('ter startup (code -1073741819, signal null): PRIVATE\r\n');
+  send('panic(PRIVATE thread): Segmentation fault at address 0xABC123\r');
+  send('\noh no: Bun has crashed. This indicates a bug in Bun, not your code.\n');
+  send('[managed-opencode] restarting the engine (attempt 1/5)\n');
+  // Split and oversize unrelated lines must never recreate a prefix or evict the earlier exit.
+  send('PRIVATE'.repeat(65_536));
+  send('[managed-opencode] engine exited after startup (code 999, signal null)\n');
+  diagnostics.failure(new Error('PRIVATE'));
+  send('[managed-opencode] engine exited after startup (code 99, signal null)\n');
+  diagnostics.captureManagedEngineLifecycle({label:'electron',child,output(){throw new Error('tail must not be rescanned');}});
+  const receipt = diagnostics.hostErrors().managedEngineLifecycle;
+  assert.deepEqual(receipt,{process:'electron',capture:'observed',source:'live-stderr',
+    counts:{exited:1,restartScheduled:1,restartFailed:0,slowRetry:0,userRestart:0},
+    lastExit:{code:-1073741819,signal:null},bunStderrMarkers:['segmentation-fault','crash']});
+  assert.doesNotMatch(JSON.stringify(receipt),/PRIVATE|ABC123|1234/);
+  child.stderr.emit('close');
+  assert.equal(child.stderr.listenerCount('data'),0);
+});
+
+test('live stderr ignores other launches and reports Bun OOM only on a fixed marker adjacent to the exit', () => {
+  const child={stderr:new EventEmitter()};
+  const disabled=createNativeDiagnostics({enabled:false});
+  disabled.observeManagedEngineStderr(child,'electron');
+  const diagnostics=createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  diagnostics.observeManagedEngineStderr(child,'vite');
+  assert.equal(child.stderr.listenerCount('data'),0);
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  child.stderr.emit('data','[managed-opencode] engine exited after startup (code 1, signal null): oh no: Bun has run out of memory.\n');
+  child.stderr.emit('data','PRIVATE'.repeat(501)+'\npanic(main thread): Illegal instruction at address 0xFF\n');
+  diagnostics.failure(new Error());
+  diagnostics.captureManagedEngineLifecycle({label:'electron',child,output:()=>''});
+  assert.deepEqual(diagnostics.hostErrors().managedEngineLifecycle.bunStderrMarkers,['out-of-memory']);
 });
 
 test('only an opted-in synthetic CI Electron launch enables credential failure observations in the real entry', async () => {
