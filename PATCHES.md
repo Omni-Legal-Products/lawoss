@@ -16,6 +16,14 @@ LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`O
 | Súbor | Zmena |
 |---|---|
 | nové `.github/workflows/macos-capacity-rerun.yml`, `scripts/ci/macos-capacity-rerun{,.test}.mjs` | Tip `dev` push: LegalWork Tests / Desktop Package Smoke padnú, keď GitHub zruší `macos-15` skôr, než pridelí runner (`runner_id: 0`, 0 krokov; napr. [46646577696](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46646577696), [46646577386](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46646577386)). Agenti `gh run rerun` 403. Nový `workflow_run` watcher (len `push`/`dev`/`failure`/`run_attempt == 1`) klasifikuje capacity cancel + známe cascade fail kroky (`Require selected unit…`, `Require every selected check…`) a raz volá `POST …/rerun-failed-jobs` cez `GITHUB_TOKEN` s `actions: write`. Nezamieňa labely, neoslabuje povinné checky, neopakuje produktové zlyhania ani attempt > 1. Tart ostáva `docs/testing/macos-local-runner.md` až po zaradení do fronty. |
+## Tip fail-fast: zrušiť čakajúce macos-15 súrodence (2026-12-01)
+
+Pri `fail-fast: false` tip ubuntu pád (`unit-tests` / `legalwork-tests`) nechal `macos-15` súrodencov navždy v `queued` a držal GHA concurrency (tip LWT `46666416328`). `fail-fast: true` ich zruší hneď.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | `unit-tests` a `legalwork-tests`: `fail-fast: true` (+ komentár o tip kapacite). `sandbox-engine` ostáva `false` (len ubuntu). |
+| `scripts/ci/engine-reuse-workflow.test.mjs` | Assert `fail-fast: true` na týchto dvoch joboch; `sandbox-engine` ostáva `false`. |
 
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
