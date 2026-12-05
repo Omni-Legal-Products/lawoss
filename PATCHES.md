@@ -11,6 +11,11 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis 
 | `apps/server/src/legalwork-runtime-config.ts` | `officeMemoryRules` za `newClientRules` v pravidlách chatu, plánovaného behu pre všetky projekty a YOLO (+1 import, 3 miesta). |
 
 LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
+## Tip Gate 1: jeden auto-requeue pre macos-15 capacity cancel (2026-12-01)
+
+| Súbor | Zmena |
+|---|---|
+| nové `.github/workflows/macos-capacity-rerun.yml`, `scripts/ci/macos-capacity-rerun{,.test}.mjs` | Tip `dev` push: LegalWork Tests / Desktop Package Smoke padnú, keď GitHub zruší `macos-15` skôr, než pridelí runner (`runner_id: 0`, 0 krokov; napr. [46646577696](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46646577696), [46646577386](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46646577386)). Agenti `gh run rerun` 403. Nový `workflow_run` watcher (len `push`/`dev`/`failure`/`run_attempt == 1`) klasifikuje capacity cancel + známe cascade fail kroky (`Require selected unit…`, `Require every selected check…`) a raz volá `POST …/rerun-failed-jobs` cez `GITHUB_TOKEN` s `actions: write`. Nezamieňa labely, neoslabuje povinné checky, neopakuje produktové zlyhania ani attempt > 1. Tart ostáva `docs/testing/macos-local-runner.md` až po zaradení do fronty. |
 
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 

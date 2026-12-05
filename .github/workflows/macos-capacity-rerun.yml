@@ -1,0 +1,69 @@
+# 🟡 LAWOSS: tip Gate 1 hosted macos-15 capacity cancels (no runner assigned) leave
+# LegalWork Tests / Desktop Package Smoke red; agents get HTTP 403 on `gh run rerun`.
+# After a completed tip push failure, requeue failed/cancelled jobs once when the only
+# macos loss is capacity-shaped and every failure step is a known cascade gate.
+# Does not change required check names, runner labels, or product pass criteria.
+# Local Tart attachment remains docs/testing/macos-local-runner.md after jobs queue.
+name: macOS capacity requeue
+
+on:
+  workflow_run:
+    workflows:
+      - LegalWork Tests
+      - Desktop Package Smoke Tests
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: macos-capacity-requeue-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    name: Requeue capacity-cancelled macos jobs once
+    if: >-
+      github.repository == 'Omni-Legal-Products/lawoss' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts/ci/macos-capacity-rerun.mjs
+
+      - name: Classify tip macos capacity cancel and requeue once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_json="$RUNNER_TEMP/macos-capacity-run.json"
+          jobs_json="$RUNNER_TEMP/macos-capacity-jobs.json"
+          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}" >"$run_json"
+          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" >"$jobs_json"
+          decision="$(node scripts/ci/macos-capacity-rerun.mjs --run-json "$run_json" --jobs-json "$jobs_json")"
+          echo "$decision"
+          {
+            echo "### macOS capacity requeue"
+            echo
+            echo "\`\`\`json"
+            echo "$decision"
+            echo "\`\`\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+          rerun="$(jq -r '.rerun' <<<"$decision")"
+          if [ "$rerun" != true ]; then
+            echo "No automatic requeue ($(jq -r '.reason' <<<"$decision"))."
+            exit 0
+          fi
+          echo "Re-running failed/cancelled jobs for capacity cancel: $(jq -r '.capacityJobs | join(", ")' <<<"$decision")"
+          gh api -X POST "repos/${REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"
