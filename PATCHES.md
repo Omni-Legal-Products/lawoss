@@ -12,14 +12,27 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis 
 
 LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
 
-## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
+## Sandbox Linux apt: vonkajší retry pri 503 (2026-12-01)
 
-Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.
+`Acquire::Retries=3` nestačí proti prechodnému 503 pri `libslirp-dev` (Package Smoke / sandbox-runtime na #647 a #615, exit 100). Vonkajší bash cyklus zopakuje `apt-get update` + `install` až 3× s krátkym backoffom. Zoznam balíkov a digest QEMU zdroja ostávajú nezmenené; macOS `source_archive` fallbacky sa netýkajú.
 
 | Súbor | Zmena |
 |---|---|
-| `.github/workflows/ci-tests.yml` | Overenie autentifikácie enginu a natívny ISIR: `needs.changes.outputs.engine == 'true' \|\| runner.os == 'macOS'` (macOS server buildne vždy). Načítanie modulov zabaleného servera: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. Zmeny servera, desktopu a enginu majú `engine=true`, pokrytie ostáva. |
-| `scripts/ci/workflow-selection.test.mjs` | Každý krok `unit-tests`, ktorý číta `apps/server/dist`, beží pre vzorové rozsahy zmien len vtedy, keď v tom istom OS beží build servera; zmeny enginu a desktopu ho spúšťajú na Linuxe aj macOS. |
+| `.github/workflows/sandbox-runtime.yml` | Krok Build QEMU (Linux): `APT_OPTS` + `for attempt in 1 2 3` okolo `update`/`install`; po 3. zlyhaní `exit 1`; `sleep $((attempt * 5))`. |
+| `scripts/ci/sandbox-matrix.test.mjs` | Kontrakt: outer retry, rovnaké balíky, `Acquire::Retries=3`, sha256 QEMU mimo cyklu. |
+
+## Linux unit-tests: server build pred embedded-auth (2026-12-01)
+
+Po #650 tip pri `engine=false` na Linuxe reader kroky (embedded-auth, ISIR, packaged-import) skipoval. #647 restack na `63b04bec` namiesto toho na Linuxe vždy buildne server (`engine == 'true' \|\| runner.os == 'Linux'`), takže tieto kroky znova bežia s `apps/server/dist`. macOS ostáva na nepodmienenom build gate.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | `Build server and native plugins`: `engine == 'true' \|\| runner.os == 'Linux'`. Embedded-auth a ISIR bez `if` (dist vždy: Linux build / macOS gate). Packaged-import: `runner.os == 'Linux'`. |
+| `scripts/ci/workflow-selection.test.mjs` | Assert Linux build pred embedded-auth pri tooling-only; readers len keď v tom OS beží build. |
+
+## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
+
+Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. #650 skipovalo Linux reader kroky bez buildu; nahradené build-first prístupom vyššie (#647).
 
 ## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
 
