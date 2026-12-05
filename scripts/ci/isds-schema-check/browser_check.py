@@ -12,14 +12,14 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import expect, sync_playwright
 
 WORKSPACE = "synthetic-office"
-MATTER = "spisy/ukazkovy-spis"
+MATTER = "pripady/ukazkovy-pripad"
 FOLDER = MATTER + "/podklady"
 FILE = FOLDER + "/pruvodni-dopis.pdf"
 ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 RECEIPT = "9800000042"
 OPEN = "Odeslat datovou zprávu"
 SEND = "Zkontrolovat a odeslat…"
-SUBJECT = "Průvodní dopis k ukázkovému spisu"
+SUBJECT = "Průvodní dopis k ukázkovému případu"
 
 
 @contextmanager
@@ -90,6 +90,8 @@ def scenario(browser, origin, mode, evidence):
         launch = page.get_by_role("button", name=OPEN)
         launch.click()
         d = page.get_by_role("dialog", name=OPEN)
+        expect(d).to_have_accessible_description(f"Případ · Ukázkový případ · {MATTER}")
+        expect(d.get_by_role("heading", name="Přílohy z případu")).to_be_visible()
         button = d.get_by_role("button", name=SEND)
         account = d.get_by_role("combobox")
         expect(button).to_be_disabled()

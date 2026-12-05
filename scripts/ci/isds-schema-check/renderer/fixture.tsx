@@ -14,5 +14,5 @@ const revalidate = async () => {
   if (!response.ok) throw new Error("Synthetic case changed");
 };
 createRoot(document.getElementById("root")!).render(
-  <DataBoxComposer matterTitle="Ukázkový spis" matterPath="spisy/ukazkovy-spis" workspaceId="synthetic-office" client={client} revalidate={revalidate} />
+  <DataBoxComposer matterTitle="Ukázkový případ" matterPath="pripady/ukazkovy-pripad" workspaceId="synthetic-office" client={client} revalidate={revalidate} />
 );
