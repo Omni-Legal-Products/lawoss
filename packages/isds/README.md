@@ -9,7 +9,7 @@ const client = createIsdsClient({ environment: "test", username, password });
 const { messages, nextOffset } = await client.listMessages({ direction: "received", limit: 50 });
 ```
 
-Environments: `production` (`ws1.mojedatovaschranka.cz`) and `test` (`ws1.czebox.cz`). The endpoint of every operation is declared once in `src/endpoints.ts`.
+The production service uses `ws1.datovka.gov.cz` and the public test service uses `ws1.datovka-test.gov.cz`. Service paths are declared in `src/endpoints.ts`. [ISDS service definitions](https://www.datovka.gov.cz/static/wsdl/v20/dm_operations.wsdl)
 
 ## Operations
 

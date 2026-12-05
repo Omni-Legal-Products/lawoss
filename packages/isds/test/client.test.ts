@@ -38,11 +38,17 @@ describe("endpoints and credentials", () => {
   test("routes each operation to its service on the chosen environment", async () => {
     const { client, requests } = clientFor(() => ok(soapOk("MarkMessageAsDownloaded", "")), "production");
     await client.markDownloaded(messageId("123"));
-    expect(requests[0]?.url).toBe("https://ws1.mojedatovaschranka.cz/DS/dx");
+    expect(requests[0]?.url).toBe("https://ws1.datovka.gov.cz/DS/dx");
 
     const test = clientFor(() => ok(soapOk("FindDataBox", "<p:dbResults/>", "dbStatus")));
     await test.client.findDataBox({ ic: "12345678" });
-    expect(test.requests[0]?.url).toBe("https://ws1.czebox.cz/DS/df");
+    expect(test.requests[0]?.url).toBe("https://ws1.datovka-test.gov.cz/DS/df");
+  });
+
+  test("sends the quoted empty SOAPAction declared by the ISDS SOAP 1.1 binding", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("MarkMessageAsDownloaded", "")));
+    await client.markDownloaded(messageId("123"));
+    expect(new Headers(requests[0]?.headers).get("SOAPAction")).toBe('""');
   });
 
   test("sends HTTP Basic auth and never exposes the password on the client object", async () => {
@@ -247,6 +253,24 @@ describe("downloads", () => {
 });
 
 describe("findDataBox", () => {
+  test("accepts v3.11 box subtypes and refuses a type outside tDbType before searching", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("FindDataBox", "<p:dbResults/>", "dbStatus")));
+    await client.findDataBox({ name: "Test", type: "PFO_ZNALEC" });
+    expect(requests[0]?.body).toContain("<v20:dbType>PFO_ZNALEC</v20:dbType>");
+    // @ts-expect-error JavaScript callers can supply a value outside the schema.
+    const error = await failureOf(() => client.findDataBox({ name: "Test", type: "SYSTEM" }));
+    expect(error.kind).toBe("invalid_input");
+    expect(requests).toHaveLength(1);
+  });
+
+  test("reads both XML Schema boolean spellings and preserves unknown OVM status", async () => {
+    const flags = ["true", "1", "false", "0"].map((value) => `<p:dbEffectiveOVM>${value}</p:dbEffectiveOVM>`);
+    flags.push('<p:dbEffectiveOVM xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>');
+    const rows = flags.map((flag) => `<p:dbOwnerInfo>${flag}</p:dbOwnerInfo>`).join("");
+    const { client } = clientFor(() => ok(soapOk("FindDataBox", `<p:dbResults>${rows}</p:dbResults>`, "dbStatus")));
+    expect((await client.findDataBox({ name: "Test" })).map((box) => box.effectiveOvm)).toEqual([true, true, false, false, null]);
+  });
+
   test("escapes search values and maps results", async () => {
     const results =
       `<p:dbResults><p:dbOwnerInfo><p:dbID>abc1234</p:dbID><p:dbType>PO</p:dbType><p:ic>12345678</p:ic><p:firmName>Firma &amp; syn s.r.o.</p:firmName>` +
@@ -285,13 +309,30 @@ describe("markDownloaded", () => {
 describe("createMessage", () => {
   const pdf = (name = "zaloba.pdf") => ({ name, mimeType: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) });
   const created = () => ok(soapOk("CreateMessage", "<p:dmID>8001</p:dmID>"));
+  const nilFields = (...fields: string[]) => fields.map((name) => `<v20:${name} xsi:nil="true"/>`).join("");
+
+  test("includes every required nillable field in a minimal v3.11 send envelope", async () => {
+    const { client, requests } = clientFor(created);
+    await client.createMessage({ recipient: boxId("abc1234"), annotation: "Test", files: [pdf()] });
+    expect(requests[0]?.body).toContain(
+      "<v20:dmEnvelope>" + nilFields("dmSenderOrgUnit", "dmSenderOrgUnitNum") +
+      "<v20:dbIDRecipient>abc1234</v20:dbIDRecipient>" + nilFields("dmRecipientOrgUnit", "dmRecipientOrgUnitNum", "dmToHands") +
+      "<v20:dmAnnotation>Test</v20:dmAnnotation>" +
+      nilFields("dmRecipientRefNumber", "dmSenderRefNumber", "dmRecipientIdent", "dmSenderIdent",
+        "dmLegalTitleLaw", "dmLegalTitleYear", "dmLegalTitleSect", "dmLegalTitlePar", "dmLegalTitlePoint",
+        "dmPersonalDelivery", "dmAllowSubstDelivery") + "</v20:dmEnvelope>",
+    );
+  });
 
   test("builds the envelope with escaped values and main/enclosure meta types", async () => {
     const { client, requests } = clientFor(created);
     const id = await client.createMessage({
       recipient: boxId("abc1234"),
       annotation: `Podani <vec> & "navrh"`,
+      recipientRefNumber: "R-1",
       senderRefNumber: "SZ 1 & 2",
+      recipientIdent: "R-2",
+      senderIdent: "S-2",
       toHands: "JUDr. <Test>",
       personalDelivery: true,
       allowSubstDelivery: false,
@@ -301,12 +342,16 @@ describe("createMessage", () => {
     expect(String(id)).toBe("8001");
     const body = requests[0]?.body ?? "";
     expect(requests[0]?.url).toEndWith("/DS/dz");
-    expect(body).toContain("<v20:dmAnnotation>Podani &lt;vec&gt; &amp; &quot;navrh&quot;</v20:dmAnnotation>");
-    expect(body).toContain("<v20:dmSenderRefNumber>SZ 1 &amp; 2</v20:dmSenderRefNumber>");
-    expect(body).toContain("<v20:dmToHands>JUDr. &lt;Test&gt;</v20:dmToHands>");
-    expect(body).toContain("<v20:dmPersonalDelivery>true</v20:dmPersonalDelivery>");
-    expect(body).toContain("<v20:dmAllowSubstDelivery>false</v20:dmAllowSubstDelivery>");
-    expect(body).toContain("<v20:dmLegalTitlePoint>c</v20:dmLegalTitlePoint>");
+    expect(body).toContain(
+      "<v20:dmEnvelope>" + nilFields("dmSenderOrgUnit", "dmSenderOrgUnitNum") +
+      "<v20:dbIDRecipient>abc1234</v20:dbIDRecipient>" + nilFields("dmRecipientOrgUnit", "dmRecipientOrgUnitNum") +
+      "<v20:dmToHands>JUDr. &lt;Test&gt;</v20:dmToHands><v20:dmAnnotation>Podani &lt;vec&gt; &amp; &quot;navrh&quot;</v20:dmAnnotation>" +
+      "<v20:dmRecipientRefNumber>R-1</v20:dmRecipientRefNumber><v20:dmSenderRefNumber>SZ 1 &amp; 2</v20:dmSenderRefNumber>" +
+      "<v20:dmRecipientIdent>R-2</v20:dmRecipientIdent><v20:dmSenderIdent>S-2</v20:dmSenderIdent>" +
+      "<v20:dmLegalTitleLaw>99</v20:dmLegalTitleLaw><v20:dmLegalTitleYear>1963</v20:dmLegalTitleYear>" +
+      "<v20:dmLegalTitleSect>1</v20:dmLegalTitleSect><v20:dmLegalTitlePar>2</v20:dmLegalTitlePar><v20:dmLegalTitlePoint>c</v20:dmLegalTitlePoint>" +
+      "<v20:dmPersonalDelivery>true</v20:dmPersonalDelivery><v20:dmAllowSubstDelivery>false</v20:dmAllowSubstDelivery></v20:dmEnvelope>",
+    );
     expect(body).toContain(`dmFileMetaType="main" dmFileDescr="main &amp; first.pdf"`);
     expect(body).toContain(`dmFileMetaType="enclosure" dmFileDescr="priloha.pdf"`);
     expect(body).toContain(`<v20:dmEncodedContent>${Buffer.from([37, 80, 68, 70]).toString("base64")}</v20:dmEncodedContent>`);
@@ -329,12 +374,15 @@ describe("createMessage", () => {
     const kinds = await Promise.all([
       failureOf(() => client.createMessage({ ...base, annotation: "" })),
       failureOf(() => client.createMessage({ ...base, annotation: "x".repeat(256) })),
+      failureOf(() => client.createMessage({ ...base, recipientRefNumber: "x".repeat(51) })),
+      failureOf(() => client.createMessage({ ...base, legalTitle: { law: "99/1963" } })),
+      failureOf(() => client.createMessage({ ...base, legalTitle: { year: "unknown" } })),
       failureOf(() => client.createMessage({ ...base, files: [] })),
       failureOf(() => client.createMessage({ ...base, files: [pdf("malware.exe")] })),
       failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), mimeType: "not a mime" }] })),
       failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), bytes: new Uint8Array(21 * 1024 * 1024) }] })),
     ]);
-    expect(kinds.map((error) => error.kind)).toEqual(Array(6).fill("invalid_input"));
+    expect(kinds.map((error) => error.kind)).toEqual(Array(9).fill("invalid_input"));
     expect(requests).toHaveLength(0);
   });
 

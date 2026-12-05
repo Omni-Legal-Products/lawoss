@@ -48,8 +48,10 @@ export function messageZfo(id: string, annotation: string, files: readonly Synth
 }
 
 export function deliveryZfo(id: string): Uint8Array {
-  return syntheticZfo(`<?xml version="1.0" encoding="UTF-8"?><q:GetDeliveryInfoResponse ${NS}><q:dmDelivery>${dm(id, "Doručenka", [])}`
-    + `<q:dmEvents><q:dmEvent><q:dmEventTime>2026-04-02T08:15:00.000+02:00</q:dmEventTime><q:dmEventDescr>EV5: Přihlášení oprávněné osoby</q:dmEventDescr></q:dmEvent></q:dmEvents>`
+  const namespaces = 'xmlns:q="http://isds.czechpoint.cz/v20/SignedDeliveryInfo" xmlns:p="http://isds.czechpoint.cz/v20"';
+  return syntheticZfo(`<?xml version="1.0" encoding="UTF-8"?><q:GetDeliveryInfoResponse ${namespaces}><q:dmDelivery>${dm(id, "Doručenka", [])}`
+    + `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV1: Dodání zprávy</p:dmEventDescr></p:dmEvent>`
+    + `<p:dmEvent><p:dmEventTime>2026-04-02T08:15:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: Přihlášení oprávněné osoby</p:dmEventDescr></p:dmEvent></p:dmEvents>`
     + `</q:dmDelivery></q:GetDeliveryInfoResponse>`);
 }
 

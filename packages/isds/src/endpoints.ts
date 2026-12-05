@@ -1,8 +1,8 @@
 export type IsdsEnvironment = "production" | "test";
 
 export const BASE_URLS: Readonly<Record<IsdsEnvironment, string>> = {
-  production: "https://ws1.mojedatovaschranka.cz",
-  test: "https://ws1.czebox.cz",
+  production: "https://ws1.datovka.gov.cz",
+  test: "https://ws1.datovka-test.gov.cz",
 };
 
 export const ISDS_NAMESPACE = "http://isds.czechpoint.cz/v20";

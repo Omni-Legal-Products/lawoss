@@ -37,7 +37,7 @@ export function createIsdsClient(options: IsdsClientOptions): IsdsClient {
     const response = await transport({
       url: operationUrl(environment, operation),
       body: buildEnvelope(operation, innerXml),
-      headers: { "Content-Type": "text/xml; charset=utf-8", Authorization: authorization },
+      headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '""', Authorization: authorization },
       signal: AbortSignal.timeout(timeoutMs),
     }).catch((error: unknown) => {
       if (error instanceof IsdsFailure) throw error;

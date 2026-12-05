@@ -14,9 +14,7 @@ export type Direction = "received" | "sent";
 const invalid = (message: string): never => fail({ kind: "invalid_input", message });
 
 const text = (name: string, value: string) => element(name, xmlText(value));
-const optionalText = (name: string, value: string | undefined) => (value === undefined || value === "" ? "" : text(name, value));
 const textOrNil = (name: string, value: string | undefined) => (value === undefined || value === "" ? nil(name) : text(name, value));
-const flag = (name: string, value: boolean | undefined) => (value === undefined ? "" : element(name, value ? "true" : "false"));
 
 function requireMessageId(id: MessageId): string {
   return parseMessageId(id) === null ? invalid("Invalid message id") : id;
@@ -98,8 +96,9 @@ export async function markDownloaded(call: Call, id: MessageId): Promise<void> {
 }
 
 export const DATA_BOX_TYPES = [
-  "SYSTEM", "OVM", "OVM_NOTAR", "OVM_EXEKUT", "OVM_REQ", "PO", "PO_ZAK", "PO_REQ",
-  "PFO", "PFO_ADVOK", "PFO_DANPOR", "PFO_INSSPR", "PFO_AUDITOR", "FO",
+  "FO", "PFO", "PFO_REQ", "PFO_ADVOK", "PFO_DANPOR", "PFO_INSSPR", "PFO_AUDITOR",
+  "PFO_ZNALEC", "PFO_TLUMOCNIK", "PFO_ARCH", "PFO_AIAT", "PFO_AZI",
+  "PO", "PO_ZAK", "PO_REQ", "OVM", "OVM_NOTAR", "OVM_EXEKUT", "OVM_REQ", "OVM_FO", "OVM_PFO", "OVM_PO",
 ] as const;
 
 export type DataBoxType = (typeof DATA_BOX_TYPES)[number];
@@ -127,7 +126,10 @@ function ownerName(owner: XmlNode | undefined): string | null {
 function readBox(owner: XmlNode | undefined): DataBoxInfo {
   const get = (name: string) => fieldFrom([owner], name) ?? null;
   const rawId = get("dbID");
-  const effective = get("dbEffectiveOVM");
+  const rawEffective = get("dbEffectiveOVM");
+  let effectiveOvm: boolean | null = null;
+  if (rawEffective === "true" || rawEffective === "1") effectiveOvm = true;
+  if (rawEffective === "false" || rawEffective === "0") effectiveOvm = false;
   const street = [get("adStreet"), get("adNumberInStreet")].filter((part) => part !== null).join(" ");
   const address = [street, get("adCity"), get("adZipCode")].filter((part) => part !== "" && part !== null).join(", ");
   return {
@@ -136,7 +138,7 @@ function readBox(owner: XmlNode | undefined): DataBoxInfo {
     ic: get("ic"),
     type: get("dbType"),
     state: get("dbState"),
-    effectiveOvm: effective === null ? null : effective === "true",
+    effectiveOvm,
     address: address === "" ? null : address,
   };
 }
@@ -152,6 +154,7 @@ export async function findDataBox(call: Call, input: FindDataBoxInput): Promise<
   if (input.dbId === undefined && input.ic === undefined && input.name === undefined) {
     return invalid("findDataBox needs at least one of dbId, ic or name");
   }
+  if (input.type !== undefined && !DATA_BOX_TYPES.includes(input.type)) return invalid("Unknown data box type");
   const given: Partial<Record<(typeof OWNER_INFO_FIELDS)[number], string>> = { dbID: input.dbId, dbType: input.type, ic: input.ic, firmName: input.name };
   const inner = element("dbOwnerInfo", OWNER_INFO_FIELDS.map((name) => textOrNil(name, given[name])).join(""));
   const result = await call("FindDataBox", inner);
@@ -177,6 +180,17 @@ export type CreateMessageInput = {
 };
 
 const MIME_TOKEN = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+function referenceOrNil(name: string, value: string | undefined): string {
+  // XSD counts Unicode characters, including a supplementary character as one.
+  if (value !== undefined && !/^.{0,50}$/su.test(value)) return invalid(`${name} exceeds 50 characters`);
+  return textOrNil(name, value);
+}
+
+function integerOrNil(name: string, value: string | undefined): string {
+  if (value && !/^[ \t\r\n]*[+-]?[0-9]+[ \t\r\n]*$/.test(value)) return invalid(`${name} must be an integer`);
+  return textOrNil(name, value);
+}
 
 function buildFile(file: OutgoingFile, index: number): string {
   const name = safeAttachmentName(file.name, index);
@@ -208,22 +222,26 @@ export async function createMessage(call: Call, input: CreateMessageInput): Prom
   if (total > MAX_MESSAGE_BYTES) return invalid("Message exceeds the 20 MB limit");
 
   const title = input.legalTitle ?? {};
-  // Child order follows the dmEnvelope schema sequence.
+  // All 18 children of gMessageEnvelopeSub are required, including its nillable fields.
   const envelope =
+    nil("dmSenderOrgUnit") +
+    nil("dmSenderOrgUnitNum") +
     text("dbIDRecipient", input.recipient) +
-    optionalText("dmToHands", input.toHands) +
+    nil("dmRecipientOrgUnit") +
+    nil("dmRecipientOrgUnitNum") +
+    textOrNil("dmToHands", input.toHands) +
     text("dmAnnotation", annotation) +
-    optionalText("dmRecipientRefNumber", input.recipientRefNumber) +
-    optionalText("dmSenderRefNumber", input.senderRefNumber) +
-    optionalText("dmRecipientIdent", input.recipientIdent) +
-    optionalText("dmSenderIdent", input.senderIdent) +
-    optionalText("dmLegalTitleLaw", title.law) +
-    optionalText("dmLegalTitleYear", title.year) +
-    optionalText("dmLegalTitleSect", title.sect) +
-    optionalText("dmLegalTitlePar", title.par) +
-    optionalText("dmLegalTitlePoint", title.point) +
-    flag("dmPersonalDelivery", input.personalDelivery) +
-    flag("dmAllowSubstDelivery", input.allowSubstDelivery);
+    referenceOrNil("dmRecipientRefNumber", input.recipientRefNumber) +
+    referenceOrNil("dmSenderRefNumber", input.senderRefNumber) +
+    referenceOrNil("dmRecipientIdent", input.recipientIdent) +
+    referenceOrNil("dmSenderIdent", input.senderIdent) +
+    integerOrNil("dmLegalTitleLaw", title.law) +
+    integerOrNil("dmLegalTitleYear", title.year) +
+    textOrNil("dmLegalTitleSect", title.sect) +
+    textOrNil("dmLegalTitlePar", title.par) +
+    textOrNil("dmLegalTitlePoint", title.point) +
+    textOrNil("dmPersonalDelivery", input.personalDelivery?.toString()) +
+    textOrNil("dmAllowSubstDelivery", input.allowSubstDelivery?.toString());
   const files = input.files.map(buildFile).join("");
 
   const result = await call("CreateMessage", element("dmEnvelope", envelope) + element("dmFiles", files));
