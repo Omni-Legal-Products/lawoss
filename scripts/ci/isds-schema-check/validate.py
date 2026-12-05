@@ -48,6 +48,12 @@ for line in sys.stdin:
     schema, address, action, element = bindings[name]
     assert payload.tag == f"{{{v20}}}{element}", label
     schema.assertValid(payload)
+    if label == "receivedWindow":
+        assert payload.findtext(f"{{{v20}}}dmToTime") == "2026-11-02T23:59:59.999"
+    if label == "receivedFrom":
+        assert payload.findtext(f"{{{v20}}}dmFromTime") == "2000-02-29T00:00:00"
+    if label == "sentWindow":
+        assert payload.findtext(f"{{{v20}}}dmFromTime") == "2026-10-12T03:01:05+02:00"
     assert row["url"] == "https://" + hosts[env] + urlparse(address).path, label
     assert row["contentType"].lower() == "text/xml; charset=utf-8", label
     assert row["soapAction"] == f'"{action}"', label

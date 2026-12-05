@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_SHA: ae9e8847d580528b4b369975d5fb7c0e69c162f3
+  PRODUCT_SHA: 0277bd1dd7d8670f3bfebeac2ca53a15f84c99b8
 
 jobs:
   contracts:

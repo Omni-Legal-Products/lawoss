@@ -36,7 +36,7 @@ for (const environment of ["production", "test"]) {
     sent: () => client.listMessages({ direction: "sent" }),
     receivedWindow: () => client.listMessages({ direction: "received", from: "2026-10-12", to: "2026-11-02", offset: 7, limit: 10 }),
     sentWindow: () => client.listMessages({ direction: "sent", from: "2026-10-12T03:01:05+02:00", to: "2026-11-02T08:09:10Z", offset: 1, limit: 10 }),
-    receivedFrom: () => client.listMessages({ direction: "received", from: "2026-01-01" }),
+    receivedFrom: () => client.listMessages({ direction: "received", from: "2000-02-29" }),
     sentTo: () => client.listMessages({ direction: "sent", to: "2026-12-01" }),
     receivedDownload: () => client.downloadSignedMessage(id, "received"),
     sentDownload: () => client.downloadSignedMessage(id, "sent"),
@@ -64,6 +64,9 @@ for (const environment of ["production", "test"]) {
     () => client.createMessage({ ...full, senderRefNumber: "T".repeat(51) }),
     () => client.createMessage({ ...sample, legalTitle: { year: "unknown" } }),
     () => client.findDataBox({ name: "Test", type: "SYSTEM" }),
+    () => client.listMessages({ direction: "received", from: "2026-02-31" }),
+    () => client.listMessages({ direction: "sent", to: "2026-01-01T25:59:00Z" }),
+    () => client.listMessages({ direction: "received", from: "2026-01-01T10:00:00+14:30" }),
   ]) {
     const before = captured;
     await assert.rejects(call, (error) => error instanceof IsdsFailure && error.detail.kind === "invalid_input");
