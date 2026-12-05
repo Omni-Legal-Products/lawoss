@@ -18,7 +18,9 @@ import type { FileOperationDetails } from "./file-operation-card";
 type Deadline = { case: string; date: string; what: string; register: string };
 /** #417: a new task of a case is registered among the case's inputs like a deadline, with the lawyer's sentence. */
 type Task = { case: string; register: string; instruction?: string };
-type MemoryWrite = { target: string; kind: "create" | "update"; title: string; type: string; truth: string; previousTruth?: string; history: string[]; fields: string[]; reason?: string; client?: true; deadline?: Deadline; task?: Task };
+type MemoryWrite = { target: string; kind: "create" | "update"; title: string; type: string; truth: string; previousTruth?: string; history: string[]; fields: string[]; reason?: string; client?: true; deadline?: Deadline; task?: Task;
+  /** Koord. #121: overviews of the case (index, history, status) refreshed with the record. */
+  projections: string[] };
 
 /** The deadline's part of the preview; incomplete data gives no deadline card (the plain memory card still shows the record). */
 function deadlineOf(raw: unknown): Deadline | null {
@@ -57,10 +59,15 @@ function memoryWrite(metadata: Record<string, unknown>): MemoryWrite | null {
   if (typeof target !== "string" || !target || typeof truth !== "string" || !history || !fields) return null;
   if ((kind !== "create" && kind !== "update") || typeof title !== "string") return null;
   const deadline = deadlineOf(Reflect.get(raw, "deadline")), task = taskOf(Reflect.get(raw, "task"));
-  return { target, kind, title, type: typeof type === "string" ? type : "", truth, history, fields, ...(typeof previous === "string" ? { previousTruth: previous } : {}),
+  return { target, kind, title, type: typeof type === "string" ? type : "", truth, history, fields, projections: strings(Reflect.get(raw, "projections")) ?? [],
+    ...(typeof previous === "string" ? { previousTruth: previous } : {}),
     ...(typeof reason === "string" && reason.trim() ? { reason: reason.trim() } : {}),
     ...(Reflect.get(raw, "scope") === "client" ? { client: true as const } : {}), ...(deadline ? { deadline } : {}), ...(task ? { task } : {}) };
 }
+
+/** Koord. #121: the overviews the approval also updates, so the lawyer sees every file the write touches. */
+export const projectionLines = (paths: readonly string[]): string[] =>
+  paths.length ? [t("lawoss.memory_write.projections", undefined, { paths: paths.join(", ") })] : [];
 
 type Card = { title: string; message: string; permissionLabel: string; scopeLabel: string; scopeValue: string; details: FileOperationDetails };
 
@@ -73,6 +80,7 @@ function deadlineCard(write: MemoryWrite, deadline: Deadline): Card {
     t("lawoss.memory_write.deadline_basis", undefined, { text: t("lawoss.lite.deadline_by_instruction") }),
     t("lawoss.memory_write.deadline_file", undefined, { path: write.target }),
     t("lawoss.memory_write.deadline_register", undefined, { path: deadline.register }),
+    ...projectionLines(write.projections),
     t("lawoss.memory_write.text", undefined, { text: write.truth }),
   ];
   return {
@@ -110,6 +118,7 @@ function taskCard(write: MemoryWrite, due: string): Card {
     t("lawoss.memory_write.task_due", undefined, { date: fullDay(due) }),
     t("lawoss.memory_write.file", undefined, { path: write.target }),
     ...taskRegister(write),
+    ...projectionLines(write.projections),
     t("lawoss.memory_write.text", undefined, { text: write.truth }),
     ...write.history.map((text) => t("lawoss.memory_write.history", undefined, { text })),
     ...write.fields.map((text) => t("lawoss.memory_write.field_new", undefined, { text })),
@@ -131,7 +140,7 @@ export function memoryWriteCard(metadata: Record<string, unknown>): Card | null 
   if (due) return taskCard(write, due);
   // A note for the whole client says so in plain words before the file.
   const whole = write.client ? [t("lawoss.memory_write.client_scope")] : taskCase(write);
-  const file = [t("lawoss.memory_write.file", undefined, { path: write.target }), ...taskRegister(write)], text = t("lawoss.memory_write.text", undefined, { text: write.truth });
+  const file = [t("lawoss.memory_write.file", undefined, { path: write.target }), ...taskRegister(write), ...projectionLines(write.projections)], text = t("lawoss.memory_write.text", undefined, { text: write.truth });
   // A new record shows every field it brings (also a subject's identifiers); a change shows the changed ones.
   const record = t(write.kind === "create" ? "lawoss.memory_write.record_new" : "lawoss.memory_write.record_change", undefined, { title: write.title });
   const added = [...write.history.map((text) => t("lawoss.memory_write.history", undefined, { text })),

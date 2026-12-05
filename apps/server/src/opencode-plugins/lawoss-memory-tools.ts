@@ -67,7 +67,7 @@ const officeArgs = z.object({
 const officePreview = z.object({
   status: z.literal("preview"), target: z.string(), layer: z.enum(["L1", "L3"]), kind: z.enum(["create", "update"]), title: z.string(), type: z.string(),
   truth: z.string(), previousTruth: z.string().optional(), history: z.array(z.string()), fields: z.array(z.string()), reason: z.string(),
-  approver: z.string(), approved: z.string(),
+  approver: z.string(), approved: z.string(), projections: z.array(z.string()).default([]),
 });
 
 const deadlineArgs = z.object({
@@ -83,6 +83,8 @@ const preview = z.object({
   scope: z.literal("client").optional(),
   deadline: z.object({ case: z.string(), date: z.string(), what: z.string(), basis: z.string(), register: z.string(), inputId: z.string() }).optional(),
   task: z.object({ case: z.string(), register: z.string(), inputId: z.string(), instruction: z.string() }).optional(),
+  // Koord. #121: the overviews refreshed with the record; the card lists them and the permission covers them.
+  projections: z.array(z.string()).default([]),
 });
 
 /**
@@ -175,7 +177,7 @@ async function previewThenWrite(context: OpenCodeContext, workspace: string, bod
   const plan = preview.parse(JSON.parse(await post(context, workspace, "write", body)));
   const { approved, status: _status, ...card } = plan;
   const register = plan.deadline?.register ?? plan.task?.register;
-  const patterns = register ? [plan.target, register] : [plan.target];
+  const patterns = [plan.target, ...(register ? [register] : []), ...plan.projections];
   const declined = await askOrDeclined(() => ask({ permission: PERMISSION, patterns, always: [], metadata: { lawossMemory: card } }), plan.target);
   if (declined) return declined;
   const written: unknown = JSON.parse(await post(context, workspace, "write", { ...body, apply: true, approved }));
@@ -194,7 +196,7 @@ async function writeOfficeMemory(input: z.output<typeof officeArgs>, context: Op
   const plan = officePreview.parse(JSON.parse(await post(context, own.id, "office-write", body)));
   const { approved, status: _status, ...card } = plan;
   // Koord. #115: its own permission asks always, also in YOLO and after a `*` allow (`officeMemoryRules`); no "allow for chat".
-  const declined = await askOrDeclined(() => ask({ permission: OFFICE_MEMORY_PERMISSION, patterns: [plan.target], always: [], metadata: { lawossOfficeMemory: card } }), plan.target);
+  const declined = await askOrDeclined(() => ask({ permission: OFFICE_MEMORY_PERMISSION, patterns: [plan.target, ...plan.projections], always: [], metadata: { lawossOfficeMemory: card } }), plan.target);
   if (declined) return declined;
   const written: unknown = JSON.parse(await post(context, own.id, "office-write", { ...body, apply: true, approved }));
   return JSON.stringify({ written: true, target: plan.target, approver: plan.approver, result: written });

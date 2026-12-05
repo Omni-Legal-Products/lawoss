@@ -4017,7 +4017,7 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply, ref
   }
   let plan;
   try {
-    plan = { diff, targetDir: cielovy, file: fileFor(store, after) };
+    plan = { diff, targetDir: cielovy, file: fileFor(store, after), projections: refresh ? projectionTargets(dir, cielovy === dir) : [] };
   } catch (e) {
     return { code: 1, out: `ODMIETNUTÉ: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -4070,6 +4070,14 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply, ref
   }
   return { ...ok(out.join(`
 `)), plan };
+}
+function projectionTargets(dir, recordHere) {
+  const memory = (base, here) => here || existsSync3(join6(base, MEMORY_DIR)) ? [join6(base, MEMORY_DIR, "index.md"), join6(base, MEMORY_DIR, "log.md")] : [];
+  if (hasMatterCard(dir) && existsSync3(join6(dir, STATUS_FILE))) {
+    const client = findClientDir(dir);
+    return [join6(dir, STATUS_FILE), ...memory(dir, recordHere), ...client && resolve4(client) !== resolve4(dir) ? memory(client, false) : []];
+  }
+  return memory(dir, recordHere);
 }
 function refreshProjections(dir) {
   const problems = [];

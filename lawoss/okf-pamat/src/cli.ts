@@ -150,6 +150,11 @@ export interface RecordWritePlan {
   readonly diff: WriteDiff;
   readonly targetDir: string;
   readonly file: string;
+  /**
+   * Projekcie, ktoré zápis s `refresh` obnoví (koord. #121): absolútne cesty
+   * k index.md, log.md a _STATUS.md. Karta hostiteľa ich ukáže advokátovi.
+   */
+  readonly projections: readonly string[];
 }
 
 export interface RecordWriteResult extends CliResult {
@@ -231,7 +236,7 @@ export function writeRecord(
   // Súbor záznamu tak, ako ho určí zápis (existujúci názov, inak `<id>-<titulok>.md`).
   let plan: RecordWritePlan;
   try {
-    plan = { diff, targetDir: cielovy, file: fileFor(store, after) };
+    plan = { diff, targetDir: cielovy, file: fileFor(store, after), projections: refresh ? projectionTargets(dir, cielovy === dir) : [] };
   } catch (e) {
     return { code: 1, out: `ODMIETNUTÉ: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -312,6 +317,20 @@ export function writeRecord(
     );
   }
   return { ...ok(out.join("\n")), plan };
+}
+
+/**
+ * Súbory, ktoré `refreshProjections` môže zmeniť. `index.md` a `log.md` vznikajú
+ * len tam, kde je adresár pamäte (alebo doň ide práve tento záznam).
+ */
+export function projectionTargets(dir: string, recordHere: boolean): string[] {
+  const memory = (base: string, here: boolean): string[] =>
+    here || existsSync(join(base, MEMORY_DIR)) ? [join(base, MEMORY_DIR, "index.md"), join(base, MEMORY_DIR, "log.md")] : [];
+  if (hasMatterCard(dir) && existsSync(join(dir, STATUS_FILE))) {
+    const client = findClientDir(dir);
+    return [join(dir, STATUS_FILE), ...memory(dir, recordHere), ...(client && resolve(client) !== resolve(dir) ? memory(client, false) : [])];
+  }
+  return memory(dir, recordHere);
 }
 
 /**

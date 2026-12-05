@@ -17,6 +17,8 @@ export type MatterMemoryWritePlan = {
   fields: string[];
   /** SHA-256 of the serialized record that is written. */
   recordHash: string;
+  /** Absolute paths of the projections (index.md, log.md, _STATUS.md) the write refreshes in the same step (koord. #121). */
+  projections: string[];
 };
 export function writeMatterMemory(directory: string, text: string, options: { reason: string; expectedRevision?: string | undefined; apply?: boolean }): { code: number; out: string; plan?: MatterMemoryWritePlan };
 /**
