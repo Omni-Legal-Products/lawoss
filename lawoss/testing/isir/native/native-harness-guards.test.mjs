@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 // LAWOSS v2: static guards of the native ISIR harness and of the managed engine credential
 // boundary. They replace the guard part of the frozen 1.18.29 Windows experiments
@@ -11,6 +12,17 @@ import { fileURLToPath } from 'node:url';
 // binary and its OPENCODE_AUTH_CONTENT behaviour, neither of which exists for the 2.1.4 derivative.
 const repo=fileURLToPath(new URL('../../../../',import.meta.url));
 const read=file=>fs.readFile(path.join(repo,file),'utf8');
+
+test('native fixtures keep Bun crash reporting local even when the caller configured an upload endpoint',async()=>{
+  const driver=await read('scripts/test-isir-native.mjs');
+  const setup=driver.slice(driver.indexOf('const osKeys='),driver.indexOf('const syntheticEngine ='));
+  const childEnv=runInNewContext(setup+'\nenv',{
+    process:{env:{PATH:'/bin',BUN_ENABLE_CRASH_REPORTING:'1',BUN_CRASH_REPORT_URL:'https://example.invalid'}},
+    path,root:'/fixture',profile:'/fixture/profile',engine:'/fixture/bin/engine',cdpPort:1001,uiPort:1002,
+  });
+  assert.equal(childEnv.BUN_ENABLE_CRASH_REPORTING,'0');
+  assert.equal(Object.hasOwn(childEnv,'BUN_CRASH_REPORT_URL'),false);
+});
 
 function assertIntegratedHarness(source,startup) {
   assert.ok(!/empty-auth-probe|engine-baseline-probe|engine-compile-monitor|OPENCODE_AUTH_CONTENT|PINNED_ENGINE_VERSION/.test(source),'No frozen v1 experiment or pinned version remains in the driver');

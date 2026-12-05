@@ -313,6 +313,29 @@ jobs:
         run: |
           echo "LAWOSS_ISIR_NATIVE_DIAGNOSTICS=1" >> "$GITHUB_ENV"
           echo "LAWOSS_ISIR_NATIVE_DIAGNOSTICS_FILE=$RUNNER_TEMP/isir-native-diagnostics.json" >> "$GITHUB_ENV"
+      - name: Prepare offline Bun symbols for the Windows x64 diagnostic
+        if: github.event_name == 'workflow_dispatch' && inputs.windows-only && matrix.os == 'windows-2022'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          archive=bun-windows-x64-profile.zip
+          trap 'rm -f -- "$archive"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 180 --max-filesize 284699642 --output "$archive" \
+            "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/$archive"
+          echo "da33943f82a46f6c084888f29b94b76463e473757b2c15e34134c962adf0a4fb  $archive" | sha256sum --check
+          python - <<'PY'
+          import shutil, zipfile
+          with zipfile.ZipFile("bun-windows-x64-profile.zip") as archive:
+              member = archive.getinfo("bun-windows-x64-profile/bun-profile.linker-map")
+              if member.file_size != 92667757:
+                  raise ValueError("Unexpected Bun linker map size")
+              with archive.open(member) as source, open("lawoss-isir-bun-1.4.4-x64.map", "xb") as target:
+                  shutil.copyfileobj(source, target, 64 * 1024)
+          PY
+          echo 'a6815b1daf60953159a94405a57b82bcd4c7d7b1bdba44497f08ca731786d72a  lawoss-isir-bun-1.4.4-x64.map' | sha256sum --check
+          echo "LAWOSS_ISIR_NATIVE_BUN_SYMBOLS=1" >> "$GITHUB_ENV"
       # Ten independent 240s provision + 90s inference windows can consume 55min.
       # Allow the complete batch plus fixtures, attachment and cold recovery;
       # every individual deadline and positive oracle stays in the harness.

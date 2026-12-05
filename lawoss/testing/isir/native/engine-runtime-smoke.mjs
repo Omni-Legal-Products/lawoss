@@ -75,7 +75,7 @@ export function syntheticRuntimeEnvironment(root, preload, platform = process.pl
     XDG_DATA_HOME: path.join(root, "data"), XDG_STATE_HOME: path.join(root, "state"),
     APPDATA: path.join(root, "appdata"), LOCALAPPDATA: path.join(root, "local"),
     TMPDIR: path.join(root, "tmp"), TMP: path.join(root, "tmp"), TEMP: path.join(root, "tmp"),
-    BUN_INSPECT_PRELOAD: preload,
+    BUN_INSPECT_PRELOAD: preload, BUN_ENABLE_CRASH_REPORTING: "0",
   };
   if (platform === "win32") {
     assert.match(inherited.SystemRoot ?? inherited.SYSTEMROOT ?? "", /^[a-z]:\\Windows$/i);

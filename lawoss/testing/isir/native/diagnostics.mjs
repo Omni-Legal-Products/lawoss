@@ -4,6 +4,8 @@ import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
+import { pinnedWindowsSegfault } from './bun-crash-trace.mjs';
+import { bunFrameComponent } from './bun-symbols.mjs';
 
 // This is an allowlist projection, never a dump or regex redaction of raw CDP,
 // URLs, error messages, headers, child output, user paths or provider payloads.
@@ -602,11 +604,21 @@ function managedEngineLifecycle(output) {
 
 // Bound every partial line. Only fixed lifecycle counts, the last native status,
 // and fixed Bun 1.4.4 crash-handler markers survive the next unrelated write.
-function managedEngineStderrObserver() {
+function managedEngineStderrObserver(label) {
   const counts = {exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0};
   const bunStderrMarkers = new Set();
   let lastExit = null, remainingStderr = 0, prefix = '', length = 0;
+  let observeTrace = null, lastExitTrace = null, lastExitTraceStatus = null, mainFrames = [];
   function observeFault(line) {
+    if (observeTrace) {
+      const trace = observeTrace(line);
+      if (trace) lastExitTraceStatus = trace.status;
+      if (trace?.status === 'captured') {
+        lastExitTrace = {thread:trace.thread,modules:trace.modules};
+        mainFrames = trace.mainFrames;
+        observeTrace = null;
+      }
+    }
     if (line === 'oh no: Bun has run out of memory.' || /^panic(?:\([^()]{1,64}\))?: Bun ran out of memory$/.test(line)) bunStderrMarkers.add('out-of-memory');
     else if (line === 'oh no: Bun has crashed. This indicates a bug in Bun, not your code.') bunStderrMarkers.add('crash');
     else {
@@ -618,30 +630,53 @@ function managedEngineStderrObserver() {
     const line = prefix.replace(/\r$/, '');
     if (line.startsWith('[managed-opencode] ')) {
       remainingStderr = 0;
+      observeTrace = null;
       const receipt = managedEngineLifecycle(line+'\n');
       for (const key of Object.keys(counts)) counts[key] = Math.min(65_535, counts[key]+receipt.counts[key]);
       if (receipt.lastExit) {
         lastExit = receipt.lastExit;
+        lastExitTrace = null;
+        lastExitTraceStatus = null;
+        mainFrames = [];
         const separator = line.indexOf('): ');
         if (separator >= 0) {
           // managed-opencode attaches at most its final 2000 characters of child stderr.
+          if (lastExit.code === 3 && lastExit.signal === null) observeTrace = pinnedWindowsSegfault();
           if (length <= prefix.length) observeFault(line.slice(separator+3));
           remainingStderr = Math.max(0,2000-(length-separator-3)-1);
         }
       }
     } else if (remainingStderr > 0) {
       if (length <= prefix.length && length <= remainingStderr) observeFault(line);
+      else observeTrace = null;
       remainingStderr = Math.max(0,remainingStderr-length-1);
     }
+    if (!remainingStderr) observeTrace = null;
     prefix = ''; length = 0;
   }
   return {
+    label,
+    async resolveMainFrames(resolveFrames) {
+      if (!mainFrames.length || typeof resolveFrames !== 'function') return;
+      const frames = mainFrames;
+      mainFrames = [];
+      const resolved = await resolveFrames(frames.map(frame=>({...frame})));
+      // Discard incomplete, reordered and foreign results from the resolver.
+      if (!Array.isArray(resolved) || resolved.length !== frames.length) return;
+      const symbols = [];
+      for (let i=0;i<frames.length;i++) {
+        if (resolved[i]?.index !== frames[i].index) return;
+        symbols.push({index:frames[i].index,component:bunFrameComponent(resolved[i].component)});
+      }
+      lastExitTrace.mainSymbols = symbols;
+    },
     append(chunk) {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('latin1');
       let start = 0;
       while (start < text.length) {
         const newline = text.indexOf('\n', start), end = newline < 0 ? text.length : newline;
-        prefix += text.slice(start,Math.min(end,start+256-prefix.length));
+        const limit = observeTrace ? 2000 : 256;
+        prefix += text.slice(start,Math.min(end,start+limit-prefix.length));
         length = Math.min(4096,length+end-start);
         if (newline < 0) break;
         completeLine();
@@ -649,7 +684,8 @@ function managedEngineStderrObserver() {
       }
     },
     snapshot() {
-      return {capture:Object.values(counts).some(Boolean)?'observed':'none-observed',source:'live-stderr',counts:{...counts},lastExit,bunStderrMarkers:[...bunStderrMarkers]};
+      const trace = lastExitTrace ? {lastExitTrace} : lastExitTraceStatus ? {lastExitTraceStatus} : {};
+      return {capture:Object.values(counts).some(Boolean)?'observed':'none-observed',source:'live-stderr',counts:{...counts},lastExit,bunStderrMarkers:[...bunStderrMarkers],...trace};
     },
   };
 }
@@ -752,7 +788,7 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
     observeNetworkEvent,
     observeManagedEngineStderr(child,label){
       if(!enabled||!ci||mode!=='synthetic'||recoveryFrozen||!['electron','electron-relaunch'].includes(label)||managedStderr.has(child))return;
-      const observer=managedEngineStderrObserver();
+      const observer=managedEngineStderrObserver(label);
       managedStderr.set(child,observer);
       const append=chunk=>{if(!recoveryFrozen)observer.append(chunk);};
       child.stderr.on('data',append);
@@ -882,13 +918,20 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       generationHostErrors=runs.filter(run=>generationRuns.includes(run)).map(project);
       provisioningHostErrors=runs.filter(run=>provisioningRuns.includes(run)).map(project);
     },
+    async resolveManagedEngineTrace(owner,resolveFrames) {
+      if (!enabled || !ci || mode !== 'synthetic' || !recoveryFrozen || engineLifecycle) return;
+      const observer=managedStderr.get(owner?.child);
+      if (!observer || observer.label !== owner.label) return;
+      try { await observer.resolveMainFrames(resolveFrames); }
+      catch { /* Missing symbols must preserve the original failure. */ }
+    },
     captureManagedEngineLifecycle(owner){
       if(!enabled||!ci||mode!=='synthetic'||!recoveryFrozen||engineLifecycle)return;
       engineLifecycle={capture:'unavailable'};
       if(!['electron','electron-relaunch'].includes(owner?.label)||typeof owner.output!=='function')return;
       try {
         const observer=managedStderr.get(owner.child);
-        if(observer){engineLifecycle={process:owner.label,...observer.snapshot()};return;}
+        if(observer){if(observer.label===owner.label)engineLifecycle={process:owner.label,...observer.snapshot()};return;}
         const output=owner.output();
         if(typeof output==='string')engineLifecycle={process:owner.label,...managedEngineLifecycle(output)};
       } catch { /* Leave unavailable and preserve the primary failure. */ }

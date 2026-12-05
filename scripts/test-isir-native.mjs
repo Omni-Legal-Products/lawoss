@@ -29,6 +29,7 @@ import { awaitProvisioningResponse, classifyProvisioningRefusal, clickNativeGene
 import { nativeRendererLaunch } from "../lawoss/testing/isir/native/renderer.mjs";
 import { ownedNativeEngineFetchRecords } from "../lawoss/testing/isir/native/engine-fetch.mjs";
 import { startNativeEngineTraceReceiver } from "../lawoss/testing/isir/native/engine-traces.mjs";
+import { classifyBunFrames } from "../lawoss/testing/isir/native/bun-symbols.mjs";
 
 const debugPair=process.argv.includes('--debug-case-pair');
 const requestedEndpointRefresh=process.env.LAWOSS_ISIR_NATIVE_ENDPOINT_REFRESH==='1';
@@ -110,6 +111,7 @@ Object.assign(env, {
   LEGALWORK_ENV_STORE: path.join(root, "empty.env"), LEGALWORK_WORD_ADDIN: "0", LEGALWORK_DESKTOP_DISABLE_WORKSPACE_RECOVERY: "1",
   LEGALWORK_ELECTRON_START_URL: `http://127.0.0.1:${uiPort}`, LEGALWORK_ELECTRON_REMOTE_DEBUG_PORT: String(cdpPort),
   LAWOSS_ISIR_NATIVE_ROOT: root, OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
+  BUN_ENABLE_CRASH_REPORTING: "0",
 });
 // LAWOSS v2: the embedded server gives the engine its own OPENCODE_CONFIG_CONTENT (mandatory plugins), so the
 // synthetic provider reaches it only through the native settings flow (bootstrap.mjs) in the 2.1.4 shape.
@@ -858,7 +860,13 @@ try {
   for(const failure of relaunchCleanupErrors)console.error('Relaunch owned cleanup failure',JSON.stringify(errorMetadata(failure)));
   const failure = diagnostics.failure(error);
   try { diagnostics.captureGenerationHostErrors(children); } catch { /* Diagnostics cannot replace the primary failure. */ }
-  try { diagnostics.captureManagedEngineLifecycle(children.find(owner=>owner.child===appChild)); } catch { /* Preserve the primary failure. */ }
+  const engineOwner=children.find(owner=>owner.child===appChild);
+  if(syntheticCredentials && process.platform==='win32' && process.arch==='x64' &&
+    process.env.LAWOSS_ISIR_NATIVE_BUN_SYMBOLS==='1' && process.env.RUNNER_TEMP){
+    const mapPath=path.join(process.env.RUNNER_TEMP,'lawoss-isir-bun-1.4.4-x64.map');
+    await diagnostics.resolveManagedEngineTrace(engineOwner,frames=>classifyBunFrames({enginePath:engine,mapPath,frames})).catch(()=>undefined);
+  }
+  try { diagnostics.captureManagedEngineLifecycle(engineOwner); } catch { /* Preserve the primary failure. */ }
   console.error('Primary native failure before cleanup', JSON.stringify(failure));
   // 🟡 LAWOSS #220: closed host-error categories of a 5xx provisioning/generation POST also in the 90-day job log, not only the 7-day artifact.
   try { const hostErrors=diagnostics.hostErrors(); if(hostErrors)console.error('Native host error categories',JSON.stringify(hostErrors)); } catch { /* Diagnostics cannot replace the primary failure. */ }

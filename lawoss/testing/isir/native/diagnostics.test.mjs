@@ -1222,6 +1222,105 @@ test('live stderr ignores other launches and reports Bun OOM only on a fixed mar
   assert.deepEqual(diagnostics.hostErrors().managedEngineLifecycle.bunStderrMarkers,['out-of-memory']);
 });
 
+test('only a framed pinned Windows segfault exposes ordered module and thread categories for the owning exit', async () => {
+  const header = '[managed-opencode] engine exited after startup (code 3, signal null): ';
+  const panic = 'panic(main thread): Segmentation fault at address 0x10';
+  const preamble = [panic,'oh no: Bun has crashed. This indicates a bug in Bun, not your code.','',
+    "To send a redacted crash report to Bun's team,",'please file a GitHub issue using the link below:',''].join('\n')+'\n';
+  const prefix = ' https://bun.report/1.4.4/wa138afee6';
+  // Two feature words, five ordered frames, terminator, segfault, u64(16).
+  const encoded = 'AAC6B.bun-17-3cba9b8dc4fa4e45.nodeEECYKERNEL32.DLLE_CYwatcher.nodeEA2AgB';
+  const report = header+preamble+prefix+encoded+'\n';
+  const observe = (stderr, foreign='') => {
+    const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+    const launch = () => ({stderr:new EventEmitter()});
+    const child = launch(), sibling = launch();
+    diagnostics.observeManagedEngineStderr(child,'electron');
+    diagnostics.observeManagedEngineStderr(sibling,'electron-relaunch');
+    for (const [owner,text] of [[child,stderr],[sibling,foreign]]) {
+      for (let i=0;i<text.length;i+=11) owner.stderr.emit('data',Buffer.from(text.slice(i,i+11)));
+    }
+    return {diagnostics,owner:{label:'electron',child,output:()=>''}};
+  };
+  const capture = (stderr, foreign='') => {
+    const {diagnostics,owner} = observe(stderr,foreign);
+    diagnostics.failure(new Error());
+    diagnostics.captureManagedEngineLifecycle(owner);
+    return diagnostics.hostErrors().managedEngineLifecycle;
+  };
+  const expected = {thread:'main',modules:['parcel-watcher','runtime','windows','unknown','other']};
+  const receipt = capture(report+'NOISE'.repeat(16_000)+'\n');
+  assert.deepEqual(receipt.lastExitTrace,expected);
+  assert.doesNotMatch(JSON.stringify(receipt),/https|bun\.report|38afee6|3cba9b|\.node|KERNEL|0x10|NOISE/);
+  assert.deepEqual(capture(report.replace('main thread','thread 42').replaceAll('\n','\r\n')).lastExitTrace,{...expected,thread:'numbered'});
+  assert.deepEqual(capture(report.replace('main thread','PRIVATE-NAME')).lastExitTrace,{...expected,thread:'other'});
+  const withAction = capture(report.replace(panic,panic+'\nCrashed while loading native module: PRIVATE-PATH'));
+  assert.deepEqual(withAction.lastExitTrace,expected);
+  assert.doesNotMatch(JSON.stringify(withAction),/PRIVATE/);
+  for (const fake of ['.bun-17-3cba9b8dc4fa4e44.node','.bun-01-3cba9b8dc4fa4e45.node']) {
+    assert.deepEqual(capture(report.replace('.bun-17-3cba9b8dc4fa4e45.node',fake)).lastExitTrace.modules,['other',...expected.modules.slice(1)]);
+  }
+  // A line longer than the ordinary 256-byte diagnostic prefix can still be valid.
+  const longFrame = 'CgP'+'x'.repeat(240)+'E'; // 240-byte basename.
+  assert.deepEqual(capture(report.replace('CYwatcher.nodeE',longFrame)).lastExitTrace,expected);
+  for (const changed of [
+    report.slice(header.length), report.slice(0,-1), report.slice(0,-2)+'\n',
+    report.replace('code 3','code 1'), report.replace('0x10','0x11'),
+    report.replace('bun.report/','bun.report.invalid/'), report.replace('wa138afee6','Wa138afee6'),
+    report.replace('wa138afee6','wa238afee6'), report.replace('38afee6','38afee7'),
+    report.replace('wa138afee6','wr138afee6'), report.replace('1.4.4','1.4.40'),
+    report.replace('oh no:','unrelated: '), report.replace(panic+'\n',panic+'\nexternal line\n'),
+    report.replace('A2AgB','A2AgB/view'), report.replace('A2AgB','A3AgB'),
+    report.replace('A2AgB','A2AgA'), report.replace('A2AgB','_'.repeat(16)+'A2AgB'),
+    report.replace('watcher.node','x/watch.node'), report.replace(prefix,'x'.repeat(2001)+'\n'+prefix),
+    report.replace('CYwatcher.nodeE','CZwatcher.nodeE'), report.replace('CYwatcher.nodeE','CYwatcher.node'),
+    report.replace(prefix,'[managed-opencode] restarting the engine (attempt 1/5)\n'+prefix),
+    report+header+'second exit without panic\n',
+  ]) assert.equal(capture(changed).lastExitTrace,undefined);
+  assert.equal(capture(header+preamble,prefix+encoded+'\n').lastExitTrace,undefined);
+  assert.equal(capture(header+'no report\n',report).lastExitTrace,undefined);
+  assert.equal(capture(header+preamble+header+'second exit\n'+prefix+encoded+'\n').lastExitTrace,undefined);
+  assert.equal(capture(report.slice(0,-1)).lastExitTraceStatus,'no-complete-trace');
+  assert.equal(capture(report.replace('bun.report/','bun.report.invalid/')).lastExitTraceStatus,'no-complete-trace');
+  assert.equal(capture(report.replace('wa138afee6','Wa138afee6')).lastExitTraceStatus,'pin-mismatch');
+  assert.equal(capture(report.replace('38afee6','38afee7')).lastExitTraceStatus,'pin-mismatch');
+  assert.equal(capture(report.replace('A2AgB','A2A')).lastExitTraceStatus,'invalid-trace');
+  assert.equal(capture(header+'no panic\n').lastExitTraceStatus,undefined);
+  assert.equal(capture(report+header+'second exit without panic\n').lastExitTraceStatus,undefined);
+
+  const {diagnostics,owner} = observe(report);
+  let calls = 0;
+  const resolveFrames = async frames => {
+    calls++;
+    assert.deepEqual(frames,[{index:1,rva:2}]); // Never pass DLL frame offsets.
+    frames[0].index = 14; // Resolver cannot change the owning frame identity.
+    return [{index:1,component:'PRIVATE-SYMBOL',rva:42,other:'PRIVATE-FILE'}];
+  };
+  await diagnostics.resolveManagedEngineTrace(owner,resolveFrames);
+  diagnostics.failure(new Error());
+  await diagnostics.resolveManagedEngineTrace({...owner,label:'electron-relaunch'},resolveFrames);
+  assert.equal(calls,0);
+  await diagnostics.resolveManagedEngineTrace(owner,resolveFrames);
+  await diagnostics.resolveManagedEngineTrace(owner,resolveFrames);
+  diagnostics.captureManagedEngineLifecycle(owner);
+  assert.equal(calls,1);
+  const resolved = diagnostics.hostErrors().managedEngineLifecycle;
+  assert.deepEqual(resolved.lastExitTrace,{...expected,mainSymbols:[{index:1,component:'unknown'}]});
+  assert.doesNotMatch(JSON.stringify(resolved),/rva|PRIVATE|3cba9b|38afee6/);
+  for (const [text,callback] of [
+    [report,()=>[{index:0,component:'unknown'}]],
+    [report,()=>{throw new Error('PRIVATE-PATH');}],
+    [report+header+'no trace at latest exit\n',()=>{calls++;return [];}],
+  ]) {
+    const {diagnostics,owner} = observe(text);
+    diagnostics.failure(new Error());
+    await diagnostics.resolveManagedEngineTrace(owner,callback);
+    diagnostics.captureManagedEngineLifecycle(owner);
+    assert.equal(diagnostics.hostErrors().managedEngineLifecycle.lastExitTrace?.mainSymbols,undefined);
+  }
+  assert.equal(calls,1);
+});
+
 test('only an opted-in synthetic CI Electron launch enables credential failure observations in the real entry', async () => {
   const harness = await readFile(new URL('../../../../scripts/test-isir-native.mjs',import.meta.url),'utf8');
   const entry = await readFile(new URL('../../../../apps/desktop/scripts/isir-native-entry.mjs',import.meta.url),'utf8');

@@ -92,7 +92,7 @@ test("synthetic environment contains only owned directories, preload and the Win
     XDG_DATA_HOME: path.join(root, "data"), XDG_STATE_HOME: path.join(root, "state"),
     APPDATA: path.join(root, "appdata"), LOCALAPPDATA: path.join(root, "local"),
     TMPDIR: path.join(root, "tmp"), TMP: path.join(root, "tmp"), TEMP: path.join(root, "tmp"),
-    BUN_INSPECT_PRELOAD: preload,
+    BUN_INSPECT_PRELOAD: preload, BUN_ENABLE_CRASH_REPORTING: "0",
   };
   assert.deepEqual(syntheticRuntimeEnvironment(root, preload, "linux", inherited), expected);
   assert.deepEqual(syntheticRuntimeEnvironment(root, preload, "win32", inherited), {
