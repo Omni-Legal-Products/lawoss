@@ -944,8 +944,12 @@ Samostatne overené na hotovej aplikácii alfa.20 z DMG pre Apple Silicon. Spust
 
 - Balík `packages/isds`: klient SOAP v20, parser ZFO, zoznam povolených príloh, ohraničené čítanie odpovede.
 - Server `lawoss/datove-schranky`: účty v šifrovanom trezore, zoznam zpráv, vyhľadanie schránky, import do `IN-00N` s riadkom vo `VSTUPY.md` (idempotentne podľa `dmID`), odoslanie po natívnom rozhodnutí `isds.send` so záznamom v `05_Komunikace`.
-- Plugin enginu `lawoss-datove-schranky-tools` (päť nástrojov), načíta sa len s pripojenou schránkou. `lawoss_integrations` ukazuje stav schránok.
+- Pôvodný plugin enginu `lawoss-datove-schranky-tools` mal päť nástrojov (zmena z 5. 12. nižšie), načíta sa len s pripojenou schránkou. `lawoss_integrations` ukazuje stav schránok.
 - Appka: karta Datové schránky v Nastaveniach › Integrácie, texty cs, sk, en, de. Desktop: vlastný text natívneho dialógu pre odoslanie.
 - Šablóna `KOMUNIKACNE-KANALY.md` (cs) a skill `roztried-spis` počítajú so `zprava.md` pri importovanej ZFO.
 - Overené testami so syntetickými údajmi a ISDS v pamäti. Neoverené: skutočné ISDS (czebox), natívny dialóg v bežiacej appke, pamäť pri veľkej zpráve.
 - Poučenie: nový workspace balík, ktorý server potrebuje za behu, sa importuje cez jeden modul `*-runtime.ts` zabalený `bun build` v `apps/server/package.json`; inak ho zabalená appka nenájde.
+
+## 2026-12-05 - odoslanie z vybraného spisu
+
+Advokát začne odoslanie datovej správy v aplikácii, v zvolenom prípade v režime Lite aj Pro. Agentovi zostávajú štyri nástroje pre schránky, zoznam správ, vyhľadanie a import. Server vyžaduje poverenie hostiteľa pred prvým prihlásením na účely odoslania. Finálne natívne potvrdenie viaže prípad, účet, príjemcu, polia správy a obsah príloh. Pri neistom výsledku formulár vyzve na kontrolu odoslaných správ. [Návrh rozsahu](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/155)
