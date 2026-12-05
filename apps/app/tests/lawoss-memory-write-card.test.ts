@@ -261,3 +261,27 @@ describe("karta úlohy (task s due)", () => {
     expect(buttons(html)).toEqual([t("session.deny"), t("session.allow_once")]);
   });
 });
+
+// Koord. #121 (MČ 5. 12. 2026): zápis cez appku obnoví aj prehľady prípadu; karta ich ukáže, aby advokát videl každý súbor.
+describe("karta zápisu ukáže aj prehľady, ktoré sa obnovia", () => {
+  const projections = ["Spisy/M004-SYN/_STATUS.md", "Spisy/M004-SYN/memory/index.md", "Spisy/M004-SYN/memory/log.md"];
+  test("zápis do pamäte prípadu, úloha aj lehota menujú prehľady hneď za súborom", () => {
+    setLocale("sk");
+    const line = `Spolu s ním sa aktualizujú prehľady prípadu: ${projections.join(", ")}`;
+    const plain = fileOperationCard({ lawossMemory: { ...lawossMemory, projections } });
+    expect(plain?.scopeValue.split("\n").slice(0, 2)).toEqual(["Súbor: Spisy/M004-SYN/memory/M004-MAT.md", line]);
+    expect(plain?.details.lines).toContain(line);
+    const task = fileOperationCard({ lawossMemory: { ...lawossMemory, kind: "create", type: "task", previousTruth: undefined, fields: ["due: 2026-11-25"], projections } });
+    expect(task?.scopeValue).toContain(line);
+    const deadline = fileOperationCard({ lawossMemory: { ...lawossMemory, kind: "create", type: "task", previousTruth: undefined, projections,
+      deadline: { case: "SYN spor", date: "2026-11-25", what: "Odpoveď", basis: "lawyer_instruction", register: "Spisy/M004-SYN/VSTUPY.md", inputId: "IN-001" } } });
+    expect(deadline?.scopeValue).toContain(line);
+    setLocale("en");
+    expect(fileOperationCard({ lawossMemory: { ...lawossMemory, projections } })?.scopeValue).toContain(`Overviews of the case updated with it: ${projections.join(", ")}`);
+  });
+
+  test("bez prehľadov karta ostáva ako doteraz", () => {
+    setLocale("sk");
+    expect(fileOperationCard({ lawossMemory })?.scopeValue).not.toContain("prehľady");
+  });
+});

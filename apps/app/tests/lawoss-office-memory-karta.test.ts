@@ -52,3 +52,12 @@ describe("karta pamäte kancelárie", () => {
     expect(officeMemoryCard({})).toBeNull();
   });
 });
+
+// Koord. #121 (MČ 5. 12. 2026): prehľady prípadu, z ktorého záznam ide, sa obnovia s ním; karta ich menuje.
+test("karta pamäte kancelárie menuje prehľady prípadu, ktoré sa obnovia", () => {
+  setLocale("sk");
+  const projections = ["Spisy/M001/_STATUS.md", "Spisy/M001/memory/index.md"];
+  const value = officeMemoryCard({ lawossOfficeMemory: { ...lesson, projections } });
+  expect(value?.scopeValue).toContain(`Súbor: ${TARGET}\nSpolu s ním sa aktualizujú prehľady prípadu: ${projections.join(", ")}`);
+  expect(officeMemoryCard({ lawossOfficeMemory: lesson })?.scopeValue).not.toContain("prehľady");
+});
