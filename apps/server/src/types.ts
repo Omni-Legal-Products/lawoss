@@ -185,6 +185,8 @@ export interface ServerConfig {
   managedEngineStarting?: boolean;
   managedEngineStatus?: "starting" | "migrating" | "ready" | "error";
   waitForManagedEngineEndpoint?: () => Promise<void>;
+  /** Captured with the current host connection. Waits only for its lifecycle-owned replacement. */
+  waitForManagedEngineReplacement?: (signal: AbortSignal) => Promise<boolean>;
   /** Host-only coordinator state; never accepted from project/client config. */
   managedEngineRecoveryState?: () => { mode: "service" | "recovery" | "promoting"; heldSessions: Array<{ id: string; directory: string }>; error?: { code: string; message: string } };
   retryManagedEngineRecovery?: () => Promise<void>;

@@ -62,7 +62,8 @@ Kroky 1 až 6 proveď v jednom tahu, bez čekání na „pokračuj“. Zastav se
    - PDF: `node .opencode/skills/pdf-tools/assets/pdf-agent.mjs text "<soubor>"`
    - DOCX: `node .opencode/skills/docx-edit/assets/docx-agent.mjs inspect "<soubor>"` (text je v `paragraphs`)
    - `.eml`, `.txt`, `.md`, `.csv`, `.html`: přečti přímo.
-   - `.msg`, `.zfo`, `.asice`, obrázky, tabulky bez textu: obsah nemáš; zařaď podle názvu a v `reason` uveď, že text nebyl dostupný.
+   - `.zfo` z datové schránky uložené přes LAWOSS (`DS-<číslo>.zfo`): ve stejné složce leží `zprava.md` s odesílatelem, věcí a časy dodání a doručení a rozbalené přílohy. Přečti `zprava.md` a přílohy; ZFO, doručenku, `zprava.md` i přílohy zařaď společně, ať zůstanou pohromadě. Podpis ZFO LAWOSS neověřuje.
+   - `.msg`, jiné `.zfo` bez `zprava.md`, `.asice`, obrázky, tabulky bez textu: obsah nemáš; zařaď podle názvu a v `reason` uveď, že text nebyl dostupný.
    - **Dlouhý dokument:** pokud má text víc než 60 000 znaků, použij prvních 40 000 a posledních 10 000 a nastav `"truncated": true`. U mnoha dokumentů postupuj po dávkách a z každého si nech jen krátkou poznámku, ne celý text.
 5. **Zapiš klasifikaci** do nového souboru `"<klon>/.lawoss/triage/classifications/<RRRRMMDD-HHMMSS>.json"` přesně v tomto tvaru (nic navíc):
 

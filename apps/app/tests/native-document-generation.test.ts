@@ -427,7 +427,7 @@ test("profile discovery recovers from one HTTP 503 and keeps a persistent outage
 });
 
 test("profile discovery keeps both owner credentials and explicit matter choice reaches protected provisioning", async () => {
-  const { selectDocumentGenerationProfile } = await import("../src/react-app/domains/session/panel/document-processing");
+  const { selectDocumentGenerationProfile, readDocumentGenerationProfile } = await import("../src/react-app/domains/session/panel/document-processing");
   const view = {profiles: [{id: "chosen-matter", revision: 3, scope: {workspaceId: "owner", matterId: "explicit-case", jurisdictions: ["CZ"]}, legalProfileId: "reviewed", legalProfileVersion: "2", evidenceRefs: ["sha256:"+"a".repeat(64)], expiresAt: null}], targetFingerprint: "b".repeat(64), syntheticReviewAvailable: false, requiresNativeCaseReview: true, legalApproval: false} as const;
   const calls: Array<{path: string; body: unknown}> = [];
   const receiver = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -438,10 +438,10 @@ test("profile discovery keeps both owner credentials and explicit matter choice 
   }});
   try {
     const client = createLegalworkServerClient({baseUrl: receiver.url.origin, token: "owner-bearer", hostToken: "owner-native"});
-    const listed = await client.listLawossDocumentProfiles("owner", {providerId: "provider", modelId: "model", caseDirectory: "case/sub"});
+    const {profiles: listed, profile: selected} = await readDocumentGenerationProfile(client, "owner", {providerId: "provider", modelId: "model", caseDirectory: "case/sub"}, "chosen-matter");
     expect(() => selectDocumentGenerationProfile(listed, "")).toThrow();
     expect(() => selectDocumentGenerationProfile(listed, "foreign")).toThrow();
-    const selected = selectDocumentGenerationProfile(listed, "chosen-matter");
+    expect(listed.targetFingerprint).toBe(view.targetFingerprint);
     expect(selected?.scope.matterId).toBe("explicit-case");
     await client.createLawossDocumentGeneration("owner", {sources: [{id: root.id, hash: root.hash}], providerId: "provider", modelId: "model", profileId: selected?.id, caseDirectory: "case/sub"});
     expect(calls[0].path).toBe("/workspace/owner/lawoss/documents/profiles?providerId=provider&modelId=model&caseDirectory=case%2Fsub");

@@ -91,6 +91,8 @@ export const BUNDLED_OKF_SKILL_HASHES: ReadonlySet<string> = new Set([
   "5afd267a149ba2ff4f52d8abbacc65a10102fe7bc582be438170dd03f7554c9c", // lawoss/skills/novy-spis/SKILL.md @ fix/alfa14-karty-suhlasu (plán raz, zápis jedným príkazom)
   "55c13cd22243621289ed1ed70566a6d98909146fa98e03ad21d651585edcfd1b", // lawoss/skills/novy-spis/SKILL.cs.md @ fix/alfa14-karty-suhlasu (plán jednou, zápis jedním příkazem)
   "98120741273a4f99e6bd2cc9b1e1ed7a160ccffcbb7947831c7933417c38695e", // lawoss/okf-pamat/SKILL.md @ fix/alfa14-karty-suhlasu (úloha s due, prípad podľa časti názvu)
+  "6b58d6f3932272b2b202c017ef92fc791c0c7175de8b195b0842246be11932cb", // lawoss/skills/roztried-spis/SKILL.md @ feat/datove-schranky (.zfo z dátovej schránky má zprava.md)
+  "e44054be5262968377c511cc0f0661a4432bb2c6db8a4970fe30dbf1e4e74d42", // lawoss/skills/roztried-spis/SKILL.cs.md @ feat/datove-schranky (.zfo z datové schránky má zprava.md)
   "2643129d609fce184ce9cb1cc59e195c34baa72df8145423360bd86540390ffc", // lawoss/okf-pamat/SKILL.md @ fix/okf-pamat-schvalenie-l1-l3 (koord. #115: L1/L3 len návrh, bez --approve-as a poverenia)
   "cf4d4bee43e7e7945536f7afa2eb22301980e91c7500ad54beb16ebb560de501", // lawoss/okf-pamat/SKILL.md @ feat/okf-pamat-karta-l1-l3 (koord. #115 B: L1/L3 cez lawoss_office_memory_write)
 ]);

@@ -15,7 +15,7 @@ import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/pro
 import { stopForRelaunch } from "../lawoss/testing/isir/native/relaunch-stop.mjs";
 import { readNativeQuitAcceptance } from "../lawoss/testing/isir/native/quit-acceptance.mjs";
 import { stopNativeChild } from "../lawoss/testing/isir/native/owned-process.mjs";
-import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, observeGenerationPanel } from "../lawoss/testing/isir/native/diagnostics.mjs";
+import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, generationPanelExpression } from "../lawoss/testing/isir/native/diagnostics.mjs";
 import { configureNativeProvider } from "../lawoss/testing/isir/native/bootstrap.mjs";
 import { syntheticNativeEngineConfig } from "../lawoss/testing/isir/native/engine-config.mjs";
 import { openNativeProjectFiles } from "../lawoss/testing/isir/native/project-files-navigation.mjs";
@@ -25,9 +25,9 @@ import { sha256 } from "../lawoss/testing/isir/corpus.mjs";
 import { prepareNativeEngineFiles, probeNativeEngineVersion, selectedNativeEngine, verifyNativeEngineRuntime } from "../lawoss/testing/isir/native/engine-identity.mjs";
 import { createNativeEngineClient } from "../lawoss/testing/isir/native/engine-client.mjs";
 // 🟡 LAWOSS #384: pozorovanie POST prípravy po vypršaní orákula a uzavretá klasifikácia odmietnutia.
-import { awaitProvisioningResponse, classifyProvisioningRefusal } from "../lawoss/testing/isir/native/provisioning.mjs";
+import { awaitProvisioningResponse, classifyProvisioningRefusal, clickNativeGenerate } from "../lawoss/testing/isir/native/provisioning.mjs";
 import { nativeRendererLaunch } from "../lawoss/testing/isir/native/renderer.mjs";
-import { nativeEngineFetchRecords } from "../lawoss/testing/isir/native/engine-fetch.mjs";
+import { ownedNativeEngineFetchRecords } from "../lawoss/testing/isir/native/engine-fetch.mjs";
 import { startNativeEngineTraceReceiver } from "../lawoss/testing/isir/native/engine-traces.mjs";
 
 const debugPair=process.argv.includes('--debug-case-pair');
@@ -62,7 +62,9 @@ assert.ok(!requestedEndpointRefresh || (process.env.CI && corpus.mode==='synthet
 // external corpus and the explicitly partial debug mode keep their own scope.
 const endpointRefresh=corpus.mode==='synthetic' && !debugPair;
 let cdp;
-const diagnostics = createNativeDiagnostics({ enabled: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS === '1', ci: Boolean(process.env.CI), mode: corpus.mode, outputFile: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS_FILE, readGenerationResponseBody: requestId => cdp.send('Network.getResponseBody',{requestId}) });
+const diagnosticsEnabled = process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS === '1';
+const syntheticCredentials = diagnosticsEnabled && Boolean(process.env.CI) && corpus.mode === 'synthetic';
+const diagnostics = createNativeDiagnostics({ enabled: diagnosticsEnabled, ci: Boolean(process.env.CI), mode: corpus.mode, outputFile: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS_FILE, readGenerationResponseBody: requestId => cdp.send('Network.getResponseBody',{requestId}) });
 const nativeFetch = diagnostics.fetch;
 const stop = child => stopNativeChild(child,3000,{observe:diagnostics.ownedProcess});
 // LAWOSS v2: the selected derivative (packages/opencode-release/generated/selection.json) defines
@@ -81,6 +83,7 @@ const engine = preparedEngine.path;
 probeNativeEngineVersion(engine, preparedEngine.version);
 diagnostics.bindOwnedRoot(root);
 let engineLogLaunchWallMs=null,engineLogDeadlineWallMs=null;
+let caseStartWallMs=null;
 const children = [];
 let protectedApprovals;
 const approvalScopes = new Map();
@@ -133,7 +136,9 @@ await writeFile(path.join(profile, "legalwork-workspaces.json"), JSON.stringify(
 await writeFile(path.join(root, "chooser.json"), JSON.stringify({ paths: [path.join(root, "originals", corpus.cases[0].id, corpus.cases[0].documents[0].name)] }));
 const launch = (command, args, cwd, label) => {
   const quitNonce = label.startsWith("electron") ? randomBytes(32).toString("hex") : null;
-  const child = spawn(command, args, { cwd, env:quitNonce ? {...env,LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce} : env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+  const childEnv = quitNonce ? {...env,LAWOSS_ISIR_NATIVE_QUIT_NONCE:quitNonce,...(syntheticCredentials?{LAWOSS_ISIR_NATIVE_DIAGNOSTICS:'1'}:{})} : env;
+  const child = spawn(command, args, { cwd, env:childEnv, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+  diagnostics.observeManagedEngineStderr(child,label);
   if (quitNonce) child.isirNativeQuitAcceptance={root,nonce:quitNonce,pid:child.pid};
   let output = ""; child.stdout.on("data", c => output += c); child.stderr.on("data", c => output += c);
   child.on("error", e => output += String(e));
@@ -382,6 +387,7 @@ try {
   for(const [index,entry] of caseRuns) {
     const workspace=workspaces[index];
     diagnostics.phase("native-case",index+1);
+    caseStartWallMs=Date.now();
     await openFiles(workspace);
     await until(()=>cdp.evaluate(`!!document.querySelector('[data-project-folder="Dokumenty"]')`),'native source folder');
     const pickerReceipt=await picker([path.join(root,'originals',entry.id,entry.documents[0].name)],workspace);
@@ -447,13 +453,22 @@ try {
       const expectation = {workspaceId: workspace.id, hostDirectory: workspace.path, sources: selected};
       approvalScopes.set(workspace.id, expectation); protectedApprovals.expectOperation(expectation);
     }
-    const provisionStartedAtMs=Date.now(), nativeReviewStart=protectedApprovals?.receipts.length??0;
-    diagnostics.provisioningStart(index+1,cdp.events,cdp.events.length,{origin:serverInfo.baseUrl,workspaceId:workspace.id});
-    await click('Generate through chat');
+    const nativeReviewStart=protectedApprovals?.receipts.length??0;
+    await cdp.evaluate(`[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Got it')?.click()`);
+    const {start,startedAtMs:provisionStartedAtMs,hadFailure}=await clickNativeGenerate({
+      cdp,until,workspaceId:workspace.id,
+      onClickStart:cursor=>diagnostics.provisioningStart(index+1,cdp.events,cursor,{origin:serverInfo.baseUrl,workspaceId:workspace.id}),
+    });
     // Cold VM provisioning and the initial complete-source native review precede
     // inference. Preserve the separate existing 90-second generation oracle.
     // 🟡 LAWOSS #384: unchanged 240 s oracle; at expiry one closed line on the same POST (issued/pending), then the original failure.
-    const provisionResponse = await awaitProvisioningResponse({until,events:()=>cdp.events.slice(eventStart),workspaceId:workspace.id,startedAtMs:provisionStartedAtMs,log:(label,value)=>console.log(label,JSON.stringify(value))});
+    const panelFailure=`(${generationPanelExpression(workspace.id)})?.failure ?? null`;
+    const provisionResponse = await awaitProvisioningResponse({
+      until,events:()=>cdp.events,start,startedAtMs:provisionStartedAtMs,
+      url:new URL(`/workspace/${encodeURIComponent(workspace.id)}/lawoss/documents/generation`,serverInfo.baseUrl).href,
+      readFailure:hadFailure?undefined:()=>cdp.evaluate(panelFailure),
+      log:(label,value)=>console.log(label,JSON.stringify(value)),
+    });
     console.log('Native provisioning response',JSON.stringify({status:provisionResponse.params.response.status,elapsedMs:Date.now()-provisionStartedAtMs}));
     if(provisionResponse.params.response.status!==200){
       let code='unclassified';
@@ -838,10 +853,12 @@ try {
   console.log(`${debugPair?'DEBUG':'PASS'} actual application relaunch, native folder reconnect, same project/session/message IDs, all exercised original/output SHA-256`);
   diagnostics.phase("complete");
 } catch (error) {
+  const failureWallMs=Date.now();
   primaryError = error;
   for(const failure of relaunchCleanupErrors)console.error('Relaunch owned cleanup failure',JSON.stringify(errorMetadata(failure)));
   const failure = diagnostics.failure(error);
   try { diagnostics.captureGenerationHostErrors(children); } catch { /* Diagnostics cannot replace the primary failure. */ }
+  try { diagnostics.captureManagedEngineLifecycle(children.find(owner=>owner.child===appChild)); } catch { /* Preserve the primary failure. */ }
   console.error('Primary native failure before cleanup', JSON.stringify(failure));
   // 🟡 LAWOSS #220: closed host-error categories of a 5xx provisioning/generation POST also in the 90-day job log, not only the 7-day artifact.
   try { const hostErrors=diagnostics.hostErrors(); if(hostErrors)console.error('Native host error categories',JSON.stringify(hostErrors)); } catch { /* Diagnostics cannot replace the primary failure. */ }
@@ -849,7 +866,7 @@ try {
     let timer;
     try {
       const snapshot=await Promise.race([
-        cdp.send('Runtime.evaluate',{returnByValue:true,timeout:5000,expression:`(${observeGenerationPanel.toString()})(${JSON.stringify({workspaceId:workspaces[failure.caseIndex-1]?.id??null})})`}).then(result=>result.result?.value??null).catch(()=>null),
+        cdp.send('Runtime.evaluate',{returnByValue:true,timeout:5000,expression:generationPanelExpression(workspaces[failure.caseIndex-1]?.id??null)}).then(result=>result.result?.value??null).catch(()=>null),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),5000)}),
       ]);
       diagnostics.generationPanel(snapshot);
@@ -857,8 +874,11 @@ try {
     } catch { /* Failure diagnostics must preserve the primary native error. */ }
     finally {clearTimeout(timer);}
   }
-  await diagnostics.captureEngineLog({error,selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs}).catch(()=>undefined);
-  const fetchPhases=children.filter(owner=>['electron','electron-relaunch'].includes(owner.label)).flatMap(owner=>nativeEngineFetchRecords(owner.output()).map(record=>({process:owner.label,...record}))).slice(-64);
+  const logWindow=failure.phase==='generation'&&caseStartWallMs!==null
+    ? {selectedDirectory:workspaces[failure.caseIndex-1]?.path,launchWallMs:Math.max(caseStartWallMs,failureWallMs-600_000),deadlineWallMs:failureWallMs}
+    : {selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs};
+  await diagnostics.captureEngineLog({error,...logWindow}).catch(()=>undefined);
+  const fetchPhases=ownedNativeEngineFetchRecords(children,{syntheticCredentials});
   console.error('Owned engine fetch boundaries',JSON.stringify(fetchPhases));
   if(corpus.mode==='synthetic'&&cdp&&recoveryVerificationStart!==undefined) {
     let timer;

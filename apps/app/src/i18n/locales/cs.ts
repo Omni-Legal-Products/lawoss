@@ -8,6 +8,7 @@ import { setupCs } from "../../lawoss/i18n/setup";
 import { initialCs } from "../../lawoss/i18n/initial";
 import { mattersCs } from "../../lawoss/i18n/matters";
 import { integrationsCs } from "../../lawoss/i18n/integrations";
+import { datoveSchrankyCs } from "../../lawoss/i18n/datove-schranky";
 import { shellCs } from "../../lawoss/i18n/shell";
 import { alphaReportCs } from "../../lawoss/i18n/alpha-report";
 import { ocrCs } from "../../lawoss/i18n/ocr";
@@ -27,6 +28,7 @@ export default {
   ...initialCs,
   ...mattersCs,
   ...integrationsCs,
+  ...datoveSchrankyCs,
   ...shellCs,
   ...alphaReportCs,
   ...ocrCs,

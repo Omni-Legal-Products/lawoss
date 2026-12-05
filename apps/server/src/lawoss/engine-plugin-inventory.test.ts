@@ -3,7 +3,7 @@
 // (`scripts/build-opencode-plugins.ts`) zmaže `dist/opencode-plugins` a zostaví len svoj zoznam.
 // Test beží nad výsledkom `pnpm --filter legalwork-server build` (ako CI po builde servera).
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,8 @@ import { buildLegalworkRuntimeConfigObject, mandatoryRuntimeConfigFilePath, writ
 import { legalworkPluginPath } from "../legalwork-extensions-plugin-path.js";
 import type { ServerConfig } from "../types.js";
 import { LAWOSS_PLUGIN_NAMES } from "./engine-plugin-names.js";
+import { createDataBoxStore } from "./datove-schranky/store.js";
+import { fakeIsds, PASSWORD, USERNAME } from "./datove-schranky/test-support/fixtures.js";
 
 /** Pred mergom (8e5bd583b): vstupy `apps/server/src/opencode-plugins/lawoss-*.ts` v builde servera a v konfigurácii enginu. */
 const BEFORE_MERGE_ENTRIES = ["lawoss-okf-handoff", "lawoss-linked-folders", "lawoss-file-operations", "lawoss-memory-tools", "lawoss-view-tools"];
@@ -22,7 +24,10 @@ const BEFORE_MERGE_HELPERS = ["lawoss-editor-approval", "lawoss-file-paths", "la
 const NPM_PLUGIN = "opencode-anthropic-auth";
 /** Pluginy LAWOSS pridané pri porte na v2 (nemali vstup v builde pred mergom). */
 const V2_ENTRIES = ["lawoss-anthropic-auth", "lawoss-outside-config"];
-const ENTRIES = [...BEFORE_MERGE_ENTRIES, ...V2_ENTRIES];
+/** Nástroje datových schránok: v builde vždy, v konfigurácii enginu len s pripojenou schránkou. */
+const DATA_BOX_ENTRY = "lawoss-datove-schranky-tools";
+const ALWAYS_LOADED = [...BEFORE_MERGE_ENTRIES, ...V2_ENTRIES];
+const ENTRIES = [...ALWAYS_LOADED, DATA_BOX_ENTRY];
 
 const cleanup: Array<() => Promise<unknown>> = [];
 const previousDb = process.env.LEGALWORK_RUNTIME_DB;
@@ -76,8 +81,25 @@ test("konfigurácia enginu zaregistruje každý plugin LAWOSS a prihlásenie Ant
   expect(targets).not.toContain(NPM_PLUGIN);
   expect(targets.filter(target => !isAbsolute(target))).toEqual([]);
   const bundled = await Promise.all(targets.map(async target => readFile(join(target, "index.js"), "utf8")));
-  for (const name of ENTRIES) {
+  for (const name of ALWAYS_LOADED) {
     const original = await readFile(legalworkPluginPath(name), "utf8");
     expect([name, bundled.includes(original)]).toEqual([name, true]);
   }
+  const dataBoxTools = await readFile(legalworkPluginPath(DATA_BOX_ENTRY), "utf8");
+  expect(bundled.includes(dataBoxTools)).toBe(false);
+
+  // Po pripojení prvej schránky nová konfigurácia nástroje pridá (syntetické údaje, ISDS v pamäti).
+  const isds = fakeIsds();
+  await createDataBoxStore(config, { clientFor: isds.clientFor }).add({ label: "Kancelář", environment: "test", username: USERNAME, password: PASSWORD });
+  const withBox = await buildLegalworkRuntimeConfigObject(config, "ws_1");
+  const withBoxTargets = (Array.isArray(withBox.plugins) ? withBox.plugins : []).filter((plugin: unknown): plugin is string => typeof plugin === "string" && isAbsolute(plugin));
+  const withBoxBundles = await Promise.all(withBoxTargets.map(async target => readFile(join(target, "index.js"), "utf8")));
+  expect(withBoxBundles.includes(dataBoxTools)).toBe(true);
+  expect(JSON.stringify(withBox)).not.toContain(PASSWORD);
+  // Všetko, čo server pripraví pre engine na disku (nastavenia, pribalené pluginy), je bez hesla schránky.
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const written = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = written.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+  expect(files.length).toBeGreaterThan(3);
+  for (const file of files) expect([file, (await readFile(file)).includes(PASSWORD)]).toEqual([file, false]);
 });

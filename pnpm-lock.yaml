@@ -746,6 +746,9 @@ importers:
         specifier: ^4.3.6
         version: 4.3.6
     devDependencies:
+      '@legalwork/isds':
+        specifier: workspace:*
+        version: link:../../packages/isds
       '@legalwork/openui':
         specifier: workspace:*
         version: link:../../packages/openui
@@ -825,6 +828,28 @@ importers:
       bun-types:
         specifier: ^1.3.6
         version: 1.3.6
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+
+  packages/isds:
+    dependencies:
+      fast-xml-parser:
+        specifier: 5.11.1
+        version: 5.11.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.19.7
+      asn1js:
+        specifier: 3.0.10
+        version: 3.0.10
+      bun-types:
+        specifier: ^1.3.6
+        version: 1.3.6
+      pkijs:
+        specifier: 3.4.0
+        version: 3.4.0
       typescript:
         specifier: ^5.6.3
         version: 5.9.3

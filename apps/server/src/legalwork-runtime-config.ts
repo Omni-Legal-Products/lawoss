@@ -108,6 +108,7 @@ import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, w
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
 import { lawossToolDenialRules, LAWOSS_LOAD_WIKI_TOOLS } from "./lawoss/hidden-upstream-tools.js";
+import { hasDataBoxAccounts } from "./lawoss/datove-schranky/store.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
 // 🟡 LAWOSS #542: poškodený riadok jedného klienta nezastaví engine ostatným.
@@ -348,6 +349,9 @@ export async function buildLegalworkRuntimeSettings(
     if (policies.slice().reverse().find(rule => rule.action === "provider.use" && permissionPatternMatches(resource, rule.resource))?.effect !== "deny")
       policies.push({ action: "provider.use", resource, effect: "deny" });
   }
+  // Resolve plugin selection before starting bundle reads so Promise.all owns every rejection immediately.
+  const loadDataBoxTools = config && await hasDataBoxAccounts(config);
+  const allowCustomPlugins = !config || (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value !== false;
   const result = {
     ...runtimeEngineConfiguration(runtimeConfig),
     permissions: permission,
@@ -422,12 +426,14 @@ export async function buildLegalworkRuntimeSettings(
       bundledPluginSpec(legalworkPluginPath("lawoss-file-operations"), config),
       // LAWOSS: čítanie pamäte spisu bez shellu a bez karty (lawoss/matter-memory.ts).
       bundledPluginSpec(legalworkPluginPath("lawoss-memory-tools"), config),
+      // LAWOSS: nástroje datových schránok len s pripojenou schránkou (lawoss/datove-schranky/store.ts).
+      ...(loadDataBoxTools ? [bundledPluginSpec(legalworkPluginPath("lawoss-datove-schranky-tools"), config)] : []),
       // LAWOSS: wiki sa v alfe nenačíta (spec 0017 S1, lawoss/hidden-upstream-tools.ts).
       ...(LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(legalworkWikiToolsPluginPath(), config)] : []),
       ...(!LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(lawossViewToolsPluginPath(), config)] : []),
       bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
       // The member's own plugins, unless the firm allows none.
-      ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig)),
+      ...(allowCustomPlugins ? runtimePluginList(runtimeConfig) : []),
       ...(config?.agentSandboxEnabled ? [bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
     ])).filter((item, index, list) => list.indexOf(item) === index),
     policies,

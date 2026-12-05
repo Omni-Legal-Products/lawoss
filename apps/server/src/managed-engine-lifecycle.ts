@@ -39,6 +39,7 @@ export async function startManagedEngineLifecycle(options: {
   let failure: { code: string; message: string } | undefined;
   let admissions = 0, closed = false, serviceStartupFailed = false;
   let endpointLive = false, legacyPoliciesPrepared = false, startedUp = false;
+  let publication = new AbortController();
   const attempts = new Map<string, { kind: "oauth" | "command"; integrationID: string; attemptID: string; directory: string }>();
   let checking: Promise<void> | undefined;
   let catalogReload: Promise<boolean> | undefined;
@@ -129,6 +130,20 @@ export async function startManagedEngineLifecycle(options: {
       workspace.directory = workspace.path;
     }
     endpointLive = true;
+    const previous = publication, published = engine;
+    const generation = new AbortController();
+    publication = generation;
+    config.waitForManagedEngineReplacement = async signal => {
+      if (closed || signal.aborted) return false;
+      if (publication === generation) {
+        // The process can exit before the supervisor finishes reaping its children.
+        if (endpointLive && published.running() && !supervisor.isDead(published)) return false;
+        const change = AbortSignal.any([signal, generation.signal]);
+        await new Promise<void>(resolve => change.addEventListener("abort", () => resolve(), { once: true }));
+      }
+      return !closed && !signal.aborted && endpointLive && publication !== generation && engine.running();
+    };
+    previous.abort();
     if (startedUp) options.onEnginePublished?.(engine);
     // Session get/update is passive in the released API. Restore original chat
     // policies before service promotion can resume any interrupted agent work.
@@ -257,6 +272,7 @@ export async function startManagedEngineLifecycle(options: {
     reloadCatalog,
     async close() {
       closed = true; supervisor.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
+      publication.abort(); delete config.waitForManagedEngineReplacement;
       await checking; await engine.close();
       delete config.managedEngineRecoveryState; delete config.retryManagedEngineRecovery; delete config.retryManagedEngineRestart; delete config.reloadManagedEngineCatalog; delete config.withManagedEngineAdmission; delete config.observeManagedEngineResponse;
     },
