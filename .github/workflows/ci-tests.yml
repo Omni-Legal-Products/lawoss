@@ -141,20 +141,26 @@ jobs:
           fi
   windows-archive-acceptance:
     needs: [windows-archive-inputs, opencode-derivative]
-    if: github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance && needs.windows-archive-inputs.result == 'success' && needs.opencode-derivative.result == 'success'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance &&
+      needs.windows-archive-inputs.result == 'success' && needs.opencode-derivative.result == 'success'
     uses: ./.github/workflows/ci-windows-opencode-install.yml
     with:
       manifest-sha256: ${{ needs.opencode-derivative.outputs.manifest-sha256 }}
   windows-protected-runtime:
     needs: [windows-archive-inputs, changes]
-    if: github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance && needs.windows-archive-inputs.result == 'success' && needs.changes.result == 'success'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance &&
+      needs.windows-archive-inputs.result == 'success' && needs.changes.result == 'success'
     uses: ./.github/workflows/sandbox-runtime.yml
     with:
       targets: win32-x64,win32-arm64
       run_tests: false
   windows-desktop-acceptance:
     needs: [windows-archive-inputs, opencode-derivative, windows-protected-runtime]
-    if: github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance && needs.windows-archive-inputs.result == 'success' && needs.opencode-derivative.result == 'success' && needs.windows-protected-runtime.result == 'success'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance && !inputs.native_source_acceptance &&
+      needs.windows-archive-inputs.result == 'success' && needs.opencode-derivative.result == 'success' && needs.windows-protected-runtime.result == 'success'
     # 🟡 LAWOSS: volaný workflow si pri samostatnom behu zostaví engine (job opencode-engine s actions: read).
     permissions:
       contents: read
@@ -719,5 +725,17 @@ jobs:
       - name: Require every selected check to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          WINDOWS_ARCHIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance }}
         run: |
-          node -e 'const jobs = JSON.parse(process.env.RESULTS); const failed = Object.entries(jobs).filter(([, job]) => !["success", "skipped"].includes(job.result)); if (failed.length) { console.error(failed); process.exit(1); }'
+          node <<'NODE'
+          const jobs = JSON.parse(process.env.RESULTS);
+          const required = process.env.WINDOWS_ARCHIVE === 'true'
+            ? ['windows-archive-acceptance', 'windows-protected-runtime', 'windows-desktop-acceptance']
+            : [];
+          for (const name of new Set([...Object.keys(jobs), ...required])) {
+            const result = jobs[name]?.result;
+            if (result === 'success' || (result === 'skipped' && !required.includes(name))) continue;
+            console.error(name, result ?? 'missing');
+            process.exitCode = 1;
+          }
+          NODE

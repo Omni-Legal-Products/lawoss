@@ -17,12 +17,16 @@ function desktopMatrix(job, inputs, github = { event_name: 'push', ref: 'refs/he
     { repository: 'Omni-Legal-Products/lawoss', event: { created: true }, sha: 'a'.repeat(40), ...github }, JSON.parse,
     (s, p) => s.startsWith(p), (s, p) => s.endsWith(p), (t, ...v) => t.replace(/\{(\d+)\}/g, (_, i) => v[i]));
 }
-function condition(expression, scope, { engine = 'skipped', event = 'pull_request', inputs = {}, os = 'Linux' } = {}) {
+function condition(expression, scope, { engine = 'skipped', event = 'pull_request', inputs = {}, os = 'Linux',
+  results = {}, cancelled = false, skippedAncestor = false } = {}) {
+  // GitHub prepends success() unless the job supplies a status function.
+  if (skippedAncestor && !/\b(?:always|cancelled|success|failure)\(\)/.test(expression)) return false;
   const needs = { changes: { result: 'success', outputs: Object.fromEntries(Object.entries(scope).map(([key, value]) => [key, String(value)])) },
     'opencode-derivative': { result: engine }, 'engine-build-inputs': { result: 'success' } };
+  for (const [name, result] of Object.entries(results)) needs[name] = { ...needs[name], result };
   const js = expression.replace(/needs\.([\w-]+)/g, 'needs["$1"]');
   return Boolean(Function('needs', 'github', 'inputs', 'runner', 'always', 'cancelled', `return (${js});`)(needs,
-    { event_name: event }, inputs, { os }, () => true, () => false));
+    { event_name: event }, inputs, { os }, () => true, () => cancelled));
 }
 
 test('unit jobs start independently while integration jobs require the verified engine', () => {
@@ -63,10 +67,52 @@ test('failed prerequisites cannot become successful selected-check summaries', (
   assert.equal(summary.if, 'always() && !github.event.deleted');
   assert.deepEqual([...summary.needs].sort(), Object.keys(main.jobs).filter(key => key !== 'ci-result').sort());
   const script = summary.steps[0].run;
-  const run = results => execFileSync('bash', ['-c', script], { env: { ...process.env, RESULTS: JSON.stringify(results) }, stdio: 'pipe' });
+  assert.equal(summary.steps[0].env.WINDOWS_ARCHIVE, "${{ github.event_name == 'workflow_dispatch' && inputs.windows_archive_acceptance }}");
+  const run = (results, windows = false) => execFileSync('bash', ['-c', script], {
+    env: { ...process.env, RESULTS: JSON.stringify(results), WINDOWS_ARCHIVE: String(windows) }, stdio: 'pipe',
+  });
   assert.doesNotThrow(() => run({ build: { result: 'success' }, unrelated: { result: 'skipped' } }));
   assert.throws(() => run({ build: { result: 'failure' }, dependent: { result: 'skipped' } }));
   assert.throws(() => run({ build: { result: 'cancelled' } }));
+  const required = ['windows-archive-acceptance', 'windows-protected-runtime', 'windows-desktop-acceptance'];
+  const windowsJobs = Object.fromEntries(required.map(name => [name, { result: 'success' }]));
+  assert.doesNotThrow(() => run({ ...windowsJobs, 'pr-verification': { result: 'skipped' } }, true));
+  for (const name of required) {
+    for (const result of ['skipped', 'failure', 'cancelled']) {
+      assert.throws(() => run({ ...windowsJobs, [name]: { result } }, true));
+    }
+    const missing = { ...windowsJobs };
+    delete missing[name];
+    assert.throws(() => run(missing, true));
+    assert.doesNotThrow(() => run({ ...windowsJobs, [name]: { result: 'skipped' } }));
+  }
+});
+
+test('manual Windows jobs run past a skipped PR-only ancestor only after their own prerequisites succeed', () => {
+  const prerequisiteSets = {
+    'windows-archive-acceptance': ['windows-archive-inputs', 'opencode-derivative'],
+    'windows-protected-runtime': ['windows-archive-inputs', 'changes'],
+    'windows-desktop-acceptance': ['windows-archive-inputs', 'opencode-derivative', 'windows-protected-runtime'],
+  };
+  for (const [name, prerequisites] of Object.entries(prerequisiteSets)) {
+    const job = main.jobs[name];
+    assert.deepEqual(job.needs, prerequisites);
+    const results = Object.fromEntries(prerequisites.map(key => [key, 'success']));
+    const inputs = { windows_archive_acceptance: true };
+    const run = (overrides = {}) => condition(job.if, {}, {
+      event: 'workflow_dispatch', inputs, skippedAncestor: true, results, ...overrides,
+    });
+    assert.equal(run(), true, name);
+    assert.equal(run({ cancelled: true }), false, name);
+    assert.equal(run({ event: 'pull_request' }), false, name);
+    assert.equal(run({ inputs: {} }), false, name);
+    assert.equal(run({ inputs: { ...inputs, native_source_acceptance: true } }), false, name);
+    for (const key of prerequisites) {
+      for (const result of ['skipped', 'failure', 'cancelled']) {
+        assert.equal(run({ results: { ...results, [key]: result } }), false, name);
+      }
+    }
+  }
 });
 
 test('Linux Node SQLite gate requires the engine-gated server build', () => {
