@@ -14,7 +14,6 @@ import { boxId, connectedBox, harness, matter, OWN_BOX, PASSWORD, USERNAME, type
 const open: Harness[] = [];
 afterEach(async () => { for (const h of open.splice(0)) { await h.dispose(); await rm(h.root, { recursive: true, force: true }); } });
 async function start(approvalTimeoutMs?: number) { const h = await harness(approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs }); open.push(h); return h; }
-const COLLABORATOR: Actor = { type: "remote", scope: "collaborator" };
 
 async function prepared(options: { allowSend: boolean; approvalTimeoutMs?: number }) {
   const h = await start(options.approvalTimeoutMs);
@@ -24,8 +23,8 @@ async function prepared(options: { allowSend: boolean; approvalTimeoutMs?: numbe
   await writeFile(join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), "PDF žaloba v1");
   await writeFile(join(h.clientDir, spis, "04_Vystupy", "plna-moc.pdf"), "PDF plná moc");
   const body = { spis, prijemce: "soud001", vec: "Žaloba o zaplacení", prilohy: [`${spis}/04_Vystupy/zaloba.pdf`, `${spis}/04_Vystupy/plna-moc.pdf`], naseSpisovaZnacka: "2026-001" };
-  const send = (override: Record<string, unknown> = {}) => h.call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { actor: COLLABORATOR, body: { ...body, ...override } });
-  return { h, box, spis, send };
+  const send = (override: Record<string, unknown> = {}) => h.call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { body: { ...body, ...override } });
+  return { h, box, spis, body, send };
 }
 function account(value: string) {
   const id = parseAccountId(value);
@@ -33,6 +32,21 @@ function account(value: string) {
   return id;
 }
 const sends = (h: Harness) => h.isds.calls.filter((call) => call === "createMessage").length;
+
+test("remote collaborators and owner-scope clients cannot open either send dialog, including in YOLO", async () => {
+  const { h, box, body } = await prepared({ allowSend: true });
+  await writeYoloMode(h.config, true);
+  h.answer.next = "allow";
+  const before = [...h.isds.calls];
+  const actors: Actor[] = [{ type: "remote", scope: "collaborator" }, { type: "remote", scope: "owner" }];
+  for (const actor of actors) {
+    expect(await h.call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { actor, body }))
+      .toMatchObject({ status: 401, json: { code: "unauthorized" } });
+  }
+  expect(h.dialogs).toEqual([]);
+  expect(h.isds.calls).toEqual(before);
+  expect(h.isds.created).toEqual([]);
+});
 
 test("denying sign-in in YOLO stops even the recipient lookup", async () => {
   const { h, send } = await prepared({ allowSend: true });
@@ -67,6 +81,7 @@ test("the lawyer's native „Povolit“ sends exactly once and leaves a note and
   expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   expect(h.dialogs[1]).toMatchObject({ action: "isds.send", paths: [join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), join(h.clientDir, spis, "04_Vystupy", "plna-moc.pdf")] });
   expect(h.dialogs[1]?.summary).toContain("soud001 – Okresní soud Syntetický");
+  expect(h.dialogs[1]?.description).toContain(`Spis: ${join(h.clientDir, spis)}`);
   expect(h.dialogs[1]?.description).toContain("Věc: Žaloba o zaplacení");
   expect(h.dialogs[1]?.description).toContain("zaloba.pdf, plna-moc.pdf");
   expect(h.dialogs[1]?.description).toContain("Ověření příjemce se už přihlásilo do schránky „Kancelář“; přihlášení doručuje zprávy, které v ní čekají.");
@@ -124,6 +139,21 @@ test("YOLO Mode does not skip the native dialog", async () => {
   expect(sends(h)).toBe(0);
 });
 
+test("the selected case restricts attachments, including other cases of the same workspace", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  const otherCase = "Spisy/2026-002";
+  await mkdir(join(h.clientDir, otherCase), { recursive: true });
+  await writeFile(join(h.clientDir, otherCase, "navrh.pdf"), "Jiný spis");
+  h.answer.next = "allow";
+  const prilohy = [`${otherCase}/navrh.pdf`];
+  expect(await send({ prilohy })).toMatchObject({ status: 400, json: { code: "data_box_attachment_outside", details: { delivery: "not_sent" } } });
+  expect(h.dialogs).toEqual([]);
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+  // A workspace selected as the matter can select files anywhere beneath its root.
+  expect(await send({ spis: ".", prilohy })).toMatchObject({ json: { state: "sent", messageId: "7001" } });
+  expect(h.dialogs.map(dialog => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
+});
+
 test("attachments outside the client's folder, through a link, of a disallowed type or with secrets are refused before the dialog", async () => {
   const { h, spis, send } = await prepared({ allowSend: true });
   h.answer.next = "allow";
@@ -169,7 +199,7 @@ test("the dialog text cannot be reshaped by the recipient's name or the box labe
   const text = decisionText(
     { id: account("ds-000000000001"), label: "Kancelář\u202e", environment: "production", username: "u", ownDbId: boxId("adv0001"), ownName: null,
       allowSend: true, passwordSavedAt: "2026-01-01T00:00:00.000Z", credentialState: "ok" },
-    { accountId: account("ds-000000000001"), recipient: boxId("soud001"), recipientName: "Soud\nVěc: podvrh\u2066", annotation: "Žaloba\u2028Příjemce: x",
+    { matterPath: "/synthetic/case", accountId: account("ds-000000000001"), recipient: boxId("soud001"), recipientName: "Soud\nVěc: podvrh\u2066", annotation: "Žaloba\u2028Příjemce: x",
       references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: "JUDr.\u202eX" },
       flags: { personalDelivery: false }, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", size: 1, identity: { dev: 1, ino: 1 } }] },
   );
@@ -270,7 +300,7 @@ test("a sent message whose signed copy cannot be fetched still gets its note", a
 test("the approval is bound to the recipient, the subject, the flags and each attachment's name and content", () => {
   type Bound = Parameters<typeof sendBindingHash>[0];
   const base: Bound = {
-    accountId: account("ds-000000000001"), recipient: boxId("soud001"), annotation: "Žaloba",
+    matterPath: "/synthetic/case", accountId: account("ds-000000000001"), recipient: boxId("soud001"), annotation: "Žaloba",
     references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: null },
     flags: { personalDelivery: false }, attachments: [{ name: "a.pdf", sha256: "11" }, { name: "b.pdf", sha256: "22" }],
   };
@@ -278,7 +308,7 @@ test("the approval is bound to the recipient, the subject, the flags and each at
   const original = hash({});
   expect(hash({})).toBe(original);
   for (const change of [
-    { accountId: account("ds-000000000002") }, { recipient: boxId("soud002") }, { annotation: "Žaloba 2" }, { flags: { personalDelivery: true } },
+    { matterPath: "/synthetic/other-case" }, { accountId: account("ds-000000000002") }, { recipient: boxId("soud002") }, { annotation: "Žaloba 2" }, { flags: { personalDelivery: true } },
     { references: { ...base.references, toHands: "JUDr. Nová" } }, { references: { ...base.references, senderIdent: "1/2026" } },
     { attachments: [{ name: "a.pdf", sha256: "11" }, { name: "b.pdf", sha256: "23" }] }, { attachments: [{ name: "a.pdf", sha256: "11" }, { name: "c.pdf", sha256: "22" }] },
     { attachments: [{ name: "b.pdf", sha256: "22" }, { name: "a.pdf", sha256: "11" }] }, { attachments: [{ name: "a.pdf", sha256: "11" }] },

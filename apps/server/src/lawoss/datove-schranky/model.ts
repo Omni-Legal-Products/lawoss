@@ -138,6 +138,7 @@ export type PreparedAttachment = { name: string; path: string; mimeType: string;
 export type FileIdentity = { dev: number; ino: number };
 
 export type PreparedMessage = {
+  matterPath: string;
   accountId: DataBoxAccountId;
   recipient: DataBoxId;
   recipientName: string | null;
@@ -151,7 +152,7 @@ export type PreparedMessage = {
 export function sendBindingHash(message: Omit<PreparedMessage, "attachments" | "recipientName"> & { attachments: readonly Pick<PreparedAttachment, "name" | "sha256">[] }): string {
   const { references: refs } = message;
   return createHash("sha256").update(JSON.stringify([
-    "isds.send.v1", message.accountId, message.recipient, message.annotation,
+    "isds.send.v2", message.accountId, message.matterPath, message.recipient, message.annotation,
     [refs.senderRefNumber, refs.senderIdent, refs.recipientRefNumber, refs.recipientIdent, refs.toHands],
     [message.flags.personalDelivery],
     message.attachments.map((attachment) => [attachment.name, attachment.sha256]),

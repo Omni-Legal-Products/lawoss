@@ -1,7 +1,6 @@
 /**
- * LAWOSS: HTTP hranica datových schránok. Správu schránok (heslo v tele požiadavky) smie len hostiteľ appky
- * (`host-token`); čítanie, import a odoslanie volá appka aj nástroje agenta v rámci klienta (`client`). Odoslanie
- * tu nemá vlastnú autoritu: rozhoduje natívny dialóg v `send.ts`. Žiadna odpoveď nenesie heslo.
+ * LAWOSS: hostiteľ appky spravuje schránky a začína odoslanie. Nástroje agenta môžu v rámci klienta
+ * čítať, hľadať a importovať správy. Pred odoslaním právnik potvrdzuje prihlásenie a následne konkrétnu správu.
  */
 import { z } from "zod";
 import type { ApprovalService } from "../../approvals.js";
@@ -142,7 +141,7 @@ export function registerDataBoxRoutes(options: {
       confirmSignIn: (matter) => signIn(ctx, workspace, account, `Importovat ${input.smer === "prijate" ? "přijatou" : "odeslanou"} zprávu ${messageId} do složky „${plain(matter || ".")}“.`),
     }))));
   });
-  route("POST", `${scoped}/:box/odeslat`, "client", async (ctx) => {
+  route("POST", `${scoped}/:box/odeslat`, "host-token", async (ctx) => {
     let dispatched = false;
     try {
       options.ensureWritable(config);

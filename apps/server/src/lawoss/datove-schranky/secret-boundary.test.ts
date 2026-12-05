@@ -45,12 +45,12 @@ test("the data box password stays inside the server process", async () => {
     await writeFile(join(h.clientDir, spis, "04_Vystupy", "podani.pdf"), "PDF");
     const send = { spis, prijemce: "soud001", vec: "Podání", prilohy: [`${spis}/04_Vystupy/podani.pdf`] };
     h.answer.next = "deny";
-    await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { actor: COLLABORATOR, body: send });
+    await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { body: send });
     h.answer.next = "allow";
-    const sent = await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { actor: COLLABORATOR, body: send });
+    const sent = await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { body: send });
     expect(sent.json).toMatchObject({ state: "sent" });
     h.isds.failNext("createMessage", { kind: "auth" });
-    await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { actor: COLLABORATOR, body: send });
+    await call("POST", `/workspace/ws_ds/datove-schranky/${box}/odeslat`, { body: send });
   } finally { for (const spy of spies) spy.mockRestore(); }
 
   // The positive control: the journey above really stored and used the password.

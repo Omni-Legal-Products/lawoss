@@ -8,7 +8,7 @@ import { grantWikiAgentSession } from "../../wiki/agent-access.js";
 import { engineAgentSession } from "../test-support/engine-agent.js";
 import { syntheticHostConfig } from "../test-support/host-config.js";
 
-test("the native data box plugin reaches its five HTTP routes only in its registered workspace", async () => {
+test("the native data box plugin reaches its four HTTP routes only in its registered workspace", async () => {
   const { root, config } = await syntheticHostConfig();
   const isolated = {
     LEGALWORK_DATA_DIR: join(root, "data"), LEGALWORK_RUNTIME_DB: join(root, "runtime.sqlite"),
@@ -43,14 +43,37 @@ test("the native data box plugin reaches its five HTTP routes only in its regist
       [`${box}/zpravy`, "GET", undefined],
       [`${box}/hledat?dbId=soud001`, "GET", undefined],
       [`${box}/zpravy/123/import`, "POST", { spis: "." }],
-      [`${box}/odeslat`, "POST", { spis: ".", prijemce: "soud001", vec: "Test", prilohy: ["test.pdf"] }],
     ] as const;
     for (const [path, method, body] of operations) {
       expect(await dataBoxRequest(context, own, method, path, { body })).toMatchObject({ status: 404, code: "data_box_account_not_found" });
       expect(await dataBoxRequest(context, other, method, path, { body }))
         .toMatchObject({ status: 403, code: "wiki_agent_workspace_denied" });
     }
+    const send = { spis: ".", prijemce: "soud001", vec: "Test", prilohy: ["test.pdf"] };
+    for (const workspace of [own, other]) {
+      expect(await dataBoxRequest(context, workspace, "POST", `${box}/odeslat`, { body: send }))
+        .toMatchObject({ status: 403, code: "wiki_agent_endpoint_denied" });
+    }
+    const sendUrl = `${base}/workspace/client-a/datove-schranky${box}/odeslat`;
     const headers = await workspaceToolHeaders(context);
+    const submit = (headers: HeadersInit) => fetch(sendUrl, { method: "POST", headers, body: JSON.stringify(send) });
+    // The normal workspace bearer can use the permitted list route, but cannot start either send dialog.
+    const bearer = { authorization: `Bearer ${config.token}`, "content-type": "application/json" };
+    expect((await fetch(`${base}/workspace/client-a/datove-schranky`, { headers: bearer })).status).toBe(200);
+    const unauthorized: HeadersInit[] = [{}, bearer, { authorization: `Bearer ${config.hostToken}` }];
+    for (const credentials of unauthorized) {
+      const denied = await submit(credentials);
+      expect(denied.status).toBe(401);
+      expect(await denied.json()).toMatchObject({ code: "unauthorized" });
+    }
+    const host = { "x-legalwork-host-token": config.hostToken, "content-type": "application/json" };
+    const accepted = await submit(host);
+    expect(accepted.status).toBe(404);
+    expect(await accepted.json()).toMatchObject({ code: "data_box_account_not_found", details: { delivery: "not_sent" } });
+    // An authenticated engine request remains an agent even when host credentials are also present.
+    const confused = await submit({ ...headers, ...host });
+    expect(confused.status).toBe(403);
+    expect(await confused.json()).toMatchObject({ code: "wiki_agent_endpoint_denied" });
     for (const [method, suffix] of [["GET", ""], ["POST", ""], ["PATCH", box], ["DELETE", box]]) {
       const settings = await fetch(`${base}/lawoss/datove-schranky${suffix}`, { method, headers });
       expect(settings.status).toBe(403);

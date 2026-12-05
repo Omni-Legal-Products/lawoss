@@ -12,6 +12,7 @@ import { lstat, open, realpath } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { ApiError } from "../../errors.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
+import { isPathWithin } from "../path-within.js";
 import type { HostDecisionPort, HostDecisionReceipt } from "../host-decision.js";
 import { confirmSignIn } from "./sign-in.js";
 import { isdsApiError } from "./errors.js";
@@ -36,13 +37,14 @@ const NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
  * The checked location of one attachment: inside the client's folder, not a link, not a credential or app
  * metadata file under its canonical name either, of an allowed type and not empty.
  */
-async function locateAttachment(root: string, child: string): Promise<Omit<PreparedAttachment, "sha256">> {
+async function locateAttachment(root: string, matterDir: string, child: string): Promise<Omit<PreparedAttachment, "sha256">> {
   if (isSensitiveWorkspacePath(child)) throw refused("data_box_attachment_forbidden", "This file cannot be sent from the app.", 403);
   const path = await resolveWorkspaceFilePath(root, child).catch(() => {
     throw refused("data_box_attachment_outside", "Attachments must be files inside this client's folder.");
   });
   if ((await lstat(resolve(root, child)).catch(() => null))?.isSymbolicLink()) throw refused("data_box_attachment_link", `The attachment ${basename(child)} is a link; choose the file itself.`);
   if (isSensitiveWorkspacePath(relative(await realpath(root), path))) throw refused("data_box_attachment_forbidden", "This file cannot be sent from the app.", 403);
+  if (!isPathWithin(matterDir, path)) throw refused("data_box_attachment_outside", "Attachments must belong to the selected case folder.");
   const info = await lstat(path).catch(() => null);
   if (!info?.isFile()) throw refused("data_box_attachment_missing", `The attachment ${basename(child)} is not a file.`, 404);
   const name = safeAttachmentName(basename(path));
@@ -77,9 +79,9 @@ async function readChecked(file: Pick<PreparedAttachment, "path" | "identity">, 
 }
 
 /** Checks and hashes the attachments without keeping their content. Sizes are checked from metadata first. */
-async function prepareAttachments(root: string, children: readonly string[]): Promise<PreparedAttachment[]> {
+async function prepareAttachments(root: string, matterDir: string, children: readonly string[]): Promise<PreparedAttachment[]> {
   const files = [];
-  for (const child of children) files.push(await locateAttachment(root, child));
+  for (const child of children) files.push(await locateAttachment(root, matterDir, child));
   if (new Set(files.map((file) => file.name.toLowerCase())).size !== files.length) throw refused("data_box_attachment_names", "Two attachments have the same file name.");
   if (files.reduce((sum, file) => sum + file.size, 0) > MAX_MESSAGE_BYTES) throw MAX_ATTACHMENT_ERROR();
   const prepared: PreparedAttachment[] = [];
@@ -94,9 +96,11 @@ async function prepareAttachments(root: string, children: readonly string[]): Pr
 }
 
 /** The approved files, read once after the approval; another file or another hash means the approval is stale. */
-async function approvedFiles(attachments: readonly PreparedAttachment[]): Promise<OutgoingFile[] | null> {
+async function approvedFiles(matterDir: string, attachments: readonly PreparedAttachment[]): Promise<OutgoingFile[] | null> {
   const files: OutgoingFile[] = [];
   for (const file of attachments) {
+    const current = await realpath(file.path).catch(() => null);
+    if (!current || !isPathWithin(matterDir, current)) return null;
     const bytes = Buffer.allocUnsafe(file.size);
     let filled = 0;
     const read = await readChecked(file, file.size, (chunk) => { bytes.set(chunk, filled); filled += chunk.byteLength; }).catch(() => -1);
@@ -122,6 +126,7 @@ export function decisionText(account: DataBoxAccount, message: PreparedMessage):
   return {
     summary: `Odeslat datovou zprávu ze schránky „${plain(account.label)}“ (${account.ownDbId}) do schránky ${message.recipient} – ${plain(message.recipientName)}`,
     description: [
+      `Spis: ${plain(message.matterPath)}`,
       `Věc: ${plain(message.annotation)}`,
       ...(account.environment === "test" ? ["Prostředí: testovací (czebox)"] : []),
       ...optional("Naše č. j.", refs.senderRefNumber),
@@ -197,14 +202,14 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
   if (!account.allowSend) throw refused("data_box_send_disabled", "Sending is switched off for this data box. The lawyer can allow it in Settings › Integrations.", 403);
   const matter = await resolveMatter(workspace.path, body.spis);
   const envelope = {
-    accountId: account.id, recipient: body.prijemce, annotation: body.vec,
+    matterPath: matter.dir, accountId: account.id, recipient: body.prijemce, annotation: body.vec,
     references: {
       senderRefNumber: body.naseCisloJednaci ?? null, senderIdent: body.naseSpisovaZnacka ?? null,
       recipientRefNumber: body.vaseCisloJednaci ?? null, recipientIdent: body.vaseSpisovaZnacka ?? null, toHands: body.kRukam ?? null,
     },
     flags: { personalDelivery: body.doVlastnichRukou },
   };
-  const attachments = await prepareAttachments(workspace.path, body.prilohy);
+  const attachments = await prepareAttachments(workspace.path, matter.dir, body.prilohy);
   await confirmSignIn({
     ...deps, workspaceId: workspace.id,
     purpose: `Ověřit příjemce ${body.prijemce} pro připravovanou zprávu „${plain(body.vec)}“. Odeslání potvrdíte samostatně.`,
@@ -221,7 +226,7 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
       workspaceId: workspace.id, action: SEND_ACTION, operationId, bindingHash, ...decisionText(account, message),
       paths: message.attachments.map((file) => file.path),
       // A file that vanished or became unreadable while the dialog was open is a changed message, not an error.
-      readCurrentBindingHash: () => prepareAttachments(workspace.path, body.prilohy).then((attachments) => sendBindingHash({ ...envelope, attachments }), () => "changed"),
+      readCurrentBindingHash: () => prepareAttachments(workspace.path, matter.dir, body.prilohy).then((attachments) => sendBindingHash({ ...envelope, attachments }), () => "changed"),
     }, deps.signal);
   } catch (error) {
     if (error instanceof ApiError && error.code === "host_decision_stale") { advance(trail, "awaiting_host_decision", "stale"); return { trail, phase: "stale" }; }
@@ -232,7 +237,8 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
     && await deps.host.validateReceipt(receipt, { workspaceId: workspace.id, operationId, action: SEND_ACTION, bindingHash })
     && (await deps.currentAccount()).allowSend;
   if (!allowed) { advance(trail, "awaiting_host_decision", "denied"); return { trail, phase: "denied", reason: "denied" }; }
-  const files = await approvedFiles(message.attachments);
+  const currentMatter = await resolveWorkspaceFilePath(workspace.path, body.spis || ".", { allowRoot: true }).catch(() => null);
+  const files = currentMatter === matter.dir ? await approvedFiles(matter.dir, message.attachments) : null;
   if (!files) { advance(trail, "awaiting_host_decision", "stale"); return { trail, phase: "stale" }; }
 
   if (deps.signal?.aborted) throw refused("host_decision_unavailable", "The send was cancelled before dispatch.", 409);
