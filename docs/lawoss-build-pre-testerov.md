@@ -16,7 +16,13 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `426965eb5` má na Macu verziu `0.2.1-alpha.31.g426965e` a na Windowse `0.2.1-alpha.33.g426965e`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `0efbdd928` (Mac `0.2.1-alpha.30`, Windows `0.2.1-alpha.32`) pribudlo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `aa38d1db0` má na Macu verziu `0.2.1-alpha.33.gaa38d1d` a na Windowse `0.2.1-alpha.35.gaa38d1d`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `426965eb5` (Mac `0.2.1-alpha.31`, Windows `0.2.1-alpha.33`) pribudlo:
+
+- **Zápis do pamäte obnoví aj prehľady.** Keď schválite zápis do pamäte prípadu alebo kancelárie, appka v tom istom kroku obnoví aj `index.md`, `log.md` a `_STATUS.md`. Karta schválenia ukazuje, ktoré z týchto súborov sa zmenia.
+- **Bezpečnejšia pamäť kancelárie.** Pamäť kancelárie spoľahlivejšie odmietne osobné údaje klienta, aj keď sú zamaskované neviditeľnými alebo podobne vyzerajúcimi znakmi. Text z pamäte už v prehľadoch nevytvorí odkaz ani nadpis. Jurisdikcia prípadu sa berie len z hlavičky karty. Priečinok `Office/` alebo `_kancelaria/` je kanceláriou len vtedy, keď obsahuje `okf.config` alebo `memory/`.
+- **LAWOSS Marketplace:** Judikáty 1.3.1 vyhľadávajú aj rozhodnutia Najvyššieho správneho súdu SR podľa ustanovenia zákona, Slov-Lex 1.1.6.
+
+Z alfy `426965eb5` ostáva:
 
 - **Označenie obsahu vytvoreného AI (AI Act, čl. 50 ods. 2).** Nový dokument Word alebo Markdown, ktorý vytvorí asistent, nesie strojovo čitateľné označenie v metadátach. V texte dokumentu sa nič nemení. Podrobnosti sú v [dokumente o označovaní](lawoss-ai-oznacovanie-obsahu.md).
 
@@ -109,7 +115,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `426965eb5` aj predchádzajúce `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `aa38d1db0` aj predchádzajúce `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -187,13 +193,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `426965eb5` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `aa38d1db0` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.31.g426965e.dmg` | 862320718 | `23fbe5f61ca39eb10b780b120103f6fc1e5590802efbf58b72cff24e23495af5` |
-| `lawoss-win-x64-0.2.1-alpha.33.g426965e.exe` | 812322469 | `60511464b44a32e87d1b05f1ac3165c60dabbf5783966c7e501a6c34af1987d7` |
-| `lawoss-win-arm64-0.2.1-alpha.33.g426965e.exe` | 768762492 | `4e660cf3a459c37f926f4569df0f45d7135c7f75575c17cc699c3c85f983b6d1` |
+| `lawoss-mac-arm64-0.2.1-alpha.33.gaa38d1d.dmg` | 862413983 | `74168be11d61a3cfa37e9bd734ae65f5bc5d201b863923bd5db2a6bcadf480ee` |
+| `lawoss-win-x64-0.2.1-alpha.35.gaa38d1d.exe` | 812456664 | `ebabf87e1ef02971d396067019ae4aff1d69ff92ad0ab24c281b0a4e62cdd53f` |
+| `lawoss-win-arm64-0.2.1-alpha.35.gaa38d1d.exe` | 768851287 | `0c2d5f161c6af01512806ea37ca7b9b68468c5a48036b200b2bbc98fae4db31b` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -265,7 +271,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 426965eb5](https://github.com/Omni-Legal-Products/lawoss/tree/426965eb5578515afdb90225966b951fd4d6b9b7).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit aa38d1db0](https://github.com/Omni-Legal-Products/lawoss/tree/aa38d1db0f43051ab0ffe76f4b5aeb544b42343a).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -274,7 +280,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach 426965eb5578515afdb90225966b951fd4d6b9b7
+git switch --detach aa38d1db0f43051ab0ffe76f4b5aeb544b42343a
 pnpm install --frozen-lockfile
 ```
 
