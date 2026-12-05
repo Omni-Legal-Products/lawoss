@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import {
-  readStore, readScope, fileFor, type ScopeOptions, syncProjections, ProjectionWriteError, retrofitStatusFile, ensureBrain, applyRecordWrite,
+  readStore, readScope, fileFor, type ScopeOptions, syncProjections, writeIndex, writeLog, hasMatterCard, ProjectionWriteError, retrofitStatusFile, ensureBrain, applyRecordWrite,
   findOfficeDir, OFFICE_DIR,
   jurisdictionFromCard, jurisdictionFromClientCard, documentLanguageFromCard, MEMORY_DIR, statusLinkResolver, findClientDir, STATUS_FILE,
 } from "./store.ts";
@@ -167,7 +167,14 @@ export interface RecordWriteResult extends CliResult {
 export function writeRecord(
   dir: string,
   text: string,
-  { reason, approval, expectedRevision, apply }: { reason: string; approval?: Approval | undefined; expectedRevision?: string | undefined; apply: boolean },
+  { reason, approval, expectedRevision, apply, refresh = false }: {
+    reason: string; approval?: Approval | undefined; expectedRevision?: string | undefined; apply: boolean;
+    /**
+     * Po zápise obnoviť index.md, log.md a _STATUS.md (koord. #121). CLI áno;
+     * hostiteľ nie — jeho karta schvaľuje zmenu presne jedného súboru.
+     */
+    refresh?: boolean;
+  },
 ): RecordWriteResult {
   let after: OkfRecord;
   try {
@@ -293,7 +300,47 @@ export function writeRecord(
   }
 
   out.push(`Zapísané: ${diff.id}${cielovy !== dir ? ` do ${OFFICE_DIR}/` : ""}${approval ? ` (schválil ${approval.by})` : ""}.`);
+  // Koord. #121: ďalší agent číta index.md a _STATUS.md, nie adresár záznamov.
+  // Bez obnovy by v nich chýbal záznam práve uložený (alebo visel zmazaný).
+  // Záznam už na disku je, preto kód 0 (hostiteľ by inak hlásil „nič sa nezapísalo");
+  // zlyhanie projekcie sa ale nehlási ticho — agent a advokát dostanú vetu, čo urobiť.
+  const projekcia = refresh ? refreshProjections(dir) : undefined;
+  if (projekcia) {
+    out.push(
+      `UPOZORNENIE: záznam je zapísaný, ale projekcie (index.md, log.md, _STATUS.md) sa neobnovili celé — ${projekcia} ` +
+        `Kým sa neobnovia, ďalší agent v nich záznam neuvidí. Oprav príčinu a spusti \`sync --apply\`.`,
+    );
+  }
   return { ...ok(out.join("\n")), plan };
+}
+
+/**
+ * Obnoví projekcie po zápise: v spise so _STATUS.md index, log a status
+ * (ako `sync`), inde index a log. Vráti dôvod zlyhania, inak `undefined`.
+ */
+function refreshProjections(dir: string): string | undefined {
+  const problems: string[] = [];
+  const attempt = (step: () => void): void => {
+    try {
+      step();
+    } catch (e) {
+      problems.push(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // _STATUS.md sa obnovuje, kde už je; zápis záznamu ho nezakladá (to robí `init` alebo `sync`).
+  if (hasMatterCard(dir) && existsSync(join(dir, STATUS_FILE))) {
+    attempt(() => syncProjections(dir));
+    // Konflikt v _STATUS.md (nadpis bez markerov) zastaví sync skôr, než sa
+    // dostane k indexu; index a log konflikt nemajú, preto sa obnovia aj tak.
+    if (problems.length) {
+      attempt(() => writeIndex(dir));
+      attempt(() => writeLog(dir));
+    }
+  } else {
+    attempt(() => writeIndex(dir));
+    attempt(() => writeLog(dir));
+  }
+  return problems.length ? problems.join(" ") : undefined;
 }
 
 /** `options` (host only): see `ScopeOptions`; used by `read` and `preamble`. */
@@ -538,7 +585,7 @@ export function runCli(argv: readonly string[], options: ScopeOptions = {}): Cli
       }
       if (!existsSync(file)) return { code: 2, out: `Súbor návrhu neexistuje: ${file}` };
       // Návrh z PowerShellu 5.1 býva v UTF-16 alebo s BOM.
-      return writeRecord(dir, decodeText(readFileSync(file)), { reason, expectedRevision, apply });
+      return writeRecord(dir, decodeText(readFileSync(file)), { reason, expectedRevision, apply, refresh: true });
     }
 
     case "init": {

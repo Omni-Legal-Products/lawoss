@@ -80,7 +80,7 @@ function navrh(dir: string, content: string | Buffer): string {
   return path;
 }
 
-const pocet = (dir: string): number => readdirSync(join(dir, MEMORY_DIR)).filter((f) => f.endsWith(".md")).length;
+const pocet = (dir: string): number => readdirSync(join(dir, MEMORY_DIR)).filter((f) => f.endsWith(".md") && f !== "index.md" && f !== "log.md").length;
 
 // --- dekodér ----------------------------------------------------------------
 

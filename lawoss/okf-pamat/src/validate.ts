@@ -47,12 +47,31 @@ interface Needle {
   readonly strength: Strength;
 }
 
-/** Diakritika ani veľkosť písmen nesmie byť spôsob, ako údaj prepašovať von. */
+/**
+ * Cyrilské a grécke znaky, ktoré vyzerajú ako latinka (koord. #116). „Nоvák"
+ * s cyrilským „о" je pre človeka to isté meno; pre bránu nesmie byť iné.
+ */
+const CONFUSABLES: Readonly<Record<string, string>> = {
+  "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c",
+  "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ӏ": "l", "ԛ": "q", "ԝ": "w",
+  "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t",
+  "υ": "u", "χ": "x", "ω": "w", "ı": "i",
+};
+const CONFUSABLE_PATTERN = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
+
+/**
+ * Diakritika, veľkosť písmen, neviditeľné znaky (zero-width, soft hyphen,
+ * smerové značky), široké tvary ani latinke podobné písmená iných abecied
+ * nesmú byť spôsob, ako údaj prepašovať von (koord. #116).
+ */
 function normalize(s: string): string {
   return s
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
+    .replace(CONFUSABLE_PATTERN, (c) => CONFUSABLES[c] ?? c)
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -76,7 +95,7 @@ const LEGAL_FORM =
  * ako bez medzery a lomítka.
  */
 function exactNeedle(value: string, source: string, label: string): Needle | undefined {
-  const chars = value.replace(/[^0-9a-zA-Z]/g, "");
+  const chars = normalize(value).replace(/[^0-9a-z]/g, "");
   if (chars.length < 3) return undefined;
   const body = chars.split("").map(escapeRegex).join("[ \\u00a0/.\\-]?");
   return { pattern: atWordBoundary(body), label, source, strength: "hard" };
@@ -107,10 +126,15 @@ function phraseNeedle(value: string, source: string): Needle | undefined {
   return { pattern: atWordBoundary(body), label: value, source, strength: "strong" };
 }
 
-function nameNeedle(title: string, source: string): Needle | undefined {
-  const stripped = normalize(title).replace(LEGAL_FORM, "").trim();
+function nameTokens(title: string): { all: string[]; tokens: string[]; legalForm: boolean } {
+  const n = normalize(title);
+  const stripped = n.replace(LEGAL_FORM, "").trim();
   const all = stripped.split(" ").filter((t) => t.length > 0);
-  const tokens = all.filter((t) => t.length >= 2);
+  return { all, tokens: all.filter((t) => t.length >= 2), legalForm: stripped !== n };
+}
+
+function nameNeedle(title: string, source: string): Needle | undefined {
+  const { all, tokens } = nameTokens(title);
   if (tokens.length === 0) return undefined;
 
   let strength: Strength;
@@ -125,6 +149,45 @@ function nameNeedle(title: string, source: string): Needle | undefined {
   const body = all.map(escapeRegex).join("\\s+");
   return { pattern: atWordBoundary(body), label: title, source, strength };
 }
+
+/**
+ * Skrátené meno fyzickej osoby: „J. Novák", „J Novák" (koord. #116). Iniciála
+ * s priezviskom je to isté meno, nie náhodná zhoda — blokuje ako celé meno.
+ * Pri obchodnej firme (má právnu formu) sa netvorí: „G. R. Estate" nikto nepíše.
+ */
+function initialsNeedle(title: string, source: string): Needle | undefined {
+  const { all, tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2 || tokens.length > 4 || all.length !== tokens.length) return undefined;
+  const surname = tokens.at(-1) ?? "";
+  if (surname.length < MIN_NAME_LENGTH) return undefined;
+  const initials = tokens.slice(0, -1).map((t) => `${escapeRegex(t[0] ?? "")}\\.?`).join("\\s*");
+  return { pattern: atWordBoundary(`${initials}\\s*${escapeRegex(surname)}`), label: title, source, strength: "strong" };
+}
+
+/**
+ * Samotné priezvisko viacslovného mena. Samo je iba varovanie — „Novák" je
+ * aj autor komentára. Keď ale v tom istom prameni sedí aj iná časť
+ * identifikácie tej istej osoby (miesto narodenia, PEP funkcia…), brána
+ * sa zatvorí (`escalateCombined`).
+ */
+function surnameNeedle(title: string, source: string): Needle | undefined {
+  const { tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2) return undefined;
+  const surname = tokens.at(-1) ?? "";
+  if (surname.length < MIN_NAME_LENGTH) return undefined;
+  return { pattern: atWordBoundary(escapeRegex(surname)), label: surname, source, strength: "weak" };
+}
+
+/** Všetky jehly mena osoby: celé meno, iniciála s priezviskom, samotné priezvisko. */
+function personNeedles(name: string, source: string): Needle[] {
+  // „Mária Tajná, nar. 1970" alebo „Peter Konateľ (konateľ)" — meno je pred čiarkou či zátvorkou.
+  const clean = name.split(/[,;(]/)[0] ?? name;
+  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source)]
+    .filter((n): n is Needle => n !== undefined);
+}
+
+/** Hodnoty PEP, ktoré sú len áno/nie — nie sú identifikátorom. */
+const PEP_FLAG = /^(?:ano|nie|ne|yes|no|true|false|nie je|neni|je|n\/a|-|—)$/;
 
 function needleForField(f: FieldDef, value: string, source: string): Needle | undefined {
   if (f.canonical === "birth_date") return birthDateNeedle(value, source);
@@ -150,16 +213,30 @@ function clientNeedles(records: readonly OkfRecord[]): Needle[] {
       const n = needleForField(f, v, r.id);
       if (n) out.push(n);
     }
-    if (r.type === "subject" && r.title) {
-      const n = nameNeedle(r.title, r.id);
-      if (n) out.push(n);
+    if (r.type === "subject" && r.title) out.push(...personNeedles(r.title, r.id));
+    // Konečný užívateľ výhod a konajúce osoby sú klientske údaje rovnako ako
+    // subjekt sám (koord. #116) — prameň, ktorý menuje iba UBO, je únik.
+    for (const key of ["ubo", "representatives"] as const) {
+      const v = raw[key];
+      const list = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+      for (const name of list) if (typeof name === "string" && name.trim()) out.push(...personNeedles(name, r.id));
+    }
+    // Miesto narodenia samo osobe nikoho neidentifikuje (Košice), ale spolu
+    // s priezviskom áno — preto slabá jehla, ktorú zatvára `escalateCombined`.
+    if (typeof raw.birth_place === "string" && raw.birth_place.trim()) {
+      const n = phraseNeedle(raw.birth_place, r.id);
+      if (n) out.push({ ...n, strength: "weak" });
+    }
+    // PEP funkcia („starosta obce Hrnčiarovce") je identifikátor; „áno/nie" nie.
+    if (typeof raw.pep === "string" && !PEP_FLAG.test(normalize(raw.pep))) {
+      const n = phraseNeedle(raw.pep, r.id);
+      if (n) out.push(normalize(raw.pep).split(" ").length >= 2 ? n : { ...n, strength: "weak" });
     }
     // Zapojené subjekty sú údaje klientskej veci rovnako ako subjekty. Súd,
     // úrad či polícia sú ale verejné inštitúcie — ako jehla by zablokovali
     // každý L3 prameň, ktorý ich cituje.
     for (const p of r.participants ?? []) {
-      const n = p.name && !PUBLIC_BODY.test(normalize(p.name)) ? nameNeedle(p.name, r.id) : undefined;
-      if (n) out.push(n);
+      if (p.name && !PUBLIC_BODY.test(normalize(p.name))) out.push(...personNeedles(p.name, r.id));
     }
     // Rodné číslo vo voľnom texte. Polia sú strážené z tabuľky, ale výrok
     // opísaný do Pravdy otázky nesie rodné číslo tretej osoby a pole preň
@@ -260,6 +337,33 @@ function leakFinding(r: OkfRecord, n: Needle, nameSeverity: "error" | "warning" 
       `Právny prameň ${r.id} obsahuje identifikátor klienta „${n.label}" ` +
       `zo záznamu ${n.source}. Vrstva L3 je zdieľateľná — klientske údaje do nej nesmú.`,
   };
+}
+
+/**
+ * Čiastočné meno spolu so zvyškom identifikácie (koord. #116): dve rôzne slabé
+ * zhody z toho istého záznamu spisu — priezvisko a miesto narodenia, priezvisko
+ * a PEP funkcia — už nie sú náhoda. Brána sa zatvára, nie varuje.
+ */
+function escalateCombined(r: OkfRecord, hits: readonly Needle[]): Finding | undefined {
+  const bySource = new Map<string, Set<string>>();
+  for (const n of hits) {
+    if (n.strength !== "weak") continue;
+    const labels = bySource.get(n.source) ?? new Set<string>();
+    labels.add(normalize(n.label));
+    bySource.set(n.source, labels);
+  }
+  for (const [source, labels] of bySource) {
+    if (labels.size < 2) continue;
+    return {
+      severity: "error",
+      code: "L3_LEAK",
+      recordId: r.id,
+      message:
+        `Právny prameň ${r.id} spája viac častí identifikácie osoby zo záznamu ${source} ` +
+        `(${[...labels].join(", ")}). Spolu identifikujú klienta — vrstva L3 je zdieľateľná.`,
+    };
+  }
+  return undefined;
 }
 
 export interface ValidateOptions {
@@ -426,9 +530,15 @@ export function validateStore(
   for (const r of records) {
     if (r.layer !== "L3") continue;
     const haystack = normalize(leakText(r));
-    for (const n of needles) {
-      if (n.pattern.test(haystack)) findings.push(leakFinding(r, n, opts.nameLeakSeverity));
+    const hits = needles.filter((n) => n.pattern.test(haystack));
+    // Priezvisko z mena, ktoré už sedí celé, je ten istý nález — druhé varovanie je šum.
+    const decided = new Set(hits.filter((n) => n.strength !== "weak").map((n) => n.source));
+    for (const n of hits) {
+      if (n.strength === "weak" && decided.has(n.source)) continue;
+      findings.push(leakFinding(r, n, opts.nameLeakSeverity));
     }
+    const combined = escalateCombined(r, hits);
+    if (combined) findings.push(combined);
   }
 
   for (const r of records) {

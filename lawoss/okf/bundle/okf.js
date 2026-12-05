@@ -3349,10 +3349,49 @@ import { createHash as createHash4 } from "node:crypto";
 import { basename as basename5, join as join8, relative as relative4, resolve as resolve6, sep as sep5 } from "node:path";
 
 // ../okf-pamat/src/store.ts
-import { existsSync, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename as basename3, dirname as dirname3, join as join6, relative as relative2, resolve as resolve4, sep as sep3 } from "node:path";
 
 // ../okf-pamat/src/validate.ts
+var CONFUSABLES = {
+  "а": "a",
+  "в": "b",
+  "е": "e",
+  "ё": "e",
+  "к": "k",
+  "м": "m",
+  "н": "h",
+  "о": "o",
+  "р": "p",
+  "с": "c",
+  "т": "t",
+  "у": "y",
+  "х": "x",
+  "і": "i",
+  "ї": "i",
+  "ј": "j",
+  "ѕ": "s",
+  "ԁ": "d",
+  "ӏ": "l",
+  "ԛ": "q",
+  "ԝ": "w",
+  "α": "a",
+  "β": "b",
+  "ε": "e",
+  "η": "n",
+  "ι": "i",
+  "κ": "k",
+  "ν": "v",
+  "ο": "o",
+  "ρ": "p",
+  "τ": "t",
+  "υ": "u",
+  "χ": "x",
+  "ω": "w",
+  "ı": "i"
+};
+var CONFUSABLE_PATTERN = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
 var BIRTH_NUMBER_PATTERN = /\b\d{6}\s?\/\s?\d{3,4}\b/;
 var BIRTH_NUMBER_PATTERN_G = new RegExp(BIRTH_NUMBER_PATTERN.source, "g");
 
@@ -3433,6 +3472,7 @@ function readConfiguredLawyerName(officeDir) {
 }
 
 // ../okf-pamat/src/store.ts
+var MEMORY_DIR = "memory";
 var OFFICE_DIR = "Office";
 var LEGACY_OFFICE_DIR = "_kancelaria";
 var OFFICE_DIRS2 = [OFFICE_DIR, LEGACY_OFFICE_DIR];
@@ -3440,16 +3480,24 @@ function findOfficeDir(startDir, maxUp = 8) {
   let dir = resolve4(startDir);
   if (OFFICE_DIRS2.some((n) => basename3(dir) === n))
     return dir;
+  const home = resolve4(homedir());
   for (let i = 0;i < maxUp; i++) {
-    const candidate = OFFICE_DIRS2.map((n) => join6(dir, n)).find((c) => existsSync(c));
+    const candidate = OFFICE_DIRS2.map((n) => join6(dir, n)).find(isOkfOffice);
     if (candidate)
       return candidate;
+    if (dir === home || lstatSync2(join6(dir, ".obsidian"), { throwIfNoEntry: false })?.isDirectory())
+      return;
     const parent = dirname3(dir);
     if (parent === dir)
       return;
     dir = parent;
   }
   return;
+}
+function isOkfOffice(candidate) {
+  if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() !== true)
+    return false;
+  return lstatSync2(join6(candidate, CONFIG_FILE), { throwIfNoEntry: false }) !== undefined || lstatSync2(join6(candidate, MEMORY_DIR), { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
 // ../okf-pamat/src/workspace-memory-fs.ts
@@ -5922,7 +5970,7 @@ function existingCard2(type, exists) {
 }
 
 // src/fs.ts
-import { existsSync as existsSync3, lstatSync as lstatSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync4, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, lstatSync as lstatSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync4, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { basename as basename8, dirname as dirname11, join as join15, relative as relative9, resolve as resolve13, sep as sep10 } from "node:path";
 import { fileURLToPath } from "node:url";
 function readText(path) {
@@ -5939,7 +5987,7 @@ function officeProfile(dir, language) {
   if (!office || !existsSync3(join15(office, "okf.config")))
     return;
   const path = join15(office, "okf.config");
-  if (!statSync(path).isFile())
+  if (!statSync2(path).isFile())
     return;
   return parseOfficeWorkingProfile(decodeText(readFileSync2(path)), language);
 }
@@ -5961,7 +6009,7 @@ function inheritedJurisdiction(dir) {
   }
   const office = findOfficeDir(dir);
   const path = office ? join15(office, "okf.config") : undefined;
-  const fromOffice = path && existsSync3(path) && statSync(path).isFile() ? known(parseFrontmatter2(decodeText(readFileSync2(path))).get("jurisdiction")) : undefined;
+  const fromOffice = path && existsSync3(path) && statSync2(path).isFile() ? known(parseFrontmatter2(decodeText(readFileSync2(path))).get("jurisdiction")) : undefined;
   return fromOffice ?? known(officeFactsJurisdiction());
 }
 var OFFICE_FACTS_FILE = ".office.json";
@@ -5996,7 +6044,7 @@ function listMarkdown(root) {
   return out.sort();
 }
 function detect(dir, hint) {
-  const isDir = existsSync3(dir) && statSync(dir).isDirectory();
+  const isDir = existsSync3(dir) && statSync2(dir).isDirectory();
   const base = {
     dir,
     isDir,
@@ -6139,13 +6187,13 @@ function realPathInside(realRoot, path) {
   const target = tail.length ? join15(real, ...tail) : real;
   if (!contained(realRoot, target))
     throw new Error(`Cesta vedie mimo priečinka entity (aj cez symbolický odkaz): ${logical}`);
-  if (!tail.length && !statSync(target).isFile())
+  if (!tail.length && !statSync2(target).isFile())
     throw new Error(`Nie je bežný súbor: ${logical}`);
   return target;
 }
 function render(root, selectedLanguage) {
   const realRoot = realpathSync4.native(root);
-  if (!statSync(realRoot).isDirectory())
+  if (!statSync2(realRoot).isDirectory())
     throw new Error(`Nie je priečinok: ${root}`);
   const inside = (name) => realPathInside(realRoot, name);
   const agents = inside("AGENTS.md");

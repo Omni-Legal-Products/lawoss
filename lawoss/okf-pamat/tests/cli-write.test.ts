@@ -47,7 +47,8 @@ function navrh(dir: string, r: OkfRecord): string {
   return path;
 }
 
-const pocet = (dir: string) => readdirSync(join(dir, MEMORY_DIR)).filter((f) => f.endsWith(".md")).length;
+/** Záznamy, nie projekcie: od koord. #121 zápis obnoví aj index.md a log.md. */
+const pocet = (dir: string) => readdirSync(join(dir, MEMORY_DIR)).filter((f) => f.endsWith(".md") && f !== "index.md" && f !== "log.md").length;
 
 // --- náhľad ---
 

@@ -8,14 +8,15 @@
  * v _STATUS.md. Dokumenty spisu ani karty nikdy neotvára na zápis.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parseRecord, parseFrontmatter, recordRevision, serializeRecord, type FmValue, type OkfRecord } from "./record.ts";
-import { renderStatus, retrofitStatus, type LinkResolver, type BlockName } from "./render.ts";
+import { cell, renderStatus, retrofitStatus, type LinkResolver, type BlockName } from "./render.ts";
 import { validateStore } from "./validate.ts";
 import { authorize, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
-import { readClientPath, matchesClientPath, readNameLeakSeverity, ConfigReadError } from "./config.ts";
+import { readClientPath, matchesClientPath, readNameLeakSeverity, ConfigReadError, CONFIG_FILE } from "./config.ts";
 import { decodeText } from "./text-decode.ts";
 import { FILE_BYTE_LIMIT, readRegularFile, readTextFile, STORE_BYTE_LIMIT, STORE_FILE_LIMIT } from "./safe-read.ts";
 import { truthDigest, OKF_VERSION, type Jurisdiction } from "./schema.ts";
@@ -61,11 +62,16 @@ function assertNoLink(path: string, what: string): void {
   }
 }
 
+/**
+ * Jurisdikcia z karty veci — výlučne z frontmatteru (koord. #122). Riadok
+ * `jurisdiction: sk` v tele karty (citácia, poznámka, vložený e-mail) nie je
+ * údaj o veci; prázdny spis by inak dostal šablóny cudzej krajiny.
+ */
 export function jurisdictionFromCard(dir: string): Jurisdiction | undefined {
   for (const name of MATTER_CARDS) {
-    const path = join(dir, name);
-    if (!existsSync(path)) continue;
-    const m = /^jurisdiction:\s*(cz|sk)\s*$/m.exec(readTextFile(path));
+    const header = cardHeader(join(dir, name));
+    if (header === undefined) continue;
+    const m = /^jurisdiction:[ \t]*["']?(cz|sk)["']?[ \t]*$/m.exec(header);
     if (m?.[1] === "cz" || m?.[1] === "sk") return m[1];
   }
   return undefined;
@@ -573,7 +579,7 @@ export function writeIndex(dir: string): void {
     for (const r of vo) {
       const cesta = href(r.id);
       const odkaz = cesta ? `[${r.id}](${cesta})` : r.id;
-      lines.push(`* ${odkaz} — ${documentTypeLabel(r.type, j)} — ${r.description}`);
+      lines.push(`* ${odkaz} — ${documentTypeLabel(r.type, j)} — ${cell(r.description)}`);
     }
   }
   // Starý `INDEX.md` sa musí zmazať PRED zápisom, nie po ňom.
@@ -612,7 +618,7 @@ export function writeLog(dir: string): void {
       const odkaz = cesta ? `[${r.id}](${cesta})` : r.id;
       const druh = e.kind ? `**${documentValueLabel("event_kind", e.kind, j)}**: ` : "";
       const zoznam = podlaDatumu.get(e.date) ?? [];
-      zoznam.push(`* ${druh}${e.text} — ${odkaz}`);
+      zoznam.push(`* ${druh}${cell(e.text)} — ${odkaz}`);
       podlaDatumu.set(e.date, zoznam);
     }
   }
@@ -827,14 +833,32 @@ export function findOfficeDir(startDir: string, maxUp = 8): string | undefined {
   // Z kancelárie samotnej je kanceláriou ona sama. Inak by zápis L1 priamo
   // do kancelárie nikdy nedostal trvalé poverenie — konfig leží práve tam.
   if (OFFICE_DIRS.some((n) => basename(dir) === n)) return dir;
+  const home = resolve(homedir());
   for (let i = 0; i < maxUp; i++) {
-    const candidate = OFFICE_DIRS.map((n) => join(dir, n)).find((c) => existsSync(c));
+    const candidate = OFFICE_DIRS.map((n) => join(dir, n)).find(isOkfOffice);
     if (candidate) return candidate;
+    // Koord. #127: hľadanie končí na koreni vaultu (Obsidian `.obsidian`)
+    // a nikdy nejde nad domovský priečinok — `~/Documents/Office` nad
+    // vaultom je cudzí priečinok, nie kancelária tohto spisu.
+    if (dir === home || lstatSync(join(dir, ".obsidian"), { throwIfNoEntry: false })?.isDirectory()) return undefined;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
   return undefined;
+}
+
+/**
+ * Priečinok `Office/` je kanceláriou OKF, len keď to o sebe hovorí (koord. #127):
+ * priečinok s `okf.config` alebo s pamäťou `memory/`.
+ * Holý `Office` (napr. šablóny Microsoft Office) zápisy L1/L3 nedostane.
+ * Appka uznáva kanceláriu rovnako podľa `okf.config` (onboarding/classify.ts).
+ */
+function isOkfOffice(candidate: string): boolean {
+  if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() !== true) return false;
+  // `okf.config` stačí, že existuje: nečitateľný alebo odkaz skončí neskôr hlasnou chybou konfigu.
+  return lstatSync(join(candidate, CONFIG_FILE), { throwIfNoEntry: false }) !== undefined
+    || lstatSync(join(candidate, MEMORY_DIR), { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
 /**

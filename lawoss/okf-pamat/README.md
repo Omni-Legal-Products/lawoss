@@ -388,6 +388,12 @@ node bin/okf-memory.ts write <spis> --file navrh.md --reason "…" [--apply]   #
 node bin/okf-memory.ts write <spis> --file navrh.md --reason "…" --if-revision <sha256> [--apply]
 ```
 
+`write --apply` v tom istom kroku obnoví `memory/index.md` a `memory/log.md`
+a v spise, ktorý `_STATUS.md` už má, aj jeho projekciu (koord. #121). Keď sa
+projekcia obnoviť nedá (napr. nadpis bez markerov), záznam ostane zapísaný
+a výstup nesie `UPOZORNENIE` s pokynom na `sync --apply`. Zápis cez hostiteľa
+appky mení iba schválený súbor záznamu.
+
 ### Úplné čítanie a odovzdanie kontextu
 
 Na začiatku čítaj `BRAIN.md`, `_STATUS.md` a `okf-memory read <spis>`.
