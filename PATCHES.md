@@ -60,6 +60,12 @@ Krok `Verify native server SQLite under Node` bežal na Linuxe vždy, keď job `
 |---|---|
 | `apps/server/src/corpus/extract.ts`, `apps/server/src/corpus/extract.test.ts` | `officeText` pre `.xlsx` prijme voliteľný prefix menného priestoru pri `si`, `row`, `c` a `v` a prázdnu bunku `<c …/>`, ktorá predtým zhltla nasledujúcu bunku. Limity 16 MiB rozbalených dát a 64 MiB súboru sa nemenia. Dátumy ostávajú poradovými číslami Excelu ako doteraz. |
 
+## Gate 1: nepovinný ISIR až po Package×4 + RAM (2026-11-25)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Tip Smoke [45660296506](https://github.com/Omni-Legal-Products/lawoss/actions/runs/45660296506) (`2940d839`): po `sandbox-runtime` štartovali naraz Package×4, RAM a nepovinný Native ISIR; macos-15 Package + RAM + ISIR ostali `queued` od 17:18Z, kým ubuntu/win Package bežali. ISIR `needs` teraz zahŕňa `package-smoke` + `memory-budget` (Gate 1 najprv), `if` povoľuje success/failure ale nie cancelled. Workflow `concurrency` + `cancel-in-progress` na tip/PR. Povinné názvy kontrol a limity ISIR nezmenené. |
+
 ## Hlásenie chyby priamo z appky (2026-11-27)
 
 Podľa návrhu „Systém verejnej alfy LAWOSS“ (MČ, 27. 11. 2026, časť 2) **Nahlásiť chybu alebo nápad** otvorí okno v appke namiesto webu. Okno má typ, závažnosť, popis, čo sa stalo, ako často, nepovinnú snímku okna, zaškrtnutú diagnostiku s náhľadom, upozornenie na údaje klientov a nepovinný kontakt. Odosiela hlavný proces na `POST https://lawoss.app/api/alfa/hlasenie` (multipart podľa tabuľky „Spoločné rozhranie“, `source=app`). Adresu pre lokálny test mení `LAWOSS_ALPHA_REPORT_URL` (len https alebo http na tomto počítači).
@@ -124,7 +130,7 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 
 | Súbor | Zmena |
 |---|---|
-| `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Tip behy [45580688515](https://github.com/Omni-Legal-Products/lawoss/actions/runs/45580688515) (#607) a [45581609423](https://github.com/Omni-Legal-Products/lawoss/actions/runs/45581609423) (#608): macos-15 `sandbox-runtime` zrušený GitHubom (`not acquired by Runner of type hosted`, capacity notices), nie človekom ani `concurrency` (workflow ju nemá). win11-arm MSYS2 OK; Package×4/RAM skipped. Agenti `gh run rerun` 403. Pridané `workflow_dispatch:` (operátor spustí tip Package Smoke). Na `push` do `dev` `paths-ignore` pre `docs/**` a `progress.txt` — čistý docs tip (#608) by znova nespustil Package Smoke počas fronty mac po #607; `pull_request` bez ignore (povinná brána). Test `workflow-selection` aktualizovaný na nové triggery + push `paths-ignore` (CI #609 padol na starom `deepEqual` kľúčov). Žiadna produktová zmena. |
+| `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Tip behy [45580688515](https://github.com/Omni-Legal-Products/lawoss/actions/runs/45580688515) (#607) a [45581609423](https://github.com/Omni-Legal-Products/lawoss/actions/runs/45581609423) (#608): macos-15 `sandbox-runtime` zrušený GitHubom (`not acquired by Runner of type hosted`, capacity notices), nie človekom ani `concurrency` (vtedy workflow ju nemal; Gate 1 riadok vyššie ju doplnil). win11-arm MSYS2 OK; Package×4/RAM skipped. Agenti `gh run rerun` 403. Pridané `workflow_dispatch:` (operátor spustí tip Package Smoke). Na `push` do `dev` `paths-ignore` pre `docs/**` a `progress.txt` — čistý docs tip (#608) by znova nespustil Package Smoke počas fronty mac po #607; `pull_request` bez ignore (povinná brána). Test `workflow-selection` aktualizovaný na nové triggery + push `paths-ignore` (CI #609 padol na starom `deepEqual` kľúčov). Žiadna produktová zmena. |
 
 ## Alpha Windows ARM64: MSYS2 keyring unknown trust pred -Syuu (2026-11-25)
 
