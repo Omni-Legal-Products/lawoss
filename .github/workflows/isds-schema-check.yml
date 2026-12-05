@@ -1,4 +1,4 @@
-name: ISDS 3.11 request contracts
+name: ISDS request contracts and lawyer send
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_SHA: 0277bd1dd7d8670f3bfebeac2ca53a15f84c99b8
+  PRODUCT_SHA: 8616766705ab445d3d914b2bd653775f139ba926
 
 jobs:
   contracts:
@@ -66,3 +66,52 @@ jobs:
           echo "Product $PRODUCT_SHA"
           bun scripts/ci/isds-schema-check/capture.mjs product |
             python scripts/ci/isds-schema-check/validate.py "$RUNNER_TEMP/isds-schemas"
+
+  lawyer-send:
+    name: Lawyer send in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: scripts/ci/isds-schema-check
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.4.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: 3.12.12
+      - name: Install locked client and pinned browser tooling
+        run: |
+          test "$(git -C product rev-parse HEAD)" = "$PRODUCT_SHA"
+          pnpm --dir product --filter @legalwork/app... install --frozen-lockfile --ignore-scripts
+          python -m pip install --no-deps --only-binary=:all: --require-hashes -r /dev/stdin <<'REQ'
+          playwright==1.65.3 --hash=sha256:e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf
+          greenlet==3.5.6 --hash=sha256:975736b002ed080d124cf81a79cb7e05cb26d6b3f5c7a7b651c0fcce70353aa1
+          REQ
+          python -m playwright install --only-shell chromium
+      - name: Build the selected revision's case composer and HTTP client
+        run: |
+          cp -R scripts/ci/isds-schema-check/renderer product/apps/app/isds-browser-check
+          cd product/apps/app/isds-browser-check
+          ../node_modules/.bin/vite build --config vite.config.ts
+      - name: Exercise prepared, pending, confirmed and uncertain sends through real browser controls
+        run: |
+          python scripts/ci/isds-schema-check/browser_check.py product/apps/app/isds-browser-check/dist "$RUNNER_TEMP/isds-screenshots"
+      - name: Publish only synthetic Czech UI screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: isds-synthetic-lawyer-send
+          path: ${{ runner.temp }}/isds-screenshots/*.png
+          retention-days: 7
+          if-no-files-found: error
