@@ -43,12 +43,20 @@ export type ListMessagesInput = {
 
 export type MessagePage = { messages: MessageEnvelope[]; nextOffset: number | null };
 
-const DATE_INPUT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
+const ISO_DAY = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
+// XML Schema accepts midnight written as 24:00:00 and offsets through ±14:00.
+const XSD_CLOCK = /^(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?$/;
 
 function dateTimeBound(value: string | undefined, name: string, endOfDay: boolean): string | undefined {
   if (value === undefined) return undefined;
-  if (!DATE_INPUT.test(value)) return invalid(`${name} must be an ISO date or date-time`);
-  return value.includes("T") ? value : `${value}T${endOfDay ? "23:59:59" : "00:00:00"}`;
+  const day = value.slice(0, 10);
+  // Only the UTC calendar check uses Date. The ISDS wire time stays in the caller's zone or Czech local time.
+  if (!ISO_DAY.test(day) || new Date(day + "T00:00:00Z").getUTCDate() !== Number(day.slice(-2))) {
+    return invalid(`${name} must contain a valid calendar date`);
+  }
+  if (value === day) return `${day}T${endOfDay ? "23:59:59.999" : "00:00:00"}`;
+  if (value[10] !== "T" || !XSD_CLOCK.test(value.slice(11))) return invalid(`${name} must contain a valid time and offset`);
+  return value;
 }
 
 export const DEFAULT_PAGE_SIZE = 100;

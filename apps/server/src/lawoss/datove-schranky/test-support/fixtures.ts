@@ -50,8 +50,8 @@ export function messageZfo(id: string, annotation: string, files: readonly Synth
 export function deliveryZfo(id: string): Uint8Array {
   const namespaces = 'xmlns:q="http://isds.czechpoint.cz/v20/SignedDeliveryInfo" xmlns:p="http://isds.czechpoint.cz/v20"';
   return syntheticZfo(`<?xml version="1.0" encoding="UTF-8"?><q:GetDeliveryInfoResponse ${namespaces}><q:dmDelivery>${dm(id, "Doručenka", [])}`
-    + `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV1: Dodání zprávy</p:dmEventDescr></p:dmEvent>`
-    + `<p:dmEvent><p:dmEventTime>2026-04-02T08:15:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: Přihlášení oprávněné osoby</p:dmEventDescr></p:dmEvent></p:dmEvents>`
+    + `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: Dodání zprávy</p:dmEventDescr></p:dmEvent>`
+    + `<p:dmEvent><p:dmEventTime>2026-04-02T08:15:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV11: Přihlášení oprávněné osoby</p:dmEventDescr></p:dmEvent></p:dmEvents>`
     + `</q:dmDelivery></q:GetDeliveryInfoResponse>`);
 }
 
@@ -107,7 +107,7 @@ export function fakeIsds(): FakeIsds {
         return { messages: [{
           id: messageId("9001"), senderName: "Okresní soud Syntetický", senderBoxId: boxId("soud001"), recipientName: "Advokát Zkušební",
           recipientBoxId: boxId(OWN_BOX), annotation: "Usnesení", senderRefNumber: null, recipientRefNumber: null, senderIdent: null, recipientIdent: null,
-          deliveryTime: "2026-04-01T09:00:00.000+02:00", acceptanceTime: null, status: 4, statusText: "Dodána (nedoručena)",
+          deliveryTime: "2026-04-01T09:00:00.000+02:00", acceptanceTime: null, status: 4, statusText: "Dodána do schránky adresáta",
         }], nextOffset: null };
       },
       async downloadSignedMessage(id, direction) {

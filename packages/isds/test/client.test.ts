@@ -166,7 +166,7 @@ describe("listMessages", () => {
     const body = requests[0]?.body ?? "";
     expect(requests[0]?.url).toEndWith("/DS/dx");
     expect(body).toContain(
-      "<v20:GetListOfReceivedMessages><v20:dmFromTime>2026-01-01T00:00:00</v20:dmFromTime><v20:dmToTime>2026-03-31T23:59:59</v20:dmToTime>" +
+      "<v20:GetListOfReceivedMessages><v20:dmFromTime>2026-01-01T00:00:00</v20:dmFromTime><v20:dmToTime>2026-03-31T23:59:59.999</v20:dmToTime>" +
         `<v20:dmRecipientOrgUnitNum xsi:nil="true"/><v20:dmStatusFilter>-1</v20:dmStatusFilter><v20:dmOffset>1</v20:dmOffset>` +
         "<v20:dmLimit>2</v20:dmLimit></v20:GetListOfReceivedMessages>",
     );
@@ -195,9 +195,11 @@ describe("listMessages", () => {
 
   test("reads fields from dmDm and from attributes", async () => {
     const nested = `<p:dmRecord dmID="77" dmMessageStatus="4"><p:dmDm><p:dmAnnotation>Vnoreno</p:dmAnnotation></p:dmDm></p:dmRecord>`;
-    const { client } = clientFor(() => ok(soapOk("GetListOfReceivedMessages", `<p:dmRecords>${nested}</p:dmRecords>`)));
-    const [message] = (await client.listMessages({ direction: "received" })).messages;
-    expect(message).toMatchObject({ id: "77", annotation: "Vnoreno", status: 4 });
+    const elapsed = '<p:dmRecord dmID="78" dmMessageStatus="5"/>';
+    const { client } = clientFor(() => ok(soapOk("GetListOfReceivedMessages", `<p:dmRecords>${nested}${elapsed}</p:dmRecords>`)));
+    const [message, afterTenDays] = (await client.listMessages({ direction: "received" })).messages;
+    expect(message).toMatchObject({ id: "77", annotation: "Vnoreno", status: 4, statusText: "Dodána do schránky adresáta" });
+    expect(afterTenDays).toMatchObject({ id: "78", status: 5, statusText: "Uplynulo 10 dní bez doručení přihlášením" });
   });
 
   test("rejects invalid paging and dates before any request", async () => {
@@ -205,6 +207,40 @@ describe("listMessages", () => {
     expect((await failureOf(() => client.listMessages({ direction: "received", offset: -1 }))).kind).toBe("invalid_input");
     expect((await failureOf(() => client.listMessages({ direction: "received", limit: 5000 }))).kind).toBe("invalid_input");
     expect((await failureOf(() => client.listMessages({ direction: "received", from: "yesterday" }))).kind).toBe("invalid_input");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a date-only interval includes a record from the day's last millisecond", async () => {
+    const records = [
+      { id: "1", delivered: "2024-02-29T23:59:59.999" },
+      { id: "2", delivered: "2024-03-01T00:00:00.000" },
+    ];
+    const { client } = clientFor(({ body }) => {
+      const end = /<v20:dmToTime>([^<]+)<\/v20:dmToTime>/.exec(body)?.[1];
+      if (!end) throw new Error("Missing end of the requested interval");
+      const matches = records.filter(({ delivered }) => delivered <= end).map(({ id }) => record(id)).join("");
+      return ok(soapOk("GetListOfReceivedMessages", `<p:dmRecords>${matches}</p:dmRecords>`));
+    });
+    const page = await client.listMessages({ direction: "received", from: "2024-02-29", to: "2024-02-29" });
+    expect(page.messages.map((message) => message.id)).toEqual([messageId("1")]);
+  });
+
+  test("preserves explicit local times, fractions, offsets and end-of-day midnight", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("GetListOfSentMessages", "<p:dmRecords/>")));
+    for (const bound of ["2000-02-29T02:05:06", "0001-01-01T00:00:00Z", "2024-02-29T23:59:59.12345-14:00",
+      "2026-10-25T02:30:00+02:00", "2024-02-29T24:00:00.000+14:00"]) {
+      await client.listMessages({ direction: "sent", from: bound, to: bound });
+      expect(requests.at(-1)?.body).toContain(`<v20:dmFromTime>${bound}</v20:dmFromTime><v20:dmToTime>${bound}</v20:dmToTime>`);
+    }
+  });
+
+  test("refuses nonexistent dates, invalid clocks and invalid XML Schema timezone offsets before transport", async () => {
+    const { client, requests } = clientFor(() => ok(""));
+    for (const date of ["1900-02-29", "2026-02-31", "2026-04-31", "2026-13-01", "0000-01-01",
+      "2026-01-01T25:99:00", "2026-01-01T23:59:60Z", "2026-01-01T24:00:00.001",
+      "2026-01-01T12:00:00+14:01", "2026-01-01T12:00:00-15:00", "2026-01-01T12:00:00+01:60"]) {
+      expect((await failureOf(() => client.listMessages({ direction: "received", to: date }))).kind).toBe("invalid_input");
+    }
     expect(requests).toHaveLength(0);
   });
 });

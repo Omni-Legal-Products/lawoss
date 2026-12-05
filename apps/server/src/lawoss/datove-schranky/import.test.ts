@@ -29,7 +29,7 @@ test("a message lands in the intake folder with its ZFO, delivery info, attachme
   expect(Buffer.from(await readFile(join(folder, "DS-TEST-9001.zfo"))).equals(Buffer.from(h.isds.messages.get("9001") ?? []))).toBe(true);
   expect(await readFile(join(folder, "DS-TEST-9001-dorucenka.zfo"))).toEqual(Buffer.from(receipt));
   const note = await readFile(join(folder, "zprava.md"), "utf8");
-  expect(note).toContain("## Události doručení\n\n- 2026-04-01T09:00:00.000+02:00 — EV1: Dodání zprávy\n- 2026-04-02T08:15:00.000+02:00 — EV5: Přihlášení oprávněné osoby");
+  expect(note).toContain("## Události doručení\n\n- 2026-04-01T09:00:00.000+02:00 — EV5: Dodání zprávy\n- 2026-04-02T08:15:00.000+02:00 — EV11: Přihlášení oprávněné osoby");
   for (const expected of ["# Datová zpráva 9001", "**Věc:** Usnesení o nařízení jednání", "**Odesílatel:** Okresní soud Syntetický (soud001)",
     "**Doručeno:** 2026-04-02T08:15:00.000+02:00", "**Číslo jednací odesílatele:** 10 C 1/2026-15", "`usneseni.pdf` — příloha", "`DS-TEST-9001-dorucenka.zfo` — doručenka", "neověřeno"]) expect(note).toContain(expected);
   const register = await readFile(join(h.clientDir, spis, "VSTUPY.md"), "utf8");

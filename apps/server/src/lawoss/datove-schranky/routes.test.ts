@@ -89,13 +89,24 @@ test("messages are listed by direction and a search needs a criterion", async ()
   const h = await start();
   const id = await connectedBox(h);
   const received = await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?smer=prijate&od=2026-04-01`, { actor: COLLABORATOR });
-  expect(received.json).toMatchObject({ messages: [{ id: "9001", annotation: "Usnesení", sender: "Okresní soud Syntetický", status: "Dodána (nedoručena)" }], nextOffset: null });
+  expect(received.json).toMatchObject({ messages: [{ id: "9001", annotation: "Usnesení", sender: "Okresní soud Syntetický", status: "Dodána do schránky adresáta" }], nextOffset: null });
   await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?smer=odeslane`, { actor: COLLABORATOR });
   expect(h.isds.calls.slice(-2)).toEqual(["listMessages:received", "listMessages:sent"]);
   expect((await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?od=vcera`, { actor: COLLABORATOR })).status).toBe(400);
   expect((await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/hledat`, { actor: COLLABORATOR })).status).toBe(400);
   const found = await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/hledat?dbId=soud001`, { actor: COLLABORATOR });
   expect(found.json).toMatchObject({ boxes: [{ id: "soud001", name: "Okresní soud Syntetický" }], truncated: false });
+});
+
+test("calendar dates are checked before the native sign-in prompt or mailbox operation", async () => {
+  const h = await start(), id = await connectedBox(h);
+  const list = (query: string) => h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?${query}`, { actor: COLLABORATOR });
+  for (const query of ["od=1900-02-29", "do=2026-02-31", "do=0000-01-01"]) expect((await list(query)).status).toBe(400);
+  expect(h.dialogs).toEqual([]);
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+  expect((await list("od=2000-02-29&do=2000-02-29")).status).toBe(200);
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
+  expect(h.isds.calls).toEqual(["ownerInfo", "listMessages:received"]);
 });
 
 test("an expired password marks the box and stops further sign-ins until a new password is saved", async () => {

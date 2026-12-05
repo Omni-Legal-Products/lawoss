@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { isdsDay } from "./day.js";
 import { hasUnsafeText, parseDataBoxId, parseMessageId, type DataBoxId, type IsdsFailureDetail, type MessageId } from "./isds-runtime.js";
 
 declare const accountIdBrand: unique symbol;
@@ -86,11 +87,10 @@ export const updateAccountSchema = z.strictObject({
 }).refine((patch) => Object.values(patch).some((value) => value !== undefined), { message: "Nothing to change" });
 export type UpdateAccountInput = z.output<typeof updateAccountSchema>;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const listMessagesQuerySchema = z.strictObject({
   smer: z.enum(["prijate", "odeslane"]).default("prijate"),
-  od: day.optional(),
-  do: day.optional(),
+  od: isdsDay.optional(),
+  do: isdsDay.optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

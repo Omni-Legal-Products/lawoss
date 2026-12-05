@@ -74,6 +74,17 @@ test("listing boxes asks no card; every tool that signs in to a box asks a card 
   ]);
 });
 
+test("invalid calendar days are refused before agent permission or server lookup", async () => {
+  const seen = server();
+  const plugin = await lawossNativePlugin(DataBoxTools, context);
+  const list = plugin.tool.lawoss_ds_zpravy!;
+  for (const input of [{ od: "2026-02-31" }, { do: "1900-02-29" }, { do: "0000-01-01" }]) {
+    await expect(list.execute(input, context)).rejects.toThrow();
+  }
+  expect(plugin.runtime.permissions).toEqual([]);
+  expect(seen).toEqual([]);
+});
+
 test("each tool that signs in to a box says that signing in delivers waiting messages", async () => {
   const plugin = await lawossNativePlugin(DataBoxTools);
   for (const name of ["lawoss_ds_zpravy", "lawoss_ds_hledat", "lawoss_ds_importovat", "lawoss_ds_odeslat"]) {

@@ -173,12 +173,12 @@ describe("parseZfo", () => {
     const xml =
       `<q:GetDeliveryInfoResponse xmlns:q="http://isds.czechpoint.cz/v20/SignedDeliveryInfo" xmlns:p="http://isds.czechpoint.cz/v20">` +
       `<q:dmDelivery><p:dmDm><p:dmID>9001</p:dmID><p:dmAnnotation>Vec</p:dmAnnotation></p:dmDm>` +
-      `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV1: dodana</p:dmEventDescr></p:dmEvent>` +
-      `<p:dmEvent><p:dmEventTime>2026-04-02T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: prihlaseni</p:dmEventDescr></p:dmEvent></p:dmEvents>` +
+      `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: dodana</p:dmEventDescr></p:dmEvent>` +
+      `<p:dmEvent><p:dmEventTime>2026-04-02T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV11: prihlaseni</p:dmEventDescr></p:dmEvent></p:dmEvents>` +
       `</q:dmDelivery></q:GetDeliveryInfoResponse>`;
     const parsed = parseZfo(await signedZfo(xml));
     expect(parsed.kind).toBe("delivery_info");
-    expect(parsed.events.map((e) => e.description)).toEqual(["EV1: dodana", "EV5: prihlaseni"]);
+    expect(parsed.events.map((e) => e.description)).toEqual(["EV5: dodana", "EV11: prihlaseni"]);
     expect(parsed.files).toEqual([]);
   });
 

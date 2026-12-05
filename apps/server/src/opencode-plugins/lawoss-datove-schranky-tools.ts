@@ -13,6 +13,7 @@
 // OpenCode 2 načíta `default` export (`Plugin.define`).
 import { Plugin } from "@opencode/plugin";
 import { z } from "zod";
+import { isdsDay } from "../lawoss/datove-schranky/day.js";
 import { chatClient, dataBoxRequest, dataBoxStatus, listDataBoxes, type ChatClient, type ServerAnswer } from "./lawoss-data-box-client.js";
 import { directTool } from "./lawoss-direct-tool.js";
 import { chatFilePath } from "./lawoss-file-paths.js";
@@ -33,8 +34,8 @@ const smer = z.enum(["prijate", "odeslane"]).optional().describe("prijate: recei
 
 const listArgs = z.object({
   schranka, smer,
-  od: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("First day, YYYY-MM-DD."),
-  do: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day, YYYY-MM-DD."),
+  od: isdsDay.optional().describe("First day, YYYY-MM-DD."),
+  do: isdsDay.optional().describe("Last day, YYYY-MM-DD."),
   offset: z.number().int().min(0).optional().describe("Continue with nextOffset."),
 });
 const findArgs = z.object({
