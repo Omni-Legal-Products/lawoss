@@ -81,7 +81,7 @@ test("the lawyer's native „Povolit“ sends exactly once and leaves a note and
   expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   expect(h.dialogs[1]).toMatchObject({ action: "isds.send", paths: [join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), join(h.clientDir, spis, "04_Vystupy", "plna-moc.pdf")] });
   expect(h.dialogs[1]?.summary).toContain("soud001 – Okresní soud Syntetický");
-  expect(h.dialogs[1]?.description).toContain(`Spis: ${join(h.clientDir, spis)}`);
+  expect(h.dialogs[1]?.description).toContain(`Případ: ${join(h.clientDir, spis)}`);
   expect(h.dialogs[1]?.description).toContain("Věc: Žaloba o zaplacení");
   expect(h.dialogs[1]?.description).toContain("zaloba.pdf, plna-moc.pdf");
   expect(h.dialogs[1]?.description).toContain("Ověření příjemce se už přihlásilo do schránky „Kancelář“; přihlášení doručuje zprávy, které v ní čekají.");

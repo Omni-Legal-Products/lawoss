@@ -126,7 +126,7 @@ export function decisionText(account: DataBoxAccount, message: PreparedMessage):
   return {
     summary: `Odeslat datovou zprávu ze schránky „${plain(account.label)}“ (${account.ownDbId}) do schránky ${message.recipient} – ${plain(message.recipientName)}`,
     description: [
-      `Spis: ${plain(message.matterPath)}`,
+      `Případ: ${plain(message.matterPath)}`,
       `Věc: ${plain(message.annotation)}`,
       ...(account.environment === "test" ? ["Prostředí: testovací (czebox)"] : []),
       ...optional("Naše č. j.", refs.senderRefNumber),
