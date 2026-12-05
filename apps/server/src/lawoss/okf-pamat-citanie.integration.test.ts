@@ -188,9 +188,9 @@ test.skipIf(!binary || process.env.LAWOSS_PAMAT_ENGINE !== "1")("a real engine: 
     const approved = await session.turn("Poznač si, že klient chce len e-mail, a zapíš lehotu do 25. novembra.", () => "once");
     console.log(JSON.stringify({ writeCards: approved.map(card => ({ action: card.action, resources: card.resources, metadata: card.metadata })), writeResults: toolResults.map(result => result.slice(0, 300)) }));
     expect(approved).toHaveLength(2);
-    expect(approved[0]).toMatchObject({ action: "lawoss_file_change", resources: ["memory/CN-001-komunikacia-s-klientom.md"],
+    expect(approved[0]).toMatchObject({ action: "lawoss_file_change", resources: ["memory/CN-001-komunikacia-s-klientom.md", "memory/index.md", "memory/log.md"],
       metadata: { lawossMemory: { scope: "client", type: "client_note", truth: "Klient chce komunikovať len e-mailom, nie telefonicky." } } });
-    expect(approved[1]).toMatchObject({ action: "lawoss_file_change", resources: ["Spisy/M001/memory/T-001-odpoved-protistrane.md", "Spisy/M001/VSTUPY.md"],
+    expect(approved[1]).toMatchObject({ action: "lawoss_file_change", resources: ["Spisy/M001/memory/T-001-odpoved-protistrane.md", "Spisy/M001/VSTUPY.md", "Spisy/M001/memory/index.md", "Spisy/M001/memory/log.md"],
       metadata: { lawossMemory: { deadline: { case: "Spor o úhradu dodávok SYN", date: "2026-11-25", what: "Odpoveď protistrane", basis: "lawyer_instruction", register: "Spisy/M001/VSTUPY.md" } } } });
     expect(toolResults).toHaveLength(2);
     for (const result of toolResults) expect(result).toContain("written");
