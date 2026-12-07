@@ -21,6 +21,7 @@ test("the native data box plugin reaches its four HTTP routes only in its regist
   try {
     Object.assign(process.env, isolated);
     const office = await realpath(root);
+    config.authorizedRoots = [office]; // macOS: tmpdir() is a symlink under /var, the workspaces live under /private/var
     for (const id of ["client-a", "client-b"]) {
       const path = join(office, id);
       await mkdir(path);
