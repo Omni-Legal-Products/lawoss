@@ -70,8 +70,28 @@ if (owner !== undefined) {
     console.log("SKIP SignedMessageDownload: no received message");
   }
 
+  // The sender of a received message (usually a court or an authority) is a box anyone may look up.
+  const sender = received?.messages.find((m) => m.senderBoxId !== null)?.senderBoxId ?? null;
+  if (sender !== null) {
+    await step("FindDataBox(sender of a received message)", async () => {
+      const found = await client.findDataBox({ dbId: sender });
+      if (!found.some((box) => box.id === sender)) throw new Error(`the box was not among ${found.length} result(s)`);
+      return found;
+    }, (r) => `results=${r.length} type=${r.find((box) => box.id === sender)?.type ?? "-"} name=${r.find((box) => box.id === sender)?.name ? "present" : "missing"}`);
+  } else {
+    console.log("SKIP FindDataBox(sender): no received message names its sender");
+  }
+  // A natural person's own box that refuses postal data messages cannot be looked up (ISDS 0009); either answer is fine.
   if (owner.id !== null) {
-    await step("FindDataBox(own id)", () => client.findDataBox({ dbId: owner.id! }), (r) => `results=${r.length} sameBox=${r[0]?.id === owner.id}`);
+    await step("FindDataBox(own id)", async () => {
+      try {
+        const found = await client.findDataBox({ dbId: owner.id! });
+        return `found=${found.some((box) => box.id === owner.id)}`;
+      } catch (error) {
+        if (error instanceof IsdsFailure && error.detail.kind === "postal_messages_refused") return "not searchable (refuses postal data messages, 0009)";
+        throw error;
+      }
+    }, (r) => r);
   }
   if (env.ISDS_SMOKE_FIND_IC) {
     await step("FindDataBox(ic)", () => client.findDataBox({ ic: env.ISDS_SMOKE_FIND_IC }), (r) => `results=${r.length} types=${r.map((b) => b.type).join(",") || "none"}`);

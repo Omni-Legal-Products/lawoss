@@ -33,7 +33,7 @@ Failures throw `IsdsFailure` whose `detail` is a discriminated union (`auth`, `p
 
 ## Smoke test against a real server
 
-`scripts/smoke.ts` runs a read-only check (owner info, received and sent lists, the newest received ZFO and its delivery receipt in memory, FindDataBox) and prints only types, counts, sizes and masked ids. Copy `.env.example` to `.env.smoke` (ignored by git, `chmod 600`), fill in the username and password, then run `pnpm --filter @legalwork/isds smoke`.
+`scripts/smoke.ts` runs a read-only check (owner info, received and sent lists, the newest received ZFO and its delivery receipt in memory, FindDataBox for the sender of a received message and for the own box, which ISDS may refuse with 0009 for a natural person) and prints only types, counts, sizes and masked ids. Copy `.env.example` to `.env.smoke` (ignored by git, `chmod 600`), fill in the username and password, then run `pnpm --filter @legalwork/isds smoke`.
 
 Signing in delivers waiting messages (section 17(3) of Act 300/2008 Coll.), so deadlines start. Prefer a czebox test account.
 
