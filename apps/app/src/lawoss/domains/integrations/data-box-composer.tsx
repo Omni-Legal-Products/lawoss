@@ -1,22 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Folder, Mail, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, Eye, Folder, Mail, Search, X } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
+import { PdfPreview, PlainText } from "@/react-app/domains/session/artifacts/preview";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
   confirmedDataBoxSend,
+  formatSize,
+  MESSAGE_LIMIT_BYTES,
+  moveFile,
+  parseFoundBoxes,
+  previewKind,
+  recipientQuery,
+  totalSize,
   type DataBoxMessage,
   type DataBoxSendResult,
+  type FoundBox,
+  type SelectedFile,
 } from "./data-box-message";
 
 type Client = Pick<
   LegalworkServerClient,
-  "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage"
+  "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage" | "findDataBoxes" | "downloadWorkspaceFile"
 >;
 type Scope = {
   matterTitle: string;
@@ -107,7 +117,9 @@ function ComposeFields({
   const [sender, setSender] = useState("");
   const [recipient, setRecipient] = useState("");
   const [subject, setSubject] = useState("");
-  const [files, setFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>({});
   const [personal, setPersonal] = useState(false);
@@ -131,11 +143,14 @@ function ComposeFields({
       alive.current = false;
     };
   }, [client]);
+  const size = totalSize(files);
+  const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
   const ready =
     boxes?.some((box) => box.id === sender) &&
     /^[a-z0-9]{7}$/.test(recipient.trim()) &&
     subject.trim() &&
-    files.length > 0;
+    files.length > 0 &&
+    !overLimit;
   async function submit() {
     if (!ready || running.current) return;
     running.current = true;
@@ -145,7 +160,7 @@ function ComposeFields({
       spis: matterPath,
       prijemce: recipient.trim(),
       vec: subject.trim(),
-      prilohy: [...files],
+      prilohy: files.map((file) => file.path),
       doVlastnichRukou: personal,
     };
     for (const [field] of optionalFields) if (refs[field]?.trim()) message[field] = refs[field]?.trim();
@@ -163,8 +178,13 @@ function ComposeFields({
       if (alive.current) setBusy(false);
     }
   }
+  const limit = formatSize(MESSAGE_LIMIT_BYTES, locale);
   return (
     <div className="grid gap-4 text-sm">
+      {preview !== null && (
+        <FilePreview client={client} workspaceId={workspaceId} path={preview} main={files[0]?.path === preview} close={() => setPreview(null)} />
+      )}
+      <div hidden={preview !== null} className="grid gap-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <label className="grid gap-1">
           {t("lawoss.datove_schranky.sender", locale)}
@@ -199,6 +219,16 @@ function ComposeFields({
             onChange={(event) => setRecipient(event.target.value)}
           />
         </label>
+        <div className="grid gap-2">
+          <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={searching} onClick={() => setSearching(!searching)}>
+            <Search aria-hidden />
+            {t("lawoss.datove_schranky.search_open", locale)}
+          </Button>
+          {searching && (
+            <RecipientSearch client={client} workspaceId={workspaceId} sender={boxes?.some((box) => box.id === sender) ? sender : null}
+              choose={(id) => { setRecipient(id); setSearching(false); }} />
+          )}
+        </div>
         <label className="grid gap-1">
           {t("lawoss.datove_schranky.subject", locale)}
           <Input value={subject} maxLength={255} onChange={(event) => setSubject(event.target.value)} />
@@ -206,6 +236,13 @@ function ComposeFields({
         <section className="grid gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-medium">{t("lawoss.datove_schranky.attachments", locale)}</h3>
+            <div className="flex gap-2">
+            {files[0] && (
+              <Button type="button" size="sm" variant="outline" onClick={() => setPreview(files[0]!.path)}>
+                <Eye aria-hidden />
+                {t("lawoss.datove_schranky.preview_main", locale)}
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -215,37 +252,67 @@ function ComposeFields({
             >
               {t("lawoss.datove_schranky.select_files", locale)}
             </Button>
+            </div>
           </div>
           {files.length > 0 && (
-            <ul>
-              {files.map((file) => (
-                <li key={file} className="flex items-center justify-between gap-2">
-                  <span className="break-all">{file}</span>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t("lawoss.datove_schranky.remove_file", locale, { name: file })}
-                    onClick={() => setFiles((current) => current.filter((path) => path !== file))}
-                  >
-                    <X />
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="text-muted-foreground">{t("lawoss.datove_schranky.order_hint", locale)}</p>
+              <ol className="grid gap-1" data-lawoss-data-box-files>
+                {files.map((file, index) => {
+                  const name = file.path.split("/").pop() ?? file.path;
+                  return (
+                    <li key={file.path} className="flex items-center gap-2 rounded-md border px-2 py-1">
+                      <span className={index === 0 ? "shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground" : "shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"}>
+                        {t(index === 0 ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)}
+                      </span>
+                      <span className="min-w-0 flex-1 break-all" title={file.path}>{name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{file.size === null ? "?" : formatSize(file.size, locale)}</span>
+                      <Button type="button" size="icon-sm" variant="ghost" disabled={index === 0}
+                        aria-label={t("lawoss.datove_schranky.move_up", locale, { name })} onClick={() => setFiles((current) => moveFile(current, index, -1))}>
+                        <ArrowUp />
+                      </Button>
+                      <Button type="button" size="icon-sm" variant="ghost" disabled={index === files.length - 1}
+                        aria-label={t("lawoss.datove_schranky.move_down", locale, { name })} onClick={() => setFiles((current) => moveFile(current, index, 1))}>
+                        <ArrowDown />
+                      </Button>
+                      <Button type="button" size="icon-sm" variant="ghost" aria-label={`${t("lawoss.datove_schranky.preview", locale)}: ${name}`} onClick={() => setPreview(file.path)}>
+                        <Eye />
+                      </Button>
+                      <Button type="button" size="icon-sm" variant="ghost"
+                        aria-label={t("lawoss.datove_schranky.remove_file", locale, { name })}
+                        onClick={() => setFiles((current) => current.filter((item) => item.path !== file.path))}>
+                        <X />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
           )}
+          <div className="grid gap-1" data-lawoss-data-box-size>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <div className={overLimit ? "h-full bg-destructive" : "h-full bg-primary"} style={{ width: `${Math.max(size.bytes > 0 ? 1 : 0, Math.min(100, (size.bytes / MESSAGE_LIMIT_BYTES) * 100))}%` }} />
+            </div>
+            <p className={overLimit ? "text-destructive" : "text-muted-foreground"} role={overLimit ? "alert" : undefined}>
+              {overLimit
+                ? t("lawoss.datove_schranky.size_over", locale, { limit })
+                : t("lawoss.datove_schranky.size_total", locale, { size: formatSize(size.bytes, locale), limit })}
+            </p>
+            {!size.complete && <p className="text-muted-foreground">{t("lawoss.datove_schranky.size_unknown", locale)}</p>}
+            <p className="text-muted-foreground">{t("lawoss.datove_schranky.size_note", locale)}</p>
+          </div>
           {picking && (
             <CaseFiles
               workspaceId={workspaceId}
               matterPath={matterPath}
               client={client}
-              selected={files}
-              toggle={(path) =>
+              selected={files.map((file) => file.path)}
+              toggle={(path, fileSize) =>
                 setFiles((current) =>
-                  current.includes(path)
-                    ? current.filter((item) => item !== path)
+                  current.some((item) => item.path === path)
+                    ? current.filter((item) => item.path !== path)
                     : current.length < 50
-                      ? [...current, path]
+                      ? [...current, { path, size: fileSize }]
                       : current,
                 )
               }
@@ -287,7 +354,98 @@ function ComposeFields({
       <Button type="button" disabled={!ready || busy} onClick={() => void submit()}>
         {t("lawoss.datove_schranky.review_send", locale)}
       </Button>
+      </div>
     </div>
+  );
+}
+
+function RecipientSearch({ client, workspaceId, sender, choose }: Pick<Scope, "client" | "workspaceId"> & { sender: string | null; choose: (id: string) => void }) {
+  const locale = useLocale();
+  const [text, setText] = useState("");
+  const [state, setState] = useState<{ phase: "idle" | "searching" | "failed" } | { phase: "done"; boxes: FoundBox[]; truncated: boolean }>({ phase: "idle" });
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const query = recipientQuery(text);
+  async function search() {
+    if (!sender || !query || state.phase === "searching") return;
+    setState({ phase: "searching" });
+    try {
+      const found = parseFoundBoxes(await client.findDataBoxes(workspaceId, sender, query));
+      if (alive.current) setState({ phase: "done", ...found });
+    } catch {
+      if (alive.current) setState({ phase: "failed" });
+    }
+  }
+  return (
+    <div className="grid gap-2 rounded-md border p-2" data-lawoss-data-box-search>
+      <p className="text-muted-foreground">{t(sender ? "lawoss.datove_schranky.search_hint" : "lawoss.datove_schranky.search_need_sender", locale)}</p>
+      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+        <Input value={text} maxLength={200} placeholder={t("lawoss.datove_schranky.search_label", locale)} aria-label={t("lawoss.datove_schranky.search_label", locale)}
+          disabled={!sender} onChange={(event) => setText(event.target.value)} />
+        <Button type="submit" size="sm" disabled={!sender || !query || state.phase === "searching"}>{t("lawoss.datove_schranky.search_button", locale)}</Button>
+      </form>
+      {text.trim() && !query && <p className="text-muted-foreground">{t("lawoss.datove_schranky.search_short", locale)}</p>}
+      {state.phase === "searching" && <p role="status">{t("lawoss.datove_schranky.pending", locale)}</p>}
+      {state.phase === "failed" && <p role="alert">{t("lawoss.datove_schranky.search_failed", locale)}</p>}
+      {state.phase === "done" && (state.boxes.length === 0 ? <p role="status">{t("lawoss.datove_schranky.search_none", locale)}</p> : (
+        <ul className="grid max-h-52 gap-1 overflow-y-auto">
+          {state.boxes.map((box) => (
+            <li key={box.id}>
+              <button type="button" className="w-full rounded-md px-2 py-1 text-left hover:bg-muted" aria-label={t("lawoss.datove_schranky.search_use", locale, { name: box.name ?? box.id })} onClick={() => choose(box.id)}>
+                <span className="block font-medium">{box.name ?? box.id}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {[box.id, box.ic && `IČO ${box.ic}`, box.publicAuthority ? t("lawoss.datove_schranky.public_authority", locale) : null, box.address].filter(Boolean).join(" · ")}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ))}
+      {state.phase === "done" && state.truncated && <p className="text-muted-foreground">{t("lawoss.datove_schranky.search_truncated", locale)}</p>}
+    </div>
+  );
+}
+
+/** Shows one selected case file inside the dialog; PDF through the app's own PDF view, the rest as text or an image. */
+function FilePreview({ client, workspaceId, path, main, close }: Pick<Scope, "client" | "workspaceId"> & { path: string; main: boolean; close: () => void }) {
+  const locale = useLocale();
+  const { kind, type } = previewKind(path);
+  const [state, setState] = useState<{ phase: "loading" } | { phase: "failed" } | { phase: "ready"; url: string; text: string | null }>({ phase: "loading" });
+  useEffect(() => {
+    if (kind === "none") return;
+    let current = true, url: string | null = null;
+    setState({ phase: "loading" });
+    client.downloadWorkspaceFile(workspaceId, path).then((file) => {
+      if (!current) return;
+      if (kind === "text") { setState({ phase: "ready", url: "", text: new TextDecoder().decode(file.data) }); return; }
+      url = URL.createObjectURL(new Blob([file.data], { type }));
+      setState({ phase: "ready", url, text: null });
+    }, () => { if (current) setState({ phase: "failed" }); });
+    return () => { current = false; if (url) URL.revokeObjectURL(url); };
+  }, [client, workspaceId, path, kind, type]);
+  const name = path.split("/").pop() ?? path;
+  return (
+    <section className="grid gap-2" data-lawoss-data-box-preview>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="min-w-0 break-all font-medium">
+          {t(main ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)} · {name}
+        </h3>
+        <Button type="button" size="sm" variant="outline" onClick={close}>
+          <ChevronLeft aria-hidden />
+          {t("lawoss.datove_schranky.preview_back", locale)}
+        </Button>
+      </div>
+      <div className="h-[60dvh] overflow-hidden rounded-md border bg-background">
+        {kind === "none" ? <p className="p-4">{t("lawoss.datove_schranky.preview_unavailable", locale)}</p>
+          : state.phase !== "ready" ? (
+            <p role={state.phase === "failed" ? "alert" : "status"} className="p-4">
+              {t(state.phase === "failed" ? "lawoss.datove_schranky.preview_failed" : "lawoss.datove_schranky.preview_loading", locale)}
+            </p>
+          ) : kind === "pdf" ? <PdfPreview url={state.url} title={name} />
+          : kind === "text" ? <PlainText content={state.text ?? ""} />
+          : <img src={state.url} alt={name} className="h-full w-full object-contain" />}
+      </div>
+    </section>
   );
 }
 
@@ -299,7 +457,7 @@ function CaseFiles({
   toggle,
 }: Pick<Scope, "client" | "workspaceId" | "matterPath"> & {
   selected: string[];
-  toggle: (path: string) => void;
+  toggle: (path: string, size: number | null) => void;
 }) {
   const locale = useLocale();
   const [folder, setFolder] = useState(matterPath);
@@ -358,7 +516,7 @@ function CaseFiles({
                   type="checkbox"
                   checked={selected.includes(entry.path)}
                   disabled={!selected.includes(entry.path) && selected.length >= 50}
-                  onChange={() => toggle(entry.path)}
+                  onChange={() => toggle(entry.path, typeof entry.size === "number" ? entry.size : null)}
                 />
                 {entry.name}
               </label>

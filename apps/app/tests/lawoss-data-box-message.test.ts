@@ -3,6 +3,13 @@ import { createLegalworkServerClient, LegalworkServerError } from "../src/app/li
 import {
   caseAttachmentEntries,
   confirmedDataBoxSend,
+  formatSize,
+  MESSAGE_LIMIT_BYTES,
+  moveFile,
+  parseFoundBoxes,
+  previewKind,
+  recipientQuery,
+  totalSize,
   type DataBoxMessage,
 } from "../src/lawoss/domains/integrations/data-box-message";
 
@@ -155,4 +162,38 @@ test("native send uses one host-authenticated POST to the exact workspace and se
   } finally {
     await server.stop(true);
   }
+});
+
+test("the first selected file is the main document and the arrows only swap neighbours", () => {
+  const files = [{ path: "a.pdf", size: 1 }, { path: "b.pdf", size: 2 }, { path: "c.docx", size: null }];
+  expect(moveFile(files, 1, -1).map((file) => file.path)).toEqual(["b.pdf", "a.pdf", "c.docx"]);
+  expect(moveFile(files, 0, -1)).toEqual(files);
+  expect(moveFile(files, 2, 1)).toEqual(files);
+  expect(totalSize(files)).toEqual({ bytes: 3, complete: false });
+  expect(totalSize(files.slice(0, 2))).toEqual({ bytes: 3, complete: true });
+});
+
+test("the size meter speaks in kB and MB against the 20 MB limit of an ordinary data message", () => {
+  expect(MESSAGE_LIMIT_BYTES).toBe(20 * 1024 * 1024);
+  expect(formatSize(MESSAGE_LIMIT_BYTES, "cs")).toBe("20 MB");
+  expect(formatSize(18_662, "cs")).toBe("18,2 kB");
+  expect(formatSize(512, "en")).toBe("512 B");
+});
+
+test("previews: PDF in the PDF view, images and plain text inline, other formats not", () => {
+  expect(previewKind("spis/podani.PDF")).toEqual({ kind: "pdf", type: "application/pdf" });
+  expect(previewKind("foto.jpg").kind).toBe("image");
+  expect(previewKind("sken.tif").kind).toBe("none");
+  expect(previewKind("faktura.isdoc").kind).toBe("text");
+  expect(previewKind("smlouva.docx").kind).toBe("none");
+});
+
+test("the search box understands an IČO, a data box ID or a name", () => {
+  expect(recipientQuery("00006947")).toEqual({ ic: "00006947" });
+  expect(recipientQuery(" Soud001 ")).toEqual({ dbId: "soud001" });
+  expect(recipientQuery("Okresní soud")).toEqual({ nazev: "Okresní soud" });
+  expect(recipientQuery("ab")).toBeNull();
+  expect(parseFoundBoxes({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }, { id: "../x" }], truncated: true }))
+    .toEqual({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }], truncated: true });
+  expect(() => parseFoundBoxes({ items: [] })).toThrow();
 });

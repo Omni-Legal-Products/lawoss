@@ -87,3 +87,58 @@ export function caseAttachmentEntries(
       entry.path === (directory ? directory + "/" : "") + entry.name,
   );
 }
+
+/** The limit of an ordinary data message (vyhláška č. 194/2009 Sb.); large-volume messages (VoDZ, 100 MB) come later. */
+export const MESSAGE_LIMIT_BYTES = 20 * 1024 * 1024;
+
+/** One selected case file. The first one is the main document (podání); ISDS sends the rest as attachments. */
+export type SelectedFile = { path: string; size: number | null };
+
+export function moveFile(files: readonly SelectedFile[], index: number, delta: -1 | 1): SelectedFile[] {
+  const target = index + delta;
+  if (index < 0 || index >= files.length || target < 0 || target >= files.length) return [...files];
+  const next = [...files];
+  [next[index], next[target]] = [next[target]!, next[index]!];
+  return next;
+}
+
+export function totalSize(files: readonly SelectedFile[]): { bytes: number; complete: boolean } {
+  return { bytes: files.reduce((sum, file) => sum + (file.size ?? 0), 0), complete: files.every((file) => file.size !== null) };
+}
+
+export function formatSize(bytes: number, locale: string): string {
+  const units = ["B", "kB", "MB"] as const;
+  let value = bytes, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
+}
+
+export type PreviewKind = "pdf" | "image" | "text" | "none";
+const IMAGE_TYPES: Readonly<Record<string, string>> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", tif: "image/tiff", tiff: "image/tiff" };
+export function previewKind(path: string): { kind: PreviewKind; type: string } {
+  const extension = path.split(".").pop()?.toLowerCase() ?? "";
+  if (extension === "pdf") return { kind: "pdf", type: "application/pdf" };
+  if (IMAGE_TYPES[extension] && extension !== "tif" && extension !== "tiff") return { kind: "image", type: IMAGE_TYPES[extension] };
+  if (["txt", "xml", "isdoc", "csv"].includes(extension)) return { kind: "text", type: "text/plain" };
+  return { kind: "none", type: "" };
+}
+
+/** What the lawyer typed, as the server's search query: an IČO, a data box ID or a name. */
+export function recipientQuery(text: string): { ic: string } | { dbId: string } | { nazev: string } | null {
+  const value = text.trim();
+  if (/^\d{1,8}$/.test(value)) return { ic: value };
+  if (/^[a-z0-9]{7}$/i.test(value) && /[a-z]/i.test(value)) return { dbId: value.toLowerCase() };
+  return value.length >= 3 && value.length <= 200 ? { nazev: value } : null;
+}
+
+export type FoundBox = { id: string; name: string | null; ic: string | null; address: string | null; publicAuthority: boolean | null };
+
+export function parseFoundBoxes(value: unknown): { boxes: FoundBox[]; truncated: boolean } {
+  if (!object(value) || !Array.isArray(value.boxes)) throw new Error("Unexpected data box search answer");
+  const text = (item: unknown) => typeof item === "string" ? item : null;
+  const boxes = value.boxes.flatMap((box): FoundBox[] => {
+    if (!object(box) || typeof box.id !== "string" || !/^[a-z0-9]{7}$/.test(box.id)) return [];
+    return [{ id: box.id, name: text(box.name), ic: text(box.ic), address: text(box.address), publicAuthority: typeof box.publicAuthority === "boolean" ? box.publicAuthority : null }];
+  });
+  return { boxes, truncated: value.truncated === true };
+}

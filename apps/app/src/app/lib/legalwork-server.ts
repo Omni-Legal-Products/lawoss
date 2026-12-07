@@ -1914,6 +1914,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     sendDataBoxMessage: (workspaceId: string, accountId: string, body: import("@/lawoss/domains/integrations/data-box-message").DataBoxMessage) =>
       requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/odeslat`,
         { token, hostToken, method: "POST", body, timeoutMs: 600_000 }),
+    // Waits for the native sign-in consent, like the send.
+    findDataBoxes: (workspaceId: string, accountId: string, query: Record<string, string>) =>
+      requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/hledat?${new URLSearchParams(query)}`,
+        { token, hostToken, timeoutMs: 600_000 }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
