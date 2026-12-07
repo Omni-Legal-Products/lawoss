@@ -9,7 +9,7 @@ import de from "../src/i18n/locales/de";
 import en from "../src/i18n/locales/en";
 import sk from "../src/i18n/locales/sk";
 import { DatoveSchrankyPanel, type DatoveSchrankyPanelProps } from "../src/lawoss/domains/integrations/datove-schranky-card";
-import { dataBoxApi, dataBoxErrorKey, parseBoxes, passwordHint, type DataBoxView } from "../src/lawoss/domains/integrations/datove-schranky";
+import { dataBoxApi, dataBoxErrorKey, parseBoxes, passwordHint, productionAvailable, type DataBoxView } from "../src/lawoss/domains/integrations/datove-schranky";
 import { datoveSchrankyCs, datoveSchrankyDe, datoveSchrankyEn, datoveSchrankySk } from "../src/lawoss/i18n/datove-schranky";
 
 const now = new Date("2026-12-01T10:00:00.000Z");
@@ -20,7 +20,7 @@ const box: DataBoxView = {
 const noop = () => {};
 function render(overrides: Partial<DatoveSchrankyPanelProps>) {
   return renderToStaticMarkup(React.createElement(DatoveSchrankyPanel, {
-    locale: "cs", now, boxes: [], busy: false, available: true, error: null, notice: null, restartHint: false,
+    locale: "cs", now, boxes: [], busy: false, available: true, productionAvailable: true, error: null, notice: null, restartHint: false,
     onAdd: noop, onToggleSend: noop, onRemove: noop, onPassword: noop, ...overrides,
   }));
 }
@@ -114,4 +114,20 @@ test("every locale carries every data box text, registered in the app's dictiona
   expect(datoveSchrankyCs["lawoss.datove_schranky.allow_send"]).toBe("Povolit odesílání");
   expect(datoveSchrankySk["lawoss.datove_schranky.allow_send"]).toBe("Povoliť odosielanie");
   expect(t("lawoss.datove_schranky.box_id", { lng: "cs", id: "adv0001" })).toBe("ID schránky adv0001");
+});
+
+test("an alpha build offers no production box and says it connects only to czebox", () => {
+  const html = render({ productionAvailable: false });
+  expect(html).not.toContain("Testovací prostředí (czebox.cz)");
+  expect((html.match(/type="checkbox"/g) ?? []).length).toBe(0);
+  expect(html).toContain("Tato alfa verze se připojí jen k testovacímu prostředí ISDS (czebox.cz).");
+});
+
+test("production is offered only when the server says so", async () => {
+  expect(productionAvailable({ accounts: [], environments: ["production", "test"] })).toBe(true);
+  expect(productionAvailable({ accounts: [], environments: ["test"] })).toBe(false);
+  expect(productionAvailable({ accounts: [] })).toBe(false);
+  const loaded = await dataBoxApi(async () => ({ accounts: [box], environments: ["test"] })).load();
+  expect(loaded).toEqual({ boxes: [box], productionAvailable: false });
+  expect(dataBoxErrorKey(new LegalworkServerError(403, "data_box_environment_unavailable", "x"))).toBe("lawoss.datove_schranky.test_only");
 });

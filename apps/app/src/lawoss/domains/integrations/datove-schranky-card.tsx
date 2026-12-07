@@ -74,7 +74,7 @@ function BoxRow({ box, locale, now, busy, onToggleSend, onRemove, onPassword }: 
 }
 
 export type DatoveSchrankyPanelProps = {
-  locale: Language; now: Date; boxes: readonly DataBoxView[] | null; busy: boolean; available: boolean;
+  locale: Language; now: Date; boxes: readonly DataBoxView[] | null; busy: boolean; available: boolean; productionAvailable: boolean;
   error: DataBoxErrorKey | "lawoss.datove_schranky.load_failed" | null; notice: Notice | null; restartHint: boolean;
   onAdd: (input: NewDataBox) => void; onToggleSend: (id: string, allow: boolean) => void;
   onRemove: (id: string) => void; onPassword: (id: string, password: string) => void;
@@ -82,7 +82,7 @@ export type DatoveSchrankyPanelProps = {
 
 /** The whole panel from plain values, so it renders the same in the app and in a test. */
 export function DatoveSchrankyPanel(props: DatoveSchrankyPanelProps) {
-  const { locale, boxes, busy, available } = props;
+  const { locale, boxes, busy, available, productionAvailable } = props;
   const [form, setForm] = useState(emptyForm);
   const disabled = busy || !available;
   return (
@@ -101,7 +101,7 @@ export function DatoveSchrankyPanel(props: DatoveSchrankyPanelProps) {
         {boxes.map((box) => <BoxRow key={box.id} box={box} locale={locale} now={props.now} busy={disabled}
           onToggleSend={(allow) => props.onToggleSend(box.id, allow)} onRemove={() => props.onRemove(box.id)} onPassword={(password) => props.onPassword(box.id, password)} />)}
       </ul>}
-      <form className="space-y-3 border-t border-dls-border pt-4" onSubmit={(event) => { event.preventDefault(); props.onAdd(form); setForm((current) => ({ ...current, password: "" })); }}>
+      <form className="space-y-3 border-t border-dls-border pt-4" onSubmit={(event) => { event.preventDefault(); props.onAdd(productionAvailable ? form : { ...form, environment: "test" }); setForm((current) => ({ ...current, password: "" })); }}>
         <p className="text-sm font-medium text-dls-text">{t("lawoss.datove_schranky.add_title", locale)}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
@@ -120,11 +120,11 @@ export function DatoveSchrankyPanel(props: DatoveSchrankyPanelProps) {
               value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} />
           </div>
         </div>
-        <Label htmlFor="ds-new-test" className="leading-normal">
+        {productionAvailable ? <Label htmlFor="ds-new-test" className="leading-normal">
           <Checkbox id="ds-new-test" checked={form.environment === "test"} disabled={disabled}
             onCheckedChange={(checked) => setForm((current) => ({ ...current, environment: checked === true ? "test" : "production" }))} />
           {t("lawoss.datove_schranky.test_environment", locale)}
-        </Label>
+        </Label> : <p className="text-xs leading-relaxed text-dls-secondary">{t("lawoss.datove_schranky.test_only", locale)}</p>}
         <div><Button type="submit" disabled={disabled}>{busy ? t("lawoss.datove_schranky.working", locale) : t("lawoss.datove_schranky.save_verify", locale)}</Button></div>
       </form>
     </Surface>
@@ -135,6 +135,7 @@ export function DatoveSchrankyPanel(props: DatoveSchrankyPanelProps) {
 export function DatoveSchrankyCard({ request }: { request: DataBoxRequest | null }) {
   const locale = useLocale();
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
+  const [productionAvailable, setProductionAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DatoveSchrankyPanelProps["error"]>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -143,7 +144,7 @@ export function DatoveSchrankyCard({ request }: { request: DataBoxRequest | null
   useEffect(() => {
     if (!request) return;
     let current = true;
-    void dataBoxApi(request).list().then((list) => { if (current) setBoxes(list); }, () => { if (current) setError("lawoss.datove_schranky.load_failed"); });
+    void dataBoxApi(request).load().then((loaded) => { if (current) { setBoxes(loaded.boxes); setProductionAvailable(loaded.productionAvailable); } }, () => { if (current) setError("lawoss.datove_schranky.load_failed"); });
     return () => { current = false; };
   }, [request]);
 
@@ -156,7 +157,7 @@ export function DatoveSchrankyCard({ request }: { request: DataBoxRequest | null
   }, [request]);
   const replace = (box: DataBoxView) => setBoxes((current) => (current ?? []).map((item) => item.id === box.id ? box : item));
 
-  return <DatoveSchrankyPanel locale={locale} now={new Date()} boxes={boxes} busy={busy} available={request !== null} error={error} notice={notice} restartHint={restartHint}
+  return <DatoveSchrankyPanel locale={locale} now={new Date()} boxes={boxes} busy={busy} available={request !== null} productionAvailable={productionAvailable} error={error} notice={notice} restartHint={restartHint}
     onAdd={(input) => void run(async (api) => {
       const added = await api.add(input);
       // The engine loads the data box tools only when a box exists, so the first one needs a restart.

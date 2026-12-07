@@ -35,6 +35,15 @@ export const accountIdSchema = branded(parseAccountId, "data box account id");
 export const dataBoxIdSchema = branded(parseDataBoxId, "data box id");
 export const messageIdSchema = branded(parseMessageId, "message id");
 export const environmentSchema = z.enum(["production", "test"]);
+export type DataBoxEnvironment = z.infer<typeof environmentSchema>;
+
+/**
+ * Alpha builds (version `X.Y.Z-alpha.N.gSHA`, stamped by scripts/release/apply-version.mjs) reach only the czebox test
+ * environment: alpha testers work with synthetic data, and signing in to a production box delivers its messages.
+ */
+export function environmentsFor(version: string): readonly DataBoxEnvironment[] {
+  return /-alpha\./.test(version) ? ["test"] : ["production", "test"];
+}
 
 /** `rejected`: ISDS refused the saved credentials; `password_expired`: the 90-day password ran out. */
 export const credentialStateSchema = z.enum(["ok", "password_expired", "rejected"]);

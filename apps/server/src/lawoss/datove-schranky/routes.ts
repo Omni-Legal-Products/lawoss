@@ -85,7 +85,7 @@ export function registerDataBoxRoutes(options: {
     confirmSignIn({ host, workspaceId: workspace.id, account, currentAccount: () => store.get(account.id), purpose, signal: ctx.request.signal });
 
   const settings = "/lawoss/datove-schranky";
-  route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list() }));
+  route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list(), environments: store.environments }));
   route("POST", settings, "host-token", async (ctx) => {
     options.ensureWritable(config);
     return jsonResponse({ account: await store.add(parsed(addAccountSchema, await body(ctx))) }, 201);

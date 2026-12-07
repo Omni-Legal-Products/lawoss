@@ -3,13 +3,14 @@
  * Heslo opúšťa tento modul len v uzávere klienta ISDS (`use`), nikdy ako hodnota.
  */
 import { randomBytes } from "node:crypto";
+import pkg from "../../../package.json" with { type: "json" };
 import { ApiError } from "../../errors.js";
 import { OAuthVault, oauthVaultPath, vaultLock } from "../../file-storage/oauth/vault.js";
 import type { ServerConfig } from "../../types.js";
 import { IsdsFailure, createIsdsClient, type IsdsClient, type IsdsClientOptions } from "./isds-runtime.js";
 import {
-  MAX_ACCOUNTS, parseAccountId, publicAccount, vaultRecordSchema, type AddAccountInput, type CredentialState, type DataBoxAccount,
-  type DataBoxAccountId, type StoredDataBoxAccount, type UpdateAccountInput,
+  MAX_ACCOUNTS, environmentsFor, parseAccountId, publicAccount, vaultRecordSchema, type AddAccountInput, type CredentialState, type DataBoxAccount,
+  type DataBoxAccountId, type DataBoxEnvironment, type StoredDataBoxAccount, type UpdateAccountInput,
 } from "./model.js";
 
 export type IsdsClientFactory = (credentials: Pick<IsdsClientOptions, "environment" | "username" | "password">) => IsdsClient;
@@ -17,6 +18,8 @@ export type IsdsClientFactory = (credentials: Pick<IsdsClientOptions, "environme
 const ENTRY = JSON.stringify(["datove-schranky", 1]);
 
 export type DataBoxStore = {
+  /** Where this build may sign in; the only gate in front of every ISDS client this store creates. */
+  environments: readonly DataBoxEnvironment[];
   list(): Promise<DataBoxAccount[]>;
   get(id: DataBoxAccountId): Promise<DataBoxAccount>;
   add(input: AddAccountInput): Promise<DataBoxAccount>;
@@ -45,8 +48,18 @@ function credentialStateOf(error: unknown): CredentialState | null {
   return error.detail.kind === "auth" ? "rejected" : null;
 }
 
-export function createDataBoxStore(config: ServerConfig, options: { clientFor?: IsdsClientFactory; now?: () => Date } = {}): DataBoxStore {
-  const clientFor = options.clientFor ?? createIsdsClient;
+export function createDataBoxStore(
+  config: ServerConfig,
+  options: { clientFor?: IsdsClientFactory; now?: () => Date; environments?: readonly DataBoxEnvironment[] } = {},
+): DataBoxStore {
+  const environments = options.environments ?? environmentsFor(pkg.version);
+  const factory = options.clientFor ?? createIsdsClient;
+  const clientFor: IsdsClientFactory = (credentials) => {
+    if (!environments.includes(credentials.environment)) {
+      throw new ApiError(403, "data_box_environment_unavailable", "This build of the app signs in only to the ISDS test environment (czebox.cz).");
+    }
+    return factory(credentials);
+  };
   const now = options.now ?? (() => new Date());
   const vault = new OAuthVault(oauthVaultPath(config));
   // The vault takes its own lock per write; this one covers the read-modify-write of the account list.
@@ -84,6 +97,7 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
   };
 
   return {
+    environments,
     list: async () => (await read()).map(publicAccount),
     get: async (id) => publicAccount(await stored(id)),
     async add(input) {

@@ -38,7 +38,13 @@ function parseOne(value: unknown): DataBoxView {
 
 export type NewDataBox = { label: string; environment: "production" | "test"; username: string; password: string };
 
+/** Whether this build may connect a production box; anything but an explicit yes from the server means no (alpha builds). */
+export function productionAvailable(value: unknown): boolean {
+  return isRecord(value) && Array.isArray(value.environments) && value.environments.includes("production");
+}
+
 export const dataBoxApi = (request: DataBoxRequest) => ({
+  load: async () => { const answer = await request("GET"); return { boxes: parseBoxes(answer), productionAvailable: productionAvailable(answer) }; },
   list: async () => parseBoxes(await request("GET")),
   add: async (input: NewDataBox) => parseOne(await request("POST", "", input)),
   update: async (id: string, patch: { allowSend?: boolean; password?: string }) => parseOne(await request("PATCH", `/${encodeURIComponent(id)}`, patch)),
@@ -53,6 +59,7 @@ const ERROR_KEYS = {
   data_box_account_exists: "lawoss.datove_schranky.error_exists",
   data_box_account_mismatch: "lawoss.datove_schranky.error_mismatch",
   data_box_account_limit: "lawoss.datove_schranky.error_limit",
+  data_box_environment_unavailable: "lawoss.datove_schranky.test_only",
   data_box_http: "lawoss.datove_schranky.error_service",
   data_box_isds: "lawoss.datove_schranky.error_service",
   data_box_malformed_response: "lawoss.datove_schranky.error_service",
