@@ -306,6 +306,33 @@ test("a sent message whose signed copy cannot be fetched still gets its note", a
   expect(await readdir(join(h.clientDir, spis, "05_Komunikace"))).toEqual(["DS-TEST-odeslano-7001.md"]);
 });
 
+test("a signed copy ISDS has not delivered yet is fetched again after a short wait", async () => {
+  const { h, spis, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  h.isds.failNext("downloadSignedMessage:sent:7001", { kind: "not_delivered_yet", message: "Zpráva dosud nebyla dodána do schránky příjemce." }, 2);
+  expect(await send()).toMatchObject({ json: { state: "sent", record: { signedCopy: "Spisy/2026-001/05_Komunikace/DS-TEST-odeslano-7001.zfo", problem: null } } });
+  expect(h.waits).toEqual([2_000, 4_000]);
+  expect((await readdir(join(h.clientDir, spis, "05_Komunikace"))).sort()).toEqual(["DS-TEST-odeslano-7001.md", "DS-TEST-odeslano-7001.zfo"]);
+});
+
+test("a signed copy still undelivered after the waits leaves a note that says how to get it later", async () => {
+  const { h, spis, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  h.isds.failNext("downloadSignedMessage:sent:7001", { kind: "not_delivered_yet", message: "Zpráva dosud nebyla dodána do schránky příjemce." }, 10);
+  expect(await send()).toMatchObject({ json: { state: "sent", record: { signedCopy: null, problem: null } } });
+  expect(h.waits).toEqual([2_000, 4_000, 8_000]);
+  const note = await readFile(join(h.clientDir, spis, "05_Komunikace", "DS-TEST-odeslano-7001.md"), "utf8");
+  expect(note).toContain("ISDS ještě nedodal do schránky příjemce");
+  expect(note).toContain("importem odeslané zprávy");
+});
+
+test("a recipient that refuses postal data messages at dispatch is a refusal, not an unknown result", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  h.isds.failNext("createMessage", { kind: "postal_messages_refused", message: "Do této schránky není možno poslat Poštovní datovou zprávu." });
+  expect(await send()).toMatchObject({ status: 422, json: { code: "data_box_postal_messages_refused", details: { delivery: "not_sent" } } });
+});
+
 test("the approval is bound to the recipient, the subject, the flags and each attachment's name and content", () => {
   type Bound = Parameters<typeof sendBindingHash>[0];
   const base: Bound = {

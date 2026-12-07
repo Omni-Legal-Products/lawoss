@@ -15,6 +15,10 @@ const ISDS_FAILURES: { readonly [Kind in IsdsFailureDetail["kind"]]: Mapping } =
     status: 422, code: "data_box_postal_messages_refused",
     message: "This data box does not accept postal data messages (PDZ) from other data boxes, and ISDS does not let it be looked up. Contact the recipient another way.",
   },
+  not_delivered_yet: {
+    status: 409, code: "data_box_not_delivered_yet",
+    message: "ISDS has not delivered this message into the recipient's box yet, so its signed copy is not available. Try again in a few minutes.",
+  },
   http: { status: 502, code: "data_box_http", message: "The data box service answered with an HTTP error." },
   isds: { status: 502, code: "data_box_isds", message: "The data box service refused the request." },
   soap_fault: { status: 502, code: "data_box_isds", message: "The data box service returned a SOAP fault while processing the request." },

@@ -43,7 +43,7 @@ export function registerDataBoxRoutes(options: {
   requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
   /** Test injection only; never sourced from HTTP or configuration. */
-  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore;
+  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; wait?: (ms: number) => Promise<void>;
 }): void {
   const { routes, config, jsonResponse } = options;
   const store = options.store ?? createDataBoxStore(config, { ...(options.clientFor ? { clientFor: options.clientFor } : {}) });
@@ -150,7 +150,7 @@ export function registerDataBoxRoutes(options: {
       const id = box(ctx);
       const outcome = await sendAlone(() => store.use(id, (client, account) => sendDataMessage({
         host, client, account, currentAccount: () => store.get(id), workspace, signal: ctx.request.signal,
-        onDispatch: () => { dispatched = true; },
+        onDispatch: () => { dispatched = true; }, ...(options.wait ? { wait: options.wait } : {}),
       }, input)));
       return jsonResponse(sendResponse(outcome));
     } catch (error) {

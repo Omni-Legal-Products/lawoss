@@ -159,17 +159,34 @@ function sentNote(account: DataBoxAccount, message: PreparedMessage, id: Message
     "- **Schválení:** advokát potvrdil odeslání v nativním dialogu LAWOSS",
     "", "## Přílohy", "",
     ...message.attachments.map((file) => `- \`${file.name}\` — SHA-256 ${file.sha256}`),
-    "", signedCopy ? `Podepsaná odeslaná zpráva: \`${signedCopy}\`.` : "Podepsanou odeslanou zprávu se nepodařilo stáhnout; je dostupná v datové schránce.", "",
+    "", signedCopy ? `Podepsaná odeslaná zpráva: \`${signedCopy}\`.` : "Podepsaná odeslaná zpráva zatím nebyla k dispozici, protože ji ISDS ještě nedodal do schránky příjemce. Zůstává v odeslaných zprávách datové schránky; do případu ji uložíte později importem odeslané zprávy.", "",
   ].join("\n");
 }
 
 /** Best effort after a successful send: the message is out whether or not the note can be written. */
-async function recordSent(input: { client: IsdsClient; account: DataBoxAccount; root: string; matter: Matter; message: PreparedMessage; id: MessageId; now: Date }): Promise<SentRecord> {
+/**
+ * ISDS refuses the signed copy (1229) until it has delivered the message into the recipient's box, which took a few
+ * seconds to minutes in a live test. A short wait covers the usual case; later the lawyer imports the sent message.
+ */
+const SIGNED_COPY_WAITS_MS = [2_000, 4_000, 8_000];
+
+async function signedSentCopy(client: IsdsClient, id: MessageId, wait: (ms: number) => Promise<void>): Promise<Uint8Array | null> {
+  for (const delay of [0, ...SIGNED_COPY_WAITS_MS]) {
+    if (delay) await wait(delay);
+    try { return await client.downloadSignedMessage(id, "sent"); }
+    catch (error) { if (!(error instanceof IsdsFailure && error.detail.kind === "not_delivered_yet")) return null; }
+  }
+  return null;
+}
+
+async function recordSent(input: {
+  client: IsdsClient; account: DataBoxAccount; root: string; matter: Matter; message: PreparedMessage; id: MessageId; now: Date; wait: (ms: number) => Promise<void>;
+}): Promise<SentRecord> {
   const { matter, id } = input;
   try {
     const folder = await matterFolder(input.root, matter, matter.correspondence);
     const stem = `${input.account.environment === "test" ? "DS-TEST" : "DS"}-odeslano-${id}`;
-    const zfo = await input.client.downloadSignedMessage(id, "sent").catch(() => null);
+    const zfo = await signedSentCopy(input.client, id, input.wait);
     if (zfo) await writeCreateOnly(join(folder, `${stem}.zfo`), zfo);
     await writeCreateOnly(join(folder, `${stem}.md`), sentNote(input.account, input.message, id, input.now, zfo ? `${stem}.zfo` : null));
     return { note: shownPath(matter, matter.correspondence, `${stem}.md`), signedCopy: zfo ? shownPath(matter, matter.correspondence, `${stem}.zfo`) : null, problem: null };
@@ -181,7 +198,8 @@ async function recordSent(input: { client: IsdsClient; account: DataBoxAccount; 
 /** ISDS answered with a refusal: nothing was sent. No readable answer: it may have been. */
 function failureOf(error: unknown): SendFailure {
   const detail: IsdsFailureDetail = error instanceof IsdsFailure ? error.detail : { kind: "network", message: "unknown error" };
-  const answered = detail.kind === "auth" || detail.kind === "password_expired" || detail.kind === "not_found" || detail.kind === "isds" || detail.kind === "invalid_input";
+  const answered = detail.kind === "auth" || detail.kind === "password_expired" || detail.kind === "not_found" || detail.kind === "isds" || detail.kind === "invalid_input"
+    || detail.kind === "postal_messages_refused" || detail.kind === "not_delivered_yet";
   return { error: detail, delivery: answered ? "not_sent" : "unknown" };
 }
 
@@ -195,6 +213,8 @@ export type SendDependencies = {
   now?: () => Date;
   signal?: AbortSignal;
   onDispatch?: () => void;
+  /** Test injection for the wait before the signed copy of a sent message is available. */
+  wait?: (ms: number) => Promise<void>;
 };
 
 export async function sendDataMessage(deps: SendDependencies, body: SendBody): Promise<SendOutcome> {
@@ -261,7 +281,10 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
     return { trail, phase: "failed", ...failureOf(error) };
   }
   advance(trail, "sending", "sent");
-  const record = await recordSent({ client, account, root: workspace.path, matter, message, id, now: (deps.now ?? (() => new Date()))() });
+  const record = await recordSent({
+    client, account, root: workspace.path, matter, message, id, now: (deps.now ?? (() => new Date()))(),
+    wait: deps.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
+  });
   return { trail, phase: "sent", messageId: id, record };
 }
 

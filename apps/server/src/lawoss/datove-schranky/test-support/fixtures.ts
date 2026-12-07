@@ -77,8 +77,8 @@ export type FakeIsds = {
   created: CreateMessageInput[];
   messages: Map<string, Uint8Array>;
   delivery: Map<string, Uint8Array>;
-  /** Makes the next call of that operation fail once. */
-  failNext(operation: string, detail: IsdsFailureDetail): void;
+  /** Makes the next `times` calls of that operation fail (once by default). */
+  failNext(operation: string, detail: IsdsFailureDetail, times?: number): void;
   directory: Map<string, string>;
   /** What ownerInfo says about the box these credentials open. */
   owner: { name: string };
@@ -89,13 +89,16 @@ export function fakeIsds(): FakeIsds {
   const calls: string[] = [], created: CreateMessageInput[] = [];
   const messages = new Map<string, Uint8Array>(), delivery = new Map<string, Uint8Array>();
   const directory = new Map<string, string>([["soud001", "Okresní soud Syntetický"]]);
-  const failures = new Map<string, IsdsFailureDetail>();
+  const failures = new Map<string, { detail: IsdsFailureDetail; times: number }>();
   const owner = { name: "Advokát Zkušební" };
   const step = (operation: string, password: string) => {
     calls.push(operation);
     if (password !== PASSWORD) throw new IsdsFailure({ kind: "auth" });
     const failure = failures.get(operation);
-    if (failure) { failures.delete(operation); throw new IsdsFailure(failure); }
+    if (failure) {
+      if (--failure.times === 0) failures.delete(operation);
+      throw new IsdsFailure(failure.detail);
+    }
   };
   const clientFor: FakeIsds["clientFor"] = ({ environment, username, password }) => {
     const secret = username === USERNAME ? password : "";
@@ -137,7 +140,7 @@ export function fakeIsds(): FakeIsds {
       },
     };
   };
-  return { clientFor, calls, created, messages, delivery, directory, owner, failNext: (operation, detail) => { failures.set(operation, detail); } };
+  return { clientFor, calls, created, messages, delivery, directory, owner, failNext: (operation, detail, times = 1) => { failures.set(operation, { detail, times }); } };
 }
 
 export type NativeAnswer = "allow" | "deny";
@@ -149,6 +152,8 @@ export type Harness = {
   dialogs: Array<{ action: string; summary: string; description?: string; paths: string[] }>;
   /** What the lawyer answers next; a function may change files before answering. */
   answer: { next: DialogAnswer; signIn: DialogAnswer };
+  /** Waits the send asked for before fetching the signed copy; the harness does not actually wait. */
+  waits: number[];
   call(method: string, path: string, options?: { body?: unknown; actor?: Actor; signal?: AbortSignal }): Promise<{ status: number; json: unknown; text: string }>;
   dispose(): Promise<void>;
 };
@@ -172,9 +177,10 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
     return typeof reply === "function" ? reply() : reply;
   });
   const isds = fakeIsds();
+  const waits: number[] = [];
   const routes: Route[] = [];
   registerDataBoxRoutes({
-    routes, config, approvals, clientFor: isds.clientFor,
+    routes, config, approvals, clientFor: isds.clientFor, wait: async (ms) => { waits.push(ms); },
     jsonResponse: (data, status = 200) => Response.json(data, { status }),
     readJsonBodyLimited: async (request) => {
       const parsed: unknown = await request.json();
@@ -186,7 +192,7 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
     resolveWorkspace: async (_config, id) => { if (id !== workspace.id) throw new ApiError(404, "workspace_not_found", "Unknown workspace"); return workspace; },
   });
   return {
-    root, clientDir, config, isds, approvals, dialogs, answer,
+    root, clientDir, config, isds, approvals, dialogs, answer, waits,
     async call(method, path, options = {}) {
       const url = new URL(`http://fixture${path}`);
       const matched = matchRoute(routes, method, url.pathname);

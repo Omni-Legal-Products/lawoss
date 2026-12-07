@@ -102,6 +102,11 @@ describe("error mapping", () => {
     expect((await failureOf(() => client.findDataBox({ dbId: boxId("abc1234") }))).kind).toBe("isds");
   });
 
+  test("status 1229 says the sent message has not reached the recipient yet", async () => {
+    const { client } = clientFor(() => ok(soapStatus("SignedSentMessageDownload", "1229", "Zpráva dosud nebyla dodána do schránky příjemce.")));
+    expect((await failureOf(() => client.downloadSignedMessage(messageId("9"), "sent"))).kind).toBe("not_delivered_yet");
+  });
+
   test("a missing message is not_found", async () => {
     const { client } = clientFor(() => ok(soapStatus("SignedMessageDownload", "1211", "Message not found")));
     expect((await failureOf(() => client.downloadSignedMessage(messageId("9"), "received"))).kind).toBe("not_found");

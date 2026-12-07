@@ -172,6 +172,16 @@ test("an unknown message is reported and leaves no folder or row behind", async 
   expect(await readdir(join(h.clientDir, spis))).toEqual(["spis.md"]);
 });
 
+test("a just-sent message ISDS has not delivered yet asks to try again later and leaves nothing behind", async () => {
+  const h = await start();
+  const box = await connectedBox(h), spis = await matter(h);
+  h.isds.messages.set("7001", messageZfo("7001", "Žaloba", []));
+  h.isds.failNext("downloadSignedMessage:sent:7001", { kind: "not_delivered_yet", message: "Zpráva dosud nebyla dodána do schránky příjemce." });
+  expect(await h.call("POST", importPath(box, "7001"), { actor: COLLABORATOR, body: { spis, smer: "odeslane" } }))
+    .toMatchObject({ status: 409, json: { code: "data_box_not_delivered_yet" } });
+  expect(await readdir(join(h.clientDir, spis))).toEqual(["spis.md"]);
+});
+
 test("the import marker is found wherever the lawyer moved the ZFO, and only for that message", () => {
   const register = [
     "| ID | Přijato | Zdroj | Originál | Stav | Výsledné záznamy |", "|---|---|---|---|---|---|",
