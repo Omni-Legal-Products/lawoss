@@ -2,6 +2,7 @@ export type IsdsError =
   | { kind: "auth" }
   | { kind: "password_expired"; message: string }
   | { kind: "not_found"; message: string }
+  | { kind: "postal_messages_refused"; message: string }
   | { kind: "http"; status: number }
   | { kind: "isds"; code: string; message: string }
   | { kind: "soap_fault"; code: string; message: string }
@@ -40,6 +41,7 @@ export function describeFailure(detail: IsdsFailureDetail): string {
       return "Input is not a CMS SignedData (ZFO) document";
     case "password_expired":
     case "not_found":
+    case "postal_messages_refused":
     case "network":
     case "malformed_response":
     case "invalid_input":
@@ -62,6 +64,8 @@ export function classifyStatus(code: string, message: string): IsdsError {
     }
     return { kind: "auth" };
   }
+  // Seen live on 2026-12-07: FindDataBox for a natural person's box that does not accept postal data messages (PDZ).
+  if (code === "0009" && /po[šs]tovn/i.test(message)) return { kind: "postal_messages_refused", message };
   if (code === "1211" || lower.includes("not found") || lower.includes("nenalezen") || lower.includes("neexistuje")) {
     return { kind: "not_found", message };
   }

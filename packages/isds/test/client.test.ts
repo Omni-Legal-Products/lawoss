@@ -92,6 +92,16 @@ describe("error mapping", () => {
     expect(await failureOf(() => client.listMessages({ direction: "received" }))).toEqual({ kind: "auth" });
   });
 
+  test("status 0009 about postal data messages says the box refuses them", async () => {
+    const { client } = clientFor(() => ok(soapStatus("FindDataBox", "0009", "Do této schránky není možno poslat Poštovní datovou zprávu.")));
+    expect((await failureOf(() => client.findDataBox({ dbId: boxId("abc1234") }))).kind).toBe("postal_messages_refused");
+  });
+
+  test("status 0009 about anything else stays a plain ISDS error", async () => {
+    const { client } = clientFor(() => ok(soapStatus("FindDataBox", "0009", "Jiná chyba")));
+    expect((await failureOf(() => client.findDataBox({ dbId: boxId("abc1234") }))).kind).toBe("isds");
+  });
+
   test("a missing message is not_found", async () => {
     const { client } = clientFor(() => ok(soapStatus("SignedMessageDownload", "1211", "Message not found")));
     expect((await failureOf(() => client.downloadSignedMessage(messageId("9"), "received"))).kind).toBe("not_found");

@@ -263,6 +263,15 @@ test("an unknown recipient needs sign-in consent but never reaches the final sen
   expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
 });
 
+test("a recipient that refuses postal data messages is reported as such, and nothing is sent", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  h.isds.failNext("findDataBox", { kind: "postal_messages_refused", message: "Do této schránky není možno poslat Poštovní datovou zprávu." });
+  expect(await send()).toMatchObject({ status: 422, json: { code: "data_box_postal_messages_refused", details: { delivery: "not_sent" } } });
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
+  expect(sends(h)).toBe(0);
+});
+
 test("a send ISDS did not confirm is not repeated and says the message may have left", async () => {
   const { h, send } = await prepared({ allowSend: true });
   h.answer.next = "allow";

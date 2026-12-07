@@ -1,6 +1,7 @@
 /** UI copy only. Datové schránky are a Czech institute (ISDS); the other locales keep the Czech term next to their own. */
 export const datoveSchrankyEn = {
   "lawoss.datove_schranky.refused_recipient": "Message not sent. Check the recipient’s data box ID.",
+  "lawoss.datove_schranky.refused_postal": "Message not sent. This data box does not accept postal data messages (PDZ) from other data boxes. Contact the recipient another way.",
   "lawoss.datove_schranky.refused_size": "Message not sent. Reduce the size of the attachments.",
   "lawoss.datove_schranky.refused_attachment": "Message not sent. Choose nonempty files with supported formats and distinct names.",
   "lawoss.datove_schranky.refused_changed": "Message not sent. Recheck the case and select the current attachments.",
@@ -83,6 +84,7 @@ export const datoveSchrankyEn = {
 
 export const datoveSchrankyCs = {
   "lawoss.datove_schranky.refused_recipient": "Zpráva nebyla odeslána. Zkontrolujte ID schránky příjemce.",
+  "lawoss.datove_schranky.refused_postal": "Zpráva nebyla odeslána. Tato schránka nepřijímá poštovní datové zprávy (PDZ) od jiných schránek. Kontaktujte příjemce jinou cestou.",
   "lawoss.datove_schranky.refused_size": "Zpráva nebyla odeslána. Zmenšete velikost příloh.",
   "lawoss.datove_schranky.refused_attachment": "Zpráva nebyla odeslána. Vyberte neprázdné soubory v podporovaných formátech s různými názvy.",
   "lawoss.datove_schranky.refused_changed": "Zpráva nebyla odeslána. Zkontrolujte případ a vyberte aktuální přílohy.",
@@ -165,6 +167,7 @@ export const datoveSchrankyCs = {
 
 export const datoveSchrankySk = {
   "lawoss.datove_schranky.refused_recipient": "Správa nebola odoslaná. Skontrolujte ID schránky príjemcu.",
+  "lawoss.datove_schranky.refused_postal": "Správa nebola odoslaná. Táto schránka neprijíma poštové dátové správy (PDZ) od iných schránok. Kontaktujte príjemcu inou cestou.",
   "lawoss.datove_schranky.refused_size": "Správa nebola odoslaná. Zmenšite veľkosť príloh.",
   "lawoss.datove_schranky.refused_attachment": "Správa nebola odoslaná. Vyberte neprázdne súbory v podporovaných formátoch s rôznymi názvami.",
   "lawoss.datove_schranky.refused_changed": "Správa nebola odoslaná. Skontrolujte prípad a vyberte aktuálne prílohy.",
@@ -247,6 +250,7 @@ export const datoveSchrankySk = {
 
 export const datoveSchrankyDe = {
   "lawoss.datove_schranky.refused_recipient": "Nachricht nicht versandt. Prüfen Sie die Postfach-ID des Empfängers.",
+  "lawoss.datove_schranky.refused_postal": "Nachricht nicht versandt. Dieses Datenpostfach nimmt keine Postdatennachrichten (PDZ) von anderen Postfächern an. Kontaktieren Sie den Empfänger auf anderem Weg.",
   "lawoss.datove_schranky.refused_size": "Nachricht nicht versandt. Verkleinern Sie die Anhänge.",
   "lawoss.datove_schranky.refused_attachment": "Nachricht nicht versandt. Wählen Sie nicht leere Dateien in unterstützten Formaten mit unterschiedlichen Namen.",
   "lawoss.datove_schranky.refused_changed": "Nachricht nicht versandt. Prüfen Sie den Fall und wählen Sie die aktuellen Anhänge.",

@@ -11,6 +11,10 @@ const ISDS_FAILURES: { readonly [Kind in IsdsFailureDetail["kind"]]: Mapping } =
   auth: { status: 422, code: "data_box_auth", message: "The data box refused the user name or password." },
   password_expired: { status: 422, code: "data_box_password_expired", message: "The data box password has expired. Change it in the data box portal and save the new one here." },
   not_found: { status: 404, code: "data_box_not_found", message: "The data box or message was not found." },
+  postal_messages_refused: {
+    status: 422, code: "data_box_postal_messages_refused",
+    message: "This data box does not accept postal data messages (PDZ) from other data boxes, and ISDS does not let it be looked up. Contact the recipient another way.",
+  },
   http: { status: 502, code: "data_box_http", message: "The data box service answered with an HTTP error." },
   isds: { status: 502, code: "data_box_isds", message: "The data box service refused the request." },
   soap_fault: { status: 502, code: "data_box_isds", message: "The data box service returned a SOAP fault while processing the request." },

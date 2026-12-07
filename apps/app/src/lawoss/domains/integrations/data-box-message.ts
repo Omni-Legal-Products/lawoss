@@ -15,6 +15,7 @@ export type DataBoxMessage = {
 
 const refusalLabels = {
   data_box_recipient_not_found: "lawoss.datove_schranky.refused_recipient",
+  data_box_postal_messages_refused: "lawoss.datove_schranky.refused_postal",
   data_box_too_large: "lawoss.datove_schranky.refused_size",
   data_box_attachment_empty: "lawoss.datove_schranky.refused_attachment",
   data_box_attachment_format: "lawoss.datove_schranky.refused_attachment",

@@ -60,6 +60,11 @@ test("only an affirmative ISDS receipt establishes delivery; uncertain failures 
     state: "not-sent",
     reason: "lawoss.datove_schranky.refused_recipient",
   });
+  expect(
+    await confirmedDataBoxSend(async () => {
+      throw new LegalworkServerError(422, "data_box_postal_messages_refused", "", { delivery: "not_sent" });
+    }),
+  ).toEqual({ state: "not-sent", reason: "lawoss.datove_schranky.refused_postal" });
 });
 
 test("attachment browsing admits immediate case entries only after the server acknowledges the selected boundary", () => {
