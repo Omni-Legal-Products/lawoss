@@ -178,7 +178,7 @@ Do hlásenia nikdy nevkladajte API kľúče, heslá ani údaje skutočných klie
 Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa časti 7.
 
 - **Nepodpísané inštalátory.** macOS Gatekeeper aj Windows SmartScreen pri prvom spustení varujú. Postup je v časti 2. Podpis a notarizácia prídu v neskoršej verzii.
-- **Prihlásenie predplatným Claude (Pro/Max) môže zlyhať.** Anthropic výmenu kódu odmieta (HTTP 429). Appka namiesto surovej chyby ukáže radu. Pripojte Anthropic API kľúčom alebo iného poskytovateľa.
+- **Prihlásenie predplatným Claude (Pro/Max) appka od 8. 12. 2026 neponúka.** Podmienky Anthropic ho aplikáciám tretích strán nedovoľujú. Pripojte Anthropic API kľúčom z Claude Console; predplatné Max, Ultra a Team zahŕňa mesačné API kredity, ktoré sa čerpajú týmto kľúčom.
 - **Gemini cez OpenRouter môže zlyhať.** Skúste iný model alebo poskytovateľa.
 - **Prípady zaevidované staršou alfou sa nezlúčia.** Ak ste rovnaký priečinok zaevidovali v alfe `bd7737a99` alebo staršej, prípad môže mať kartu v `Spisy/spis-…` aj v priečinku s dokumentmi. Na skúšku novej verzie pripojte čerstvú kópiu klienta.
 - **Šablóny kariet pre trestné, rodinné, občianske a správne veci** ešte nie sú. Karta takej veci ukáže len zúčastnené osoby. Sumy karta prípadu zatiaľ neukazuje.
@@ -326,9 +326,9 @@ Doplnok k časti „Ako pripojiť model“ v D1.
   model nevyberie; zvoľte ho dole v okne chatu.
 - Chyba `No endpoints found that support tool use` znamená, že vybraný model
   alebo jeho endpoint nevie volať nástroje. Vyberte iný model.
-- Anthropic: odporúčané je pripojenie API kľúčom. Pri prihlásení cez Claude
-  Pro/Max appka upozorní na spotrebiteľské podmienky Anthropic; túto cestu sme
-  neoverili. Kľúč nevkladajte do rozhovoru, snímok obrazovky ani hlásení.
+- Anthropic: pripája sa len API kľúčom z Claude Console. Prihlásenie cez Claude
+  Pro/Max appka neponúka (podmienky Anthropic). Kľúč nevkladajte do rozhovoru,
+  snímok obrazovky ani hlásení.
 - Jazyk prepnete v hlavičke rozhovoru alebo v Nastaveniach; obe miesta zdieľajú
   jednu voľbu. Na výber je slovenčina, čeština, angličtina a nemčina, predvolený
   je jazyk systému.

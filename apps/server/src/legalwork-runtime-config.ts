@@ -388,13 +388,6 @@ export async function buildLegalworkRuntimeSettings(
     },
     commands: { ...core.commands, ...runtimeConfig.commands },
     plugins: (await Promise.all([
-      // LAWOSS: Adds "Sign in with Anthropic" auth methods (Claude Pro/Max
-      // subscription OAuth + "Create an API Key" console OAuth) to the provider
-      // list. Upstream v0.2.11 removed it; LAWOSS keeps it as an alpha entry
-      // condition (owner decision). Bundled v2 port of the npm package
-      // `opencode-anthropic-auth`: a bare package name would make the engine
-      // install it from npm at startup (core/src/plugin/module.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-anthropic-auth"), config),
       bundledPluginSpec(legalworkExtensionsPreviewPluginPath(), config),
       bundledPluginSpec(legalworkCapabilitiesKnowledgePluginPath(), config),
       bundledPluginSpec(legalworkLegalMemoryKnowledgePluginPath(), config),

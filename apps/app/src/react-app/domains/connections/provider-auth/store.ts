@@ -497,7 +497,9 @@ export function createProviderAuthStore(options: CreateProviderAuthStoreOptions)
       const id = provider.integrationID ?? provider.id;
       if (methods[id]) methods[provider.id] = methods[id];
     }
-    // LAWOSS: Anthropic keeps its OAuth sign-in methods (bundled engine plugin lawoss-anthropic-auth, MČ decision); no upstream API-key-only restriction.
+    // LAWOSS (MČ 8. 12. 2026): Anthropic only with an API key. Anthropic does not permit third-party apps to offer
+    // Claude subscription sign-in, so any OAuth method an engine still advertises for it is dropped.
+    for (const id of Object.keys(methods)) if (id === "anthropic") methods[id] = methods[id].filter(method => method.type === "api");
     return methods;
   };
 
@@ -640,11 +642,8 @@ export function createProviderAuthStore(options: CreateProviderAuthStoreOptions)
       // LAWOSS: odmietnutý pokus je mŕtvy. Ďalšie odoslanie kódu by len zopakovalo jeho uloženú chybu,
       // preto sa zahodí a nový pokus začne novým otvorením prehliadača.
       if (code?.trim()) attempts.delete(key);
-      // LAWOSS: predplatné Claude odmieta Anthropic na svojej strane; surový anglický text nahradí zrozumiteľná rada.
-      const rejected = providerId === "anthropic" && attempt.type === "oauth";
-      const message = rejected ? t("providers.claude_oauth_rejected") : describeProviderError(error, t("providers.oauth_failed"));
-      setStateField("providerAuthError", message);
-      throw rejected ? new Error(message, { cause: error }) : error;
+      setStateField("providerAuthError", describeProviderError(error, t("providers.oauth_failed")));
+      throw error;
     }
   }
 

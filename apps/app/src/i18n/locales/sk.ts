@@ -2655,7 +2655,6 @@ export default {
   "updates.channel_note": "Stabilný kanál dostáva plne otestované vydania. Alfa obsahuje najnovšie zmeny, ale môže byť menej vyladená.",
   "workspace.live_logs": "Živé logy",
   "workspace.docker_debug_details": "Podrobnosti ladenia Dockera",
-  "providers.claude_oauth_rejected": "Anthropic prihlásenie predplatným Claude odmietol. Skúste to neskôr novým otvorením prehliadača, alebo pripojte Anthropic API kľúčom.",
   "providers.claude_consumer_terms": "Prihlásenie cez Claude Pro/Max používa vaše osobné predplatné Claude. Spotrebiteľské podmienky Anthropic obmedzujú toto OAuth na Claude Code a claude.ai, takže použitie treťou stranou môže tieto podmienky porušovať a môže byť bez upozornenia zablokované. Na spoľahlivý a povolený prístup použite „Vytvoriť API kľúč“ alebo namiesto toho zadajte API kľúč Anthropic.",
   "providers.connect_subtitle": "Prihláste sa do služieb alebo použite poskytovateľov spravovaných vašou organizáciou.",
   "providers.loading": "Načítavajú sa poskytovatelia…",
@@ -5400,6 +5399,8 @@ export default {
   "providers.chatgpt_plan_title": "Použite svoj plán ChatGPT",
   "providers.connect_openai_title": "Pripojiť OpenAI",
   "providers.continue_chatgpt": "Pokračovať cez ChatGPT",
+  // 🟡 LAWOSS: len API kľúč (MČ 8. 12. 2026)
+  "providers.anthropic_console_key_hint": "Vložte API kľúč z Claude Console. Predplatné Claude Max, Ultra alebo Team zahŕňa mesačné API kredity, ktoré sa čerpajú kľúčom z prepojenej Console organizácie. Prihlásenie samotným predplatným Claude aplikácie tretích strán ponúkať nesmú.",
   "providers.openai_api_billing_hint": "Využívanie API účtuje OpenAI samostatne a nie je súčasťou vášho plánu ChatGPT.",
   "providers.use_openai_api_key": "Použiť API kľúč OpenAI",
   "session.project_instructions_approval_message": "Pred uložením skontrolujte navrhované inštrukcie. Platia pre každú konverzáciu u tohto klienta.",

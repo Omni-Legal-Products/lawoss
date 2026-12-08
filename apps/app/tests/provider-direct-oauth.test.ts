@@ -105,24 +105,20 @@ describe("API-key connection forms", () => {
     });
   }
 });
-// LAWOSS: prihlásenie Anthropic (Claude Pro/Max aj „Create an API Key“) ostáva; je vstupnou podmienkou alfy
-// (rozhodnutie MČ). Upstream ho zrušil a Anthropic obmedzil na ručný API kľúč; LAWOSS ponúka metódy, ktoré engine
-// zverejní. Na engine v2 ich dodá pribalený plugin `lawoss-anthropic-auth` (id metód `oauth` a `create-api-key`).
-describe("LAWOSS: Anthropic keeps its OAuth methods next to the manual API key", () => {
-  const advertiseAnthropicOAuth = (fixture: ReturnType<typeof providerStore>) => {
+// LAWOSS (MČ 8. 12. 2026): Anthropic sa pripája len API kľúčom. Podmienky Anthropic tretím stranám nedovoľujú
+// ponúkať prihlásenie predplatným Claude, preto store zahodí každú metódu OAuth, ktorú by engine pre Anthropic ešte
+// zverejnil (napr. starší engine s pluginom `opencode-anthropic-auth`).
+describe("LAWOSS: Anthropic offers only the manual API key", () => {
+  test("drops Anthropic OAuth methods an engine still advertises", async () => {
+    const fixture = providerStore();
     const anthropic = fixture.integrations.find(integration => integration.id === "anthropic");
     if (!anthropic) throw new Error("Anthropic fixture missing");
     anthropic.methods = [{ type: "key", label: "API key" }, { type: "oauth", id: "oauth", label: "Claude Pro/Max" }, { type: "oauth", id: "create-api-key", label: "Create an API Key" }];
-  };
-  test("offers the engine's Anthropic OAuth methods and routes the selected method", async () => {
-    const fixture = providerStore();
-    advertiseAnthropicOAuth(fixture);
-    await fixture.store.openProviderAuthModal({ preferredProviderId: "anthropic", startOAuth: true });
-    expect(fixture.store.getSnapshot().providerAuthStartOAuth).toBe(true);
+    await fixture.store.openProviderAuthModal({ preferredProviderId: "anthropic" });
     const methods = fixture.store.getSnapshot().providerAuthMethods.anthropic ?? [];
-    expect(methods.filter(method => method.type === "oauth").map(method => method.label)).toEqual(["Claude Pro/Max", "Create an API Key"]);
-    await fixture.store.startProviderAuth("anthropic", 2);
-    expect(fixture.calls.find(call => call.path.endsWith("/anthropic/connect/oauth"))?.body).toMatchObject({ methodID: "create-api-key" });
+    expect(methods.map(method => method.type)).toEqual(["api"]);
+    await expect(fixture.store.startProviderAuth("anthropic")).rejects.toThrow();
+    expect(fixture.calls.some(call => call.path.includes("/anthropic/connect/oauth"))).toBe(false);
   });
   test("stores the manually entered Anthropic key without starting OAuth", async () => {
     const { store, calls } = providerStore();
