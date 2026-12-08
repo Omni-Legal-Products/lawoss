@@ -26,10 +26,27 @@ test('native acceptance import binds profile, build and final installer; blocked
     const receipt = { schemaVersion: 1, status: 'pass', build, profile: 'fresh', profileOwner: 'fixture-owner', assetSha256: asset.sha256, at: '2026-10-17T01:00:00Z', operator: 'fixture operator', evidenceUrl: 'https://example.invalid/native', acceptance: REQUIRED_NATIVE_SCENARIOS.map(scenario => ({ scenario, profile: 'fresh', assetSha256: asset.sha256, status: 'pass', evidenceUrl: 'https://example.invalid/native' })), native: { profileKind: 'fresh', build, assetSha256: asset.sha256, legalworkDevMode: false, signature: { status: 'verified', method: 'codesign-spctl-and-installer-tree' } } };
     assert.throws(() => importNativeAcceptance(e, { ...receipt, status: 'blocked' }), /pass/i);
     assert.throws(() => importNativeAcceptance(e, { ...receipt, build: { ...build, gitSha: 'b'.repeat(40) } }), /identity|build/i);
+    assert.throws(() => importNativeAcceptance(e, { ...receipt, native: { ...receipt.native, signature: { status: 'verified', method: 'not-a-real-method' } } }), /signature|operator/i);
     const fresh = importNativeAcceptance(e, receipt);
     assert.ok(!fresh.receipts.some(x => x.state === 'tested'));
     const migrated = importNativeAcceptance(fresh, { ...receipt, profile: 'migrated', profileOwner: 'migrated-owner', acceptance: receipt.acceptance.map(x => ({ ...x, profile: 'migrated' })), native: { ...receipt.native, profileKind: 'migrated' } });
     assert.doesNotThrow(() => validateReleaseEvidence(migrated, [asset], { requireTested: true }));
+});
+test('native acceptance import accepts Windows Authenticode and Linux AppImage integrity methods', async () => {
+    const { importNativeAcceptance } = await import('./release-evidence.mjs');
+    for (const [platform, arch, name, method] of [
+        ['win32', 'x64', 'lawoss-win-x64-1.2.3-alpha.1.exe', 'authenticode-and-installer-exe'],
+        ['linux', 'x64', 'lawoss-linux-x86_64-1.2.3-alpha.1.AppImage', 'appimage-elf-and-installed-tree'],
+        ['linux', 'arm64', 'lawoss-linux-arm64-1.2.3-alpha.1.AppImage', 'appimage-elf-and-installed-tree'],
+    ]) {
+        const targetBuild = { ...build, platform, arch };
+        const targetAsset = { name, size: 5, sha256: hash('final') };
+        const evidence = createReleaseEvidence({ build: targetBuild, releaseTag: 'alpha-fixture', assets: [targetAsset], receipts: [{ state: 'built', at: '2026-10-17T00:00:00Z', actor: 'fixture', evidenceUrl: 'https://example.invalid/build' }], signing: { status: 'unverified', evidenceUrl: null }, acceptance: [] });
+        const receipt = { schemaVersion: 1, status: 'pass', build: targetBuild, profile: 'fresh', profileOwner: 'fixture-owner', assetSha256: targetAsset.sha256, at: '2026-10-17T01:00:00Z', operator: 'fixture operator', evidenceUrl: 'https://example.invalid/native', acceptance: REQUIRED_NATIVE_SCENARIOS.map(scenario => ({ scenario, profile: 'fresh', assetSha256: targetAsset.sha256, status: 'pass', evidenceUrl: 'https://example.invalid/native' })), native: { profileKind: 'fresh', build: targetBuild, assetSha256: targetAsset.sha256, legalworkDevMode: false, signature: { status: 'verified', method } } };
+        const updated = importNativeAcceptance(evidence, receipt);
+        assert.equal(updated.signing.status, 'verified');
+        assert.ok(updated.receipts.some(x => x.state === 'signed' && x.assetSha256 === targetAsset.sha256));
+    }
 });
 test('published receipt requires public exact-tag readback, never a draft or changed asset', async () => { const { recordPublishedEvidence } = await import('./release-evidence.mjs'); const e = completeEvidence(), receipt = { release: { tagName: e.releaseTag, isDraft: false }, observedAssets: [asset], actor: 'fixture', at: '2026-10-17T02:00:00Z', evidenceUrl: 'https://example.invalid/published' }; assert.throws(() => recordPublishedEvidence(e, { ...receipt, release: { ...receipt.release, isDraft: true } }), /draft|public/i); assert.throws(() => recordPublishedEvidence(e, { ...receipt, observedAssets: [{ ...asset, sha256: sha256ForTest('changed') }] })); assert.equal(recordPublishedEvidence(e, receipt).receipts.at(-1).state, 'published'); });
 function sha256ForTest(text) { return createHash('sha256').update(text).digest('hex'); }

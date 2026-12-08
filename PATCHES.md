@@ -1,5 +1,18 @@
 # LAWOSS downstream patches
 
+## Natívne release-acceptance adaptéry pre Windows a Linux (2026-12-08)
+
+TL-8 / Stable Release App matica vyžaduje native intake pre darwin+win32+linux. Doteraz runner vždy blokoval non-darwin cieľ cez `native-adapter-unavailable-for-target`.
+
+| Súbor | Zmena |
+|---|---|
+| nové `apps/desktop/scripts/release-acceptance-windows.mjs` (+ test) | Authenticode cez `scripts/release/verify-windows-signature.ps1`, spustenie `LAWOSS.exe` s owned `LEGALWORK_*` profilom, operátorský scenárový cyklus, `signature.method: authenticode-and-installer-exe`. |
+| nové `apps/desktop/scripts/release-acceptance-linux.mjs` (+ test) | AppImage ELF + `--appimage-extract` zhoda so nainštalovaným `linux-unpacked` stromom (nie code signing — AppImage ostáva nepodpísaný), spustenie `legalwork` s owned profilom, `signature.method: appimage-elf-and-installed-tree`. |
+| `apps/desktop/scripts/release-acceptance.mjs` (+ test) | `selectNativeAdapter` podľa `evidence.build.platform` (darwin/win32/linux); `native-adapter-unavailable-for-target` len bez adaptera. |
+| `scripts/release/release-evidence.mjs` (+ test) | `importNativeAcceptance` akceptuje macOS, Windows aj Linux signature metódy. |
+| `apps/desktop/package.json` | Test command dopĺňa windows/linux release-acceptance testy. |
+| `docs/release-evidence.md` | Dokumentácia Windows/Linux adapterov a limitu Linux integrity (nie signing). |
+
 ## Anthropic len API kľúčom, bez prihlásenia predplatným Claude (MČ, 2026-12-08)
 
 Rozhodnutie MČ 8. 12. 2026 nahrádza rozhodnutie z 8. 11. 2026 („port, nie vypustenie“). Anthropic v [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) tretím stranám nedovoľuje ponúkať prihlásenie claude.ai ani posielať požiadavky cez kredenciály plánov Free/Pro/Max/Ultra; port navyše posielal user-agent a úvodný systémový text Claude Code. Upstream plugin zrušil už v0.2.11, takže LAWOSS sa v tomto bode vracia k upstreamu.
