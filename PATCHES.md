@@ -26,7 +26,7 @@ Advokát pripojí českú datovú schránku menom a heslom (produkcia aj testova
 
 Súbor `apps/server/src/core-skills.ts` je vygenerovaný príkazom `pnpm docs:generate` z aktuálnych českých a slovenských návodov nastavení v `dev`.
 
-Pri syncu: `server.ts`, `legalwork-runtime-config.ts`, `settings-route.tsx` majú po jednom až troch riadkoch označených „datové schránky“; `legalwork-server.ts` má blok metód `lawossDataBoxRequest`, `sendDataBoxMessage` a `findDataBoxes` pod komentárom „datové schránky (ISDS)“. Ak upstream zmení `host-approvals.mjs`, zachovať `approvalKind(request.action)` a predvolené zamietnutie.
+Pri syncu: `server.ts`, `legalwork-runtime-config.ts`, `settings-route.tsx` majú po jednom až troch riadkoch označených „datové schránky“; `legalwork-server.ts` má blok metód `lawossDataBoxRequest`, `sendDataBoxMessage`, `lawossDataBoxMailbox`, `downloadDataBoxMailboxFile` a `findDataBoxes` pod komentárom „datové schránky (ISDS)“. Ak upstream zmení `host-approvals.mjs`, zachovať `approvalKind(request.action)` a predvolené zamietnutie.
 
 Pamäť (syntetická 19,5 MiB zpráva, falošné ISDS v samostatnom procese, `/usr/bin/time -l` max RSS procesu so serverovým kódom): import 1,49 GB a chyba `not_cms` → ~0,31 GB; odoslanie 1,52 GB → ~0,26 GB. Hlavnú časť niesol `fast-xml-parser` na dlhom base64 texte (dlhé base64 sa preto parsujú mimo neho). Je to jeden proces, nie stopa celej appky podľa sekcie „RAM budget“.
 

@@ -37,6 +37,19 @@ export type MessageEnvelope = {
   statusText: string | null;
   /** A large-volume message (VoDZ), downloaded through the VoDZ service. */
   largeVolume: boolean;
+  senderAddress: string | null;
+  /** dmSenderType: 10 = public authority (OVM), 20 = legal person, 30 = self-employed person, 40 = natural person. */
+  senderType: number | null;
+  recipientAddress: string | null;
+  ambiguousRecipient: boolean | null;
+  senderOrgUnit: string | null;
+  recipientOrgUnit: string | null;
+  toHands: string | null;
+  personalDelivery: boolean | null;
+  allowSubstDelivery: boolean | null;
+  legalTitle: { law: string | null; year: string | null; sect: string | null; par: string | null; point: string | null } | null;
+  /** dmAttachmentSize: the attachments' size in kB as ISDS states it. */
+  attachmentSizeKb: number | null;
   /** ISDS message subtype (dmType): I = initiating postal message whose reply the sender pays, O = such a reply, K = commercial; null = public. */
   messageType: string | null;
 };
@@ -51,6 +64,14 @@ export function parseStatus(raw: string | undefined): MessageStatus | null {
 
 // `scopes` lists the nodes to search in priority order: dmMessageStatus lives on dmRecord while
 // the rest of the envelope sits in dmDm, and downloads put the delivery times on the outer element.
+const flag = (raw: string | null): boolean | null => raw === "true" || raw === "1" ? true : raw === "false" || raw === "0" ? false : null;
+const integer = (raw: string | null): number | null => raw !== null && /^\d{1,9}$/.test(raw) ? Number(raw) : null;
+
+function legalTitle(get: (name: string) => string | null): MessageEnvelope["legalTitle"] {
+  const title = { law: get("dmLegalTitleLaw"), year: get("dmLegalTitleYear"), sect: get("dmLegalTitleSect"), par: get("dmLegalTitlePar"), point: get("dmLegalTitlePoint") };
+  return Object.values(title).some((part) => part !== null) ? title : null;
+}
+
 export function readEnvelope(scopes: readonly (XmlNode | undefined)[]): MessageEnvelope {
   const get = (name: string): string | null => fieldFrom(scopes, name) ?? null;
   const senderBox = get("dbIDSender");
@@ -72,8 +93,19 @@ export function readEnvelope(scopes: readonly (XmlNode | undefined)[]): MessageE
     acceptanceTime: get("dmAcceptanceTime"),
     status,
     statusText: status === null ? null : MESSAGE_STATUS_TEXT[status],
-    largeVolume: get("dmVODZ") === "true" || get("dmVODZ") === "1",
+    largeVolume: flag(get("dmVODZ")) === true,
     messageType: get("dmType"),
+    senderAddress: get("dmSenderAddress"),
+    senderType: integer(get("dmSenderType")),
+    recipientAddress: get("dmRecipientAddress"),
+    ambiguousRecipient: flag(get("dmAmbiguousRecipient")),
+    senderOrgUnit: get("dmSenderOrgUnit"),
+    recipientOrgUnit: get("dmRecipientOrgUnit"),
+    toHands: get("dmToHands"),
+    personalDelivery: flag(get("dmPersonalDelivery")),
+    allowSubstDelivery: flag(get("dmAllowSubstDelivery")),
+    legalTitle: legalTitle(get),
+    attachmentSizeKb: integer(get("dmAttachmentSize")),
   };
 }
 

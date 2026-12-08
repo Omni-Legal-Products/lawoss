@@ -104,6 +104,18 @@ export const listMessagesQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+export const directionQuerySchema = z.strictObject({ smer: z.enum(["prijate", "odeslane"]).default("prijate") });
+export const attachmentIndexSchema = z.coerce.number().int().min(0).max(10_000);
+export const mailboxStateBodySchema = z.strictObject({
+  precteno: z.boolean().optional(),
+  vyrizeni: z.enum(["nevyrizeno", "vyrizuje-se", "vyrizeno"]).optional(),
+}).refine((body) => body.precteno !== undefined || body.vyrizeni !== undefined, { message: "Nothing to change" });
+export const mailboxImportBodySchema = z.strictObject({
+  workspaceId: z.string().min(1).max(256),
+  spis: z.string().max(4096),
+  smer: z.enum(["prijate", "odeslane"]).default("prijate"),
+});
+
 export const findQuerySchema = z.strictObject({
   dbId: dataBoxIdSchema.optional(),
   ic: z.string().regex(/^\d{1,8}$/).optional(),

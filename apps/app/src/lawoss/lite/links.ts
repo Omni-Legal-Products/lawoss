@@ -33,3 +33,6 @@ export const liteDeadlineLink = (path: string, recordId: string, date: string): 
 /** Register lehôt (`/lehoty`); `?klient=<id priečinka>` ho obmedzí na veci jedného klienta (bočný panel, Domov klienta). */
 export const LEHOTY_PATH = "/lehoty";
 export const clientDeadlinesLink = (workspaceId: string): string => `${LEHOTY_PATH}?klient=${encodeURIComponent(workspaceId)}`;
+
+/** Pošta datových schránek (`/datove-schranky`): přijaté a odeslané zprávy připojených schránek. */
+export const DATA_BOX_MAIL_PATH = "/datove-schranky";

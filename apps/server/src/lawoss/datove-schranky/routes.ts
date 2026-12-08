@@ -11,17 +11,34 @@ import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { createHostDecisionPort, type HostDecisionPort } from "../host-decision.js";
 import { asApiError } from "./errors.js";
 import { importMessage } from "./import.js";
+import { createMailbox } from "./mailbox.js";
+import { createMailboxState } from "./mailbox-state.js";
 import { plain } from "./matter.js";
 import { confirmSignIn } from "./sign-in.js";
 import type { DataBoxInfo, MessageEnvelope } from "./isds-runtime.js";
 import {
-  accountIdSchema, addAccountSchema, agentAccount, DIRECTION, findQuerySchema, importBodySchema, listMessagesQuerySchema, messageIdSchema,
-  sendBodySchema, updateAccountSchema, type DataBoxAccount,
+  accountIdSchema, addAccountSchema, agentAccount, attachmentIndexSchema, DIRECTION, directionQuerySchema, findQuerySchema, importBodySchema,
+  listMessagesQuerySchema, mailboxImportBodySchema, mailboxStateBodySchema, messageIdSchema, sendBodySchema, updateAccountSchema, type DataBoxAccount,
 } from "./model.js";
 import { sendDataMessage, sendResponse } from "./send.js";
 import { createDataBoxStore, type DataBoxStore, type IsdsClientFactory } from "./store.js";
 
 const MAX_FOUND = 50;
+const ZFO_TYPE = "application/vnd.software602.filler.form-xml-zip";
+
+/** A file for the lawyer to open or save; the name came from the sender, so it is only ever an attachment name. */
+function download(bytes: Uint8Array, name: string, type: string | null): Response {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  // A stream over the same bytes: no copy of an attachment that can be tens of megabytes.
+  const body = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+  return new Response(body, { status: 200, headers: {
+    "Content-Type": type && /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : "application/octet-stream",
+    "Content-Length": String(bytes.byteLength),
+    "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  } });
+}
 
 function messageRow(envelope: MessageEnvelope) {
   return {
@@ -43,7 +60,7 @@ export function registerDataBoxRoutes(options: {
   requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
   /** Test injection only; never sourced from HTTP or configuration. */
-  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; wait?: (ms: number) => Promise<void>;
+  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; wait?: (ms: number) => Promise<void>; now?: () => number;
 }): void {
   const { routes, config, jsonResponse } = options;
   const store = options.store ?? createDataBoxStore(config, { ...(options.clientFor ? { clientFor: options.clientFor } : {}) });
@@ -81,6 +98,8 @@ export function registerDataBoxRoutes(options: {
   };
   const box = (ctx: RequestContext) => parsed(accountIdSchema, ctx.params.box);
 
+  const mailbox = createMailbox({ store, host, ...(options.now ? { now: options.now } : {}) });
+  const states = createMailboxState(config);
   const signIn = (ctx: RequestContext, workspace: WorkspaceInfo, account: DataBoxAccount, purpose: string) =>
     confirmSignIn({ host, workspaceId: workspace.id, account, currentAccount: () => store.get(account.id), purpose, signal: ctx.request.signal });
 
@@ -98,6 +117,65 @@ export function registerDataBoxRoutes(options: {
     options.ensureWritable(config);
     await store.remove(box(ctx));
     return jsonResponse({ removed: true });
+  });
+
+  // Pošta advokáta v appke: jeden natívny súhlas otvorí schránku na 15 minút (mailbox.ts).
+  const posta = `${settings}/:box/posta`;
+  const message = (ctx: RequestContext) => parsed(messageIdSchema, ctx.params.message);
+  const direction = (ctx: RequestContext) => DIRECTION[parsed(directionQuerySchema, query(ctx)).smer];
+  route("GET", posta, "host-token", async (ctx) => jsonResponse(mailbox.status(box(ctx))));
+  route("POST", posta, "host-token", async (ctx) => jsonResponse(await mailbox.open(await store.get(box(ctx)), ctx.request.signal)));
+  route("DELETE", posta, "host-token", async (ctx) => { mailbox.close(box(ctx)); return jsonResponse({ openUntil: null }); });
+  route("GET", `${posta}/zpravy`, "host-token", async (ctx) => {
+    const id = box(ctx), input = parsed(listMessagesQuerySchema, query(ctx));
+    const page = await mailbox.list(id, {
+      direction: DIRECTION[input.smer], offset: input.offset, limit: input.limit,
+      ...(input.od ? { from: input.od } : {}), ...(input.do ? { to: input.do } : {}),
+    });
+    const account = await store.get(id);
+    const known = page.messages.flatMap((item) => item.id ? [item.id] : []);
+    const local = await states.get(account.ownDbId, known);
+    return jsonResponse({
+      messages: page.messages.map((item) => ({ ...item, local: item.id ? local[item.id] : null })),
+      nextOffset: page.nextOffset, openUntil: mailbox.status(id).openUntil,
+    });
+  });
+  route("GET", `${posta}/zpravy/:message`, "host-token", async (ctx) => {
+    const id = box(ctx), dmId = message(ctx);
+    const detail = await mailbox.detail(id, direction(ctx), dmId);
+    const account = await store.get(id);
+    return jsonResponse({ ...detail, local: (await states.get(account.ownDbId, [dmId]))[dmId] });
+  });
+  route("GET", `${posta}/zpravy/:message/prilohy/:index`, "host-token", async (ctx) => {
+    const file = await mailbox.attachment(box(ctx), direction(ctx), message(ctx), parsed(attachmentIndexSchema, ctx.params.index));
+    return download(file.bytes, file.name, file.mimeType);
+  });
+  route("GET", `${posta}/zpravy/:message/zfo`, "host-token", async (ctx) => {
+    const dir = direction(ctx), dmId = message(ctx);
+    return download(await mailbox.signedMessage(box(ctx), dir, dmId), `${dir === "received" ? "DDZ" : "ODZ"}_${dmId}.zfo`, ZFO_TYPE);
+  });
+  route("GET", `${posta}/zpravy/:message/dorucenka`, "host-token", async (ctx) => {
+    const dmId = message(ctx);
+    return download(await mailbox.deliveryInfo(box(ctx), direction(ctx), dmId), `DOD_${dmId}.zfo`, ZFO_TYPE);
+  });
+  route("PATCH", `${posta}/zpravy/:message/stav`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    const change = parsed(mailboxStateBodySchema, await body(ctx));
+    const account = await store.get(box(ctx));
+    return jsonResponse({ local: await states.set(account.ownDbId, message(ctx), {
+      ...(change.precteno === undefined ? {} : { read: change.precteno }), ...(change.vyrizeni === undefined ? {} : { process: change.vyrizeni }),
+    }) });
+  });
+  route("POST", `${posta}/zpravy/:message/import`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    const id = box(ctx), dmId = message(ctx), input = parsed(mailboxImportBodySchema, await body(ctx));
+    mailbox.requireOpen(id);
+    const workspace = await options.resolveWorkspace(config, input.workspaceId);
+    return jsonResponse(await oneAtATime(() => store.use(id, (client, account) => importMessage({
+      client, account, root: workspace.path, matter: input.spis, messageId: dmId, direction: DIRECTION[input.smer],
+      // The open mailbox session is the lawyer's consent to sign in; the import itself is their explicit action.
+      confirmSignIn: async () => mailbox.requireOpen(id),
+    }))));
   });
 
   const scoped = "/workspace/:id/datove-schranky";

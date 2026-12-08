@@ -114,7 +114,9 @@ export function fakeIsds(): FakeIsds {
           id: messageId("9001"), senderName: "Okresní soud Syntetický", senderBoxId: boxId("soud001"), recipientName: "Advokát Zkušební",
           recipientBoxId: boxId(OWN_BOX), annotation: "Usnesení", senderRefNumber: null, recipientRefNumber: null, senderIdent: null, recipientIdent: null,
           deliveryTime: "2026-04-01T09:00:00.000+02:00", acceptanceTime: null, status: 4, statusText: "Dodána do schránky adresáta",
-          largeVolume: false, messageType: null,
+          largeVolume: false, messageType: null, senderAddress: "Syntetická 1, Praha", senderType: 10, recipientAddress: null,
+          ambiguousRecipient: null, senderOrgUnit: null, recipientOrgUnit: null, toHands: null, personalDelivery: false,
+          allowSubstDelivery: true, legalTitle: null, attachmentSizeKb: 12,
         }], nextOffset: null };
       },
       async downloadSignedMessage(id, direction) {
@@ -164,6 +166,8 @@ export type Harness = {
   answer: { next: DialogAnswer; signIn: DialogAnswer };
   /** Waits the send asked for before fetching the signed copy; the harness does not actually wait. */
   waits: number[];
+  /** Moves the mailbox clock forward without waiting. */
+  clock: { offsetMs: number };
   call(method: string, path: string, options?: { body?: unknown; actor?: Actor; signal?: AbortSignal }): Promise<{ status: number; json: unknown; text: string }>;
   dispose(): Promise<void>;
 };
@@ -188,9 +192,10 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
   });
   const isds = fakeIsds();
   const waits: number[] = [];
+  const clock = { offsetMs: 0 };
   const routes: Route[] = [];
   registerDataBoxRoutes({
-    routes, config, approvals, clientFor: isds.clientFor, wait: async (ms) => { waits.push(ms); },
+    routes, config, approvals, clientFor: isds.clientFor, wait: async (ms) => { waits.push(ms); }, now: () => Date.now() + clock.offsetMs,
     jsonResponse: (data, status = 200) => Response.json(data, { status }),
     readJsonBodyLimited: async (request) => {
       const parsed: unknown = await request.json();
@@ -202,7 +207,7 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
     resolveWorkspace: async (_config, id) => { if (id !== workspace.id) throw new ApiError(404, "workspace_not_found", "Unknown workspace"); return workspace; },
   });
   return {
-    root, clientDir, config, isds, approvals, dialogs, answer, waits,
+    root, clientDir, config, isds, approvals, dialogs, answer, waits, clock,
     async call(method, path, options = {}) {
       const url = new URL(`http://fixture${path}`);
       const matched = matchRoute(routes, method, url.pathname);
@@ -215,7 +220,9 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
         // The data box handlers read only these fields of the request context.
         const response = await matched.handler(context as Parameters<typeof matched.handler>[0]);
         const text = await response.text();
-        return { status: response.status, json: JSON.parse(text), text };
+        // Downloads (attachments, ZFO) are not JSON; their text is the body.
+        const json: unknown = response.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null;
+        return { status: response.status, json, text };
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         const json = { code: error.code, message: error.message, details: error.details };

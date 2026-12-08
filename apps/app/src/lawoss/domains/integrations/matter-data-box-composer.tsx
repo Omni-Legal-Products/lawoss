@@ -2,7 +2,7 @@ import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 import type { OkfConnection } from "../../okf/connection";
 import { type localMatter, type OkfScope } from "../../okf/read-model";
 import { revalidateScopeTarget } from "../../okf/scope-target";
-import { DataBoxComposer } from "./data-box-composer";
+import { DataBoxComposer, type ComposeInitial } from "./data-box-composer";
 
 type Target = NonNullable<ReturnType<typeof localMatter>>;
 
@@ -10,10 +10,17 @@ export function MatterDataBoxComposer({
   connection,
   scope,
   target,
+  initial,
+  startOpen,
+  onClosed,
 }: {
   connection: OkfConnection;
   scope: OkfScope;
   target: Target;
+  /** A reply from the mailbox page: prefilled and opened at once. */
+  initial?: ComposeInitial;
+  startOpen?: boolean;
+  onClosed?: () => void;
 }) {
   const { workspace, selected } = target;
   if (!connection.client?.hasDataBoxHostAccess || isRetiredRemoteWorkspace(workspace)) return null;
@@ -40,6 +47,9 @@ export function MatterDataBoxComposer({
       matterPath={selected.path}
       workspaceId={workspace.id}
       revalidate={revalidate}
+      {...(initial ? { initial } : {})}
+      {...(startOpen ? { startOpen } : {})}
+      {...(onClosed ? { onClosed } : {})}
     />
   );
 }

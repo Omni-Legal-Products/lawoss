@@ -7,6 +7,8 @@ export type ZfoFile = {
   name: string;
   originalName: string | null;
   mimeType: string | null;
+  /** dmFileMetaType: main (the filing itself), enclosure, signature or meta. */
+  metaType: string | null;
   bytes: Uint8Array;
 };
 
@@ -116,7 +118,7 @@ function unwrapCms(bytes: Uint8Array): Uint8Array {
 
 function readFiles(containers: readonly (XmlNode | undefined)[]): Pick<ParsedZfo, "files" | "unreadableFiles"> {
   const nodes = containers.flatMap((container) => childNodes(childNode(container, "dmFiles"), "dmFile"));
-  const decoded: { original: string | null; mimeType: string | null; bytes: Uint8Array }[] = [];
+  const decoded: { original: string | null; mimeType: string | null; metaType: string | null; bytes: Uint8Array }[] = [];
   const unreadableFiles: string[] = [];
   nodes.forEach((node, index) => {
     const original = field(node, "dmFileDescr") ?? null;
@@ -125,13 +127,14 @@ function readFiles(containers: readonly (XmlNode | undefined)[]): Pick<ParsedZfo
       unreadableFiles.push(safeAttachmentName(original, index));
       return;
     }
-    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, bytes });
+    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, metaType: field(node, "dmFileMetaType") ?? null, bytes });
   });
   const names = dedupeNames(decoded.map((file, index) => safeAttachmentName(file.original, index)));
   const files = decoded.map((file, index) => ({
     name: names[index] ?? `attachment_${index}`,
     originalName: file.original,
     mimeType: file.mimeType,
+    metaType: file.metaType,
     bytes: file.bytes,
   }));
   return { files, unreadableFiles };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, Eye, Folder, Mail, Search, X } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
-import { PdfPreview, PlainText } from "@/react-app/domains/session/artifacts/preview";
+import { FilePreviewPanel } from "./data-box-preview";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
@@ -20,7 +20,6 @@ import {
   ORDINARY_LIMIT_BYTES,
   moveFile,
   parseFoundBoxes,
-  previewKind,
   recipientQuery,
   totalSize,
   type DataBoxMessage,
@@ -35,13 +34,6 @@ type Client = Pick<
   LegalworkServerClient,
   "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage" | "findDataBoxes" | "downloadWorkspaceFile"
 >;
-type Scope = {
-  matterTitle: string;
-  matterPath: string;
-  workspaceId: string;
-  client: Client;
-  revalidate: () => Promise<void>;
-};
 const optionalFields = [
   ["naseCisloJednaci", "lawoss.datove_schranky.sender_ref"],
   ["naseSpisovaZnacka", "lawoss.datove_schranky.sender_ident"],
@@ -50,9 +42,29 @@ const optionalFields = [
   ["kRukam", "lawoss.datove_schranky.to_hands"],
 ] as const;
 
+/** A reply from the mailbox: the sending box, recipient, subject, references and postal type, all still editable. */
+export type ComposeInitial = {
+  sender?: string;
+  recipient?: string;
+  subject?: string;
+  refs?: Partial<Record<(typeof optionalFields)[number][0], string>>;
+  messageType?: MessageType;
+};
+type Scope = {
+  matterTitle: string;
+  matterPath: string;
+  workspaceId: string;
+  client: Client;
+  revalidate: () => Promise<void>;
+  initial?: ComposeInitial;
+  /** Opens the dialog at once (a reply); closing it calls `onClosed`. */
+  startOpen?: boolean;
+  onClosed?: () => void;
+};
+
 export function DataBoxComposer(props: Scope) {
   const locale = useLocale();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(props.startOpen === true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DataBoxSendResult | null>(null);
   const terminal = result?.state === "sent" || result?.state === "unknown";
@@ -65,7 +77,9 @@ export function DataBoxComposer(props: Scope) {
       <Dialog
         open={open}
         onOpenChange={(value) => {
-          if (!busy) setOpen(value);
+          if (busy) return;
+          setOpen(value);
+          if (!value) props.onClosed?.();
         }}
       >
         <DialogContent showCloseButton={!busy} className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
@@ -104,6 +118,7 @@ export function DataBoxComposer(props: Scope) {
 }
 
 function ComposeFields({
+  initial,
   matterPath,
   workspaceId,
   client,
@@ -121,17 +136,17 @@ function ComposeFields({
   const locale = useLocale();
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [sender, setSender] = useState("");
-  const [recipient, setRecipient] = useState("");
-  const [subject, setSubject] = useState("");
+  const [sender, setSender] = useState(initial?.sender ?? "");
+  const [recipient, setRecipient] = useState(initial?.recipient ?? "");
+  const [subject, setSubject] = useState(initial?.subject ?? "");
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [searching, setSearching] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>({});
+  const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>(initial?.refs ?? {});
   const [personal, setPersonal] = useState(false);
   const [title, setTitle] = useState<LegalTitleDraft>(EMPTY_LEGAL_TITLE);
-  const [messageType, setMessageType] = useState<MessageType | "">("");
+  const [messageType, setMessageType] = useState<MessageType | "">(initial?.messageType ?? "");
   const running = useRef(false),
     alive = useRef(false);
   useEffect(() => {
@@ -335,7 +350,7 @@ function ComposeFields({
             />
           )}
         </section>
-        <details>
+        <details open={Boolean(initial?.refs && Object.keys(initial.refs).length) || Boolean(initial?.messageType)}>
           <summary className="cursor-pointer font-medium">
             {t("lawoss.datove_schranky.optional", locale)}
           </summary>
@@ -453,47 +468,11 @@ function RecipientSearch({ client, workspaceId, sender, choose }: Pick<Scope, "c
   );
 }
 
-/** Shows one selected case file inside the dialog; PDF through the app's own PDF view, the rest as text or an image. */
 function FilePreview({ client, workspaceId, path, main, close }: Pick<Scope, "client" | "workspaceId"> & { path: string; main: boolean; close: () => void }) {
   const locale = useLocale();
-  const { kind, type } = previewKind(path);
-  const [state, setState] = useState<{ phase: "loading" } | { phase: "failed" } | { phase: "ready"; url: string; text: string | null }>({ phase: "loading" });
-  useEffect(() => {
-    if (kind === "none") return;
-    let current = true, url: string | null = null;
-    setState({ phase: "loading" });
-    client.downloadWorkspaceFile(workspaceId, path).then((file) => {
-      if (!current) return;
-      if (kind === "text") { setState({ phase: "ready", url: "", text: new TextDecoder().decode(file.data) }); return; }
-      url = URL.createObjectURL(new Blob([file.data], { type }));
-      setState({ phase: "ready", url, text: null });
-    }, () => { if (current) setState({ phase: "failed" }); });
-    return () => { current = false; if (url) URL.revokeObjectURL(url); };
-  }, [client, workspaceId, path, kind, type]);
-  const name = path.split("/").pop() ?? path;
-  return (
-    <section className="grid gap-2" data-lawoss-data-box-preview>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="min-w-0 break-all font-medium">
-          {t(main ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)} · {name}
-        </h3>
-        <Button type="button" size="sm" variant="outline" onClick={close}>
-          <ChevronLeft aria-hidden />
-          {t("lawoss.datove_schranky.preview_back", locale)}
-        </Button>
-      </div>
-      <div className="h-[60dvh] overflow-hidden rounded-md border bg-background">
-        {kind === "none" ? <p className="p-4">{t("lawoss.datove_schranky.preview_unavailable", locale)}</p>
-          : state.phase !== "ready" ? (
-            <p role={state.phase === "failed" ? "alert" : "status"} className="p-4">
-              {t(state.phase === "failed" ? "lawoss.datove_schranky.preview_failed" : "lawoss.datove_schranky.preview_loading", locale)}
-            </p>
-          ) : kind === "pdf" ? <PdfPreview url={state.url} title={name} />
-          : kind === "text" ? <PlainText content={state.text ?? ""} />
-          : <img src={state.url} alt={name} className="h-full w-full object-contain" />}
-      </div>
-    </section>
-  );
+  const load = useCallback(() => client.downloadWorkspaceFile(workspaceId, path), [client, workspaceId, path]);
+  return <FilePreviewPanel name={path.split("/").pop() ?? path} close={close} load={load}
+    heading={t(main ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)} />;
 }
 
 function CaseFiles({

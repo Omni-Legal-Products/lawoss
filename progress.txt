@@ -959,3 +959,16 @@ Advokát začne odoslanie datovej správy v aplikácii, v zvolenom prípade v re
 Správa nad 20 MB sa odošle ako VoDZ do 100 MB. Prílohy sa nahrajú po jednej cez `UploadAttachment` na `ws2…/DS/vodz` (SOAP 1.2, meno a heslo), streamom bez 133MB reťazca. Potom `CreateBigMessage`. Zlyhanie pri nahrávaní je `not_sent`. Prijatá alebo odoslaná VoDZ sa stiahne cez `Signed(Sent)BigMessageDownload` po chybe 1281. Okno pridáva zmocnenie (dmLegalTitle*) a typ poštovej správy (I/O/E). Natívny dialóg a záznam ich ukážu a väzba schválenia ich zahŕňa.
 - Meranie: Node 24, 2 × 50 MB cez falošný transport, max RSS 265 MB (pred odoslaním 116 MB vrátane príloh).
 - Neoverené: živé odoslanie VoDZ proti ISDS, import prijatej VoDZ.
+
+## 2026-12-08 - pošta datových schránek v LAWOSS
+
+Stránka `/datove-schranky` (riadok v bočnom paneli, keď je pripojená schránka):
+- prijaté a odoslané správy za 7, 30 alebo 90 dní, rýchly filter;
+- celá obálka a prílohy s rolou (hlavná písomnosť, príloha), náhľad a uloženie;
+- uloženie ZFO a doručenky, udalosti doručenia;
+- lokálne „prečítané“ a stav vybavenia;
+- uloženie do prípadu ako vstup;
+- odpoveď s predvyplnením (Re:, vymenené čísla konania, odpoveďová PDZ na iniciačnú).
+
+Server: `mailbox.ts` (relácia 15 min po jednom natívnom súhlase, cache otvorených správ do 64 MB), `mailbox-state.ts` (lokálny stav vedľa trezoru), trasy `/lawoss/datove-schranky/:box/posta/**` len pre hostiteľa. Vzor správania: Datovka (GPL-3.0, kód neprevzatý).
+- Neoverené: pošta proti živému ISDS v bežiacej appke, odpoveď cez natívny dialóg v bežiacej appke.

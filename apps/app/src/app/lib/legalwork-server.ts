@@ -1914,6 +1914,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     sendDataBoxMessage: (workspaceId: string, accountId: string, body: import("@/lawoss/domains/integrations/data-box-message").DataBoxMessage) =>
       requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/odeslat`,
         { token, hostToken, method: "POST", body, timeoutMs: 600_000 }),
+    // The mailbox page (lawoss/domains/integrations/data-box-mail.ts): opening waits for the native consent; downloads are bounded by the binary timeout.
+    lawossDataBoxMailbox: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix: string, body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 600_000 }),
+    downloadDataBoxMailboxFile: (suffix: string) => requestBinary(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, timeoutMs: 600_000 }),
     // Waits for the native sign-in consent, like the send.
     findDataBoxes: (workspaceId: string, accountId: string, query: Record<string, string>) =>
       requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/hledat?${new URLSearchParams(query)}`,
