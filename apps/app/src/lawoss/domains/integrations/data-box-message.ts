@@ -11,7 +11,13 @@ export type DataBoxMessage = {
   vaseSpisovaZnacka?: string;
   kRukam?: string;
   doVlastnichRukou?: boolean;
+  zmocneni?: { zakon: string; rok: string; paragraf?: string; odstavec?: string; pismeno?: string };
+  typZpravy?: MessageType;
 };
+
+/** Postal data message subtype (dmType): I = initiating, the sender pays the reply; O = that reply; E = paid from credit. */
+export const MESSAGE_TYPES = ["I", "O", "E"] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 const refusalLabels = {
   data_box_recipient_not_found: "lawoss.datove_schranky.refused_recipient",
@@ -88,8 +94,33 @@ export function caseAttachmentEntries(
   );
 }
 
-/** The limit of an ordinary data message (vyhláška č. 194/2009 Sb.); large-volume messages (VoDZ, 100 MB) come later. */
-export const MESSAGE_LIMIT_BYTES = 20 * 1024 * 1024;
+/** All attachments of one message: a large-volume data message (VoDZ) carries up to 100 MB. */
+export const MESSAGE_LIMIT_BYTES = 100 * 1024 * 1024;
+/** Up to this size the message is an ordinary data message (vyhláška č. 194/2009 Sb.); above it, a VoDZ. */
+export const ORDINARY_LIMIT_BYTES = 20 * 1024 * 1024;
+
+export type LegalTitleDraft = { zakon: string; rok: string; paragraf: string; odstavec: string; pismeno: string };
+export const EMPTY_LEGAL_TITLE: LegalTitleDraft = { zakon: "", rok: "", paragraf: "", odstavec: "", pismeno: "" };
+
+/** The legal basis as the server takes it: nothing when empty, `null` when only partly filled. */
+export function legalTitle(draft: LegalTitleDraft): DataBoxMessage["zmocneni"] | null {
+  const value: LegalTitleDraft = {
+    zakon: draft.zakon.trim(), rok: draft.rok.trim(), paragraf: draft.paragraf.trim(), odstavec: draft.odstavec.trim(), pismeno: draft.pismeno.trim(),
+  };
+  if (!Object.values(value).some(Boolean)) return undefined;
+  if (!/^\d{1,4}$/.test(value.zakon) || !/^\d{4}$/.test(value.rok)) return null;
+  return {
+    zakon: value.zakon, rok: value.rok,
+    ...(value.paragraf ? { paragraf: value.paragraf } : {}), ...(value.odstavec ? { odstavec: value.odstavec } : {}), ...(value.pismeno ? { pismeno: value.pismeno } : {}),
+  };
+}
+
+/** Which reference number a postal message type still lacks, if any. */
+export function missingReference(type: MessageType | "", refs: { naseCisloJednaci?: string; vaseCisloJednaci?: string }): "I" | "O" | null {
+  if (type === "I" && !refs.naseCisloJednaci?.trim()) return "I";
+  if (type === "O" && !refs.vaseCisloJednaci?.trim()) return "O";
+  return null;
+}
 
 /** One selected case file. The first one is the main document (podání); ISDS sends the rest as attachments. */
 export type SelectedFile = { path: string; size: number | null };

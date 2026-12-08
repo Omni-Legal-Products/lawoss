@@ -11,8 +11,13 @@ import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
   confirmedDataBoxSend,
+  EMPTY_LEGAL_TITLE,
   formatSize,
+  legalTitle,
   MESSAGE_LIMIT_BYTES,
+  MESSAGE_TYPES,
+  missingReference,
+  ORDINARY_LIMIT_BYTES,
   moveFile,
   parseFoundBoxes,
   previewKind,
@@ -21,6 +26,8 @@ import {
   type DataBoxMessage,
   type DataBoxSendResult,
   type FoundBox,
+  type LegalTitleDraft,
+  type MessageType,
   type SelectedFile,
 } from "./data-box-message";
 
@@ -123,6 +130,8 @@ function ComposeFields({
   const [picking, setPicking] = useState(false);
   const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>({});
   const [personal, setPersonal] = useState(false);
+  const [title, setTitle] = useState<LegalTitleDraft>(EMPTY_LEGAL_TITLE);
+  const [messageType, setMessageType] = useState<MessageType | "">("");
   const running = useRef(false),
     alive = useRef(false);
   useEffect(() => {
@@ -145,12 +154,17 @@ function ComposeFields({
   }, [client]);
   const size = totalSize(files);
   const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
+  const largeVolume = !overLimit && size.bytes > ORDINARY_LIMIT_BYTES;
+  const zmocneni = legalTitle(title);
+  const lacking = missingReference(messageType, refs);
   const ready =
     boxes?.some((box) => box.id === sender) &&
     /^[a-z0-9]{7}$/.test(recipient.trim()) &&
     subject.trim() &&
     files.length > 0 &&
-    !overLimit;
+    !overLimit &&
+    zmocneni !== null &&
+    lacking === null;
   async function submit() {
     if (!ready || running.current) return;
     running.current = true;
@@ -164,6 +178,8 @@ function ComposeFields({
       doVlastnichRukou: personal,
     };
     for (const [field] of optionalFields) if (refs[field]?.trim()) message[field] = refs[field]?.trim();
+    if (zmocneni) message.zmocneni = zmocneni;
+    if (messageType) message.typZpravy = messageType;
     try {
       await revalidate();
       if (!alive.current) return;
@@ -299,7 +315,7 @@ function ComposeFields({
                 : t("lawoss.datove_schranky.size_total", locale, { size: formatSize(size.bytes, locale), limit })}
             </p>
             {!size.complete && <p className="text-muted-foreground">{t("lawoss.datove_schranky.size_unknown", locale)}</p>}
-            <p className="text-muted-foreground">{t("lawoss.datove_schranky.size_note", locale)}</p>
+            {largeVolume && <p role="status">{t("lawoss.datove_schranky.size_large", locale)}</p>}
           </div>
           {picking && (
             <CaseFiles
@@ -343,6 +359,37 @@ function ComposeFields({
             />
             {t("lawoss.datove_schranky.personal", locale)}
           </label>
+          <fieldset className="mt-3 grid gap-2" data-lawoss-data-box-legal-title>
+            <legend className="font-medium">{t("lawoss.datove_schranky.legal_title", locale)}</legend>
+            <div className="grid grid-cols-5 gap-2">
+              {([
+                ["zakon", "lawoss.datove_schranky.legal_law", 4],
+                ["rok", "lawoss.datove_schranky.legal_year", 4],
+                ["paragraf", "lawoss.datove_schranky.legal_sect", 10],
+                ["odstavec", "lawoss.datove_schranky.legal_par", 10],
+                ["pismeno", "lawoss.datove_schranky.legal_point", 10],
+              ] as const).map(([key, label, max]) => (
+                <label key={key} className="grid gap-1">
+                  {t(label, locale)}
+                  <Input maxLength={max} value={title[key]} inputMode={key === "zakon" || key === "rok" ? "numeric" : undefined}
+                    onChange={(event) => setTitle({ ...title, [key]: event.target.value })} />
+                </label>
+              ))}
+            </div>
+            {zmocneni === null && <p role="alert">{t("lawoss.datove_schranky.legal_incomplete", locale)}</p>}
+          </fieldset>
+          <label className="mt-3 grid gap-1">
+            {t("lawoss.datove_schranky.message_type", locale)}
+            <select className="h-9 w-full rounded-md border bg-background px-2" value={messageType}
+              onChange={(event) => setMessageType(MESSAGE_TYPES.find((type) => type === event.target.value) ?? "")}>
+              <option value="">{t("lawoss.datove_schranky.message_type_none", locale)}</option>
+              <option value="I">{t("lawoss.datove_schranky.message_type_I", locale)}</option>
+              <option value="O">{t("lawoss.datove_schranky.message_type_O", locale)}</option>
+              <option value="E">{t("lawoss.datove_schranky.message_type_E", locale)}</option>
+            </select>
+          </label>
+          <p className="mt-1 text-muted-foreground">{t("lawoss.datove_schranky.message_type_hint", locale)}</p>
+          {lacking && <p role="alert">{t(lacking === "I" ? "lawoss.datove_schranky.message_type_needs_I" : "lawoss.datove_schranky.message_type_needs_O", locale)}</p>}
         </details>
       </fieldset>
       {result?.state === "not-sent" && (

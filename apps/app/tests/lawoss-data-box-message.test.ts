@@ -4,8 +4,12 @@ import {
   caseAttachmentEntries,
   confirmedDataBoxSend,
   formatSize,
+  EMPTY_LEGAL_TITLE,
+  legalTitle,
   MESSAGE_LIMIT_BYTES,
+  missingReference,
   moveFile,
+  ORDINARY_LIMIT_BYTES,
   parseFoundBoxes,
   previewKind,
   recipientQuery,
@@ -173,9 +177,10 @@ test("the first selected file is the main document and the arrows only swap neig
   expect(totalSize(files.slice(0, 2))).toEqual({ bytes: 3, complete: true });
 });
 
-test("the size meter speaks in kB and MB against the 20 MB limit of an ordinary data message", () => {
-  expect(MESSAGE_LIMIT_BYTES).toBe(20 * 1024 * 1024);
-  expect(formatSize(MESSAGE_LIMIT_BYTES, "cs")).toBe("20 MB");
+test("the size meter counts against 100 MB and an ordinary message ends at 20 MB", () => {
+  expect(MESSAGE_LIMIT_BYTES).toBe(100 * 1024 * 1024);
+  expect(ORDINARY_LIMIT_BYTES).toBe(20 * 1024 * 1024);
+  expect(formatSize(MESSAGE_LIMIT_BYTES, "cs")).toBe("100 MB");
   expect(formatSize(18_662, "cs")).toBe("18,2 kB");
   expect(formatSize(512, "en")).toBe("512 B");
 });
@@ -196,4 +201,20 @@ test("the search box understands an IČO, a data box ID or a name", () => {
   expect(parseFoundBoxes({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }, { id: "../x" }], truncated: true }))
     .toEqual({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }], truncated: true });
   expect(() => parseFoundBoxes({ items: [] })).toThrow();
+});
+
+test("the legal basis is sent only when the act number and year are both filled", () => {
+  expect(legalTitle(EMPTY_LEGAL_TITLE)).toBeUndefined();
+  expect(legalTitle({ ...EMPTY_LEGAL_TITLE, paragraf: "42" })).toBeNull();
+  expect(legalTitle({ ...EMPTY_LEGAL_TITLE, zakon: "99", rok: "63" })).toBeNull();
+  expect(legalTitle({ zakon: " 99 ", rok: "1963", paragraf: "42", odstavec: "1", pismeno: "" })).toEqual({ zakon: "99", rok: "1963", paragraf: "42", odstavec: "1" });
+});
+
+test("an initiating postal message needs our reference number, a reply needs theirs", () => {
+  expect(missingReference("", {})).toBeNull();
+  expect(missingReference("I", {})).toBe("I");
+  expect(missingReference("I", { naseCisloJednaci: "INIT-1" })).toBeNull();
+  expect(missingReference("O", { naseCisloJednaci: "x" })).toBe("O");
+  expect(missingReference("O", { vaseCisloJednaci: "INIT-1" })).toBeNull();
+  expect(missingReference("E", {})).toBeNull();
 });
