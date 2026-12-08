@@ -1358,6 +1358,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
       return t("providers.browser_continue_hint");
     }
     if (isOpenAiProvider(entry.id, entry.name)) return t("providers.openai_api_billing_hint");
+    if (isAnthropicProvider(entry.id, entry.name)) return t("providers.anthropic_console_key_hint"); // 🟡 LAWOSS: len API kľúč
     if (isOpencodeZenProvider(entry.id)) {
       return t("providers.zen_signin_hint");
     }

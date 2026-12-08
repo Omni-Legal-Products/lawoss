@@ -5071,6 +5071,8 @@ export default {
   "providers.connect_openai_title": "Connect OpenAI",
   "providers.chatgpt_plan_title": "Use your ChatGPT plan",
   "providers.use_openai_api_key": "Use an OpenAI API key",
+  // 🟡 LAWOSS: len API kľúč (MČ 8. 12. 2026)
+  "providers.anthropic_console_key_hint": "Paste an API key from Claude Console. Claude Max, Ultra and Team plans include monthly API credits, used with a key from your linked Console organization. Third-party apps may not offer sign-in with a Claude subscription itself.",
   "providers.openai_api_billing_hint": "API usage is billed separately by OpenAI and is not included in your ChatGPT plan.",
   "ai_plans.provider_other": "Choose another provider",
   "ai_plans.upgrade_include_ai": "Upgrade your plan to include AI",
@@ -6059,7 +6061,6 @@ export default {
     "Stable gets fully tested releases. Alpha includes the very latest changes but may be less polished.",
   "workspace.live_logs": "Live logs",
   "workspace.docker_debug_details": "Docker debug details",
-  "providers.claude_oauth_rejected": "Anthropic rejected the Claude subscription sign-in. Try again later by reopening the browser, or connect Anthropic with an API key.",
   "providers.claude_consumer_terms":
     "Claude Pro/Max sign-in uses your personal Claude subscription. Anthropic's Consumer Terms limit this OAuth to Claude Code and claude.ai, so third-party use may violate those terms and can be blocked without notice. For reliable, permitted access, use \u201cCreate an API Key\u201d or enter an Anthropic API key instead.",
   "providers.connect_subtitle": "Sign in to services or use providers managed by your organization.",

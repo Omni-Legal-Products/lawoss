@@ -5318,6 +5318,8 @@ const de = {
   "providers.connect_openai_title": "OpenAI verbinden",
   "providers.chatgpt_plan_title": "Ihren ChatGPT-Tarif nutzen",
   "providers.use_openai_api_key": "OpenAI-API-Schlüssel nutzen",
+  // 🟡 LAWOSS: len API kľúč (MČ 8. 12. 2026)
+  "providers.anthropic_console_key_hint": "Fügen Sie einen API-Schlüssel aus der Claude Console ein. Die Tarife Claude Max, Ultra und Team enthalten monatliche API-Guthaben, die mit einem Schlüssel aus Ihrer verknüpften Console-Organisation genutzt werden. Apps von Drittanbietern dürfen keine Anmeldung mit dem Claude-Abonnement selbst anbieten.",
   "providers.openai_api_billing_hint": "API-Nutzung wird von OpenAI separat abgerechnet und ist nicht in Ihrem ChatGPT-Tarif enthalten.",
   "ai_plans.provider_other": "Anderen Anbieter auswählen",
   "ai_plans.upgrade_include_ai": "Tarif upgraden und KI-Nutzung erhalten",
@@ -6366,7 +6368,6 @@ const de = {
     "„Stabil“ erhält vollständig getestete Releases. „Alpha“ enthält die neuesten Änderungen, kann aber weniger ausgereift sein.",
   "workspace.live_logs": "Live-Protokoll",
   "workspace.docker_debug_details": "Docker-Debugdetails",
-  "providers.claude_oauth_rejected": "Anthropic hat die Anmeldung mit dem Claude-Abonnement abgelehnt. Versuchen Sie es später mit einem neuen Browserfenster erneut oder verbinden Sie Anthropic mit einem API-Schlüssel.",
   "providers.claude_consumer_terms":
     "Die Anmeldung mit Claude Pro/Max nutzt Ihr pers\u00f6nliches Claude-Abonnement. Anthropics Verbraucherbedingungen beschr\u00e4nken dieses OAuth auf Claude Code und claude.ai; eine Nutzung durch Dritte kann gegen diese Bedingungen versto\u00dfen und ohne Vorank\u00fcndigung blockiert werden. F\u00fcr verl\u00e4sslichen, zul\u00e4ssigen Zugang nutzen Sie \u201eAPI-Schl\u00fcssel erstellen\u201c oder hinterlegen Sie einen Anthropic-API-Schl\u00fcssel.",
   "providers.connect_subtitle":
