@@ -3,7 +3,8 @@ import { protectedWorkspaceUploadParts } from "../domains/session/surface/compos
 import { currentTemplateLocale } from "@/lawoss/i18n/template-locale";
 import { allDocumentGenerations, applyDocumentGenerationRunStatus, documentGenerationKey, getDocumentGeneration, hasProtectedDocumentSession, reconcileDocumentGeneration, readDocumentGenerationSnapshot, isDocumentGenerationSnapshotCurrent, observeDocumentGeneration, subscribeDocumentGenerations, documentGenerationsRevision, submitBoundDocumentGeneration, sendProtectedDocumentTask, PROTECTED_DOCUMENT_GENERATION_TRANSPORT } from "../domains/session/panel/document-generation-lifecycle";
 import { ensureWorkspaceSessionSync, trackWorkspaceSessionSync } from "../domains/session/sync/session-sync";
-import { generationPrompt, intakePrompt, selectDocumentGenerationProfile, type DocumentGenerationRequest, type DocumentGenerationCallback } from "../domains/session/panel/document-processing";
+import { generationPrompt, intakePrompt, readDocumentGenerationProfile, type DocumentGenerationRequest, type DocumentGenerationCallback } from "../domains/session/panel/document-processing";
+import { documentGenerationPreflight } from "@/lawoss/domains/documents/generation-failure";
 import { documentExecutionDirectory, preflightDocumentGeneration } from "../domains/session/panel/native-document-preflight";
 import { PROJECT_FOLDER_RECONNECTED_EVENT } from "../domains/workspace/project-folder-recovery";
 import { defaultProjectFields, useProjectDefaultsStore } from "@/react-app/domains/workspace/project-defaults-store";
@@ -2105,8 +2106,9 @@ export function SessionRoute() {
     const generationModel = local.prefs.defaultModel;
     const generationVariant = modelVariantValue;
     if (!generationModel) throw new Error(t("session_route.no_model"));
-    const profiles = await endpoint.client.listLawossDocumentProfiles(endpoint.workspaceId, {providerId: generationModel.providerID, modelId: generationModel.modelID, caseDirectory: relative});
-    const profile = selectDocumentGenerationProfile(profiles, request.profileId ?? "");
+    const { profiles, profile } = await documentGenerationPreflight("profiles", () => readDocumentGenerationProfile(endpoint.client, endpoint.workspaceId, {
+      providerId: generationModel.providerID, modelId: generationModel.modelID, caseDirectory: relative,
+    }, request.profileId ?? ""), describeRouteError);
     const protectedTarget = {providerId: generationModel.providerID, modelId: generationModel.modelID, targetFingerprint: profiles.targetFingerprint, ...(profile ? {profileId: profile.id, profileRevision: profile.revision} : {})};
     const metadata = { projectId: workspace.id, baseUrl: endpoint.baseUrl, workspaceId: endpoint.workspaceId, root, directory, transport: PROTECTED_DOCUMENT_GENERATION_TRANSPORT, protectedTarget };
     const key = documentGenerationKey(metadata, request.outputLanguage, request.sources) + (request.purpose === "folder-intake" ? ":folder-intake" : "");
@@ -2121,12 +2123,10 @@ export function SessionRoute() {
         key,
         metadata,
         newGeneration: request.newGeneration,
-        preflight: async () => {
-          try {
-            await preflightDocumentGeneration({ queryClient: getReactQueryClient(), sdk: scopedClient, baseUrl: endpoint.opencodeBaseUrl,
-              directory, relative, legalwork: endpoint.client, workspaceId: endpoint.workspaceId, model: generationModel, request });
-          } catch (cause) { throw new Error(t("documents.preflight_failed", { message: describeRouteError(cause) })); }
-        },
+        preflight: () => documentGenerationPreflight("engine-preflight", () => preflightDocumentGeneration({
+          queryClient: getReactQueryClient(), sdk: scopedClient, baseUrl: endpoint.opencodeBaseUrl,
+          directory, relative, legalwork: endpoint.client, workspaceId: endpoint.workspaceId, model: generationModel, request,
+        }), describeRouteError),
         create: async () => {
           if (!generationModel) throw new Error(t("session_route.no_model"));
           const provisioned = await endpoint.client.createLawossDocumentGeneration(endpoint.workspaceId, {

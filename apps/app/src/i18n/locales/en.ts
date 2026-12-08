@@ -7,6 +7,7 @@ import { setupEn } from "../../lawoss/i18n/setup";
 import { initialEn } from "../../lawoss/i18n/initial";
 import { mattersEn } from "../../lawoss/i18n/matters";
 import { integrationsEn } from "../../lawoss/i18n/integrations";
+import { datoveSchrankyEn } from "../../lawoss/i18n/datove-schranky";
 import { shellEn } from "../../lawoss/i18n/shell";
 import { alphaReportEn } from "../../lawoss/i18n/alpha-report";
 import { ocrEn } from "../../lawoss/i18n/ocr";
@@ -26,6 +27,7 @@ export default {
   ...initialEn,
   ...mattersEn,
   ...integrationsEn,
+  ...datoveSchrankyEn,
   ...shellEn,
   ...alphaReportEn,
   ...ocrEn,

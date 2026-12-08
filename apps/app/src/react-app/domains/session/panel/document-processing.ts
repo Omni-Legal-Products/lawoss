@@ -77,10 +77,10 @@ export async function discoverDocumentSources(client: Pick<LegalworkServerClient
   return paths;
 }
 
-export async function listAllDocuments(client: Pick<LegalworkServerClient, "listLawossDocuments">, workspaceId: string) {
+export async function listAllDocuments(client: Pick<LegalworkServerClient, "listLawossDocuments">, workspaceId: string, options?: { independent: boolean }) {
   const records: LawossDocumentSummary[] = [];
   for (let offset: number | null = 0; offset !== null;) {
-    const result = await client.listLawossDocuments(workspaceId, offset);
+    const result = await client.listLawossDocuments(workspaceId, offset, undefined, options);
     records.push(...result.documents);
     if (result.nextOffset !== null && result.nextOffset <= offset) throw new Error(t("documents.refresh_failed"));
     offset = result.nextOffset;
@@ -88,7 +88,7 @@ export async function listAllDocuments(client: Pick<LegalworkServerClient, "list
   return records;
 }
 
-export async function freshDocumentSources(client: Pick<LegalworkServerClient, "readLawossDocument">, workspaceId: string, paths: string[], records: LawossDocumentSummary[]): Promise<FreshDocument[]> {
+export async function freshDocumentSources(client: Pick<LegalworkServerClient, "readLawossDocument">, workspaceId: string, paths: string[], records: LawossDocumentSummary[], options?: { independent: boolean }): Promise<FreshDocument[]> {
   // The latest admitted original owns descendants, never a historical same-path version.
   const roots = paths.map(path => {
     const originals = [...records].reverse().filter(record => record.path === path && !record.provenance.parentId);
@@ -108,7 +108,7 @@ export async function freshDocumentSources(client: Pick<LegalworkServerClient, "
   return Promise.all(records.filter(r => selected.has(r.id)).map(async record => {
     try {
       // A bounded read verifies ultimate-original SHA independently of persisted list state.
-      const read = await client.readLawossDocument(workspaceId, record.id, 0, 16000);
+      const read = await client.readLawossDocument(workspaceId, record.id, 0, 16000, options);
       return { ...read, freshness: "current" as const };
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
@@ -116,6 +116,17 @@ export async function freshDocumentSources(client: Pick<LegalworkServerClient, "
       return { ...record, freshness: freshness as FreshDocument["freshness"], pages: [], issue: error instanceof Error ? error.message : String(error) };
     }
   }));
+}
+
+/** A generation must verify the bytes independently of any older background read. */
+export async function readDocumentGenerationSources(
+  client: Pick<LegalworkServerClient, "listLawossDocuments" | "readLawossDocument">,
+  workspaceId: string,
+  paths: string[],
+) {
+  const options = { independent: true };
+  const records = await listAllDocuments(client, workspaceId, options);
+  return freshDocumentSources(client, workspaceId, paths, records, options);
 }
 
 export function documentCoverage(records: FreshDocument[], selectedPaths?: string[]) {
@@ -159,6 +170,17 @@ export function selectDocumentGenerationProfile(view: ProtectedDocumentProfiles,
   const profile = view.profiles.find(item => item.id === profileId);
   if (!profile || (profile.expiresAt !== null && Date.parse(profile.expiresAt) <= Date.now())) throw new Error(documentProfileCopy.en.unavailable);
   return profile;
+}
+
+/** Re-read the selected model target and profile together for this generation attempt. */
+export async function readDocumentGenerationProfile(
+  client: Pick<LegalworkServerClient, "listLawossDocumentProfiles">,
+  workspaceId: string,
+  input: {providerId: string; modelId: string; caseDirectory: string},
+  profileId: string,
+) {
+  const profiles = await client.listLawossDocumentProfiles(workspaceId, input, { independent: true });
+  return { profiles, profile: selectDocumentGenerationProfile(profiles, profileId) };
 }
 export const documentProfileCopy = {
   cs: {label: "Posouzený profil případu", choose: "Vyberte profil výslovně", synthetic: "Pouze syntetický test – potvrzení v okně hostitele", unavailable: "Pro tento model vyberte aktuální posouzený profil případu. Bez něj pokračujte ručně; vytvoření schválení zde není dostupné.", note: "Hostitel ověří konkrétní složku, zdroje a příslušnost k vybranému případu. Každý úplný kontext přenosu potvrdíte samostatně. Výběr profilu nevytváří právní schválení."},

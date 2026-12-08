@@ -1556,6 +1556,8 @@ async function fetchWithDeadline<T = Response>(
   }
 }
 
+type DocumentReadOptions = { signal?: AbortSignal; independent?: boolean };
+
 type JsonReply = { ok: boolean; status: number; statusText: string; text: string };
 const pendingJsonReads = new Map<string, Promise<JsonReply>>();
 
@@ -1577,7 +1579,7 @@ async function readJsonText(response: Response, progress: () => void): Promise<s
 async function requestJson<T>(
   baseUrl: string,
   path: string,
-  options: { method?: string; token?: string; hostToken?: string; body?: unknown; timeoutMs?: number; signal?: AbortSignal; readOnly?: boolean; preserveTransport?: boolean } = {},
+  options: { method?: string; token?: string; hostToken?: string; body?: unknown; timeoutMs?: number; signal?: AbortSignal; readOnly?: boolean; preserveTransport?: boolean; independent?: boolean } = {},
 ): Promise<T> {
   const url = `${baseUrl}${path}`;
   const method = options.method ?? "GET";
@@ -1593,7 +1595,7 @@ async function requestJson<T>(
   }, timeoutMs, async (response, progress) => ({ ok: response.ok, status: response.status, statusText: response.statusText, text: await readJsonText(response, progress) }));
   // Never share mutations or a caller's cancellation. Only concurrent reads
   // join; there is no result cache, and every caller parses its own value.
-  const key = readOnly && !options.signal
+  const key = readOnly && !options.signal && !options.independent
     ? JSON.stringify([method, url, options.token, options.hostToken, timeoutMs, body]) : null;
   if (!readOnly) pendingJsonReads.clear();
   let pending = key ? pendingJsonReads.get(key) : undefined;
@@ -1905,6 +1907,21 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     setLawossOcr: (enabled: boolean) => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     // LAWOSS: „YOLO Mode", validated by lawoss/domains/yolo/yolo-mode.tsx.
     lawossYolo: () => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, timeoutMs: timeouts.config }),
+    // LAWOSS: datové schránky (ISDS), validated by lawoss/domains/integrations/datove-schranky.ts. 45 s covers the ISDS verification.
+    lawossDataBoxRequest: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix = "", body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 45_000 }),
+    hasDataBoxHostAccess: Boolean(hostToken),
+    sendDataBoxMessage: (workspaceId: string, accountId: string, body: import("@/lawoss/domains/integrations/data-box-message").DataBoxMessage) =>
+      requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/odeslat`,
+        { token, hostToken, method: "POST", body, timeoutMs: 600_000 }),
+    // The mailbox page (lawoss/domains/integrations/data-box-mail.ts): opening waits for the native consent; downloads are bounded by the binary timeout.
+    lawossDataBoxMailbox: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix: string, body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 600_000 }),
+    downloadDataBoxMailboxFile: (suffix: string) => requestBinary(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, timeoutMs: 600_000 }),
+    // Waits for the native sign-in consent, like the send.
+    findDataBoxes: (workspaceId: string, accountId: string, query: Record<string, string>) =>
+      requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/hledat?${new URLSearchParams(query)}`,
+        { token, hostToken, timeoutMs: 600_000 }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
@@ -3449,9 +3466,9 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
       ),
 
     // Provision the confined VM before issuing the single normal SDK prompt_async.
-    listLawossDocumentProfiles: async (workspaceId: string, input: {providerId: string; modelId: string; caseDirectory: string}) => {
+    listLawossDocumentProfiles: async (workspaceId: string, input: {providerId: string; modelId: string; caseDirectory: string}, options?: Pick<DocumentReadOptions, "independent">) => {
       const path = `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/profiles?${new URLSearchParams(input)}`;
-      const read = (timeoutMs: number) => requestJson<ProtectedDocumentProfiles>(baseUrl, path, {token, hostToken, timeoutMs});
+      const read = (timeoutMs: number) => requestJson<ProtectedDocumentProfiles>(baseUrl, path, {token, hostToken, timeoutMs, independent: options?.independent});
       const deadline = performance.now() + timeouts.config;
       try {
         return await read(timeouts.config);
@@ -3468,8 +3485,8 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     clientFolderIntake: (workspaceId: string, input: { action: "open" | "refresh" } | { action: "save"; run: string; cases: import("@legalwork/types/folder-intake").IntakeCase[] }, signal?: AbortSignal) =>
       requestJson<import("@legalwork/types/folder-intake").FolderIntake>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/folder-intake`, { token, hostToken, method: "POST", body: input, signal }),
     prepareLawossDocuments: (workspaceId: string, paths: string[], options?: { signal?: AbortSignal }) => requestJson<{ documents: LawossDocumentSummary[]; untrusted: true }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/prepare`, { token, hostToken, method: "POST", body: { paths }, signal: options?.signal }),
-    listLawossDocuments: (workspaceId: string, offset = 0, limit = 50, options?: { signal?: AbortSignal }) => requestJson<{ documents: LawossDocumentSummary[]; nextOffset: number | null; untrusted: true }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents?offset=${offset}&limit=${limit}`, { token, hostToken, signal: options?.signal }),
-    readLawossDocument: (workspaceId: string, id: string, offset = 0, limit = 16000, options?: { signal?: AbortSignal }) => requestJson<LawossDocumentRead>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/${encodeURIComponent(id)}/read?offset=${offset}&limit=${limit}`, { token, hostToken, signal: options?.signal }),
+    listLawossDocuments: (workspaceId: string, offset = 0, limit = 50, options?: DocumentReadOptions) => requestJson<{ documents: LawossDocumentSummary[]; nextOffset: number | null; untrusted: true }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents?offset=${offset}&limit=${limit}`, { token, hostToken, signal: options?.signal, independent: options?.independent }),
+    readLawossDocument: (workspaceId: string, id: string, offset = 0, limit = 16000, options?: DocumentReadOptions) => requestJson<LawossDocumentRead>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/${encodeURIComponent(id)}/read?offset=${offset}&limit=${limit}`, { token, hostToken, signal: options?.signal, independent: options?.independent }),
     reviewLawossDocumentVisuals: (workspaceId: string, id: string, input: { expectedHash: string; expectedUpdatedAt: number; pages: number[]; confirmation: "decorative-only" }) => requestJson<{ document: LawossDocumentSummary; untrusted: true }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/${encodeURIComponent(id)}/visual-review`, { token, hostToken, method: "POST", body: input }),
     cancelLawossDocument: (workspaceId: string, id: string) => requestJson<{ id: string; cancelled: boolean }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/${encodeURIComponent(id)}`, { token, hostToken, method: "DELETE" }),
     exportLawossDocument: (workspaceId: string, input: LawossExportInput) => requestJson<LawossExportResult>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/export`, { token, hostToken, method: "POST", body: input }),

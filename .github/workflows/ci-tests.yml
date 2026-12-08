@@ -387,6 +387,10 @@ jobs:
         if: needs.changes.outputs.app == 'true'
         run: pnpm --filter @legalwork/app test
 
+      # LAWOSS: klient ISDS; test parsera beží aj v Node, kde Bun neodhalí pretečenie regexu.
+      - name: Run ISDS package tests
+        run: pnpm --filter @legalwork/isds test
+
       - name: Build UI for unsaved-change Electron checks
         if: (runner.os == 'macOS') && (needs.changes.outputs.app == 'true' || needs.changes.outputs.desktop == 'true')
         env:

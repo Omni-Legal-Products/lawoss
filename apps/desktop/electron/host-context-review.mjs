@@ -1,4 +1,4 @@
-import { nativeCopy, normalizeUiLocale } from "./native-locale.mjs";
+import { approvalCopy, nativeCopy, normalizeUiLocale } from "./native-locale.mjs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -31,9 +31,9 @@ export function createContextReview({ BrowserWindow, ipcMain, screen, getLocale 
     const ui = () => {
       const locale = normalizeUiLocale(getLocale(parent)) ?? "en";
       const copy = nativeCopy(locale);
+      const known = approvalCopy(copy, options.presentationKind);
       return {locale, deny: copy.deny, allow: copy.allowRequest, note: copy.reviewNote, context: copy.context,
-        title: options.presentationKind === "public" ? copy.publicTitle : options.presentationKind === "change" ? copy.approvalTitle : options.title,
-        message: options.presentationKind === "public" ? copy.publicQuestion : options.presentationKind === "change" ? copy.changeQuestion : options.message};
+        title: known?.title ?? options.title, message: known?.message ?? options.message};
     };
     const payload = () => Object.freeze({reviewId, title: options.title, message: options.message, detail: options.detail, ui: ui()});
     let unsubscribeLocale = () => {};

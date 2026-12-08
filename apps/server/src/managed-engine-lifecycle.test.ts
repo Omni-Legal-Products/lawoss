@@ -44,10 +44,20 @@ for (const scenario of ["publish", "rollback", "close"]) {
       const workspace = { id: "project", path: ${JSON.stringify(root)}, name: "Project", preset: "starter", workspaceType: "local" };
       const config = { workspaces: [workspace] };
       const lifecycle = await startManagedEngineLifecycle({ config, database: "synthetic-no-database", service: {}, create: async mode => {
-        const entry = { mode, url: "http://127.0.0.1:" + (32100 + created.length), username: "synthetic", password: "synthetic", closed: false, async close() { this.closed = true; } };
+        const entry = { mode, url: "http://127.0.0.1:" + (32100 + created.length), username: "synthetic", password: "synthetic", closed: false, running() { return !this.closed; }, async close() { this.closed = true; } };
         created.push(entry); return entry;
       } });
       const originalURL = config.opencodeBaseUrl, originalAffinity = config.managedImageAffinity(workspace);
+      const waitForReplacement = config.waitForManagedEngineReplacement;
+      assert.equal(await waitForReplacement(new AbortController().signal), false, "live engine has no pending handoff");
+      created[0].closed = true; // Windows child exited before orphan cleanup notified the supervisor.
+      const disconnected = new AbortController();
+      const abandoned = waitForReplacement(disconnected.signal);
+      let handoffResult;
+      const earlyRead = waitForReplacement(new AbortController().signal).then(result => (handoffResult = result));
+      disconnected.abort();
+      assert.equal(await abandoned, false, "an abandoned account read does not wait for replacement");
+      assert.equal(handoffResult, undefined, "a dead process without a replacement has no fresh credentials");
       assert.equal(config.managedEngineRecoveryState().mode, "recovery");
       allowed = true;
       const promotion = lifecycle.refresh();
@@ -92,6 +102,8 @@ for (const scenario of ["publish", "rollback", "close"]) {
           await config.withManagedEngineAdmission("held", async () => { admitted = true; });
           assert.equal(admitted, true);
         }
+        assert.equal(await earlyRead, scenario !== "close", "read during process exit waits for publication or closure");
+        assert.equal(await waitForReplacement(new AbortController().signal), scenario !== "close", "a late failure retains its original generation");
       } finally {
         serviceRelease.resolve(); rollbackRelease.resolve();
         await promotion; await (closing ?? lifecycle.close());

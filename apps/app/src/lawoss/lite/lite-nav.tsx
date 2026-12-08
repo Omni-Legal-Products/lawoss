@@ -1,13 +1,15 @@
 /** @jsxImportSource react */
-import { CalendarClock, CalendarDays, Search, UserPlus } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { CalendarClock, CalendarDays, Mailbox, Search, UserPlus } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { isMacPlatform } from "@/app/utils";
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { useClientNav } from "./client-nav";
-import { LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, NEW_CLIENT_PATH } from "./links";
+import { DATA_BOX_MAIL_PATH, LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, NEW_CLIENT_PATH } from "./links";
+import { useOkfConnection } from "../okf/read-model";
+import { dataBoxApi } from "../domains/integrations/datove-schranky";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -46,12 +48,25 @@ export function LiteNav(props: NavProps) {
     restoreOfficeScope().catch((failure: unknown) => console.warn("LAWOSS-lite: office scope", failure));
   }, [pathname, mode]);
   const deadlines = deadlineAttentionCount(useClientNav()?.data);
-  return <LiteNavView {...props} mode={mode} deadlines={deadlines} />;
+  return <LiteNavView {...props} mode={mode} deadlines={deadlines} dataBoxMail={useHasDataBoxes()} />;
+}
+
+/** The mail row appears once a data box is connected; reading the account list never signs in to ISDS. */
+function useHasDataBoxes(): boolean {
+  const client = useOkfConnection().connection?.client ?? null;
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    if (!client?.hasDataBoxHostAccess) { setHas(false); return; }
+    let current = true;
+    dataBoxApi(client.lawossDataBoxRequest).list().then((boxes) => { if (current) setHas(boxes.length > 0); }, () => { if (current) setHas(false); });
+    return () => { current = false; };
+  }, [client]);
+  return has;
 }
 
 const ROW_CLASS = "gap-3 text-sidebar-foreground/80 [&_svg]:size-[18px]";
 
-export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: number | null }) {
+export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: number | null; dataBoxMail?: boolean }) {
   const locale = useLocale();
   const { pathname, search } = useLocation();
   const today = !props.activePane && pathname === LITE_TODAY_PATH;
@@ -61,6 +76,13 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
       <span>{t("lawoss.lite.nav_today", locale)}</span>
     </SidebarMenuButton>
   </SidebarMenuItem>;
+  const mailActive = !props.activePane && pathname === DATA_BOX_MAIL_PATH;
+  const mailRow = props.dataBoxMail ? <SidebarMenuItem>
+    <SidebarMenuButton isActive={mailActive} className={ROW_CLASS} render={<NavLink to={DATA_BOX_MAIL_PATH} data-lawoss-lite-nav="data_box_mail" />}>
+      <Mailbox strokeWidth={1.5} />
+      <span className="min-w-0 flex-1 truncate">{t("lawoss.datove_schranky.mail_title", locale)}</span>
+    </SidebarMenuButton>
+  </SidebarMenuItem> : null;
   if (props.mode === "lite") {
     const deadlinesActive = !props.activePane && pathname === LEHOTY_PATH && !new URLSearchParams(search).has("klient");
     const shortcut = isMacPlatform() ? "⌘K" : "Ctrl K";
@@ -76,6 +98,7 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
           </span> : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
+      {mailRow}
       <SidebarMenuItem>
         <SidebarMenuButton className={ROW_CLASS} aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? "Meta+k" : "Control+k"} data-lawoss-lite-nav="search" onClick={props.onOpenSearch} disabled={!props.onOpenSearch}>
           <Search strokeWidth={1.5} />
@@ -89,6 +112,7 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
   const adding = !props.activePane && `${pathname}${search}` === NEW_CLIENT_PATH;
   return <LiteNavGroup>
     {todayRow}
+    {mailRow}
     {props.newChat}
     <SidebarMenuItem>
       <SidebarMenuButton isActive={adding} className={ROW_CLASS} render={<Link to={NEW_CLIENT_PATH} aria-current={adding ? "page" : undefined} data-lawoss-lite-nav="add_client" />}>

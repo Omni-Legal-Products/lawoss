@@ -7,7 +7,7 @@ import { ensureProviderListQuery } from "@/react-app/infra/provider-list-query";
 import { modelReadiness } from "@/lawoss/shell/model-readiness";
 import { isAgentCapableModel } from "@/lawoss/shell/default-model-pick";
 import { t } from "@/i18n";
-import { freshDocumentSources, listAllDocuments, type DocumentGenerationRequest } from "./document-processing";
+import { readDocumentGenerationSources, type DocumentGenerationRequest } from "./document-processing";
 
 export function documentExecutionDirectory(root: string, relative: string, isRemote: boolean): { directory: string; relative: string } {
   const path = relative.trim().replaceAll("\\", "/");
@@ -31,6 +31,6 @@ export async function preflightDocumentGeneration(input: {
   await input.legalwork.listWorkspaceDirectory(input.workspaceId, input.relative);
   const paths = input.request.sources.filter(source => !source.provenance.parentId).map(source => source.path);
   if (!paths.length) throw new Error(t("documents.no_sources"));
-  const fresh = await freshDocumentSources(input.legalwork, input.workspaceId, paths, await listAllDocuments(input.legalwork, input.workspaceId));
+  const fresh = await readDocumentGenerationSources(input.legalwork, input.workspaceId, paths);
   if (fresh.length !== input.request.sources.length || fresh.some(source => source.freshness !== "current" || !input.request.sources.some(expected => expected.id === source.id && expected.hash === source.hash))) throw new Error(t("documents.sources_changed"));
 }

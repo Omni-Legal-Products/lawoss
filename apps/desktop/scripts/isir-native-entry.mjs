@@ -14,7 +14,9 @@ const profile = process.env.LEGALWORK_ELECTRON_USERDATA;
 const outside = (value) => !value || !path.isAbsolute(value) || path.relative(root,value).startsWith("..") || path.isAbsolute(path.relative(root,value));
 if (outside(profile)) throw new Error("ISIR native entry requires a profile inside the owned test root");
 // Passive test-only phase receipts; production fetch arguments/results stay real.
-globalThis.fetch=observeNativeEngineFetch(globalThis.fetch,record=>console.log(ENGINE_FETCH_PREFIX+JSON.stringify(record)));
+globalThis.fetch=observeNativeEngineFetch(globalThis.fetch,record=>console.log(ENGINE_FETCH_PREFIX+JSON.stringify(record)),{
+  syntheticCredentials:process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS==='1',
+});
 // safeStorage probes during production boot otherwise enter the host login
 // keychain and can block CI's main thread before any renderer exists.
 if (process.platform === "darwin") app.commandLine.appendSwitch("use-mock-keychain");

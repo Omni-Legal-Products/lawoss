@@ -1,4 +1,4 @@
-import { nativeCopy } from "./native-locale.mjs";
+import { approvalCopy, approvalKind, nativeCopy } from "./native-locale.mjs";
 /** Present manual HTTP approvals only in the host's native main window. */
 export function createHostApprovalHandler({ getWindow, showMessageBox, showContextReview = undefined, getLocale = (_window) => "en" }) {
   const contextActions = new Set(["ai.public.synthetic", "ai.documents.synthetic", "ai.protected.synthetic", "ai.documents.protected", "ai.protected.document"]);
@@ -19,11 +19,13 @@ export function createHostApprovalHandler({ getWindow, showMessageBox, showConte
           : `${copy.connected}${request.actor.clientId ? `: ${request.actor.clientId}` : ""}`;
         // 🟡 LAWOSS #552: verejnú požiadavku AI formuluje hostiteľ v jazyku rozhrania; pracovný priestor nemá.
         const publicAi = request.action === "ai.public.synthetic" ? request.publicAi : undefined;
+        // 🟡 LAWOSS: odoslanie datovej zprávy (isds.send) má vlastný nadpis, otázku a tlačidlo „Odeslat“.
+        const presentationKind = approvalKind(request.action), presentation = approvalCopy(copy, presentationKind);
         const options = {
           type: "question",
-          presentationKind: request.action === "ai.public.synthetic" ? "public" : "change",
-          title: request.action === "ai.public.synthetic" ? copy.publicTitle : copy.approvalTitle,
-          message: request.action === "ai.public.synthetic" ? copy.publicQuestion : copy.changeQuestion,
+          presentationKind,
+          title: presentation.title,
+          message: presentation.message,
           detail: [
             `${copy.source}: ${source}`,
             ...(request.actor.scope ? [`${copy.access}: ${request.actor.scope}`] : []),
@@ -33,7 +35,7 @@ export function createHostApprovalHandler({ getWindow, showMessageBox, showConte
             ...(request.description ? [request.description] : []),
             ...(request.paths.length ? [`${copy.paths}:`, ...request.paths] : []),
           ].join("\n"),
-          buttons: [copy.deny, copy.allow],
+          buttons: [copy.deny, presentation.allow],
           defaultId: 0,
           cancelId: 0,
           noLink: true,

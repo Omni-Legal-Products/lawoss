@@ -12,6 +12,7 @@ import { protectedEngineFetch, protectedSessionResponse, registerProtectedRuntim
 import { retainWikiAgentRuntime } from "./wiki/agent-access.js";
 import { governedOcrTransport, requireGovernedEngineDispatch, requireAiBoundariesAdmission } from "./lawoss/ai-governance-engine.js";
 import { registerDeadlineRoutes } from "./lawoss/deadlines/routes.js";
+import { registerDataBoxRoutes } from "./lawoss/datove-schranky/routes.js"; // 🟡 LAWOSS: datové schránky (ISDS)
 import { registerClientSettingsRoutes } from "./lawoss/unreadable-client-settings.js"; // 🟡 LAWOSS #554
 import { acquireRuntimeDbLifetime, runtimeDbResource, withRuntimeDb } from "./runtime-db-lifecycle.js";
 import { resolveWorkspaceFilePath, recheckWorkspaceFilePath } from "./lawoss/filesystem-boundary.js";
@@ -2166,6 +2167,7 @@ function createRoutes(
   registerFolderIntakeRoutes(routes, config, folderIntakes, jsonResponse, readJsonBodyLimited);
   registerLawossDocumentRoutes({ routes, config, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerDeadlineRoutes({ routes, config, approvals, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
+  registerDataBoxRoutes({ routes, config, approvals, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace }); // 🟡 LAWOSS: datové schránky (ISDS)
   registerClientSettingsRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, resolveWorkspace }); // 🟡 LAWOSS #554
   registerOcrRoutes({ routes, config, ocr, jsonResponse, readJsonBodyLimited, ensureWritable });
   registerLawossOcrRoutes({ routes, config, ocr, jsonResponse, readJsonBodyLimited, ensureWritable });

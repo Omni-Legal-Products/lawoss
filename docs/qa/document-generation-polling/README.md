@@ -30,7 +30,10 @@ V druhom termináli s dostupným `playwright-cli` (oficiálny balík `@playwrigh
 ```sh
 playwright-cli -s=document-polling open http://127.0.0.1:58763/tests/fixtures/document-generation-polling.html
 playwright-cli -s=document-polling run-code --filename apps/app/scripts/document-generation-polling.playwright.js
+playwright-cli -s=document-polling run-code --filename apps/app/scripts/document-generation-profile.playwright.js
 playwright-cli -s=document-polling close
 ```
 
 Očakávaný výsledok: `ok: true`, dva scenáre, `sends: 1`. Screenshoty vzniknú v `output/playwright/` pracovného adresára browser session. Fixture je iba dev/test vstup, nie súčasť produkčného Vite buildu.
+
+Pri teste profilu sa vytvorí jedno zadanie s dostupným profilom. Po odobratí profilu alebo pri nedostupnej službe panel zobrazí chybu a žiadne zadanie nevytvorí.

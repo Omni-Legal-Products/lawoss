@@ -13,12 +13,46 @@
 
 export const KNOWN_PROVISIONING_CODES = Object.freeze(['protected_runtime_capacity','protected_checkpoint_busy','protected_checkpoint_failed','protected_checkpoint_invalid','protected_runtime_unavailable','protected_session_busy','host_decision_stale','protected_directory_denied','protected_source_scope','protected_source_denied','protected_prompt_invalid','protected_ai_denied','protected_ai_profile_missing','protected_runtime_closed']);
 
-/** Exact-owner request/response pair of this case's generation POST in the CDP event log. */
-export function provisioningExchange(events, workspaceId) {
-  const path = `/workspace/${workspaceId}/lawoss/documents/generation`;
-  const request = events.find(event => event.method === 'Network.requestWillBeSent' && event.params.request.method === 'POST' && new URL(event.params.request.url).pathname === path);
-  const response = request && events.find(event => event.method === 'Network.responseReceived' && event.params.requestId === request.params.requestId);
-  const failed = request && events.find(event => event.method === 'Network.loadingFailed' && event.params.requestId === request.params.requestId);
+// Serialized into the owned renderer. Recheck the same ownership before dispatch,
+// since React may replace the Files panel between the readiness poll and the click.
+function nativeGenerateControl(workspaceId, dispatch) {
+  const visible = node => {
+    const rect = node.getBoundingClientRect();
+    return node.isConnected && rect.width > 0 && rect.height > 0 && node.checkVisibility({visibilityProperty:true, opacityProperty:true});
+  };
+  if (window.__legalwork?.slice('route')?.selectedWorkspaceId !== workspaceId) return false;
+  const panels = [...document.querySelectorAll('[aria-label="Document processing"]')].filter(visible);
+  if (panels.length !== 1 || panels[0].closest('[data-files-workspace-id]')?.dataset.filesWorkspaceId !== workspaceId) return false;
+  const buttons = [...panels[0].querySelectorAll('button')].filter(button => button.textContent.trim() === 'Generate through chat' && visible(button));
+  if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true') return false;
+  if (!dispatch) return true;
+  const hadFailure = Boolean(panels[0].querySelector('[role="alert"][data-generation-failure-stage]'));
+  buttons[0].click();
+  return {hadFailure};
+}
+
+export async function clickNativeGenerate({cdp, until, workspaceId, onClickStart}) {
+  const evaluate = dispatch => cdp.evaluate(`(${nativeGenerateControl.toString()})(${JSON.stringify(workspaceId)},${dispatch})`);
+  await until(() => evaluate(false), 'unique enabled Generate control in the selected workspace');
+  const start = cdp.events.length, startedAtMs = Date.now();
+  onClickStart(start);
+  const clicked = await evaluate(true);
+  if (!clicked) throw new Error('Selected workspace Generate control changed before dispatch');
+  return {start, startedAtMs, hadFailure:clicked.hadFailure};
+}
+
+/** Match the first exact POST after this click, then only its own subsequent events. */
+export function provisioningExchange(events, start, url) {
+  let request, response, failed;
+  for (let i = start; i < events.length; i++) {
+    const event = events[i];
+    if (!request) {
+      if (event.method === 'Network.requestWillBeSent' && event.params.request.method === 'POST' && event.params.request.url === url) request = event;
+    } else if (event.params?.requestId === request.params.requestId) {
+      if (event.method === 'Network.responseReceived') { response = event; break; }
+      if (event.method === 'Network.loadingFailed') { failed = event; break; }
+    }
+  }
   return { request, response, failed };
 }
 
@@ -35,12 +69,27 @@ export function classifyProvisioningRefusal(raw) {
  * it logs one closed line with the request state at that moment and rethrows the original
  * expiry error.
  */
-export async function awaitProvisioningResponse({ until, events, workspaceId, startedAtMs, log, oracleMs = 240_000, now = Date.now }) {
+export async function awaitProvisioningResponse({ until, events, start, url, readFailure, startedAtMs, log, oracleMs = 240_000, now = Date.now }) {
+  const readExchange = () => provisioningExchange(events(), start, url);
   try {
-    return await until(() => provisioningExchange(events(), workspaceId).response, 'actual confined VM ready response before inference', oracleMs);
+    const outcome = await until(async () => {
+      const exchange = readExchange();
+      if (exchange.response) return {response:exchange.response};
+      if (exchange.request || !readFailure) return false;
+      const failure = await readFailure();
+      if (!failure) return false;
+      // A POST observed during the renderer read keeps its real transport outcome.
+      if (readExchange().request) return false;
+      return {failure};
+    }, 'actual confined VM ready response before inference', oracleMs);
+    if (outcome.failure) {
+      log('Native generation action failed before provisioning', outcome.failure);
+      throw Object.assign(new Error('Native generation action failed before provisioning'), {code:'ISIR_NATIVE_GENERATION_ACTION_FAILED'});
+    }
+    return outcome.response;
   } catch (error) {
     if (error?.code !== 'ISIR_NATIVE_WAIT_EXPIRED') throw error;
-    const exchange = provisioningExchange(events(), workspaceId);
+    const exchange = readExchange();
     log('Native provisioning at oracle expiry', {
       requestIssued: Boolean(exchange.request),
       state: exchange.response ? 'response' : exchange.failed ? 'loading-failed' : exchange.request ? 'pending' : 'not-issued',

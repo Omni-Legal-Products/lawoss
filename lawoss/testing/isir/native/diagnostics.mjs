@@ -99,16 +99,38 @@ export function summarizeRecoveryVerification(snapshot = {}, events = []) {
 // panel refuses before any HTTP (fresh-source, profile and model preflight) only through a
 // visible alert. Runs inside the owned page after the primary failure; it returns fixed
 // categories and counts, never alert text, paths or IDs. English is the fixture locale.
-export function observeGenerationPanel(expected = {}) {
+function projectGenerationFailure(value) {
+  if (!value || !['sources', 'profiles', 'engine-preflight'].includes(value.stage)) return null;
+  const knownCodes = ['protected_ai_account_unavailable', 'protected_ai_account_missing', 'protected_ai_provider_unsupported', 'workspace_not_found', 'document_stale'];
+  const status = typeof value.status === 'string' && /^[45]\d{2}$/.test(value.status) ? Number(value.status) : value.status;
+  return {stage: value.stage, status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : null,
+    code: knownCodes.includes(value.code) ? value.code : 'other'};
+}
+
+export function generationPanelExpression(workspaceId) {
+  return `(${observeGenerationPanel.toString()})(${JSON.stringify({workspaceId})}, ${projectGenerationFailure.toString()})`;
+}
+
+export function observeGenerationPanel(expected = {}, projectFailure = projectGenerationFailure) {
   const categories={sourcesChanged:'Source changed or preparation is pending.',preflightFailed:'Model or engine is unavailable:',sendFailed:'Send failed:',busy:'An action is already running.',toolModel:'Selected model does not support tools.',modelUnavailable:'Selected model is unavailable.',noModel:'No AI connected.',noSources:'Select at least one source.',directory:'Enter an existing subdirectory of the selected client.'};
   const visible=e=>e.isConnected&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;
   const panels=[...document.querySelectorAll('[aria-label="Document processing"]')];
-  const panel=panels.find(visible)??null;
+  const visiblePanels=panels.filter(visible);
+  const panel=visiblePanels[0]??null;
+  const owner=panel?.closest?.('[data-files-workspace-id]');
+  const expectedOwner=typeof expected.workspaceId==='string' && expected.workspaceId.length>0 && visiblePanels.length===1 && owner &&
+    visible(owner) && owner.getAttribute('data-files-workspace-id')===expected.workspaceId &&
+    globalThis.window?.__legalwork?.slice?.('route')?.selectedWorkspaceId===expected.workspaceId;
+  let actionFailure=null, failureCount=0;
   const alerts=Object.fromEntries([...Object.keys(categories),'other'].map(key=>[key,0]));
   for(const alert of panel?.querySelectorAll('[role="alert"]')??[]){
     const text=alert.textContent.trim();
     const key=Object.keys(categories).find(name=>text.startsWith(categories[name]));
     alerts[key??'other']++;
+    if(expectedOwner && visible(alert) && alert.getAttribute('data-generation-failure-workspace')===expected.workspaceId){
+      const failure=projectFailure({stage:alert.getAttribute('data-generation-failure-stage'),status:alert.getAttribute('data-generation-failure-status'),code:alert.getAttribute('data-generation-failure-code')});
+      if(failure){actionFailure=failure;failureCount++;}
+    }
   }
   const labels={generate:'Generate through chat',newGeneration:'Start a new generation',retry:'Retry in created chat'};
   const controls=Object.fromEntries(Object.entries(labels).map(([key,label])=>{const buttons=[...(panel?.querySelectorAll('button')??[])].filter(e=>e.textContent.trim()===label);return [key,{count:buttons.length,disabled:buttons.filter(e=>e.disabled||e.getAttribute('aria-disabled')==='true').length}]}));
@@ -118,14 +140,16 @@ export function observeGenerationPanel(expected = {}) {
     const binding=JSON.parse(localStorage.getItem('lawoss.document-generations.v1')??'[]').map(item=>item?.[1]).find(item=>item?.workspaceId===expected.workspaceId&&item?.transport==='protected-documents-v1');
     phase=binding?['accepted','running','completed','error'].includes(binding.phase)?binding.phase:'unknown':'none';
   }catch{phase='unknown';}
-  return {panelCount:panels.length,visible:Boolean(panel),alerts,controls,runActive:statuses.includes('Generation is running in the existing chat.'),bindingPhase:phase};
+  return {panelCount:panels.length,visible:Boolean(panel),alerts,controls,runActive:statuses.includes('Generation is running in the existing chat.'),bindingPhase:phase,
+    ...(failureCount===1?{failure:actionFailure}:{})};
 }
 export function summarizeGenerationPanel(snapshot) {
   if(!snapshot||typeof snapshot!=='object')return {capture:'unavailable'};
   const count=value=>Number.isInteger(value)&&value>=0&&value<=100?value:0;
   const alerts=Object.fromEntries(['sourcesChanged','preflightFailed','sendFailed','busy','toolModel','modelUnavailable','noModel','noSources','directory','other'].map(key=>[key,count(snapshot.alerts?.[key])]));
   const controls=Object.fromEntries(['generate','newGeneration','retry'].map(key=>[key,{count:count(snapshot.controls?.[key]?.count),disabled:count(snapshot.controls?.[key]?.disabled)}]));
-  return {capture:'captured',panelCount:count(snapshot.panelCount),visible:snapshot.visible===true,alerts,controls,runActive:snapshot.runActive===true,
+  const failure=projectGenerationFailure(snapshot.failure);
+  return {capture:'captured',panelCount:count(snapshot.panelCount),visible:snapshot.visible===true,alerts,controls,runActive:snapshot.runActive===true,...(failure?{failure}:{}),
     bindingPhase:['none','accepted','running','completed','error'].includes(snapshot.bindingPhase)?snapshot.bindingPhase:'unknown'};
 }
 export function summarizeNetwork(events) {
@@ -340,6 +364,8 @@ const engineMarkers=new Map([
   ['INFO:cli starting','cli.start-observed'],['INFO:database schema bootstrap completed','database.bootstrap-observed'],
   ['INFO:location services reloaded','location.reload-observed'],
   ['WARN:failed to load plugin','plugin.load-error-observed'],['ERROR:configured plugin watch failed','plugin.watch-error-observed'],
+  ['WARN:managed service registration check failed; shutting down','service.registration-read-failed'],
+  ['WARN:managed service registration replaced; shutting down','service.registration-replaced'],
 ]);
 function parseEngineRecord(line){
   const fields=new Map();let offset=0;
@@ -421,10 +447,12 @@ function failedEngineLog(error,metadata={}){
   const status=error?.code==='ENOENT'?'missing':['UNSAFE','ELOOP'].includes(error?.code)?'unsafe':'unreadable';
   return {...emptyEngineLog(status),...metadata,clockWindowValid:true};
 }
-async function readOwnedEngineLog(io,root,context){
+async function readOwnedEngineLog(io,root,context,tail){
   const unsafe=()=>Object.assign(new Error(),{code:'UNSAFE'});
-  const file=path.join(root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
-  const parts=['', 'profile','legalwork-dev-data','xdg','data','opencode','log','opencode.log'];
+  // The fixture pins runtime.db in runtime/. The embedded engine overrides the
+  // desktop's XDG_DATA_HOME with its own engine-home/data on every platform.
+  const parts=['', 'runtime','engine-home','data','opencode','log','opencode.log'];
+  const file=path.join(root,...parts);
   async function inspect(){
     const snapshots=[];let current=root;
     for(let i=0;i<parts.length;i++){
@@ -455,12 +483,21 @@ async function readOwnedEngineLog(io,root,context){
     const checked=await inspect();
     if(!before.every((stat,i)=>sameFile(stat,checked[i])))throw unsafe();
     const buffer=Buffer.alloc(Number(opened.size>BigInt(LOG_BYTES)?BigInt(LOG_BYTES):opened.size));
-    const {bytesRead}=await handle.read(buffer,0,buffer.length,0);
+    const offset=tail?opened.size-BigInt(buffer.length):0n;
+    if(offset>BigInt(Number.MAX_SAFE_INTEGER))throw unsafe();
+    const {bytesRead}=await handle.read(buffer,0,buffer.length,Number(offset));
     metadata.bytesRead=bytesRead;metadata.unscannedBytesAtOpen=bounded(Number(opened.size-BigInt(bytesRead)));
     const after=await handle.stat({bigint:true}),final=await inspect();
     if(!sameFile(opened,after)||!before.every((stat,i)=>sameFile(stat,final[i])))throw unsafe();
     metadata.fileChanged=opened.size!==after.size||opened.mtimeNs!==after.mtimeNs||opened.ctimeNs!==after.ctimeNs;
-    result={...projectEngineLog(buffer.subarray(0,bytesRead),context),...metadata};
+    let bytes=buffer.subarray(0,bytesRead);
+    if(offset>0n){
+      // The first bytes might be a suffix that imitates a complete log record.
+      const newline=bytes.indexOf(10);
+      bytes=bytes.subarray(newline<0?bytes.length:newline+1);
+    }
+    result={...projectEngineLog(bytes,context),...metadata};
+    if(offset>0n)result.partialLineCount++;
   }catch(error){
     if(error?.code==='UNSAFE'&&metadata.bytesRead>0)metadata.fileChanged=true;
     result=failedEngineLog(error,metadata);
@@ -531,6 +568,92 @@ function generationHostError(lines,index) {
   return result;
 }
 
+// Fixed console shapes from managed-opencode.ts and engine-supervisor.ts. They
+// describe observations in the current Electron output, not a proven crash cause.
+function managedEngineLifecycle(output) {
+  const limit = 64 * 1024;
+  const truncated = output.length > limit;
+  const tail = output.slice(-limit);
+  const lines = tail.split(/\r?\n/);
+  if (truncated && output[output.length - limit - 1] !== '\n') lines.shift();
+  lines.pop(); // The final unterminated line may still be arriving.
+  const counts = {exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0};
+  const signals = new Set(['SIGABRT','SIGBUS','SIGFPE','SIGILL','SIGINT','SIGKILL','SIGSEGV','SIGTERM','SIGTRAP']);
+  let lastExit = null;
+  for (const line of lines) {
+    if (!line.startsWith('[managed-opencode] ')) continue;
+    const message = line.slice('[managed-opencode] '.length);
+    const exit = /^engine exited after startup \(code (null|-?\d{1,10}), signal (null|SIG[A-Z0-9]{1,12})\)(?:: |$)/.exec(message);
+    if (exit) {
+      const code = exit[1] === 'null' ? null : Number(exit[1]);
+      if (code !== null && (code < -2147483648 || code > 4294967295)) continue;
+      if ((code === null) === (exit[2] === 'null')) continue;
+      const signal = exit[2] === 'null' ? null : (signals.has(exit[2]) ? exit[2] : 'other');
+      lastExit = {code,signal};
+      counts.exited++;
+    } else if (/^restarting the engine \(attempt \d{1,6}\/\d{1,6}\)$/.test(message)) counts.restartScheduled++;
+    else if (/^engine restart attempt \d{1,6} failed: /.test(message)) counts.restartFailed++;
+    else if (/^engine restart failed \d{1,6} times; retrying every \d{1,6} s$/.test(message)) counts.slowRetry++;
+    else if (message === 'engine restart requested by the user') counts.userRestart++;
+  }
+  const observed = Object.values(counts).some(count => count > 0);
+  return {capture:observed?'observed':'none-observed',truncated,counts,lastExit};
+}
+
+// Bound every partial line. Only fixed lifecycle counts, the last native status,
+// and fixed Bun 1.4.4 crash-handler markers survive the next unrelated write.
+function managedEngineStderrObserver() {
+  const counts = {exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0};
+  const bunStderrMarkers = new Set();
+  let lastExit = null, remainingStderr = 0, prefix = '', length = 0;
+  function observeFault(line) {
+    if (line === 'oh no: Bun has run out of memory.' || /^panic(?:\([^()]{1,64}\))?: Bun ran out of memory$/.test(line)) bunStderrMarkers.add('out-of-memory');
+    else if (line === 'oh no: Bun has crashed. This indicates a bug in Bun, not your code.') bunStderrMarkers.add('crash');
+    else {
+      const fault = /^panic(?:\([^()]{1,64}\))?: (Segmentation fault|Illegal instruction|Bus error) at address 0x[0-9A-Fa-f]{1,16}$/.exec(line);
+      if (fault) bunStderrMarkers.add({'Segmentation fault':'segmentation-fault','Illegal instruction':'illegal-instruction','Bus error':'bus-error'}[fault[1]]);
+    }
+  }
+  function completeLine() {
+    const line = prefix.replace(/\r$/, '');
+    if (line.startsWith('[managed-opencode] ')) {
+      remainingStderr = 0;
+      const receipt = managedEngineLifecycle(line+'\n');
+      for (const key of Object.keys(counts)) counts[key] = Math.min(65_535, counts[key]+receipt.counts[key]);
+      if (receipt.lastExit) {
+        lastExit = receipt.lastExit;
+        const separator = line.indexOf('): ');
+        if (separator >= 0) {
+          // managed-opencode attaches at most its final 2000 characters of child stderr.
+          if (length <= prefix.length) observeFault(line.slice(separator+3));
+          remainingStderr = Math.max(0,2000-(length-separator-3)-1);
+        }
+      }
+    } else if (remainingStderr > 0) {
+      if (length <= prefix.length && length <= remainingStderr) observeFault(line);
+      remainingStderr = Math.max(0,remainingStderr-length-1);
+    }
+    prefix = ''; length = 0;
+  }
+  return {
+    append(chunk) {
+      const text = typeof chunk === 'string' ? chunk : chunk.toString('latin1');
+      let start = 0;
+      while (start < text.length) {
+        const newline = text.indexOf('\n', start), end = newline < 0 ? text.length : newline;
+        prefix += text.slice(start,Math.min(end,start+256-prefix.length));
+        length = Math.min(4096,length+end-start);
+        if (newline < 0) break;
+        completeLine();
+        start = newline+1;
+      }
+    },
+    snapshot() {
+      return {capture:Object.values(counts).some(Boolean)?'observed':'none-observed',source:'live-stderr',counts:{...counts},lastExit,bunStderrMarkers:[...bunStderrMarkers]};
+    },
+  };
+}
+
 export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,ownedRoot,engineLogFs=fs,readGenerationResponseBody}) {
   if(enabled&&(!ci||mode!=='synthetic'||!outputFile))throw new Error('Published native diagnostics require explicit CI synthetic mode and output file');
   let phase='setup',caseIndex=null;
@@ -547,7 +670,8 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   const generationPrompts=[],generationRuns=[];
   const provisioning=[],provisioningRuns=[];
   let generationHostErrors=[],hostErrorsCaptured=false;
-  let provisioningHostErrors=[];
+  let provisioningHostErrors=[],engineLifecycle=null;
+  const managedStderr = new WeakMap();
   let generationRun=null;
   let generationPanel=null;
   let provisioningRun=null;
@@ -626,6 +750,14 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   };
   return {
     observeNetworkEvent,
+    observeManagedEngineStderr(child,label){
+      if(!enabled||!ci||mode!=='synthetic'||recoveryFrozen||!['electron','electron-relaunch'].includes(label)||managedStderr.has(child))return;
+      const observer=managedEngineStderrObserver();
+      managedStderr.set(child,observer);
+      const append=chunk=>{if(!recoveryFrozen)observer.append(chunk);};
+      child.stderr.on('data',append);
+      child.stderr.once('close',()=>child.stderr.off('data',append));
+    },
     provisioningStart(index,events,start,context){
       if(recoveryFrozen||!Number.isInteger(index)||index<1||index>10||provisioning.some(row=>row.caseIndex===index))return;
       try {
@@ -712,12 +844,13 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       if(!enabled||!ci||mode!=='synthetic')return;
       if(ownedRoot===undefined){engineLog=emptyEngineLog('unavailable');return;}
       if(!ownedRootShape(ownedRoot)){engineLog=emptyEngineLog('unsafe');return;}
-      if(!context.error||phase!=='startup'){engineLog=emptyEngineLog('unavailable');return;}
+      const generation=phase==='generation'&&recoveryFrozen&&caseIndex>=1&&caseIndex<=10;
+      if(!context.error||phase!=='startup'&&!generation){engineLog=emptyEngineLog('unavailable');return;}
       if(typeof context.selectedDirectory!=='string'||!path.isAbsolute(context.selectedDirectory)||!within(ownedRoot,context.selectedDirectory)){engineLog=emptyEngineLog('unsafe');return;}
       const clockContext={...context,captureWallMs:context.captureWallMs??Date.now()};
       const validity=projectEngineLog(Buffer.alloc(0),clockContext);
       if(!validity.clockWindowValid){engineLog=validity;return;}
-      try{engineLog=await readOwnedEngineLog(engineLogFs,ownedRoot,clockContext);}
+      try{engineLog=await readOwnedEngineLog(engineLogFs,ownedRoot,clockContext,generation);}
       catch(error){engineLog=failedEngineLog(error);}
     },
     captureGenerationHostErrors(owners){
@@ -749,10 +882,21 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       generationHostErrors=runs.filter(run=>generationRuns.includes(run)).map(project);
       provisioningHostErrors=runs.filter(run=>provisioningRuns.includes(run)).map(project);
     },
-    // #220: the same closed projection as the artifact, for the job log; null until captured or when empty.
+    captureManagedEngineLifecycle(owner){
+      if(!enabled||!ci||mode!=='synthetic'||!recoveryFrozen||engineLifecycle)return;
+      engineLifecycle={capture:'unavailable'};
+      if(!['electron','electron-relaunch'].includes(owner?.label)||typeof owner.output!=='function')return;
+      try {
+        const observer=managedStderr.get(owner.child);
+        if(observer){engineLifecycle={process:owner.label,...observer.snapshot()};return;}
+        const output=owner.output();
+        if(typeof output==='string')engineLifecycle={process:owner.label,...managedEngineLifecycle(output)};
+      } catch { /* Leave unavailable and preserve the primary failure. */ }
+    },
+    // The failure log can also describe the current managed engine before any generation POST exists.
     hostErrors(){
-      if(!hostErrorsCaptured||!generationHostErrors.length&&!provisioningHostErrors.length)return null;
-      return {generationHostErrors,provisioningHostErrors};
+      if(!engineLifecycle&&(!hostErrorsCaptured||!generationHostErrors.length&&!provisioningHostErrors.length))return null;
+      return {generationHostErrors,provisioningHostErrors,...(engineLifecycle?{managedEngineLifecycle:engineLifecycle}:{})};
     },
     async write({events=[],error=null,cleanupErrors=[]}={}){
       if(!enabled)return;

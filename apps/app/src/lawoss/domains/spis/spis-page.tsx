@@ -1,9 +1,10 @@
+/** @jsxImportSource react */
+import { MatterDataBoxComposer } from "../integrations/matter-data-box-composer";
 import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { okfRawFilesQueryOptions } from "../../okf/raw-files";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { PracticeCoverage } from "../../okf/practice-coverage";
-/** @jsxImportSource react */
 import { deadlineText } from "../../okf/view-rules";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -96,6 +97,8 @@ export function SpisPage() {
         <>
           <div className="mb-5 space-y-2">
             <p className="break-all text-sm">{text("selectedMatter", { title: cockpit.matter.title, reference: cockpit.matter.matterRef ?? text("noReference") })}<br />{workspace?.path} · {(local?.selected ?? cockpit.matter).path || text("workspaceRoot")}</p>
+            {vec === cockpit.matter.path && !query.error && connection && scope && local && data && canActOnSource(data,local.workspace.id) &&
+              <MatterDataBoxComposer connection={connection} scope={scope} target={local} />}
             <Button disabled={!data || !workspace || !canActOnSource(data,workspace.id) || openingSession || !connection?.client || !workspace || isRetiredRemoteWorkspace(workspace) || Boolean(query.error)} onClick={() => void openTask()}>{openingSession ? text("openingConversation") : text("openTask")}</Button>
             {sessionError ? <p role="alert">{sessionError}</p> : null}
           </div>
