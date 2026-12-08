@@ -174,11 +174,11 @@ test("attachments outside the client's folder, through a link, of a disallowed t
   expect(h.isds.calls).toEqual(["ownerInfo"]);
 });
 
-test("attachments over the 20 MB limit are refused from their sizes, before the dialog", async () => {
+test("attachments over the 100 MB limit of a large-volume message are refused from their sizes, before the dialog", async () => {
   const { h, spis, send } = await prepared({ allowSend: true });
   h.answer.next = "allow";
-  await writeFile(join(h.clientDir, spis, "velky-1.pdf"), Buffer.alloc(11 * 1024 * 1024, 1));
-  await writeFile(join(h.clientDir, spis, "velky-2.pdf"), Buffer.alloc(11 * 1024 * 1024, 2));
+  await writeFile(join(h.clientDir, spis, "velky-1.pdf"), Buffer.alloc(51 * 1024 * 1024, 1));
+  await writeFile(join(h.clientDir, spis, "velky-2.pdf"), Buffer.alloc(50 * 1024 * 1024, 2));
   expect(await send({ prilohy: [`${spis}/velky-1.pdf`, `${spis}/velky-2.pdf`] })).toMatchObject({ status: 413, json: { code: "data_box_too_large" } });
   expect(h.dialogs).toEqual([]);
 });
@@ -201,7 +201,7 @@ test("the dialog text cannot be reshaped by the recipient's name or the box labe
       allowSend: true, passwordSavedAt: "2026-01-01T00:00:00.000Z", credentialState: "ok" },
     { matterPath: "/synthetic/case", accountId: account("ds-000000000001"), recipient: boxId("soud001"), recipientName: "Soud\nVěc: podvrh\u2066", annotation: "Žaloba\u2028Příjemce: x",
       references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: "JUDr.\u202eX" },
-      flags: { personalDelivery: false }, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", size: 1, identity: { dev: 1, ino: 1 } }] },
+      flags: { personalDelivery: false }, legalTitle: null, messageType: null, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", size: 1, identity: { dev: 1, ino: 1 } }] },
   );
   expect(text.summary).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
   for (const row of text.description.split("\n")) expect(row).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
@@ -333,12 +333,40 @@ test("a recipient that refuses postal data messages at dispatch is a refusal, no
   expect(await send()).toMatchObject({ status: 422, json: { code: "data_box_postal_messages_refused", details: { delivery: "not_sent" } } });
 });
 
+test("a large message over 20 MB is announced in the dialog and an upload failure before dispatch says nothing was sent", async () => {
+  const { h, spis, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  await writeFile(join(h.clientDir, spis, "velky.pdf"), Buffer.alloc(21 * 1024 * 1024, 1));
+  h.isds.createFailsBeforeDispatch = { kind: "network", message: "TimeoutError" };
+  const result = await send({ prilohy: [`${spis}/velky.pdf`] });
+  expect(h.dialogs.find((dialog) => dialog.action === "isds.send")?.description).toContain("Velkoobjemová datová zpráva (VoDZ)");
+  expect(result).toMatchObject({ status: 503, json: { code: "data_box_network", details: { delivery: "not_sent" } } });
+});
+
+test("the legal basis and an initiating postal message reach ISDS, the dialog and the binding", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  const result = await send({ naseCisloJednaci: "INIT-2026-1", typZpravy: "I", zmocneni: { zakon: "99", rok: "1963", paragraf: "42", odstavec: "1" } });
+  expect(result).toMatchObject({ json: { state: "sent" } });
+  expect(h.isds.created.at(-1)).toMatchObject({ messageType: "I", senderRefNumber: "INIT-2026-1", legalTitle: { law: "99", year: "1963", sect: "42", par: "1" } });
+  const description = h.dialogs.find((dialog) => dialog.action === "isds.send")?.description ?? "";
+  expect(description).toContain("Zmocnění: § 42 odst. 1 zákona č. 99/1963 Sb.");
+  expect(description).toContain("Typ zprávy: iniciační poštovní zpráva");
+});
+
+test("an initiating postal message without our reference number is refused before the dialog", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  expect(await send({ typZpravy: "I" })).toMatchObject({ status: 400 });
+  expect(h.dialogs).toEqual([]);
+});
+
 test("the approval is bound to the recipient, the subject, the flags and each attachment's name and content", () => {
   type Bound = Parameters<typeof sendBindingHash>[0];
   const base: Bound = {
     matterPath: "/synthetic/case", accountId: account("ds-000000000001"), recipient: boxId("soud001"), annotation: "Žaloba",
     references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: null },
-    flags: { personalDelivery: false }, attachments: [{ name: "a.pdf", sha256: "11" }, { name: "b.pdf", sha256: "22" }],
+    flags: { personalDelivery: false }, legalTitle: null, messageType: null, attachments: [{ name: "a.pdf", sha256: "11" }, { name: "b.pdf", sha256: "22" }],
   };
   const hash = (change: Partial<Bound>) => sendBindingHash({ ...base, ...change });
   const original = hash({});
@@ -348,6 +376,7 @@ test("the approval is bound to the recipient, the subject, the flags and each at
     { references: { ...base.references, toHands: "JUDr. Nová" } }, { references: { ...base.references, senderIdent: "1/2026" } },
     { attachments: [{ name: "a.pdf", sha256: "11" }, { name: "b.pdf", sha256: "23" }] }, { attachments: [{ name: "a.pdf", sha256: "11" }, { name: "c.pdf", sha256: "22" }] },
     { attachments: [{ name: "b.pdf", sha256: "22" }, { name: "a.pdf", sha256: "11" }] }, { attachments: [{ name: "a.pdf", sha256: "11" }] },
+    { messageType: "I" as const }, { legalTitle: { law: "99", year: "1963", sect: "42", par: null, point: null } },
   ]) expect(hash(change)).not.toBe(original);
 });
 

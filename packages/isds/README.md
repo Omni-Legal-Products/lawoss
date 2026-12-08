@@ -26,7 +26,16 @@ Failures throw `IsdsFailure` whose `detail` is a discriminated union (`auth`, `p
 ## Limits and decisions
 
 - ZFO signatures are not verified in v1. `parseZfo` always returns `signatureVerified: false`.
-- Messages are capped at 20 MB. Large-volume messages (50 MB) are not supported. The default transport stops reading a response after `MAX_RESPONSE_BYTES` (48 MB) and fails with `too_large`; `createFetchTransport(limit)` sets another bound.
+- `createMessage` sends an ordinary message up to 20 MB (`MAX_MESSAGE_BYTES`). Above that, up to 100 MB and 100 files (`MAX_BIG_MESSAGE_BYTES`, `MAX_BIG_MESSAGE_FILES`), it sends a large-volume message (VoDZ):
+  - each attachment is uploaded on its own with `UploadAttachment` to the SOAP 1.2 service `ws2…/DS/vodz` (`VODZ_BASE_URLS`), name and password as on ws1;
+  - the base64 body is streamed in 768 kB slices;
+  - `CreateBigMessage` then refers to the uploads by `dmAttID` and both hashes.
+  The optional `beforeCreate` hook runs right before the creating request, so a caller can tell an upload failure (nothing sent) from a failure after dispatch.
+- `downloadSignedMessage` falls back to `SignedBigMessageDownload` / `SignedSentBigMessageDownload` when ISDS answers 1281 for a VoDZ.
+- `listMessages` marks `largeVolume` (`dmVODZ`) and `messageType` (`dmType`). `createMessage` accepts `messageType` `I` (initiating postal message, needs `senderRefNumber`), `O` (reply, needs `recipientRefNumber`) or `E` (paid from credit), and `legalTitle`.
+- Response reads stop at `MAX_RESPONSE_BYTES` (48 MB) and fail with `too_large`. VoDZ operations allow `MAX_BIG_RESPONSE_BYTES` (160 MB) and `DEFAULT_LARGE_TIMEOUT_MS` (330 s, ISDS scans uploads for viruses).
+- Measured on 2026-12-08 in Node 24 with a fake transport: sending 2 × 50 MB peaked at 265 MB RSS. The process held 116 MB before the send, including the 100 MB of attachments.
+- Sources: the DIA manual „WS manipulace s datovými zprávami“ 3.61 (chap. 1.10, 2.3, 2.4) and dmBaseTypes.xsd/dm_VoDZ.wsdl v20. libdatovka (LGPL-3.0) and tomas-kulhanek/czech-data-box (MIT) confirmed the endpoint and attribute names; no code was copied.
 - Sendable file types follow vyhlaska 194/2009 Sb. (`ATTACHMENT_FORMATS`). Entries with `source: "unverified"` are accepted but not confirmed against the decree.
 - Received file names are untrusted. `parseZfo` returns a sanitised `name` and the sender's `originalName`.
 - The transport is injectable (`transport` option) and defaults to `fetch` with a 30 s timeout and no redirects.

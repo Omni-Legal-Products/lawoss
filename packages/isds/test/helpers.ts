@@ -20,13 +20,18 @@ export function soapStatus(operation: string, code: string, message: string): st
   );
 }
 
-export type Recorded = { requests: IsdsRequest[]; transport: IsdsTransport };
+/** A request as the test sees it: a streamed body (a large-volume upload) is read into one string first. */
+export type RecordedRequest = Omit<IsdsRequest, "body"> & { body: string; streamed: boolean };
+export type Recorded = { requests: RecordedRequest[]; transport: IsdsTransport };
 
-export function recordingTransport(reply: (request: IsdsRequest) => IsdsResponse | Promise<IsdsResponse>): Recorded {
-  const requests: IsdsRequest[] = [];
+export function recordingTransport(reply: (request: RecordedRequest) => IsdsResponse | Promise<IsdsResponse>): Recorded {
+  const requests: RecordedRequest[] = [];
   const transport: IsdsTransport = async (request) => {
-    requests.push(request);
-    return reply(request);
+    const streamed = typeof request.body !== "string";
+    const body = typeof request.body === "string" ? request.body : await new Response(request.body).text();
+    const recorded = { ...request, body, streamed };
+    requests.push(recorded);
+    return reply(recorded);
   };
   return { requests, transport };
 }

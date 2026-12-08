@@ -17,7 +17,7 @@ import type { HostDecisionPort, HostDecisionReceipt } from "../host-decision.js"
 import { confirmSignIn } from "./sign-in.js";
 import { isdsApiError } from "./errors.js";
 import {
-  IsdsFailure, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName, type IsdsClient, type IsdsFailureDetail, type MessageId,
+  IsdsFailure, MAX_BIG_MESSAGE_BYTES, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName, type IsdsClient, type IsdsFailureDetail, type MessageId,
   type OutgoingFile,
 } from "./isds-runtime.js";
 import { line, matterFolder, plain, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
@@ -30,7 +30,7 @@ export const SEND_ACTION = "isds.send";
 
 const refused = (code: string, message: string, status = 400) => new ApiError(status, code, message);
 
-const MAX_ATTACHMENT_ERROR = () => refused("data_box_too_large", "The attachments exceed the 20 MB limit of a data message.", 413);
+const MAX_ATTACHMENT_ERROR = () => refused("data_box_too_large", "The attachments exceed the 100 MB limit of a large-volume data message.", 413);
 const NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 
 /**
@@ -83,9 +83,9 @@ async function prepareAttachments(root: string, matterDir: string, children: rea
   const files = [];
   for (const child of children) files.push(await locateAttachment(root, matterDir, child));
   if (new Set(files.map((file) => file.name.toLowerCase())).size !== files.length) throw refused("data_box_attachment_names", "Two attachments have the same file name.");
-  if (files.reduce((sum, file) => sum + file.size, 0) > MAX_MESSAGE_BYTES) throw MAX_ATTACHMENT_ERROR();
+  if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BIG_MESSAGE_BYTES) throw MAX_ATTACHMENT_ERROR();
   const prepared: PreparedAttachment[] = [];
-  let budget = MAX_MESSAGE_BYTES;
+  let budget = MAX_BIG_MESSAGE_BYTES;
   for (const file of files) {
     const hash = createHash("sha256");
     const size = await readChecked(file, budget, (chunk) => hash.update(chunk));
@@ -118,6 +118,18 @@ async function recipientName(client: IsdsClient, body: SendBody): Promise<string
 
 const kilobytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} kB`;
 
+const MESSAGE_TYPE_TEXT = {
+  I: "iniciační poštovní zpráva (odpověď na ni zaplatíte vy)",
+  O: "odpovědní poštovní zpráva (zaplatí ji odesílatel iniciační zprávy)",
+  E: "poštovní zpráva placená z kreditu",
+} as const;
+
+/** „§ 42 odst. 1 písm. a) zákona č. 99/1963 Sb.“ from the parts the lawyer filled in. */
+export function legalTitleText(title: NonNullable<PreparedMessage["legalTitle"]>): string {
+  return [title.sect && `§ ${plain(title.sect)}`, title.par && `odst. ${plain(title.par)}`, title.point && `písm. ${plain(title.point)}`,
+    `zákona č. ${title.law}/${title.year} Sb.`].filter(Boolean).join(" ");
+}
+
 /** The native dialog. Every value passes `plain`, so no field can add a line or reorder the text around it. */
 export function decisionText(account: DataBoxAccount, message: PreparedMessage): { summary: string; description: string } {
   const total = message.attachments.reduce((sum, file) => sum + file.size, 0);
@@ -135,6 +147,9 @@ export function decisionText(account: DataBoxAccount, message: PreparedMessage):
       ...optional("Vaše sp. zn.", refs.recipientIdent),
       ...optional("K rukám", refs.toHands),
       `Do vlastních rukou: ${message.flags.personalDelivery ? "ano" : "ne"}`,
+      ...(message.legalTitle ? [`Zmocnění: ${legalTitleText(message.legalTitle)}`] : []),
+      ...(message.messageType ? [`Typ zprávy: ${MESSAGE_TYPE_TEXT[message.messageType]}`] : []),
+      ...(total > MAX_MESSAGE_BYTES ? ["Velkoobjemová datová zpráva (VoDZ): přílohy se nejdřív nahrají do ISDS, potom se zpráva odešle."] : []),
       `Ověření příjemce se už přihlásilo do schránky „${plain(account.label)}“; přihlášení doručuje zprávy, které v ní čekají.`,
       `Přílohy (${message.attachments.length}, celkem ${kilobytes(total)}): ${message.attachments.map((file) => plain(file.name)).join(", ")}`,
       "Odeslání nelze vzít zpět.",
@@ -156,6 +171,8 @@ function sentNote(account: DataBoxAccount, message: PreparedMessage, id: Message
     ...optional("Číslo jednací příjemce", refs.recipientRefNumber), ...optional("Spisová značka příjemce", refs.recipientIdent),
     ...optional("K rukám", refs.toHands),
     `- **Do vlastních rukou:** ${message.flags.personalDelivery ? "ano" : "ne"}`,
+    ...(message.legalTitle ? [`- **Zmocnění:** ${line(legalTitleText(message.legalTitle))}`] : []),
+    ...(message.messageType ? [`- **Typ zprávy:** ${MESSAGE_TYPE_TEXT[message.messageType]}`] : []),
     "- **Schválení:** advokát potvrdil odeslání v nativním dialogu LAWOSS",
     "", "## Přílohy", "",
     ...message.attachments.map((file) => `- \`${file.name}\` — SHA-256 ${file.sha256}`),
@@ -228,6 +245,10 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
       recipientRefNumber: body.vaseCisloJednaci ?? null, recipientIdent: body.vaseSpisovaZnacka ?? null, toHands: body.kRukam ?? null,
     },
     flags: { personalDelivery: body.doVlastnichRukou },
+    legalTitle: body.zmocneni ? {
+      law: body.zmocneni.zakon, year: body.zmocneni.rok, sect: body.zmocneni.paragraf ?? null, par: body.zmocneni.odstavec ?? null, point: body.zmocneni.pismeno ?? null,
+    } : null,
+    messageType: body.typZpravy ?? null,
   };
   const attachments = await prepareAttachments(workspace.path, matter.dir, body.prilohy);
   await confirmSignIn({
@@ -264,8 +285,10 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
   if (deps.signal?.aborted) throw refused("host_decision_unavailable", "The send was cancelled before dispatch.", 409);
   advance(trail, "awaiting_host_decision", "sending");
   let id: MessageId;
+  // A large message uploads its attachments first; until the creating request leaves, nothing can have been sent.
+  let dispatched = false;
+  const title = envelope.legalTitle;
   try {
-    deps.onDispatch?.();
     id = await client.createMessage({
       recipient: message.recipient, annotation: message.annotation,
       files,
@@ -275,10 +298,13 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
       ...(envelope.references.recipientIdent ? { recipientIdent: envelope.references.recipientIdent } : {}),
       ...(envelope.references.toHands ? { toHands: envelope.references.toHands } : {}),
       personalDelivery: message.flags.personalDelivery,
-    });
+      ...(title ? { legalTitle: { law: title.law, year: title.year, ...(title.sect ? { sect: title.sect } : {}), ...(title.par ? { par: title.par } : {}), ...(title.point ? { point: title.point } : {}) } } : {}),
+      ...(envelope.messageType ? { messageType: envelope.messageType } : {}),
+    }, { beforeCreate: () => { dispatched = true; deps.onDispatch?.(); } });
   } catch (error) {
     advance(trail, "sending", "failed");
-    return { trail, phase: "failed", ...failureOf(error) };
+    const failure = failureOf(error);
+    return { trail, phase: "failed", ...failure, delivery: dispatched ? failure.delivery : "not_sent" };
   }
   advance(trail, "sending", "sent");
   const record = await recordSent({

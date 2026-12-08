@@ -431,9 +431,11 @@ describe("createMessage", () => {
       failureOf(() => client.createMessage({ ...base, files: [] })),
       failureOf(() => client.createMessage({ ...base, files: [pdf("malware.exe")] })),
       failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), mimeType: "not a mime" }] })),
-      failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), bytes: new Uint8Array(21 * 1024 * 1024) }] })),
+      failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), bytes: new Uint8Array(101 * 1024 * 1024) }] })),
+      failureOf(() => client.createMessage({ ...base, messageType: "I" })),
+      failureOf(() => client.createMessage({ ...base, messageType: "O" })),
     ]);
-    expect(kinds.map((error) => error.kind)).toEqual(Array(9).fill("invalid_input"));
+    expect(kinds.map((error) => error.kind)).toEqual(Array(11).fill("invalid_input"));
     expect(requests).toHaveLength(0);
   });
 
@@ -442,6 +444,81 @@ describe("createMessage", () => {
     expect((await failureOf(() => client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files: [pdf()] }))).kind).toBe(
       "malformed_response",
     );
+  });
+});
+
+describe("large-volume messages (VoDZ)", () => {
+  const MB = 1024 * 1024;
+  const file = (name: string, size: number) => ({ name, mimeType: "application/pdf", bytes: new Uint8Array(size).fill(65) });
+  const uploaded = (n: number) => ok(soapOk("UploadAttachment",
+    `<p:dmAttID>att-${n}</p:dmAttID><p:dmAttHash1 AttHashAlg="SHA-256">h1-${n}</p:dmAttHash1><p:dmAttHash2 AttHashAlg="SHA3-256">h2-${n}</p:dmAttHash2>`));
+
+  test("over 20 MB the attachments are uploaded one by one to ws2 as SOAP 1.2 streams, then CreateBigMessage refers to them", async () => {
+    let uploads = 0;
+    const events: string[] = [];
+    const { client, requests } = clientFor((request) => {
+      if (request.url.endsWith("/DS/vodz") && request.body.includes("<v20:UploadAttachment>")) { events.push("upload"); return uploaded(++uploads); }
+      events.push("create");
+      return ok(soapOk("CreateBigMessage", "<p:dmID>9001</p:dmID>"));
+    }, "production");
+    const id = await client.createMessage(
+      { recipient: boxId("abc1234"), annotation: "Velké podání", files: [file("podani.pdf", 15 * MB), file("priloha.pdf", 6 * MB)] },
+      { beforeCreate: () => events.push("dispatch") },
+    );
+    expect(id).toBe(messageId("9001"));
+    expect(events).toEqual(["upload", "upload", "dispatch", "create"]);
+    expect(requests.map((request) => request.url)).toEqual(Array(3).fill("https://ws2.datovka.gov.cz/DS/vodz"));
+    expect(requests.every((request) => request.headers["Content-Type"] === "application/soap+xml; charset=utf-8" && !("SOAPAction" in request.headers))).toBe(true);
+    expect(requests.slice(0, 2).every((request) => request.streamed && request.body.includes('xmlns:soapenv="http://www.w3.org/2003/05/soap-envelope"'))).toBe(true);
+    const first = requests[0]!.body;
+    const encoded = /<v20:dmEncodedContent>([^<]+)<\/v20:dmEncodedContent>/.exec(first)?.[1] ?? "";
+    expect(Buffer.from(encoded, "base64").equals(Buffer.alloc(15 * MB, 65))).toBe(true);
+    expect(first).toContain('dmFileDescr="podani.pdf"');
+    const create = requests[2]!.body;
+    expect(create).toContain('<v20:dmExtFile dmFileMetaType="main" dmAttID="att-1" dmAttHash1="h1-1" dmAttHash1Alg="SHA-256" dmAttHash2="h2-1" dmAttHash2Alg="SHA3-256"/>');
+    expect(create).toContain('<v20:dmExtFile dmFileMetaType="enclosure" dmAttID="att-2"');
+    expect(create).not.toContain("dmEncodedContent");
+  });
+
+  test("up to 20 MB the message stays an ordinary CreateMessage on ws1", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("CreateMessage", "<p:dmID>8001</p:dmID>")), "production");
+    await client.createMessage({ recipient: boxId("abc1234"), annotation: "Podání", files: [file("podani.pdf", 20 * MB)] });
+    expect(requests.map((request) => request.url)).toEqual(["https://ws1.datovka.gov.cz/DS/dz"]);
+  });
+
+  test("a large-volume message has at most 100 files", async () => {
+    const { client, requests } = clientFor(() => uploaded(1));
+    const files = Array.from({ length: 101 }, (_, index) => file(`p${index}.pdf`, index === 0 ? 21 * MB : 1));
+    expect((await failureOf(() => client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files }))).kind).toBe("invalid_input");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("an upload without its ID or hashes is malformed and nothing is created", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("UploadAttachment", "<p:dmAttID>att-1</p:dmAttID>")));
+    expect((await failureOf(() => client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files: [file("a.pdf", 21 * MB)] }))).kind).toBe("malformed_response");
+    expect(requests.filter((request) => request.body.includes("CreateBigMessage"))).toHaveLength(0);
+  });
+
+  test("a large-volume message answers the ordinary download with 1281 and then comes from the VoDZ service", async () => {
+    const { client, requests } = clientFor((request) => request.url.endsWith("/DS/vodz")
+      ? ok(soapOk("SignedSentBigMessageDownload", `<p:dmSignature>${Buffer.from("ZFO").toString("base64")}</p:dmSignature>`))
+      : ok(soapStatus("SignedSentMessageDownload", "1281", "Zvolená služba není určena pro tento typ zprávy.")));
+    expect(Buffer.from(await client.downloadSignedMessage(messageId("9001"), "sent")).toString()).toBe("ZFO");
+    expect(requests.map((request) => /<v20:(\w+)>/.exec(request.body.slice(request.body.indexOf("<soapenv:Body>")))?.[1])).toEqual(["SignedSentMessageDownload", "SignedSentBigMessageDownload"]);
+  });
+
+  test("the message list marks a large-volume message and an initiating postal message", async () => {
+    const records = `<p:dmRecords><p:dmRecord dmType="I" dmVODZ="true"><p:dmID>9001</p:dmID><p:dmAttachmentSize>40960</p:dmAttachmentSize></p:dmRecord>` +
+      `<p:dmRecord><p:dmID>9002</p:dmID></p:dmRecord></p:dmRecords>`;
+    const { client } = clientFor(() => ok(soapOk("GetListOfReceivedMessages", records)));
+    const { messages } = await client.listMessages({ direction: "received" });
+    expect(messages.map((message) => [message.id, message.largeVolume, message.messageType])).toEqual([[messageId("9001"), true, "I"], [messageId("9002"), false, null]]);
+  });
+
+  test("an initiating postal message carries dmType on the envelope", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("CreateMessage", "<p:dmID>8001</p:dmID>")));
+    await client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files: [file("a.pdf", 10)], messageType: "I", senderRefNumber: "INIT-1" });
+    expect(requests[0]!.body).toContain('<v20:dmEnvelope dmType="I">');
   });
 });
 

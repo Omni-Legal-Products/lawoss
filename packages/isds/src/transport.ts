@@ -2,7 +2,8 @@ import { fail } from "./errors.js";
 
 export type IsdsRequest = {
   readonly url: string;
-  readonly body: string;
+  /** A string, or a stream for a large attachment that should not be held as one base64 string. */
+  readonly body: string | ReadableStream<Uint8Array>;
   readonly headers: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
 };
@@ -13,9 +14,10 @@ export type IsdsTransport = (request: IsdsRequest) => Promise<IsdsResponse>;
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
-// A 20 MB message arrives base64-encoded inside the SOAP body; anything larger is a large-volume
-// message this client does not support, so the read stops instead of buffering it.
+// A 20 MB message arrives base64-encoded inside the SOAP body; the read stops instead of buffering more.
 export const MAX_RESPONSE_BYTES = 48 * 1024 * 1024;
+/** A signed large-volume message: 100 MB of attachments, base64-encoded, plus the signature and envelope. */
+export const MAX_BIG_RESPONSE_BYTES = 160 * 1024 * 1024;
 
 export async function readBoundedText(response: Response, limitBytes: number): Promise<string> {
   const declared = Number(response.headers.get("content-length"));
@@ -44,13 +46,9 @@ export async function readBoundedText(response: Response, limitBytes: number): P
 
 export function createFetchTransport(limitBytes = MAX_RESPONSE_BYTES): IsdsTransport {
   return async (request) => {
-    const response = await fetch(request.url, {
-      method: "POST",
-      headers: request.headers,
-      body: request.body,
-      signal: request.signal,
-      redirect: "error",
-    });
+    // A streamed body needs half-duplex in Node and Bun; the property is not in every RequestInit typing.
+    const init = { method: "POST", headers: request.headers, body: request.body, signal: request.signal, redirect: "error" as const, duplex: "half" };
+    const response = await fetch(request.url, init);
     return { status: response.status, body: await readBoundedText(response, limitBytes) };
   };
 }

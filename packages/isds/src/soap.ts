@@ -2,14 +2,24 @@ import { ISDS_NAMESPACE } from "./endpoints.js";
 import { classifyStatus, fail } from "./errors.js";
 import { type XmlNode, childNode, field, parseXml } from "./xml.js";
 
-export function buildEnvelope(operation: string, innerXml: string): string {
-  return (
-    `<?xml version="1.0" encoding="UTF-8"?>` +
-    `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v20="${ISDS_NAMESPACE}"` +
-    ` xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
-    `<soapenv:Header/><soapenv:Body><v20:${operation}>${innerXml}</v20:${operation}></soapenv:Body>` +
-    `</soapenv:Envelope>`
-  );
+const SOAP_11 = "http://schemas.xmlsoap.org/soap/envelope/";
+const SOAP_12 = "http://www.w3.org/2003/05/soap-envelope";
+
+/** The envelope around one operation, split where its body goes so a large body can be streamed between the halves. */
+export function envelopeParts(operation: string, soap12 = false): { head: string; tail: string } {
+  return {
+    head:
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<soapenv:Envelope xmlns:soapenv="${soap12 ? SOAP_12 : SOAP_11}" xmlns:v20="${ISDS_NAMESPACE}"` +
+      ` xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
+      `<soapenv:Header/><soapenv:Body><v20:${operation}>`,
+    tail: `</v20:${operation}></soapenv:Body></soapenv:Envelope>`,
+  };
+}
+
+export function buildEnvelope(operation: string, innerXml: string, soap12 = false): string {
+  const { head, tail } = envelopeParts(operation, soap12);
+  return head + innerXml + tail;
 }
 
 export function element(name: string, value: string): string {
@@ -34,10 +44,11 @@ export function parseResponse(operation: string, status: number, body: string): 
 
   const soapFault = childNode(soapBody, "Fault");
   if (soapFault !== undefined) {
+    // SOAP 1.2 (the VoDZ service) nests the code and text under Code/Value and Reason/Text.
     return fail({
       kind: "soap_fault",
-      code: field(soapFault, "faultcode") ?? "Fault",
-      message: field(soapFault, "faultstring") ?? "SOAP Fault",
+      code: field(soapFault, "faultcode") ?? field(childNode(soapFault, "Code"), "Value") ?? "Fault",
+      message: field(soapFault, "faultstring") ?? field(childNode(soapFault, "Reason"), "Text") ?? "SOAP Fault",
     });
   }
   if (status !== 200) return fail({ kind: "http", status });

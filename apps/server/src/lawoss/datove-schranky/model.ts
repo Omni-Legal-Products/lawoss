@@ -127,7 +127,15 @@ export const sendBodySchema = z.strictObject({
   vaseSpisovaZnacka: reference,
   kRukam: reference,
   doVlastnichRukou: z.boolean().default(false),
-});
+  /** Zmocnění: the legal basis the sender relies on (dmLegalTitle*), e.g. § 42 odst. 1 písm. a) zákona č. 99/1963 Sb. */
+  zmocneni: z.strictObject({
+    zakon: z.string().regex(/^\d{1,4}$/), rok: z.string().regex(/^\d{4}$/),
+    paragraf: singleLine(10).optional(), odstavec: singleLine(10).optional(), pismeno: singleLine(10).optional(),
+  }).optional(),
+  /** Postal data message subtype: I = initiating, the sender pays the reply; O = that reply; E = pay from credit. */
+  typZpravy: z.enum(["I", "O", "E"]).optional(),
+}).refine((body) => body.typZpravy !== "I" || body.naseCisloJednaci, { message: "An initiating postal message needs Naše č. j.", path: ["naseCisloJednaci"] })
+  .refine((body) => body.typZpravy !== "O" || body.vaseCisloJednaci, { message: "A reply needs Vaše č. j. of the initiating message", path: ["vaseCisloJednaci"] });
 export type SendBody = z.output<typeof sendBodySchema>;
 
 export const DIRECTION = { prijate: "received", odeslane: "sent" } as const;
@@ -154,6 +162,8 @@ export type PreparedMessage = {
   annotation: string;
   references: { senderRefNumber: string | null; senderIdent: string | null; recipientRefNumber: string | null; recipientIdent: string | null; toHands: string | null };
   flags: { personalDelivery: boolean };
+  legalTitle: { law: string; year: string; sect: string | null; par: string | null; point: string | null } | null;
+  messageType: "I" | "O" | "E" | null;
   attachments: readonly PreparedAttachment[];
 };
 
@@ -161,9 +171,10 @@ export type PreparedMessage = {
 export function sendBindingHash(message: Omit<PreparedMessage, "attachments" | "recipientName"> & { attachments: readonly Pick<PreparedAttachment, "name" | "sha256">[] }): string {
   const { references: refs } = message;
   return createHash("sha256").update(JSON.stringify([
-    "isds.send.v2", message.accountId, message.matterPath, message.recipient, message.annotation,
+    "isds.send.v3", message.accountId, message.matterPath, message.recipient, message.annotation,
     [refs.senderRefNumber, refs.senderIdent, refs.recipientRefNumber, refs.recipientIdent, refs.toHands],
-    [message.flags.personalDelivery],
+    [message.flags.personalDelivery, message.messageType],
+    message.legalTitle && [message.legalTitle.law, message.legalTitle.year, message.legalTitle.sect, message.legalTitle.par, message.legalTitle.point],
     message.attachments.map((attachment) => [attachment.name, attachment.sha256]),
   ])).digest("hex");
 }

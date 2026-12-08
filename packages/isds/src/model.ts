@@ -35,6 +35,10 @@ export type MessageEnvelope = {
   acceptanceTime: string | null;
   status: MessageStatus | null;
   statusText: string | null;
+  /** A large-volume message (VoDZ), downloaded through the VoDZ service. */
+  largeVolume: boolean;
+  /** ISDS message subtype (dmType): I = initiating postal message whose reply the sender pays, O = such a reply, K = commercial; null = public. */
+  messageType: string | null;
 };
 
 export type DeliveryEvent = { time: string | null; description: string | null };
@@ -68,6 +72,8 @@ export function readEnvelope(scopes: readonly (XmlNode | undefined)[]): MessageE
     acceptanceTime: get("dmAcceptanceTime"),
     status,
     statusText: status === null ? null : MESSAGE_STATUS_TEXT[status],
+    largeVolume: get("dmVODZ") === "true" || get("dmVODZ") === "1",
+    messageType: get("dmType"),
   };
 }
 

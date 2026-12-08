@@ -1,4 +1,8 @@
+/** An ordinary data message (vyhláška č. 194/2009 Sb.); anything larger goes as a large-volume message (VoDZ). */
 export const MAX_MESSAGE_BYTES = 20 * 1024 * 1024;
+/** A large-volume data message (VoDZ): all attachments together, at most 100 of them. */
+export const MAX_BIG_MESSAGE_BYTES = 100 * 1024 * 1024;
+export const MAX_BIG_MESSAGE_FILES = 100;
 export const MAX_FILE_NAME_LENGTH = 255;
 // File systems count a name in UTF-8 bytes (255 at most); 200 leaves room for a " (N)" counter.
 export const MAX_FILE_NAME_BYTES = 200;

@@ -82,6 +82,8 @@ export type FakeIsds = {
   directory: Map<string, string>;
   /** What ownerInfo says about the box these credentials open. */
   owner: { name: string };
+  /** The next send fails while uploading a large message's attachments, before the creating request. */
+  createFailsBeforeDispatch: IsdsFailureDetail | null;
 };
 
 /** An ISDS that accepts exactly one user name and password and remembers what it was asked. */
@@ -90,6 +92,7 @@ export function fakeIsds(): FakeIsds {
   const messages = new Map<string, Uint8Array>(), delivery = new Map<string, Uint8Array>();
   const directory = new Map<string, string>([["soud001", "Okresní soud Syntetický"]]);
   const failures = new Map<string, { detail: IsdsFailureDetail; times: number }>();
+  const state: { createFailsBeforeDispatch: IsdsFailureDetail | null } = { createFailsBeforeDispatch: null };
   const owner = { name: "Advokát Zkušební" };
   const step = (operation: string, password: string) => {
     calls.push(operation);
@@ -111,6 +114,7 @@ export function fakeIsds(): FakeIsds {
           id: messageId("9001"), senderName: "Okresní soud Syntetický", senderBoxId: boxId("soud001"), recipientName: "Advokát Zkušební",
           recipientBoxId: boxId(OWN_BOX), annotation: "Usnesení", senderRefNumber: null, recipientRefNumber: null, senderIdent: null, recipientIdent: null,
           deliveryTime: "2026-04-01T09:00:00.000+02:00", acceptanceTime: null, status: 4, statusText: "Dodána do schránky adresáta",
+          largeVolume: false, messageType: null,
         }], nextOffset: null };
       },
       async downloadSignedMessage(id, direction) {
@@ -131,7 +135,10 @@ export function fakeIsds(): FakeIsds {
         return [...directory].filter(([id]) => input.dbId === undefined || input.dbId === id)
           .map(([id, name]) => ({ id: boxId(id), name, ic: null, type: "OVM", state: "1", effectiveOvm: true, address: null }));
       },
-      async createMessage(input) {
+      async createMessage(input, hooks) {
+        const early = state.createFailsBeforeDispatch;
+        if (early) { state.createFailsBeforeDispatch = null; calls.push("uploadAttachment"); throw new IsdsFailure(early); }
+        hooks?.beforeCreate?.();
         step("createMessage", secret);
         created.push(input);
         const id = String(7000 + created.length);
@@ -140,7 +147,10 @@ export function fakeIsds(): FakeIsds {
       },
     };
   };
-  return { clientFor, calls, created, messages, delivery, directory, owner, failNext: (operation, detail, times = 1) => { failures.set(operation, { detail, times }); } };
+  return { clientFor, calls, created, messages, delivery, directory, owner,
+    get createFailsBeforeDispatch() { return state.createFailsBeforeDispatch; },
+    set createFailsBeforeDispatch(detail) { state.createFailsBeforeDispatch = detail; },
+    failNext: (operation, detail, times = 1) => { failures.set(operation, { detail, times }); } };
 }
 
 export type NativeAnswer = "allow" | "deny";

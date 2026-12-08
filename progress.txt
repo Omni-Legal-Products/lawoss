@@ -953,3 +953,9 @@ Samostatne overené na hotovej aplikácii alfa.20 z DMG pre Apple Silicon. Spust
 ## 2026-12-05 - odoslanie z vybraného spisu
 
 Advokát začne odoslanie datovej správy v aplikácii, v zvolenom prípade v režime Lite aj Pro. Agentovi zostávajú štyri nástroje pre schránky, zoznam správ, vyhľadanie a import. Server vyžaduje poverenie hostiteľa pred prvým prihlásením na účely odoslania. Finálne natívne potvrdenie viaže prípad, účet, príjemcu, polia správy a obsah príloh. Pri neistom výsledku formulár vyzve na kontrolu odoslaných správ. [Návrh rozsahu](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/155)
+
+## 2026-12-08 - veľkoobjemové správy (VoDZ), zmocnenie a typ PDZ
+
+Správa nad 20 MB sa odošle ako VoDZ do 100 MB. Prílohy sa nahrajú po jednej cez `UploadAttachment` na `ws2…/DS/vodz` (SOAP 1.2, meno a heslo), streamom bez 133MB reťazca. Potom `CreateBigMessage`. Zlyhanie pri nahrávaní je `not_sent`. Prijatá alebo odoslaná VoDZ sa stiahne cez `Signed(Sent)BigMessageDownload` po chybe 1281. Okno pridáva zmocnenie (dmLegalTitle*) a typ poštovej správy (I/O/E). Natívny dialóg a záznam ich ukážu a väzba schválenia ich zahŕňa.
+- Meranie: Node 24, 2 × 50 MB cez falošný transport, max RSS 265 MB (pred odoslaním 116 MB vrátane príloh).
+- Neoverené: živé odoslanie VoDZ proti ISDS, import prijatej VoDZ.
