@@ -1,7 +1,8 @@
 # 🟡 LAWOSS: tip Gate 1 hosted macos-15 capacity cancels (no runner assigned) leave
 # LegalWork Tests / Desktop Package Smoke red; agents get HTTP 403 on `gh run rerun`.
-# After a completed tip push failure, requeue failed/cancelled jobs once when the only
-# macos loss is capacity-shaped and every failure step is a known cascade gate.
+# After a completed tip push or tip workflow_dispatch failure, requeue failed/cancelled
+# jobs once when the only macos loss is capacity-shaped and every failure step is a
+# known cascade gate. Tip Mac redispatches use workflow_dispatch on dev.
 # Does not change required check names, runner labels, or product pass criteria.
 # Local Tart attachment remains docs/testing/macos-local-runner.md after jobs queue.
 name: macOS capacity requeue
@@ -26,7 +27,7 @@ jobs:
     name: Requeue capacity-cancelled macos jobs once
     if: >-
       github.repository == 'Omni-Legal-Products/lawoss' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.run_attempt == 1

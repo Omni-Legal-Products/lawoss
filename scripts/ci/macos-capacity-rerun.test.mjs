@@ -66,17 +66,22 @@ test('capacity shape matches tip Gate 1 macos cancels with no runner and no step
 });
 
 test('tip LWT capacity cancel with only cascade failures requests one rerun-failed-jobs', () => {
-  const decision = shouldRerunFailedJobs({
-    run: tipRun,
-    jobs: [
-      { name: 'unit-tests (ubuntu-latest)', conclusion: 'success', labels: ['ubuntu-latest'], runner_id: 9, runner_name: 'r', steps: [{ name: 'x', conclusion: 'success' }] },
-      capacityMac,
-      cascadeLegalwork,
-      { ...cascadeLegalwork, name: 'legalwork-tests (macos-15)', labels: ['macos-15'] },
-      selected,
-    ],
+  const jobs = [
+    { name: 'unit-tests (ubuntu-latest)', conclusion: 'success', labels: ['ubuntu-latest'], runner_id: 9, runner_name: 'r', steps: [{ name: 'x', conclusion: 'success' }] },
+    capacityMac,
+    cascadeLegalwork,
+    { ...cascadeLegalwork, name: 'legalwork-tests (macos-15)', labels: ['macos-15'] },
+    selected,
+  ];
+  assert.deepEqual(shouldRerunFailedJobs({ run: tipRun, jobs }), {
+    rerun: true,
+    reason: 'capacity-cancel',
+    capacityJobs: ['unit-tests (macos-15)'],
   });
-  assert.deepEqual(decision, {
+  assert.deepEqual(shouldRerunFailedJobs({
+    run: { ...tipRun, event: 'workflow_dispatch' },
+    jobs,
+  }), {
     rerun: true,
     reason: 'capacity-cancel',
     capacityJobs: ['unit-tests (macos-15)'],
@@ -130,6 +135,11 @@ test('product failures and later attempts refuse automatic requeue', () => {
   }).reason, 'not-tip-dev');
 
   assert.equal(shouldRerunFailedJobs({
+    run: { ...tipRun, event: 'pull_request' },
+    jobs: [capacityMac, cascadeLegalwork, selected],
+  }).reason, 'not-tip-event');
+
+  assert.equal(shouldRerunFailedJobs({
     run: tipRun,
     jobs: [{ ...capacityMac, conclusion: 'failure', runner_id: 1, runner_name: 'r', steps: [{ name: 'Run app unit tests', conclusion: 'failure' }] }],
   }).reason, 'no-capacity-cancel');
@@ -165,9 +175,14 @@ test('watcher workflow stays tip-only, actions:write, and does not rename requir
   assert.match(workflow, /actions: write/);
   assert.match(workflow, /run_attempt == 1/);
   assert.match(workflow, /head_branch == 'dev'/);
+  assert.match(
+    workflow,
+    /\(github\.event\.workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'\)/,
+  );
   assert.match(workflow, /rerun-failed-jobs/);
   assert.match(workflow, /macos-capacity-rerun\.mjs/);
   assert.doesNotMatch(workflow, /macos-14|lawoss-macos-isolated|continue-on-error:\s*true/);
+  assert.doesNotMatch(workflow, /github\.event\.workflow_run\.event == 'push' &&/);
   assert.deepEqual([...CASCADE_FAILED_STEPS], [
     'Require selected unit and engine checks',
     'Require every selected check to succeed',

@@ -51,7 +51,10 @@ export function shouldRerunFailedJobs({ run, jobs }) {
     return { rerun: false, reason: 'attempt-exhausted' };
   }
   if (run.conclusion !== 'failure') return { rerun: false, reason: 'not-failure' };
-  if (run.event !== 'push') return { rerun: false, reason: 'not-push' };
+  // Tip Gate 1: ordinary push, or Mac-redispatched workflow_dispatch on dev.
+  if (run.event !== 'push' && run.event !== 'workflow_dispatch') {
+    return { rerun: false, reason: 'not-tip-event' };
+  }
   if (run.head_branch !== 'dev') return { rerun: false, reason: 'not-tip-dev' };
   if (run.status !== 'completed') return { rerun: false, reason: 'not-completed' };
 
