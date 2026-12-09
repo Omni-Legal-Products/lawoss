@@ -1,5 +1,6 @@
 @layer theme, base, openui, components, utilities;
 @import "@openuidev/react-ui/layered/styles/index.css";
+@import "./lawoss/legal-comparison.css";
 /* Keep stock OpenUI above the app reset, then arrange the data adapters and
    strengthen metric hierarchy for tabs and embedded page blocks. */
 .lw-openui { min-width: 0; container-type: inline-size; color: var(--openui-text-neutral-primary); font: var(--openui-text-body-default); }
