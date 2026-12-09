@@ -21,7 +21,7 @@ Merge upstream `v0.3.26` do `dev`; postup, rozhodnutia a overenie sú v [docs/up
 | `apps/server/src/support-ticket.ts`, `apps/server/src/host-process.ts` | Podpora pri štarte skladá úplný `ServerConfig` (`resolveServerConfig`), lebo runtime DB LAWOSS ho vyžaduje. |
 | `apps/server/src/wiki/agent-access.ts` | Bez upstream `engineLocationRequest` a tokenu enginu; test odstránený. |
 | `apps/desktop/electron/main.mjs`, `apps/desktop/electron/runtime.mjs` | LAWOSS `guardAppWindow`, `announceNewAlpha`, priečinok projektov a overenie enginu pred spustením nad upstream `server-process-host`. |
-| `.github/**`, `scripts/ci/**` | Ostávajú na LAWOSS verzii; z upstreamu len `run-tests.mjs`, `timing.cjs`, `portable-assets.mjs`, `sandbox-test-files.mjs`. |
+| `.github/**`, `scripts/ci/**` | Ostávajú na LAWOSS verzii; z upstreamu len `run-tests.mjs`, `timing.cjs`, `portable-assets.mjs`, `sandbox-test-files.mjs` a kroky jobu `windows-meetings` (build Windows API vrstvy servera pred testom). |
 | `packages/opencode-release/**` | Derivát `2.1.4-legalwork.lawoss-project-stop.1` bez zmeny (upstream http-policy.7 neprevzatý). |
 | `lawoss/user-guide/screens.mjs`, `lawoss/scripts/check-no-eigenwelt.mjs` (+ test) | Nové upstream obrazovky skryté v pomocníkovi; `ALLOWED` a pravidlo Marketplace podľa v0.3.26. |
 | `apps/app/src/components/chat/tool-run.tsx`, `apps/app/src/react-app/domains/session/sync/parse-tool-parts.ts` | Zlyhaný krok nástroja ostáva viditeľne označený (LAWOSS #427), upstream tiché zotaviteľné chyby (#477) ho neskrývajú. |
