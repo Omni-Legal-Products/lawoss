@@ -82,6 +82,16 @@ class SchedulingTest(unittest.TestCase):
         self.assertEqual(serve.next_action(both, {7: [], 8: []}, SHA, self.wanted, set()), ("done", None))
 
 
+class RepeatedAttemptTest(unittest.TestCase):
+    def test_ignores_runs_of_an_earlier_attempt_for_the_same_sha(self):
+        branch = serve.branch_for(689, SHA)
+        listed = [dict(run(5), head_branch=branch), dict(run(9, "ci-tests"), head_branch=branch),
+                  dict(run(7), head_branch=branch), dict(run(3), head_branch="other")]
+        with patch.object(serve, "api", return_value={"workflow_runs": listed}):
+            self.assertEqual([r["id"] for r in serve.runs_for(branch, SHA)], [5, 9, 7])
+            self.assertEqual([r["id"] for r in serve.runs_for(branch, SHA, frozenset({5, 9}))], [7])
+
+
 class GroupTest(unittest.TestCase):
     def setUp(self):
         self.branch = serve.branch_for(635, SHA)

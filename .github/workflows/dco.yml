@@ -1,7 +1,10 @@
 name: DCO
 
 on:
-  pull_request_target:
+  # LAWOSS: pull_request instead of upstream pull_request_target. GitHub blocks
+  # pull_request_target on public repositories by default; each fork PR ended
+  # in a startup failure e-mail. The job is skipped here anyway; see PATCHES.md.
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:
