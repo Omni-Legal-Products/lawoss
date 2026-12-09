@@ -28,7 +28,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -217,6 +216,7 @@ const serverSrc = new URL("../../server/src/", import.meta.url);
 // npm packages they need that would not resolve from there (koffi for the Windows API layer, from
 // app.asar/node_modules; its native file is unpacked). `sourceExists` limits the list to this branch.
 export function findMissingHostModules(archive, sourceExists = (module) => existsSync(new URL(module.replace(/\.js$/, ".ts"), serverSrc))) {
+  const { listPackage } = asarTools();
   const files = new Set(listPackage(archive).map(file => file.replaceAll("\\", "/").replace(/^\//, "")));
   const missing = HOST_MODULES.filter(module => sourceExists(module) && !files.has(`server/dist/${module}`)).map(module => `server/dist/${module}`);
   if (files.has("server/dist/windows-native/index.js") && !files.has("node_modules/koffi/package.json")) missing.push("node_modules/koffi/package.json");

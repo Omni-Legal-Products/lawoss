@@ -351,7 +351,7 @@ jobs:
 
       - name: Check packaged OpenCode plugins are self-contained
         if: (runner.os == 'Linux') && (needs.changes.outputs.engine == 'true')
-        run: node apps/desktop/scripts/check-plugin-bundles.mjs apps/server/dist/opencode-plugins
+        run: node apps/server/scripts/check-plugin-bundles.mjs apps/server/dist/opencode-plugins
 
       - name: Verify native server SQLite under Node
         # Needs apps/server/dist from the engine-gated build above; tooling-only PRs skip that build.
