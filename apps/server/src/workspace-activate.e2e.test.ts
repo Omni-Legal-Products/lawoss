@@ -284,8 +284,9 @@ describe("workspace activation", () => {
     });
     expect(response.status).toBe(200);
     // LAWOSS (RAM 2 GB): prijatie lokácie do rozpočtu MCP ju najprv aktivuje (server.ts activateEngineDirectory),
-    // takže RPC je dostupné hneď a záložné čítanie modelov pred druhým pokusom netreba.
-    expect(requests).toEqual(["/api/model", "/api/rpc/legalwork.managed-settings/refresh"]);
+    // takže prvé čítanie modelov predchádza prvému RPC. LAWOSS v0.3.26: upstream fixture sprístupní RPC až po
+    // druhom čítaní katalógu, preto jeden neúspešný pokus a jedno záložné čítanie modelov.
+    expect(requests).toEqual(["/api/model", "/api/rpc/legalwork.managed-settings/refresh", "/api/model", "/api/rpc/legalwork.managed-settings/refresh"]);
   });
 
   test("does not retry an admitted settings handler that reports a different engine error", async () => {
@@ -553,7 +554,8 @@ test("local folder setup discovers custom defaults, saves values and finishes se
   expect(noSource.status).toBe(400);
 });
 
-test("new default projects use independent ID-based engine homes and document folders", async () => {
+// LAWOSS v0.3.26: lokálne úložisko projektov je v LAWOSS vypnuté (LAWOSS_LOCAL_PROJECT_STORAGE=false), priečinok projektu nemá oddelený domov enginu a files/.
+test.skip("new default projects use independent ID-based engine homes and document folders", async () => {
   const root = await createWorkspaceRoot();
   const projectsDirectory = join(root, "Local app data", "LegalWork", "Projects");
   const legalwork = await startLegalworkServerWithWorkspaces({ configPath: join(root, "server.json"), workspaces: [], authorizedRoots: [], projectsDirectory });

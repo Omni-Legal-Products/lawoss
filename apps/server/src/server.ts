@@ -5679,7 +5679,7 @@ function createRoutes(
     });
     // Retry even after persistence was removed: a failed disconnect must not
     // leave cached clients usable in this workspace or other shared instances.
-    await disconnectMcpFromOpencodeEngine(config, workspace, name, Boolean(primary)); // 🟡 LAWOSS #436: published above
+    await disconnectMcpFromOpencodeEngine(config, workspace, name);
     if (removedScopes.includes("global") || removedScopes.length === 0) {
       await disconnectSharedMcpFromOtherWorkspaces(config, workspace, name);
     }
@@ -6710,15 +6710,14 @@ async function disconnectSharedMcpFromOtherWorkspaces(
       // the removed shared entry, including when retrying a failed removal.
       const items = await listMcp(config, workspace.id, workspace.path);
       if (items.some((item) => item.name === name)) return;
-      await disconnectMcpFromOpencodeEngine(config, workspace, name, true);
+      await disconnectMcpFromOpencodeEngine(config, workspace, name);
     }),
   );
 }
 
-// Counterpart of syncRuntimeMcpToOpencodeEngine for removals: tell the engine
-// to drop the MCP's client so deleted MCPs stop serving tools immediately
-// instead of lingering until the next engine restart. Failures reach the UI.
-async function disconnectMcpFromOpencodeEngine(config: ServerConfig, workspace: WorkspaceInfo, name: string, configurationPublished = false): Promise<void> {
+// Native configuration watching removes the saved definition after publication.
+// Close the cached connection immediately, including during OAuth sign-out.
+async function disconnectMcpFromOpencodeEngine(config: ServerConfig, workspace: WorkspaceInfo, name: string): Promise<void> {
   if (await localWorkspaceUnavailable(workspace) || !resolveWorkspaceOpencodeConnection(config, workspace).baseUrl) return;
   await mcpRecovery(config).mutate(name, async () => {
     mcpRecovery(config).endAuth(name);
@@ -6727,10 +6726,6 @@ async function disconnectMcpFromOpencodeEngine(config: ServerConfig, workspace: 
       const apiError = findApiError(error);
       if (apiError?.status !== 404) throw error;
     });
-    // Refresh removes the registered definition too; a stale dynamic entry must
-    // not reconnect after its managed source has been deleted.
-    // 🟡 LAWOSS #436: the shared file (all clients) is written once by the caller, not again per client.
-    await refreshManagedEngineLocation(config, workspace, undefined, configurationPublished);
   });
 }
 

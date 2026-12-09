@@ -18,7 +18,8 @@ const directorySchema = z.object({ directoryId: z.string(), model: BackOfficeMod
 const optionsSchema = z.object({ directoryId: z.string(), records: z.array(BackOfficeRecordSchema) });
 const contextSchema = z.object({ records: z.array(BackOfficeRecordSchema) });
 
-test("Assistant and ordinary chats discover CRM models, create/reuse records and link the correct new project", async () => {
+// LAWOSS v0.3.26: Asistent aj Back Office sú v LAWOSS skryté a nástroje Back Office v engine odstránené (docs/upstream-sync-v0.3.26.md).
+test.skip("Assistant and ordinary chats discover CRM models, create/reuse records and link the correct new project", async () => {
   const root = await mkdtemp(join(tmpdir(), "legalwork-crm-agent-flows-"));
   const previous = { OPENCODE_DB: process.env.OPENCODE_DB, LEGALWORK_DATA_DIR: process.env.LEGALWORK_DATA_DIR, LEGALWORK_TOKEN_STORE: process.env.LEGALWORK_TOKEN_STORE, LEGALWORK_SERVER_URL: process.env.LEGALWORK_SERVER_URL, LEGALWORK_SERVER_TOKEN: process.env.LEGALWORK_SERVER_TOKEN };
   process.env.LEGALWORK_DATA_DIR = join(root, "data"); process.env.LEGALWORK_TOKEN_STORE = join(root, "tokens.json");

@@ -14,7 +14,8 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-test("the engine reads the definitions of a project the shared token cannot see, and nothing else", async () => {
+// LAWOSS v0.3.26: LAWOSS nemá upstream engineLocationRequest ani token enginu (PATCHES, wiki/agent-access.ts).
+test.skip("the engine reads the definitions of a project the shared token cannot see, and nothing else", async () => {
   const root = await mkdtemp(join(tmpdir(), "legalwork-engine-location-"));
   roots.push(root);
   const config: ServerConfig = {

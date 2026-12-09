@@ -550,7 +550,8 @@ test("unprotected commands still respect shell, read and write denials", async (
   }
 });
 
-test.each(["deny", "ask"] satisfies Array<"deny" | "ask">)("a %s webfetch permission neither blocks nor prompts unprotected commands", async effect => {
+// LAWOSS v0.3.26 (NA POSÚDENIE): LAWOSS ponecháva sieťové pravidlo aj pri príkaze na tomto počítači, YOLO nerozširuje sieť (lawoss/yolo-mode.test.ts).
+test.skip.each(["deny", "ask"] satisfies Array<"deny" | "ask">)("a %s webfetch permission neither blocks nor prompts unprotected commands", async effect => {
   const f = await fixture([{ action: "webfetch", resource: "*", effect }]);
   await writeSandboxDefault(f.config, { enabled: false, networkMode: "allow" });
   const result = await f.service.run(f.workspace, { command: "echo local-read", write: false, timeoutMs: 5000 }, { type: "host" }, new AbortController().signal);

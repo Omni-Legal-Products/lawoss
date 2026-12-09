@@ -28,7 +28,8 @@ async function fixture() {
 }
 
 describe("Markdown wiki store", () => {
-  test("wiki migration preserves content, IDs and own-wiki policy across reopen and restore", async () => {
+  // LAWOSS v0.3.26: presun do lokálneho úložiska projektov (prepareLocalProjects) je v LAWOSS vypnutý (LAWOSS_LOCAL_PROJECT_STORAGE=false).
+  test.skip("wiki migration preserves content, IDs and own-wiki policy across reopen and restore", async () => {
     const f = await fixture();
     const wiki = await f.store.create({ name: "Knowledge", root: join(f.root, "Connected wiki"), template: "blank" });
     await writeFile(join(wiki.root, "Preserved.md"), "Existing knowledge");

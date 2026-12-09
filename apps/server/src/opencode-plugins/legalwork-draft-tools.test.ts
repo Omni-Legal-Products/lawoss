@@ -16,7 +16,8 @@ test("meeting requests use the editable card without a connected calendar or bac
 });
 
 test("a refused update hands the assistant the user's latest draft to build on", async () => {
-  const oldUrl = process.env.LEGALWORK_SERVER_URL, oldToken = process.env.LEGALWORK_SERVER_TOKEN;
+  // LAWOSS v0.3.26: plugins hold the redeemed agent secret (wiki-agent-secret.ts), not a server token.
+  const oldUrl = process.env.LEGALWORK_SERVER_URL, oldToken = wikiAgentSecret();
   const requests: string[] = [];
   const latest = { draft: { id: "08745cc6-4e59-4d81-953b-19d8ec595ee4", revision: "1c0ffee0-4e59-4d81-953b-19d8ec595ee6", body: "Edited by the user" } };
   const server = Bun.serve({ port: 0, fetch(request) {
@@ -26,7 +27,7 @@ test("a refused update hands the assistant the user's latest draft to build on",
     return request.method === "PUT" ? Response.json({ code: "draft_conflict", message: "This draft changed." }, { status: 409 }) : Response.json(latest);
   } });
   process.env.LEGALWORK_SERVER_URL = server.url.origin;
-  process.env.LEGALWORK_SERVER_TOKEN = "fixture-token";
+  adoptWikiAgentSecret("fixture-token");
   try {
     const { tool } = await LegalWorkDraftTools();
     const context = { directory: "/matters/current", sessionID: "session" };
@@ -45,7 +46,7 @@ test("a refused update hands the assistant the user's latest draft to build on",
   } finally {
     server.stop(true);
     if (oldUrl === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = oldUrl;
-    if (oldToken === undefined) delete process.env.LEGALWORK_SERVER_TOKEN; else process.env.LEGALWORK_SERVER_TOKEN = oldToken;
+    adoptWikiAgentSecret(oldToken ?? "");
   }
 });
 

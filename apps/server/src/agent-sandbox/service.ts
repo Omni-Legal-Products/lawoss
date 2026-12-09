@@ -185,8 +185,9 @@ export class AgentSandboxService {
           { permission: "bash", pattern: command.command, override: commandAction("bash") },
           { permission: "read", pattern: "*", override: commandAction("read") },
           { permission: "edit", pattern: "*", override: commandAction("edit") },
-          // Upstream v0.3.26: network egress can only be enforced by the sandbox; the webfetch permission governs
-          // web tools and must not block or prompt local commands (this card already covers going online).
+          // 🟡 LAWOSS v0.3.26 (NA POSÚDENIE): upstream už sieťové pravidlo pri príkaze na tomto počítači nepýta.
+          // LAWOSS ho ponecháva ako na dev: YOLO nikdy nerozširuje sieť (webfetch ostáva podľa používateľa).
+          { permission: "webfetch", pattern: "*", override: commandAction("webfetch") },
           { permission: "external_directory", pattern: "*", override: restrictive([wholeCommandAction(await yoloModeActive(this.config) ? yoloNativeExternalDirectory(folderRules) : folderRules, "external_directory"), wholeAgentAction(agentRules, "external_directory")]) },
           ...(nestedClient ? [{ permission: "external_directory", pattern: nestedClient, override: "ask" as const }] : []),
         ], `Run this command on this computer?\n\n${command.command}\n\nSandboxing is off, so this one approval covers everything the command does: reading and changing files, contacting websites and accessing folders outside the project.`, [workspace.path], { command: command.command, hostWide: true, ...(nestedClient ? { otherClientFolder: nestedClient } : {}) });

@@ -30,7 +30,8 @@ async function fixture(run: (root: string, config: ServerConfig) => Promise<void
 }
 async function plan(path: string, root: string) { const [value] = await resolvePluginImports({ source: { provider: "claude", path }, scope: "project" }, root); if (!value) throw new Error("No import plan"); return value; }
 
-test("relocation repairs actual imported plugin references, preserves ownership hashes and rollback originals", () => fixture(async (root, config) => {
+// LAWOSS v0.3.26: presun do lokálneho úložiska projektov (prepareLocalProject) je v LAWOSS vypnutý (LAWOSS_LOCAL_PROJECT_STORAGE=false).
+test.skip("relocation repairs actual imported plugin references, preserves ownership hashes and rollback originals", () => fixture(async (root, config) => {
   const source = join(root, "package"), content = join(root, "documents");
   await mkdir(content);
   const original = join(root, "connected documents");

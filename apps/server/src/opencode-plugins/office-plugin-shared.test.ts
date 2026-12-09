@@ -9,7 +9,8 @@ afterEach(() => {
   if (previous.token === undefined) delete process.env.LEGALWORK_SERVER_TOKEN; else process.env.LEGALWORK_SERVER_TOKEN = previous.token;
 });
 
-test("a project registered after the shared workspace list was read is found in a fresh list", async () => {
+// LAWOSS v0.3.26: listWorkspaces() je v LAWOSS zámerne bez cache, odobratá alebo znížená relácia platí hneď (PATCHES, office-plugin-shared.ts).
+test.skip("a project registered after the shared workspace list was read is found in a fresh list", async () => {
   // A server URL of its own: the list is shared by every plugin and project of the process.
   process.env.LEGALWORK_SERVER_URL = "http://127.0.0.1:9931";
   process.env.LEGALWORK_SERVER_TOKEN = "fixture-token";

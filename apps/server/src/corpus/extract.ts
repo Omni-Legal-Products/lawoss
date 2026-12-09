@@ -3,7 +3,6 @@ import type { JobOrigin } from "../background-work/scheduler.js";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { unzipSync } from "fflate";
-import PostalMime from "postal-mime";
 import { within } from "../reviews/storage.js";
 import { docxEvidence, prepareReviewEvidence } from "../reviews/evidence.js";
 import { inspectPdfText, type PdfPageCoverage } from "../document-preparation/render.js";
@@ -23,6 +22,8 @@ function xmlText(value: string) {
 export type CorpusAttachment = { name: string; bytes: Uint8Array; extension?: string };
 async function emailEvidence(bytes: Uint8Array, signal: AbortSignal) {
   signal.throwIfAborted();
+  // LAWOSS v0.3.26: loaded with the first e-mail, not with the server import (startup-import.test.ts).
+  const { default: PostalMime } = await import("postal-mime");
   const message = await PostalMime.parse(bytes, { attachmentEncoding: "arraybuffer", maxNestingDepth: 32, maxHeadersSize: 256 * 1024, forceRfc822Attachments: true, maxRfc822NestingDepth: 0 });
   signal.throwIfAborted();
   // Plain alternative is authoritative. HTML is converted to inert text only;

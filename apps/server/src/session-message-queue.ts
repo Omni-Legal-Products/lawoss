@@ -291,9 +291,12 @@ export class SessionMessageQueue {
       if (!latest || latest.status !== "accepted" || latest.delivery !== entry.delivery) return;
       queue.entries = queue.entries.filter(item => item.id !== entry.id);
       queue.completedIds = [...queue.completedIds, entry.id].slice(-500);
-      if (!queue.paused && entry.delivery !== "steer" && outcome.pause && (queue.resumeRevision ?? 0) <= (entry.dispatchRevision ?? queue.revision)) {
+      // LAWOSS v0.3.26: a pause set only by a restart (N-A7-17) gives way to the failed reply's own pause,
+      // so the lawyer's next message does not lift it.
+      if ((!queue.paused || queue.restartPause) && entry.delivery !== "steer" && outcome.pause && (queue.resumeRevision ?? 0) <= (entry.dispatchRevision ?? queue.revision)) {
         queue.paused = true;
         queue.pauseReason = outcome.reason ?? "error";
+        delete queue.restartPause;
       }
     });
   }

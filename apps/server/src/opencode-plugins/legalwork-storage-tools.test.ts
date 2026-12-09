@@ -51,6 +51,8 @@ async function fixture(
       expect(request.headers.has("authorization")).toBe(false);
       expect(request.headers.has("x-legalwork-host-token")).toBe(false);
       const url = new URL(request.url);
+      // LAWOSS v0.3.26: with the redeemed agent secret the PDF reader asks the chat's own workspace first.
+      if (url.pathname === "/agent/file-workspace") return Response.json({ workspaceId: "outer", wiki: null });
       if (url.pathname.endsWith("/pdf/read")) {
         const input = JSON.parse(url.searchParams.get("options") ?? "{}");
         const path = join(directory, "reader-input.pdf");

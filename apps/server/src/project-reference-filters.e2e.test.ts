@@ -15,7 +15,8 @@ import ProjectTools from "./opencode-plugins/legalwork-project-tools.js";
 const stateSchema = z.object({ directoryId: z.string(), model: BackOfficeModelSchema });
 const optionsSchema = z.object({ directoryId: z.string(), records: z.array(BackOfficeRecordSchema), selectedRecords: z.array(BackOfficeRecordSchema) });
 
-test("metadata record filters discover dynamic types, enforce agent/UI writes and preserve existing inactive assignments", async () => {
+// LAWOSS v0.3.26: filtre záznamov Back Office v metadátach projektu sú v LAWOSS skryté spolu s Back Office.
+test.skip("metadata record filters discover dynamic types, enforce agent/UI writes and preserve existing inactive assignments", async () => {
   const root = await mkdtemp(join(tmpdir(), "legalwork-reference-filters-"));
   const previous = { LEGALWORK_DATA_DIR: process.env.LEGALWORK_DATA_DIR, LEGALWORK_TOKEN_STORE: process.env.LEGALWORK_TOKEN_STORE, LEGALWORK_SERVER_URL: process.env.LEGALWORK_SERVER_URL, LEGALWORK_SERVER_TOKEN: process.env.LEGALWORK_SERVER_TOKEN };
   process.env.LEGALWORK_DATA_DIR = join(root, "data"); process.env.LEGALWORK_TOKEN_STORE = join(root, "tokens.json");

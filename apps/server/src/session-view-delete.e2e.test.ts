@@ -11,6 +11,7 @@ import wikiTools from "./opencode-plugins/legalwork-wiki-tools.js";
 import { startServer } from "./server.js";
 import type { ServerConfig } from "./types.js";
 import { enforceAiBoundaries } from "./lawoss/test-support/ai-boundaries.js";
+import { adoptWikiAgentSecret, wikiAgentSecret } from "./opencode-plugins/wiki-agent-secret.js";
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
 async function fixture(options: { aiBoundaries?: boolean } = {}) {
@@ -214,6 +215,10 @@ test("chat preview edits use the stored transcript, retain bindings and enforce 
     cleanup.push(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior; });
     process.env[key] = value;
   }
+  // LAWOSS v0.3.26: plugins read the agent secret through wiki-agent-secret.ts, never from the environment.
+  const priorSecret = wikiAgentSecret();
+  adoptWikiAgentSecret(env.LEGALWORK_WIKI_AGENT_TOKEN);
+  cleanup.push(() => adoptWikiAgentSecret(priorSecret ?? ""));
   await grantWikiAgentSession(config, { sessionId: "chat", directory: root, scope: "owner" });
   const { tool, close, runtime } = await nativePluginTools(wikiTools, { directory: root, sessionID: "chat" });
   cleanup.push(close);

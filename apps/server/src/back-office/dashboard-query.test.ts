@@ -15,7 +15,8 @@ import WikiPlugin from "../opencode-plugins/legalwork-wiki-tools.js";
 import { ensureWikiAgentToken, grantWikiAgentSession } from "../wiki/agent-access.js";
 import { saveAssistantReport } from "../assistant-reports.js";
 
-test("chat queries built-in and custom models, saves a live workspace dashboard and refreshes after edits", async () => {
+// LAWOSS v0.3.26: nástroje Back Office (legalwork_back_office_discover) sú v engine LAWOSS odstránené, Back Office je skrytý.
+test.skip("chat queries built-in and custom models, saves a live workspace dashboard and refreshes after edits", async () => {
   const root = await mkdtemp(join(tmpdir(), "live-directory-dashboard-"));
   const env = ["LEGALWORK_DATA_DIR", "LEGALWORK_TOKEN_STORE", "LEGALWORK_SERVER_URL", "LEGALWORK_SERVER_TOKEN", "LEGALWORK_WIKI_AGENT_TOKEN"];
   const original = new Map(env.map(key => [key, process.env[key]]));

@@ -103,10 +103,13 @@ test("a firm with its own data service: links are at Eigenwelt, and a subscripti
     import { join } from "node:path";
     const { calendarSubscription, changeCalendarSubscription } = await import(${JSON.stringify(source)} + "subscriptions.ts");
     const { writeEigenweltConnection } = await import(${JSON.stringify(source)} + "../eigenwelt-connection-store.ts");
+    // LAWOSS v0.3.26: cached runtime stores need a live database lifetime.
+    const { acquireRuntimeDbLifetime } = await import(${JSON.stringify(source)} + "../runtime-db-lifecycle.ts");
     const root = process.env.XDG_CONFIG_HOME;
     const config = { host: "127.0.0.1", port: 0, token: "test", hostToken: "host", configPath: join(root, "server.json"),
       approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: [], workspaces: [],
       authorizedRoots: [], readOnly: false, startedAt: 0, tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false };
+    const owner = acquireRuntimeDbLifetime(config);
     // One firm's feeds, at whichever host its data service runs.
     const feeds = new Map();
     const dataService = () => Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -134,7 +137,7 @@ test("a firm with its own data service: links are at Eigenwelt, and a subscripti
       await connect(second);
       assert.equal((await calendarSubscription(config, null)).url, made.url);
       console.log("data service subscription checks passed");
-    } finally { first.stop(true); second.stop(true); eigenwelt.stop(true); }
+    } finally { first.stop(true); second.stop(true); eigenwelt.stop(true); await owner.release(); }
   `);
   try {
     const child = Bun.spawn([process.execPath, script], { env: { ...process.env, XDG_CONFIG_HOME: root, LEGALWORK_RUNTIME_DB: join(root, "runtime.sqlite") }, stdout: "pipe", stderr: "pipe" });
@@ -153,10 +156,13 @@ test("a firm's data service on a new database: the member's link is made there a
     import { join } from "node:path";
     const { calendarSubscription, changeCalendarSubscription } = await import(${JSON.stringify(source)} + "subscriptions.ts");
     const { writeEigenweltConnection } = await import(${JSON.stringify(source)} + "../eigenwelt-connection-store.ts");
+    // LAWOSS v0.3.26: cached runtime stores need a live database lifetime.
+    const { acquireRuntimeDbLifetime } = await import(${JSON.stringify(source)} + "../runtime-db-lifecycle.ts");
     const root = process.env.XDG_CONFIG_HOME;
     const config = { host: "127.0.0.1", port: 0, token: "test", hostToken: "host", configPath: join(root, "server.json"),
       approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: [], workspaces: [],
       authorizedRoots: [], readOnly: false, startedAt: 0, tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false };
+    const owner = acquireRuntimeDbLifetime(config);
     // The firm's data service, and the database it keeps its data in: feeds and the dataset's ID.
     const database = { id: "0b6f4f43-3a52-4d6f-9d38-1f7a2f1a0a01", feeds: new Map() };
     const restored = [];
@@ -199,7 +205,7 @@ test("a firm's data service on a new database: the member's link is made there a
       assert.equal((await calendarSubscription(config, null)).url, made.url);
       assert.deepEqual(restored, [token]);
       console.log("new database subscription checks passed");
-    } finally { server.stop(true); eigenwelt.stop(true); }
+    } finally { server.stop(true); eigenwelt.stop(true); await owner.release(); }
   `);
   try {
     const child = Bun.spawn([process.execPath, script], { env: { ...process.env, XDG_CONFIG_HOME: root, LEGALWORK_RUNTIME_DB: join(root, "runtime.sqlite") }, stdout: "pipe", stderr: "pipe" });
