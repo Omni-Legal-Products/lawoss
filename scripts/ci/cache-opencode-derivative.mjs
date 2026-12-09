@@ -49,6 +49,14 @@ export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef
   return undefined;
 }
 
+// 🟡 LAWOSS: a manual or push run on dev, and the push run of a locked isolated-Mac branch
+// ci/local-macos/pr-N/SHA (no pull_request base), reuse a dev producer with identical engine
+// inputs. Otherwise that push run compiles on hosted macos-15 and waits for a runner.
+export function defaultBaseRef({ BASE_REF = '', GITHUB_REF_NAME = '' } = {}) {
+  if (BASE_REF) return BASE_REF;
+  return GITHUB_REF_NAME === 'dev' || /^ci\/local-macos\/pr-\d+\/[a-f0-9]{40}$/.test(GITHUB_REF_NAME) ? 'dev' : '';
+}
+
 export async function verifyCachedEngine(directory) {
   const receiptPath = path.join(directory, 'distribution-receipt.json');
   assert.ok((await lstat(receiptPath)).isFile(), 'Build receipt must be an ordinary file');
@@ -79,8 +87,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (process.argv[2] === 'key') output = `key=${developmentCacheKey(identity, helpers)}\n`;
     else {
       const { BASE_SHA: baseSha = '', GITHUB_REPOSITORY: repository, GH_TOKEN: token } = process.env;
-      // 🟡 LAWOSS: a manual or push run on dev reuses a dev producer with identical engine inputs.
-      const baseRef = process.env.BASE_REF || (process.env.GITHUB_REF_NAME === 'dev' ? 'dev' : '');
+      const baseRef = defaultBaseRef(process.env);
       let producer;
       if (baseRef) {
         if (baseSha) assert.match(baseSha, /^[a-f0-9]{40}$/);
