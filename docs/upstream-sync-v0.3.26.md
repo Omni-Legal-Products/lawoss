@@ -90,3 +90,5 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 5. User-Agent RIS klienta prepísať na LAWOSS.
 
 **Zrušenie streamu udalostí (LAWOSS test `opencode-proxy-cancellation`):** od v0.3.26 všetky okná zdieľajú jedno predplatné udalostí enginu (`engine-events.ts`), ktoré drží aj serverový sledovač relácií. Odchod okna preto nezatvára upstream spojenie; test overuje nový kontrakt (jedno spojenie pre všetky okná, prežije odchod okna, ostatné okná dostávajú udalosti). Zrušenie požiadavky pred hlavičkami ostáva overené na `session/.../message`.
+
+**Telemetria OpenUI (stráž analytiky):** v0.3.26 začal baliť `views/openui.ts` a pluginy s `@openuidev/lang-core` 0.4.1, ktorý obsahuje predvolený kľúč PostHog a adresu zberu (runtime telemetria len na výslovný súhlas cez `OPENUI_RUNTIME_TELEMETRY_ENABLED`, inštalačná telemetria v `postinstall`). Podľa rozhodnutia MČ z 5. 10. 2026 je analytika vypnutá natrvalo: `patches/@openuidev__lang-core@0.4.1.patch` odstráni kľúč a adresu a `isTelemetryDisabled` vracia vždy `true` (vypne aj inštalačnú telemetriu). Pri zmene verzie balíka patch obnoviť.

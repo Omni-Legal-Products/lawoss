@@ -24,6 +24,7 @@ patchedDependencies:
   '@eigenpal/docx-editor-agents@1.8.3': 52c2093040a47cfc3376ed309b8eb188067bebe350a3af2824836f81fba9e291
   '@eigenpal/docx-editor-core@1.8.3': 7eeaa350ac71f9291bcd8adf6489f21ac27e5ed26cf2344482b5ad56c161f0a8
   '@eigenpal/docx-editor-react@1.8.3': 0d08ecc710bd4527a6d0c3627ff58df001629bdd3a64408dc1b956a7ef4d1457
+  '@openuidev/lang-core@0.4.1': 8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892
   electron-updater@6.8.3: 888077fedf8e715e8c3ba8d2d29d361b33bbab7ae8b7440d12a5c8f344c5f1c6
   pptx-react-viewer@3.5.4: ae71f58f97e49015c0b4704b0cc5e00a5f8c955a5005b6858407adee07e9e70b
   smb3-client@0.2.0: 6750c79b7b43bafb5401de9ce8b3aaddd1332b0bc77dccc00e118c2e1d064a9d
@@ -880,7 +881,7 @@ importers:
         version: link:../types
       '@openuidev/lang-core':
         specifier: 0.4.1
-        version: 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
+        version: 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
       '@openuidev/react-headless':
         specifier: 0.17.1
         version: 0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
@@ -13594,7 +13595,7 @@ snapshots:
     optionalDependencies:
       '@openuidev/react-lang': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)
 
-  '@openuidev/lang-core@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)':
+  '@openuidev/lang-core@0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)':
     dependencies:
       ci-info: 4.4.0
       zod: 4.5.4
@@ -13615,7 +13616,7 @@ snapshots:
   '@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)':
     dependencies:
       '@openuidev/devtools': 0.2.3(@openuidev/observability@0.0.4)(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@openuidev/lang-core': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
+      '@openuidev/lang-core': 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
       '@openuidev/observability': 0.0.4
       react: 19.2.4
       zod: 4.5.4
