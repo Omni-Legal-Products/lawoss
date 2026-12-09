@@ -13,15 +13,6 @@ on:
     types: [opened, closed, reopened]
   pull_request:
     types: [opened, closed, reopened, ready_for_review]
-  workflow_run:
-    workflows:
-      - Alpha Channel (macOS arm64)
-      - Alpha Channel (Windows x64)
-      - i18n Audit
-      - legalwork-ui-mcp
-      - LegalWork Tests
-      - Release App
-    types: [completed]
 
 permissions:
   contents: read
@@ -35,9 +26,6 @@ env:
 jobs:
   notify:
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name != 'workflow_run' ||
-      github.event.workflow_run.conclusion == 'failure'
     env:
       TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TG_CHAT: ${{ vars.TELEGRAM_CHAT_ID }}
@@ -122,13 +110,6 @@ jobs:
               message=$(jq -r '.head_commit.message // "Bez správy commitu"' "$event" | tr '\r\n' ' ' | cut -c1-160 | escape_html)
               url="https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
               text=$(printf '📦 <b>Nový push</b>\nRepo: <b>%s</b>\nVetva: <b>%s</b>\nCommit: <code>%s</code>\n%s\n\n<a href="%s">Otvoriť commit</a>' "$repository" "$branch" "$commit" "$message" "$url")
-              ;;
-
-            workflow_run)
-              workflow=$(jq -r '.workflow_run.name' "$event" | escape_html)
-              branch=$(jq -r '.workflow_run.head_branch' "$event" | escape_html)
-              url=$(jq -r '.workflow_run.html_url' "$event")
-              text=$(printf '❌ <b>CI zlyhalo</b>\nRepo: <b>%s</b>\n%s na vetve %s\n\n<a href="%s">Otvoriť workflow</a>' "$repository" "$workflow" "$branch" "$url")
               ;;
 
             *)
