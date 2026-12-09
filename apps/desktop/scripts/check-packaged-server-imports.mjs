@@ -51,8 +51,9 @@ export const SANDBOX_ONLY = new Set(["agent-sandbox/web-worker.js"]);
 /** Súbory, ktoré electron-builder z `server/dist` do asar archívu nedá alebo ktoré sa nemajú spúšťať. */
 export function isImportable(relativePath) {
   const path = relativePath.split(sep).join("/");
-  // Upstream v0.3.0 test drivers/support (`*.test-driver.js`, `*.test-support.js`) run only under tests.
-  if (!path.endsWith(".js") || /\.test(?:-driver|-support)?\.js$/.test(path)) return false;
+  // Upstream v0.3.0 test drivers/support (`*.test-driver.js`, `*.test-support.js`) and v0.3.26 child-process
+  // fixtures (`*.fixture.js`) run only under tests.
+  if (!path.endsWith(".js") || /\.(?:test(?:-driver|-support)?|fixture)\.js$/.test(path)) return false;
   if (path.startsWith("opencode-plugins/")) return false;
   return !ENTRY_POINTS.has(path) && !SANDBOX_ONLY.has(path);
 }
