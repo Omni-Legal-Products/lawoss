@@ -49,6 +49,11 @@ on:
         required: false
         type: boolean
         default: false
+      isolated_macos:
+        description: "LAWOSS: macOS joby (runtime a build) na izolovanom Macu operátora (serve-alpha.py, docs/testing/macos-local-runner.md); len z dev"
+        required: false
+        type: boolean
+        default: false
       engine_reuse_run_id:
         description: "LAWOSS: voliteľne prevziať engine z iného behu tohto repa (ID behu) namiesto stavby na macOS runneri; vyžaduje aj engine_reuse_manifest_sha256"
         required: false
@@ -135,10 +140,16 @@ jobs:
     with:
       targets: darwin-arm64
       run_tests: ${{ inputs.sandbox_tests }}
+      isolated_macos: ${{ inputs.isolated_macos }}
   publish-alpha-macos-aarch64:
     needs: [signing, sandbox-runtime, opencode-engine]
     name: Build + Publish alpha (aarch64-apple-darwin)
-    runs-on: macos-15
+    # 🟡 LAWOSS: so vstupom isolated_macos z dev beží build na izolovanom Macu (ADR 0023); hostiteľ pred
+    # registráciou runnera overí beh, job, hlavu dev a operátora (scripts/ci/local-mac/serve-alpha.py).
+    runs-on: >-
+      ${{ inputs.isolated_macos && github.event_name == 'workflow_dispatch' && github.repository == 'Omni-Legal-Products/lawoss' && github.ref == 'refs/heads/dev' &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-alpha"}}',
+          github.sha, github.run_id, github.run_attempt)) || 'macos-15' }}
     timeout-minutes: 180
 
     env:
@@ -161,6 +172,11 @@ jobs:
           # Full history so `git describe` can find the latest v* release tag —
           # alpha versions are derived from it (package.json is a placeholder).
           fetch-depth: 0
+
+      # 🟡 LAWOSS: hosť izolovaného Macu (tart macOS 15 base) nemusí mať GitHub CLI, ktorý používajú kroky vydania.
+      - name: Ensure GitHub CLI on the isolated Mac
+        if: runner.environment == 'self-hosted'
+        run: command -v gh >/dev/null || brew install gh
 
       - name: Setup Node
         uses: actions/setup-node@v6

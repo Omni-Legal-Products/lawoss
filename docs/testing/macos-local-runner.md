@@ -103,6 +103,29 @@ Kód z forku sa na lokálnom Macu nespúšťa. PR job to oznámi menom „macOS 
 - `ci-opencode-derivative.yml` pri prázdnej cache enginu kompiluje na hostovanom `macos-15`. Bežne použije pripravený engine na Ubuntu.
 - Vydania (`release-macos-aarch64.yml`, `alpha-macos-aarch64.yml`) a podpisové skúšky ostávajú na hostovaných runneroch.
 
+### Alfa na izolovanom Macu
+
+Keď hostované macOS runnery nie sú k dispozícii, macOS joby alfy (`sandbox-runtime / runtime` pre `darwin-arm64` a `Build + Publish alpha`) obslúži izolovaný Mac. Rozhodol o tom MČ 9. 12. 2026. Ostatné joby alfy bežia na Ubuntu ako doteraz a vydanie ostáva koncept na GitHube.
+
+1. Over, že `dev` je skontrolovaný a zelený, a poznač si jeho celú SHA.
+2. Spusti workflow z `dev` so vstupom `isolated_macos=true` (ostatné vstupy ako pri bežnej alfe):
+
+   ```sh
+   gh api -X POST repos/Omni-Legal-Products/lawoss/actions/workflows/alpha-macos-aarch64.yml/dispatches \
+     -f ref=dev -f 'inputs[base_version]=0.2.1' -F 'inputs[draft]=true' \
+     -F 'inputs[allow_unsigned_internal]=true' -F 'inputs[isolated_macos]=true'
+   ```
+
+3. V schválenej kópii `dev` spusti pre ID behu a SHA:
+
+   ```sh
+   python3 scripts/ci/local-mac/serve-alpha.py "$RUN_ID" "$REVIEWED_SHA"
+   ```
+
+Skript prijme len beh `alpha-macos-aarch64.yml` spustený z `dev` tým istým operátorom, keď hlava `dev` je presne skontrolovaná SHA. Do skupiny `lawoss-macos-isolated` dočasne pridá `alpha-macos-aarch64.yml@refs/heads/dev` a `sandbox-runtime.yml@refs/heads/dev` (len položky, ktoré tam ešte neboli), obslúži runtime a potom build, každý v novom klone VM cez `one-job.py`, a na konci pridané položky odstráni. Ak sa `dev` počas behu posunie, ďalší job odmietne. Build má limit 4 hodiny. Ak v hosťovi chýba GitHub CLI, job ho doinštaluje cez Homebrew, lebo ho potrebujú kroky vydania.
+
+Token behu má v hosťovi právo `contents: write`, rovnako ako na hostovanom runneri, a vytvorí koncept vydania. Podpisové identity ani hostiteľské prihlasovacie údaje do VM nejdú; alfa je ad hoc podpísaná.
+
 ### Bezpečnosť
 
 - Hostiteľský skript spúšťaj len zo skontrolovanej kópie `dev`. Kód kandidáta beží iba v hosťovi.

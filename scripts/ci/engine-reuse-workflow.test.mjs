@@ -87,9 +87,15 @@ test('only the creation of the locked PR branch for that SHA uses the isolated r
     ['ci-desktop-packaging', 'package-smoke', 'package'],
   ]) {
     const selector = workflow(file).jobs[job]['runs-on'].replace(/\s+/g, ' ').trim();
+    // The protected runtime additionally serves an operator alpha dispatch (checked in the next test).
+    const alpha = file === 'sandbox-runtime' ? [
+      "github.sha, github.run_id, github.run_attempt)) || matrix.os == 'macos-15' && inputs.isolated_macos && github.event_name == 'workflow_dispatch' && github.repository == 'Omni-Legal-Products/lawoss' && github.ref == 'refs/heads/dev' && startsWith(github.workflow_ref, 'Omni-Legal-Products/lawoss/.github/workflows/alpha-macos-aarch64.yml@') &&",
+      `fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-alpharuntime"}}',`,
+    ] : [];
     const expected = [
       "${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&",
       `fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-${lane}"}}',`,
+      ...alpha,
       'github.sha, github.run_id, github.run_attempt)) || matrix.os }}',
     ].join(' ');
     assert.equal(selector, expected, `${file}/${job}`);
@@ -102,13 +108,13 @@ test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance p
   const sha = 'a'.repeat(40);
   const event = { repository: 'Omni-Legal-Products/lawoss', event_name: 'push', event: { created: true },
     ref: `refs/heads/ci/local-macos/pr-636/${sha}`, sha, run_id: 23, run_attempt: 2 };
-  function select(expression, { github = event, os = 'macos-15' } = {}) {
+  function select(expression, { github = event, os = 'macos-15', inputs = {} } = {}) {
     if (!expression.startsWith('${{')) return expression;
-    const evaluate = Function('matrix', 'github', 'vars', 'startsWith', 'endsWith', 'format', 'fromJSON',
+    const evaluate = Function('matrix', 'github', 'inputs', 'vars', 'startsWith', 'endsWith', 'format', 'fromJSON',
       `return (${expression.slice(3, -2)});`);
     const format = (template, ...values) => template.replace(/\{(\d+)\}/g, (_, i) => values[i]).replaceAll('{{', '{').replaceAll('}}', '}');
     // A repository variable no longer takes part in the routing.
-    return evaluate({ os }, github, new Proxy({}, { get: () => { throw new Error('vars must not route macOS'); } }),
+    return evaluate({ os }, github, inputs, new Proxy({}, { get: () => { throw new Error('vars must not route macOS'); } }),
       (s, prefix) => s.startsWith(prefix), (s, suffix) => s.endsWith(suffix), format, JSON.parse);
   }
   const lanes = [['memory-budget', 'ram', jobs], ['isir-native', 'isir', jobs], ['package-smoke', 'package', jobs],
@@ -122,6 +128,25 @@ test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance p
     }
   }
   for (const os of ['ubuntu-latest', 'windows-2022', 'windows-11-arm']) assert.equal(select(jobs['isir-native']['runs-on'], { os }), os);
+
+  // Operator alpha from dev: only the protected runtime and the build of alpha-macos-aarch64.yml, only with isolated_macos.
+  const dispatch = { repository: 'Omni-Legal-Products/lawoss', event_name: 'workflow_dispatch', event: {}, ref: 'refs/heads/dev', sha, run_id: 23, run_attempt: 1,
+    workflow_ref: 'Omni-Legal-Products/lawoss/.github/workflows/alpha-macos-aarch64.yml@refs/heads/dev' };
+  const alphaLanes = [[workflow('sandbox-runtime').jobs.runtime['runs-on'], 'alpharuntime', 'macos-15'],
+    [workflow('alpha-macos-aarch64').jobs['publish-alpha-macos-aarch64']['runs-on'], 'alpha', 'macos-15']];
+  for (const [expr, lane, hosted] of alphaLanes) {
+    assert.deepEqual(select(expr, { github: dispatch, inputs: { isolated_macos: true } }),
+      { group: 'lawoss-macos-isolated', labels: `lawoss-${sha}-23-1-${lane}` });
+    assert.equal(select(expr, { github: dispatch, inputs: { isolated_macos: false } }), hosted);
+    for (const change of [{ event_name: 'push' }, { ref: 'refs/heads/feat/x' }, { repository: 'fork/lawoss' }]) {
+      assert.equal(select(expr, { github: { ...dispatch, ...change }, inputs: { isolated_macos: true } }), hosted);
+    }
+  }
+  assert.equal(select(alphaLanes[0][0], { github: { ...dispatch, workflow_ref: 'Omni-Legal-Products/lawoss/.github/workflows/ci-desktop-packaging.yml@refs/heads/dev' },
+    inputs: { isolated_macos: true } }), 'macos-15');
+  for (const [id, , owner] of lanes) {
+    if (id !== 'runtime') assert.equal(select(owner[id]['runs-on'], { github: dispatch, inputs: { isolated_macos: true } }), 'macos-15');
+  }
   assert.equal(jobs['isir-native']['continue-on-error'], true);
   assert.equal(jobs['memory-budget']['continue-on-error'], undefined);
 });

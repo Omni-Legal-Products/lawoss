@@ -27,6 +27,13 @@ PUSH_BRANCH = re.compile(r"ci/local-macos/pr-([1-9][0-9]*)/([0-9a-f]{40})")
 PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and launch (macos-15)",
                   "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)",
                   "ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
+# Operator-dispatched alpha from the reviewed dev tip (alpha-macos-aarch64.yml, input isolated_macos).
+ALPHA = ".github/workflows/alpha-macos-aarch64.yml"
+ALPHA_JOB_NAMES = {"alpha": "Build + Publish alpha (aarch64-apple-darwin)",
+                   "alpharuntime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)"}
+# File that directly defines each alpha lane's job (the runner group decides on it).
+ALPHA_DEFINITIONS = {"alpha": ALPHA, "alpharuntime": ".github/workflows/sandbox-runtime.yml"}
+ALPHA_TIMEOUT = 4 * 3600
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
 NET_HASH = "2ea5572268f814317bc3944d1352032f1f4dafe00bfe453eefc64e9dc32627a3"
@@ -34,6 +41,7 @@ TART = "/opt/homebrew/bin/tart"
 TIMEOUT = 7200
 WORKFLOWS = {
     "macos-local-probe.yml", "ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml",
+    "alpha-macos-aarch64.yml",
 }
 BLOCK = "in 0.0.0.0/0,out @host,out @peers,out 100.64.0.0/10,out 169.254.0.0/16"
 PREPARE = r"""
@@ -117,6 +125,12 @@ def check_locked_push(branch, sha):
             "Locked branch does not point at the reviewed commit")
 
 
+def check_dev_tip(sha):
+    ref = api(f"repos/{REPO}/git/ref/heads/{BASE}")
+    require(ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
+            "An isolated alpha builds only the reviewed current dev tip")
+
+
 def admit(job, run, sha):
     require(job["status"] == "queued" and job["run_id"] == run["id"], "Job is not queued in this run")
     require(run["repository"]["full_name"] == REPO and run["head_repository"]["full_name"] == REPO,
@@ -129,6 +143,13 @@ def admit(job, run, sha):
     lane = labels[0][len(prefix):]
     if lane == "probe":
         require(run["event"] == "workflow_dispatch", "Probe requires an operator dispatch")
+    elif lane in ALPHA_JOB_NAMES:
+        require(run["event"] == "workflow_dispatch" and run["path"] == ALPHA and run.get("head_branch") == BASE
+                and run["head_sha"] == sha and job.get("name") == ALPHA_JOB_NAMES[lane] and job["labels"] == labels
+                and job.get("run_attempt") == run["run_attempt"],
+                "Unexpected alpha dispatch, job, labels, attempt or SHA")
+        require(run["actor"]["id"] == api("user")["id"], "Only the operator who dispatched the alpha may serve its job")
+        check_dev_tip(sha)
     else:
         # Workflows route macOS only from the push that creates the locked PR branch. A pull_request job
         # cannot reach this workflow-restricted group (its workflow ref is refs/pull/N/merge).
@@ -147,7 +168,11 @@ def group_for_job(run=None, sha=None, lane=None):
     require(group["restricted_to_workflows"] and group["visibility"] == "selected" and refs,
             "Missing workflow or repository restrictions")
     alias = None
-    if run and run["event"] == "push":
+    if run and lane in ALPHA_JOB_NAMES:
+        check_dev_tip(sha)
+        require(f"{REPO}/{ALPHA_DEFINITIONS[lane]}@refs/heads/{BASE}" in refs,
+                "Group does not allow the alpha job definition on dev")
+    elif run and run["event"] == "push":
         branch = run["head_branch"]
         check_locked_push(branch, sha)
         alias = f"refs/heads/{branch}"
@@ -221,7 +246,8 @@ def work(job_id, sha):
         print(f"Starting isolated runner {vm} for {job['html_url']}", flush=True)
         # The host GitHub credential never enters the guest. Only the one-job configuration crosses stdin.
         subprocess.run([TART, "exec", "-i", vm, "/bin/bash", "-c", START],
-                       input=jit.pop("encoded_jit_config") + "\n", text=True, check=True, timeout=TIMEOUT)
+                       input=jit.pop("encoded_jit_config") + "\n", text=True, check=True,
+                       timeout=ALPHA_TIMEOUT if lane in ALPHA_JOB_NAMES else TIMEOUT)
         # Runner exit can precede publication of its final GitHub job receipt.
         end = time.monotonic() + 60
         result = api(job_path)

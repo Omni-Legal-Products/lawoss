@@ -2840,3 +2840,16 @@ The regressions in `scripts/ci/engine-reuse-workflow.test.mjs` and `scripts/ci/w
 | `apps/app/src/react-app/domains/connections/provider-auth/{provider-auth-modal.tsx,store.ts}`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.claude_oauth_rejected`), `apps/server/src/opencode-plugins/lawoss-anthropic-auth.ts` | **Zrušené 8. 12. 2026** (sekcia „Anthropic len API kľúčom“). Odmietnuté prihlásenie predplatným Claude ukáže zrozumiteľnú radu namiesto surovej chyby, odoslanie kódu nekončí neošetrenou výnimkou, mŕtvy pokus sa zahodí a dôvod odmietnutia (stav, `retry-after`, skrátené telo) ide do logu enginu. |
 | `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/lawoss/lite/{client-identity.ts,client-identity-view.tsx,client-dashboard.tsx,client-overview.tsx,client-cards.ts,client-folder-panel.tsx,quick-actions.ts,pages/matter-page.tsx,pages/client-dashboard.css}`, `apps/app/src/lawoss/okf/read-model.ts`, texty v `apps/app/src/lawoss/i18n/shell.ts` | Prehľad klienta v bežnom režime: polia projektu upstreamu (opisujú prípad, značka `data-lawoss-project-metadata`) skryje CSS len vtedy, keď prehľad ukáže údaje z karty klienta s ručným doplnením a overením v registri cez chat. Priečinok klienta je jeden riadok (`compact`), kým netreba nič skontrolovať. Karta prípadu berie riadky z rodiny pohľadu (konanie, korporátna agenda, duševné vlastníctvo) a nepredpokladá spor; prázdny prípad ponúkne „Spracovať prípad“. `{props.extra}` ostáva pred mriežkou úloh. |
 | `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.code_copied`, `providers.authorization_code_required`, `providers.paste_code_here`), nový `apps/app/src/lawoss/providers/oauth-instructions.ts` | Pokyn poskytovateľa, ktorý je vetou (napríklad „Complete authorization in your browser…“), sa pri čakaní na prihlásenie neukáže ako kód na kopírovanie; čakanie opisujú preložené texty dialógu. Známa výzva „Paste the authorization code here:“, chyba prázdneho kódu, „Copy/Copied“ a „Verifying...“ sú preložené. |
+
+
+## Alfa macOS na izolovanom Macu (9. 12. 2026)
+
+Rozhodnutie MČ: hostované macOS runnery nebudú k dispozícii, macOS joby alfy obslúži izolovaný Mac podľa ADR 0023.
+
+| Súbor | Odchýlka a overenie pri synce |
+| --- | --- |
+| `.github/workflows/alpha-macos-aarch64.yml` | Vstup `isolated_macos` (predvolene vypnutý). Pri dispatchi z `dev` presmeruje build do skupiny `lawoss-macos-isolated` so štítkom `lawoss-<sha>-<run>-<attempt>-alpha` a odovzdá vstup `sandbox-runtime.yml`; v hosťovi doinštaluje `gh`. Bez vstupu ostáva `macos-15`. Overiť `node --test scripts/ci/engine-reuse-workflow.test.mjs`. |
+| `.github/workflows/sandbox-runtime.yml` | Vstup `isolated_macos` pre `workflow_call`; runtime `darwin-arm64` volaný z `alpha-macos-aarch64.yml` na `dev` dostane štítok `...-alpharuntime`. Smerovanie zamknutej PR vetvy sa nemení. |
+
+Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred registráciou runnera overí beh, meno jobu, operátora, hlavu `dev` a položku skupiny. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
