@@ -857,14 +857,16 @@ test("cloud meetings enable the second speaker pass without local models and app
   expect(captureStops).toBe(0);
 });
 
-test("speaker models are fetched when local transcription is set up or used, not at app start", async () => {
+// LAWOSS v0.3.26: speaker models are never fetched automatically (MČ 5. 10. 2026, PATCHES.md),
+// neither at app start nor alongside a transcription model; upstream fetched them with the model.
+test("speaker models are not fetched at app start or alongside a transcription model", async () => {
   diarizationDownloads = 0;
   store.setState({ initialized: false });
   await store.getState().init();
   expect(diarizationDownloads).toBe(0);
   await store.getState().downloadModel("test-model");
-  expect(diarizationDownloads).toBe(1);
+  expect(diarizationDownloads).toBe(0);
   store.setState({ transcriptionSource: "cloud" });
   await store.getState().downloadModel("test-model");
-  expect(diarizationDownloads).toBe(1);
+  expect(diarizationDownloads).toBe(0);
 });
