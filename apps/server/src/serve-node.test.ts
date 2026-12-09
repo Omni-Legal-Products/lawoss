@@ -54,17 +54,6 @@ describe("serve", () => {
     } finally { await second?.stop(); await first.stop(); }
   });
 
-  test("a strict port rejects an occupied port instead of moving to a random one", async () => {
-    const first = await serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first server") });
-    try {
-      const error = await serve({ hostname: "127.0.0.1", port: first.port, strictPort: true, fetch: () => new Response("second server") }).then(
-        async (second) => { await second.stop(); return null; },
-        (rejection: unknown) => rejection,
-      );
-      expect(error).toMatchObject({ code: "EADDRINUSE" });
-    } finally { await first.stop(); }
-  });
-
   test("streams raw HTTP envelopes beyond the former 256 MiB ceiling", async () => {
     const totalBytes = 256 * 1024 * 1024 + 1;
     const chunk = new Uint8Array(64 * 1024);
@@ -308,4 +297,17 @@ describe("serve", () => {
       session.destroy();
     }
   }, 15_000);
+
+  // LAWOSS v0.3.26: last in this block. On Windows under Bun the rejected strict bind left the next
+  // test (256 MiB upload) stalled for its full 10 s; dev without this test ran it in 0.34 s.
+  test("a strict port rejects an occupied port instead of moving to a random one", async () => {
+    const first = await serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first server") });
+    try {
+      const error = await serve({ hostname: "127.0.0.1", port: first.port, strictPort: true, fetch: () => new Response("second server") }).then(
+        async (second) => { await second.stop(); return null; },
+        (rejection: unknown) => rejection,
+      );
+      expect(error).toMatchObject({ code: "EADDRINUSE" });
+    } finally { await first.stop(); }
+  });
 });
