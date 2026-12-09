@@ -39,7 +39,7 @@ Najdôležitejšie rozhodnutia:
 - **Komentár modelu:** pri zlučovaní snímky chatu sa komentár (OpenAI `phase: commentary`) páruje len s komentárom, inak sa po konci ťahu zobrazil dvakrát (#269).
 - **Editor Wordu:** nový nástroj `inapp_docx_preview` len číta, karta schválenia sa pri ňom neukazuje; `inapp_docx_suggest_change` vyžaduje `documentId` a `draftRevision`.
 - **Konfigurácia enginu:** ostáva úplná publikácia pre všetkých klientov, prevzaté je zlučovanie po sebe idúcich prestavieb; kombinované balíky pluginov sa nestavajú.
-- **Proces servera:** upstream v0.3.26 spúšťa server v samostatnom utility procese. LAWOSS ostáva predvolene `in-process`, lebo štartovacia správa neprenáša hostiteľské háčiky LAWOSS (ID a mená klientov, `appFiles`, opätovné pripojenie priečinka) a ďalší proces by zaťažil limit 2 GB RAM. Natívny ISIR v utility režime dostal 404 na `/workspace/<id>/opencode/info`, lebo server odvodil iné ID klienta. Prepínač `LEGALWORK_SERVER_PROCESS=utility` ostáva.
+- **Proces servera:** upstream v0.3.26 spúšťa server v samostatnom utility procese. LAWOSS ostáva predvolene `in-process`, lebo štartovacia správa neprenáša hostiteľské háčiky LAWOSS (ID a mená klientov, `appFiles`, opätovné pripojenie priečinka) a ďalší proces by zaťažil limit 2 GB RAM. Prepínač `LEGALWORK_SERVER_PROCESS=utility` ostáva.
 
 ## Stráže
 
