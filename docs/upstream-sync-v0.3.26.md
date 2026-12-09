@@ -85,7 +85,7 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 ## Otvorené po syncu
 
 1. Prevziať upstream CI a preniesť doň LAWOSS smerovanie izolovaného macOS runnera.
-2. Preniesť patch `lawoss-project-stop` nad http-policy.7 (potrebný macOS build enginu), ak sa LAWOSS rozhodne pre lokálne úložisko projektov.
+2. Preniesť patch `lawoss-project-stop` nad http-policy.7 (potrebný macOS build enginu), ak sa LAWOSS rozhodne pre lokálne úložisko projektov. Až potom bude fungovať aj zobrazenie histórie s odkazmi na súbory (`fileReferences`, patch `history-file-references`): dovtedy appka načíta históriu chatu vrátane celého obsahu súborov a test `engine-client.released.test.ts` overuje úplnú históriu.
 3. Kombinované pluginy enginu z upstreamu posúdiť z hľadiska RAM rozpočtu 2 GB.
 4. Preveriť upstream vyhľadávanie názvov súborov (`files/filename-search`) s hranicou priečinka klienta.
 5. User-Agent RIS klienta prepísať na LAWOSS.
