@@ -185,7 +185,8 @@ export class AgentSandboxService {
           { permission: "bash", pattern: command.command, override: commandAction("bash") },
           { permission: "read", pattern: "*", override: commandAction("read") },
           { permission: "edit", pattern: "*", override: commandAction("edit") },
-          { permission: "webfetch", pattern: "*", override: commandAction("webfetch") },
+          // Upstream v0.3.26: network egress can only be enforced by the sandbox; the webfetch permission governs
+          // web tools and must not block or prompt local commands (this card already covers going online).
           { permission: "external_directory", pattern: "*", override: restrictive([wholeCommandAction(await yoloModeActive(this.config) ? yoloNativeExternalDirectory(folderRules) : folderRules, "external_directory"), wholeAgentAction(agentRules, "external_directory")]) },
           ...(nestedClient ? [{ permission: "external_directory", pattern: nestedClient, override: "ask" as const }] : []),
         ], `Run this command on this computer?\n\n${command.command}\n\nSandboxing is off, so this one approval covers everything the command does: reading and changing files, contacting websites and accessing folders outside the project.`, [workspace.path], { command: command.command, hostWide: true, ...(nestedClient ? { otherClientFolder: nestedClient } : {}) });
@@ -384,7 +385,12 @@ export class AgentSandboxService {
           ...(network ? { network } : {}), ...card }, signal, true,
           // LAWOSS: a card that covers this whole computer (folders of other clients too) or names another client is never remembered.
           operation.sessionID && !card.hostWide && !card.otherClientFolder ? JSON.stringify([root, actor, this.config.readOnly, permission, key, paths, network, permissions,
-            agentRules.map(({ session: _, ...rule }) => rule), settings.enabled, settings.networkMode]) : undefined);
+            agentRules.map(({ session: _, ...rule }) => rule), settings.enabled, settings.networkMode]) : undefined,
+          // Upstream v0.3.26: "always" also covers the chat's subtasks (lineage root); agent restrictions were checked
+          // above, so helper rule lists do not change the identity of the approved operation.
+          operation.sessionID && !card.hostWide && !card.otherClientFolder ? { sessionID: lineage.at(-1) ?? operation.sessionID,
+            key: JSON.stringify([root, actor, this.config.readOnly, permission, key, paths, network, permissions,
+              permission === "bash" ? { workdir: operation.workdir, skills: operation.skills, write: operation.write } : undefined, settings.enabled, settings.networkMode]) } : undefined);
         // LAWOSS: a one-time decline is not a rule; the model may show a new card on a later explicit request.
         // No answer (timeout) or a cancelled card is reported as such, not as the user's decision.
         if (!result.allowed && result.reason === "approval_storage_unavailable") throw new ApiError(503, "approval_storage_unavailable", "LegalWork's approval storage is unavailable. No access was granted.");
