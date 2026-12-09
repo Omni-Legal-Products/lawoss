@@ -120,11 +120,12 @@ assert.equal(process.argv.includes("--use-mock-keychain"), ${process.platform ==
 const orphan = spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { stdio: ["ignore", "inherit", "inherit"] });
 writeFileSync(process.env.CLEANUP_TEST_PID_FILE, String(orphan.pid));
 // Upstream v0.3.0 overí aj server a engine zabalenej appky; fixture odpovedá syntetickými trasami.
+// LAWOSS v0.3.26: skript overí aj, že natívny engine používa registrovaný domov (opencode.directory).
 const workspace = process.env.LEGALWORK_WORKSPACES;
 const key = path.resolve(workspace).replace(/\\\\/g, "/").toLowerCase();
 const server = http.createServer((request, response) => {
   response.setHeader("content-type", "application/json");
-  if (request.url === "/workspaces") return response.end(JSON.stringify({ items: [{ id: "package-test", path: workspace }] }));
+  if (request.url === "/workspaces") return response.end(JSON.stringify({ items: [{ id: "package-test", path: workspace, opencode: { directory: workspace } }] }));
   if (request.url === "/workspace/package-test/opencode/api/info") return response.end(JSON.stringify({ version: ${JSON.stringify(opencodeEngineSelection.version)} }));
   response.end(JSON.stringify({ ok: true, actions: [] }));
 });
