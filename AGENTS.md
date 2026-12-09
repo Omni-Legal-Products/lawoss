@@ -158,7 +158,7 @@ If maintaining a downstream patch becomes disproportionately expensive, prefer r
 - `TELEGRAM_TOPIC_ID` is the repository variable `293`.
 - `TELEGRAM_TOKEN` is a GitHub Actions secret. Never print, copy, commit, or document its value.
 - The workflow is `.github/workflows/telegram-notify.yml`.
-- Notify pull requests, issues, releases, and failed CI runs. Do not add routine push notifications without a team decision.
+- Notify pull requests, issues and releases immediately. Failed CI runs go only into the `CI digest` summary (8:00 and 18:00 Europe/Bratislava, e-mail at 8:00). Do not add routine push or per-run failure notifications without a team decision.
 - The coordination repository uses a different topic, `SK Mike GH` with topic ID `2`.
 - Setup and recovery instructions live in `docs/telegram-notifications.md`.
 

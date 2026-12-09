@@ -6,6 +6,9 @@ on:
     paths:
       - .github/scripts/telegram_release.py
       - .github/scripts/test_telegram_release.py
+      - .github/scripts/ci_digest.py
+      - .github/scripts/test_ci_digest.py
+      - .github/workflows/ci-digest.yml
       - .github/workflows/telegram-notify.yml
       - .github/workflows/ci-telegram.yml
   push:
@@ -13,6 +16,9 @@ on:
     paths:
       - .github/scripts/telegram_release.py
       - .github/scripts/test_telegram_release.py
+      - .github/scripts/ci_digest.py
+      - .github/scripts/test_ci_digest.py
+      - .github/workflows/ci-digest.yml
       - .github/workflows/telegram-notify.yml
       - .github/workflows/ci-telegram.yml
 
@@ -28,3 +34,5 @@ jobs:
           persist-credentials: false
       - name: Test release lookup, rendering and stubbed delivery
         run: python3 -m unittest discover -s .github/scripts -p 'test_telegram_release.py' -v
+      - name: Test CI digest windows and grouping
+        run: python3 -m unittest discover -s .github/scripts -p 'test_ci_digest.py' -v
