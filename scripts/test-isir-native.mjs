@@ -531,7 +531,7 @@ try {
     await until(async()=>{const text=await panelText();return text.includes('Chat run ended; separate checks')&&text.includes('Format and sources verified')},'renderer completed binding and current output verification');
     const terminalBinding=await cdp.evaluate(`JSON.parse(localStorage.getItem('lawoss.document-generations.v1')??'[]').map(x=>x[1]).find(b=>b.workspaceId===${JSON.stringify(workspace.id)}&&b.transport==='protected-documents-v1')`);
     assert.equal(terminalBinding.nativeRunObserved,true,'Production native SSE busy status was consumed');
-    assert.ok(terminalBinding.nativeRevision>=2,'Native live lifecycle revision includes busy/idle');
+    assert.ok(terminalBinding.nativeRevision>=2,`Native live lifecycle revision includes busy/idle (case ${index+1} revision=${Number(terminalBinding.nativeRevision??-1)} phase=${String(terminalBinding.phase).slice(0,16)})`);
     assert.equal(terminalBinding.phase,'completed');
     await hashes(entry,workspace);
     const sibling=workspaces[(index+1)%workspaces.length];
