@@ -227,13 +227,13 @@ test("the managed shell on this computer moves a file without approval only whil
   expect(asked).toEqual([]);
   expect(await readFile(join(matter, "01_Zmluva.txt"), "utf8")).toBe("text");
 
-  // YOLO never widens the network: a command on this computer still asks when internet access asks.
+  // LAWOSS v0.3.26 (rozhodnutie MČ 9. 12. 2026, prevziať upstream): príkaz na tomto počítači sa už nepýta na
+  // prístup na internet; pravidlo webfetch platí pre nástroj webfetch, nie pre príkazy bez izolácie.
   await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, current => ({ ...current, ...nativeRow({ permission: { edit: "ask", bash: "ask", webfetch: "ask" } }) }));
   asked.length = 0;
-  await expect(service.run(config.workspaces[0], { command: "mv 01_Zmluva.txt zmluva.txt", sessionID: "ses_1", write: true, timeoutMs: 10000 },
-    { type: "host" }, AbortSignal.timeout(15000))).rejects.toMatchObject({ code: "sandbox_permission_declined" });
-  expect(asked).toEqual(["sandbox.webfetch"]);
-  expect(await readFile(join(matter, "01_Zmluva.txt"), "utf8")).toBe("text");
+  expect(await service.run(config.workspaces[0], { command: "cat 01_Zmluva.txt", sessionID: "ses_1", write: false, timeoutMs: 10000 },
+    { type: "host" }, AbortSignal.timeout(15000))).toMatchObject({ sandbox: "host", exitCode: 0 });
+  expect(asked).toEqual([]);
 
   // Scheduled runs keep the lawyer's rules in their agent; the shell takes the stricter one and asks.
   await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, current => ({ ...current, ...nativeRow({ permission: { edit: "ask", bash: "ask" } }) }));
