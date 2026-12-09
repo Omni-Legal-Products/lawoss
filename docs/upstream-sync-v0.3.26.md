@@ -63,7 +63,7 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 - `project-sync.test.ts`: firemná synchronizácia projektov cez platformu Eigenwelt (v LAWOSS vypnutá) nezapíše pri vypnutom úložisku `syncProjectId` do kópie.
 - `session-history-revert.test.ts`: Späť pri chate dlhšom ako okno posledných správ.
 
-**Stále zlyhávajú (server, upstream testy, neskúmané do hĺbky):** `agent-sandbox/service` (webfetch pravidlá a zapamätané schválenia, 4), `workspace-activate.e2e` (3), `engine-location-access`, `mcp.engine-sync.e2e`, `session-view-delete.e2e`, `session-message-queue`, `startup-import`, `plugin-import-lifecycle`, `bundled-workflow-presentation`, `eigenwelt-sign-in-reload-events`, `opencode-proxy-cancellation.e2e` (2), `wiki/store` (1 nový), `office-plugin-shared`, `legalwork-storage-tools`, `project-templates.e2e`, `project-reference-filters.e2e`, `calendar/subscriptions` (2), Back Office testy (3) a `test-support/project-sync-first-failure-timing` (2). Pred merge do `dev` ich treba opraviť alebo vedome označiť.
+**Stále zlyhávajú (server, upstream testy, neskúmané do hĺbky):** `agent-sandbox/service` (webfetch pravidlá a zapamätané schválenia, 4), `workspace-activate.e2e` (3), `engine-location-access`, `mcp.engine-sync.e2e`, `session-view-delete.e2e`, `session-message-queue`, `startup-import`, `plugin-import-lifecycle`, `bundled-workflow-presentation`, `eigenwelt-sign-in-reload-events`, `wiki/store` (1 nový), `office-plugin-shared`, `legalwork-storage-tools`, `project-templates.e2e`, `project-reference-filters.e2e`, `calendar/subscriptions` (2), Back Office testy (3) a `test-support/project-sync-first-failure-timing` (2). Pred merge do `dev` ich treba opraviť alebo vedome označiť.
 
 | Príkaz | Výsledok |
 |---|---|
@@ -88,3 +88,5 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 3. Kombinované pluginy enginu z upstreamu posúdiť z hľadiska RAM rozpočtu 2 GB.
 4. Preveriť upstream vyhľadávanie názvov súborov (`files/filename-search`) s hranicou priečinka klienta.
 5. User-Agent RIS klienta prepísať na LAWOSS.
+
+**Zrušenie streamu udalostí (LAWOSS test `opencode-proxy-cancellation`):** od v0.3.26 všetky okná zdieľajú jedno predplatné udalostí enginu (`engine-events.ts`), ktoré drží aj serverový sledovač relácií. Odchod okna preto nezatvára upstream spojenie; test overuje nový kontrakt (jedno spojenie pre všetky okná, prežije odchod okna, ostatné okná dostávajú udalosti). Zrušenie požiadavky pred hlavičkami ostáva overené na `session/.../message`.
