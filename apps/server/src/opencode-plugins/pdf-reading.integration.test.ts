@@ -59,6 +59,8 @@ test.skipIf(!binary)("released v2 read and storage reads select PDF pages, requi
     // 🟡 LAWOSS: the engine holds a single-use ticket instead of the server token (engine-agent-contract.ts).
     if (url.pathname === "/engine-agent/ticket") return Response.json({ secret: "synthetic-agent-secret" });
     if (url.pathname === "/workspaces") return Response.json({ items: [{ id: "fixture", path: directory }] });
+    // LAWOSS v0.3.26: s tajomstvom agenta sa nástroje najprv pýtajú na pracovný priestor rozhovoru.
+    if (url.pathname === "/agent/file-workspace") return Response.json({ workspaceId: "fixture", wiki: null });
     if (url.pathname.endsWith("/checkout")) return Response.json({ localPath: scenario.file, size: 1000, contentType: "application/pdf", version: "original-v1", writable: false });
     if (url.pathname === "/workspace/fixture/pdf/read") {
       pdfRequests++;
