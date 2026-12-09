@@ -68,13 +68,13 @@ describe("#502 chyba poskytovateľa v chate", () => {
     } finally { release(); dispose(); activity.removeSession(input.workspaceId, sessionID); cache.clear(); }
   });
 
-  test("nedostupný model (provider.no-route) má vlastnú vetu, iné chyby ostávajú ako doteraz", () => {
+  test("nedostupný model (provider.no-route) má vlastnú vetu, iné chyby dostanú upstream kartu podľa druhu (v0.3.26)", () => {
     setLocale("sk");
     const noRoute = renderChat(snapshotToUIMessages(snapshot([user, failed({ type: "provider.no-route", message: "Model gpt-x is not available" })])));
     expect(noRoute).toContain(t("session_route.model_unavailable"));
     expect(noRoute).toContain(t("lawoss.provider_error.open_settings"));
     const other = renderChat(snapshotToUIMessages(snapshot([user, failed({ type: "provider.transport", message: "socket hang up" })])));
-    expect(other).toContain("socket hang up");
+    expect(other).toContain(t("chat.error_kind_connection_title"));
     expect(other).not.toContain(t("lawoss.provider_error.open_settings"));
   });
 });

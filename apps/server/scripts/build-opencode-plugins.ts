@@ -2,6 +2,8 @@ import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // LAWOSS: own engine plugins built with the upstream ones (PATCHES.md).
+// 🟡 LAWOSS (sync v0.3.26): the upstream combined plugins, legalwork-costs and legalwork-support-tools are not built;
+// LAWOSS loads the separate plugins (legalwork-runtime-config.ts, docs/upstream-sync-v0.3.26.md).
 import { LAWOSS_PLUGIN_NAMES } from "../src/lawoss/engine-plugin-names.js";
 
 const server = resolve(dirname(fileURLToPath(import.meta.url)), "..");

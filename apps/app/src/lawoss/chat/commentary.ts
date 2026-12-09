@@ -38,6 +38,10 @@ export function commentaryIsAnswer(parts: readonly { type: string }[], info: Ass
 /** Príznak na časti uvažovania, ktorá vznikla z komentára modelu: hotová správa ju ešte môže ukázať ako odpoveď. */
 export const commentaryTag = (part: { type: string }): { commentary?: true } => isModelCommentary(part) ? { commentary: true } : {};
 
+/** UI časť (text či uvažovanie) vzniknutá z komentára modelu; zlučovanie snímky ju páruje len s inou takou časťou (message-merge.ts). */
+export const isCommentaryPart = (part: UIMessage["parts"][number]): boolean => (part.type === "text" || part.type === "reasoning")
+  && Reflect.get(part.providerMetadata?.opencode ?? {}, "commentary") === true;
+
 const isCommentaryReasoning = (part: UIMessage["parts"][number]): boolean => part.type === "reasoning"
   && Reflect.get(part.providerMetadata?.opencode ?? {}, "commentary") === true;
 

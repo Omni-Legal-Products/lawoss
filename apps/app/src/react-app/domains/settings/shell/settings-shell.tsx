@@ -4,8 +4,10 @@ import { useUiMode } from "@/lawoss/lite/ui-mode";
 import { UiModeSwitch } from "@/lawoss/lite/ui-mode-switch";
 import { isWorkspaceSwitcherVisible } from "@/lawoss/lite/visibility";
 import type * as React from "react";
+import type { AssistantIcon } from "@legalwork/types/main-assistant";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ChevronDown, X } from "lucide-react";
 
 import { WindowMenubar } from "@/react-app/shell/window-menubar";
@@ -33,7 +35,7 @@ import {
   SettingsPage,
   SettingsSidebar,
   getGlobalSettingsTabs,
-  getSettingsTabIcon,
+  SettingsTabIcon,
   getSettingsTabLabel,
   getWorkspaceSettingsTabs,
 } from "./settings-page";
@@ -43,13 +45,16 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { MainActionRail, type MainRailActions } from "../../session/sidebar/main-action-rail";
 import { EigenweltAccountMenu } from "../../session/sidebar/eigenwelt-account-menu";
+import { unreadWorkspace, useSessionInboxStore } from "../../session/sidebar/session-inbox-store";
 import { useUnreadTaskCount } from "../../../kernel/notification-store";
+import { savedAssistantQuery } from "../../../shell/assistant-navigation";
 import { useWorkspaceShellLayout } from "../../../shell/workspace-shell-layout";
 
 type SettingsPageFrameProps = Omit<React.ComponentProps<typeof SettingsPage>, "children">;
 
 export type SettingsShellProps = SettingsPageFrameProps & {
   accountClient: LegalworkServerClient | null;
+  assistantIcon?: AssistantIcon;
   selectedWorkspaceId: string;
   selectedWorkspaceName: string;
   selectedWorkspaceColor: string;
@@ -79,6 +84,8 @@ export function SettingsShell(props: SettingsShellProps) {
   const setSidebarOpen = props.activeTab === "extensions" ? setIntegrationNavigationOpen : setSettingsNavigationOpen;
   const mobile = useIsMobile();
   const unreadTasks = useUnreadTaskCount();
+  const savedAssistant = useQuery(savedAssistantQuery(props.compact ? null : props.accountClient)).data;
+  const assistantUnread = useSessionInboxStore(state => unreadWorkspace(state, savedAssistant?.workspace?.id));
   const { leftSidebarWidth, leftSidebarResizing, startLeftSidebarResize } = useWorkspaceShellLayout({ expandedRightWidth: 520 });
   const sidebarStyle: React.CSSProperties & Record<"--sidebar-width" | "--sidebar-width-icon", string> = {
     "--sidebar-width": `calc(${leftSidebarWidth}px + var(--lw-window-left-rail-width))`,
@@ -86,6 +93,13 @@ export function SettingsShell(props: SettingsShellProps) {
   };
   const actions: MainRailActions = {
     navHome: { onClick: props.onHome ?? props.onClose }, // 🟡 LAWOSS
+    navAssistant: {
+      profile: savedAssistant?.profile,
+      disabled: !props.accountClient,
+      unread: Boolean(savedAssistant?.onboarding?.greetingUnread || assistantUnread),
+      // The session screen owns the upgrade dialog and today's Assistant chat.
+      onClick: () => navigate("/home", { state: { openAssistant: true } }),
+    },
     navScheduled: { onClick: () => navigate("/scheduled") },
     navCalendar: { onClick: () => navigate("/calendar") },
     navProjects: { onClick: () => navigate("/projects") },
@@ -103,6 +117,7 @@ export function SettingsShell(props: SettingsShellProps) {
           <div className="flex min-w-0 flex-1 items-center gap-2 mac:titlebar-no-drag">
             <SettingsSectionMenu
               activeTab={props.activeTab}
+              assistantIcon={props.assistantIcon}
               developerMode={props.developerMode}
               onSelectTab={props.onSelectTab}
             />
@@ -168,11 +183,12 @@ export function SettingsShell(props: SettingsShellProps) {
         </header>
         <Sidebar collapsible="icon" className="mac:**:data-[sidebar=sidebar]:bg-transparent">
           <div className="flex min-h-0 flex-1">
-            <MainActionRail actions={actions} unreadTasks={unreadTasks}>
+            <MainActionRail client={props.accountClient} workspaceId={props.selectedWorkspaceId} actions={actions} onOpenSettings={() => props.onSelectTab("general")} settingsActive unreadTasks={unreadTasks}>
               <EigenweltAccountMenu client={props.accountClient} workspaceId={props.selectedWorkspaceId} />
             </MainActionRail>
             <SettingsSidebar
               activeTab={props.activeTab}
+              assistantIcon={props.assistantIcon}
               onSelectTab={props.onSelectTab}
               developerMode={props.developerMode}
               selectedWorkspaceId={props.selectedWorkspaceId}
@@ -196,7 +212,7 @@ export function SettingsShell(props: SettingsShellProps) {
   );
 }
 
-function SettingsSectionMenu(props: Pick<SettingsPageFrameProps, "activeTab" | "developerMode" | "onSelectTab">) {
+function SettingsSectionMenu(props: Pick<SettingsShellProps, "activeTab" | "assistantIcon" | "developerMode" | "onSelectTab">) {
   const allSections: Array<{ label: string | null; tabs: SettingsTab[] }> = [
     { label: null, tabs: ["general"] },
     { label: t("settings.group_workspace"), tabs: getWorkspaceSettingsTabs() },
@@ -204,14 +220,13 @@ function SettingsSectionMenu(props: Pick<SettingsPageFrameProps, "activeTab" | "
   ];
   // Drop any empty groups defensively before rendering.
   const sections = allSections.filter((section) => section.tabs.length > 0);
-  const ActiveIcon = getSettingsTabIcon(props.activeTab);
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={(
           <Button variant="outline" size="sm" className="min-w-0 max-w-46 justify-start gap-2">
-            <ActiveIcon className="size-4 shrink-0" />
+            <SettingsTabIcon tab={props.activeTab} assistantIcon={props.assistantIcon} className="size-4 shrink-0" />
             <span className="truncate">{getSettingsTabLabel(props.activeTab)}</span>
             <ChevronDown className="ml-auto size-4 shrink-0" />
           </Button>
@@ -222,20 +237,17 @@ function SettingsSectionMenu(props: Pick<SettingsPageFrameProps, "activeTab" | "
           <DropdownMenuGroup key={section.label ?? "root"}>
             {index > 0 ? <DropdownMenuSeparator /> : null}
             {section.label ? <DropdownMenuLabel>{section.label}</DropdownMenuLabel> : null}
-            {section.tabs.map((tab) => {
-              const Icon = getSettingsTabIcon(tab);
-              return (
-                <DropdownMenuItem
-                  key={tab}
-                  onClick={() => props.onSelectTab(tab)}
-                  aria-current={props.activeTab === tab ? "page" : undefined}
-                  className={props.activeTab === tab ? "bg-muted font-medium text-foreground" : undefined}
-                >
-                  <Icon />
-                  <span>{getSettingsTabLabel(tab)}</span>
-                </DropdownMenuItem>
-              );
-            })}
+            {section.tabs.map((tab) => (
+              <DropdownMenuItem
+                key={tab}
+                onClick={() => props.onSelectTab(tab)}
+                aria-current={props.activeTab === tab ? "page" : undefined}
+                className={props.activeTab === tab ? "bg-muted font-medium text-foreground" : undefined}
+              >
+                <SettingsTabIcon tab={tab} assistantIcon={props.assistantIcon} />
+                <span>{getSettingsTabLabel(tab)}</span>
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuGroup>
         ))}
       </DropdownMenuContent>

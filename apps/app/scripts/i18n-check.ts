@@ -45,6 +45,11 @@ const placeholders = (value: string): string[] =>
  * Everything else matching English is an untranslated string.
  */
 const GERMAN_KEEPS_ENGLISH = new Set<string>([
+  // Shared law-firm titles, statutory abbreviation and team label.
+  "back_office.sync_team_value", "back_office.option.partner", "back_office.option.counsel", "back_office.option.associate", "back_office.option.rvg",
+  "back_office.kanban", "back_office.icon.kanban", // Shared name for the Kanban view.
+  "back_office.people.singular", // Person is the same noun in German and English.
+  "back_office.organisations.singular", "back_office.icon.building", // Organisation has the same spelling in both languages.
   "catalog.category_eigenwelt", "catalog.status", "catalog.method_skill", "catalog.method_mcp", "catalog.website_url", // Shared technical terms and loanwords.
   // The shared browser-login card uses the same German words and loanword.
   "browser_password_request.optional", "settings.browser_passwords.label", "settings.browser_passwords.website",
@@ -57,6 +62,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   "projects.schema.priority_normal", "projects.schema.budget", // Identical German and English terms.
   "review.status", // Identical German and English noun.
   "sidebar.project_name", "project_filters.title", "integrations.filter", // "Name" and "Filter" are identical German nouns.
+  "requests.filter", "requests.server", "requests.status", // "Filter", "Server" and "Status" are identical German nouns.
   "review.mixed", // Product model names: JEV + LLM.
   "review.sets", "review.prompts", "workflows.workflow", // Established product terminology in both languages.
   "systemone.typesafe",
@@ -73,6 +79,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   // Product and brand names
   "autogram.title",
   "lawoss.yolo.title", "lawoss.yolo.badge", // LAWOSS: the switch is named „YOLO Mode" in every language (MČ 20. 10. 2026).
+  "back_office.history.system", // LegalWork attribution on system revisions.
   "ocr.api_paddle", "ocr.api_mistral",
   "benchmark.onboarding_eyebrow", "benchmark.import_title", "settings.tab_benchmark",
   "premium_upsell.eyebrow",
@@ -80,6 +87,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   "skills.cloud_org_fallback", "mcp.quick_connect_featured",
   // Professional terms LegalWork deliberately leaves untranslated
   "projects.sessions",
+  "timeWorkspace.chat", "sidebar.backOffice",
   "composer.agent_label", "composer.agents_label", "composer.mcps_label", "composer.skill_source",
   "composer.app_kind", "session.permission_detail_agent", "session.permission_detail_tool",
   "session.permission_detail_diff", "session.permission_detail_url", "session.doom_loop_tool_label",
@@ -113,7 +121,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   "session.model", "session.workspace_fallback", "session.share_worker_url",
   "session.share_opencode_base_url", "session.share_collaborator_label", "session.details",
   "session.details_label", "session.permission_detail_files", "session.permission_kind_skill",
-  "session.cmd_switch", "share.workspace_fallback", "workspace_list.workspace_fallback",
+  "session.cmd_switch", "chat.retry_in_seconds", "share.workspace_fallback", "workspace_list.workspace_fallback",
   "workspace_list.test_connection", "skills.title", "skills.filter_hub", "skills.hub_label",
   "skills.filter_cloud", "skills.cloud_footer_label", "skills.ref_label",
   "skills.no_opencode_workspace", "skills.no_skills", "skills.failed_load_opencode",

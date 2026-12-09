@@ -1,4 +1,8 @@
+import { openTimekeepingProject, timekeepingProjectId } from "../time-capture/chat-project.js";
+import { activeCaptureProfile, timekeepingEnabled, isTimekeepingProject, visibleTimekeepingProjects } from "../time-capture/profile.js";
+import { workspaceContentPath } from "../project-storage.js";
 import { registerAssistantChatRoutes } from "./assistant-chat.js";
+import { projectBackOfficeReferences, projectReferenceDirectory } from "../back-office/project-references.js";
 import { registerAssistantSessionRoutes } from "./assistant-sessions.js";
 import type { AssistantSessionQueue } from "../assistant-session-queue.js";
 import { join, resolve } from "node:path";
@@ -6,9 +10,9 @@ import { z } from "zod";
 import type { createAssistantEngineClient } from "../assistant-engine.js";
 import { ApiError } from "../errors.js";
 import { isMainAssistant, type MainAssistant } from "../main-assistant.js";
-import { createDefaultProjectFolder, defaultProjectRoot, readProjectDetails } from "../project-store.js";
+import { readProjectDetails } from "../project-store.js";
 import type { ApprovalRequest, ServerConfig, TokenScope, WorkspaceInfo } from "../types.js";
-import { registerLocalProject } from "./workspaces.js";
+import { registerLocalProject, createLocalProjectFolder } from "./workspaces.js";
 import { addRoute, matchRoute, type RequestContext, type Route } from "./registry.js";
 import { AssistantAvatarIconSchema, AssistantProfileSchema, AssistantSettingsSchema } from "../assistant-schema.js";
 import { assistantSettingsCatalog, createAssistantSettingsContext } from "../assistant-settings.js";
@@ -66,7 +70,7 @@ export function registerMainAssistantRoutes(options: {
   registerAssistantSessionRoutes(options);
   const accessible = (id: string) => options.resolveWorkspace(config, id);
   const write = (ctx: RequestContext) => { options.ensureWritable(config); options.requireClientScope(ctx, "collaborator"); };
-  const summary = (workspace: WorkspaceInfo) => ({ id: workspace.id, name: (isMainAssistant(workspace) ? assistant.profile().name : null) ?? (workspace.displayName || workspace.name), path: workspace.path, preset: workspace.preset, workspaceType: workspace.workspaceType });
+  const summary = (workspace: WorkspaceInfo) => ({ id: workspace.id, name: (isMainAssistant(workspace) ? assistant.profile().name : null) ?? (workspace.displayName || workspace.name), path: workspace.path, contentPath: workspaceContentPath(workspace), preset: workspace.preset, workspaceType: workspace.workspaceType });
   const settingsContext = createAssistantSettingsContext(config, assistant);
   addRoute(routes, "POST", "/assistant/tool-access", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
@@ -98,7 +102,7 @@ export function registerMainAssistantRoutes(options: {
   });
   addRoute(routes, "GET", "/assistant/access", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
-    return jsonResponse({ projectIds: config.workspaces.filter(project => assistant.canAccessProject(project.id)).map(project => project.id) });
+    return jsonResponse({ projectIds: (await visibleTimekeepingProjects(config, ctx.actor)).filter(project => assistant.canAccessProject(project.id)).map(project => project.id) });
   });
   addRoute(routes, "GET", "/assistant/access/:id", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
@@ -114,10 +118,10 @@ export function registerMainAssistantRoutes(options: {
       return route.handler({ ...ctx, params: route.params });
     });
   }
-  for (const path of ["calendar/:itemId", "search/files"]) {
+  for (const path of ["calendar/:itemId", "search/files", "back-office/context", "project/metadata/:fieldId/options"]) {
     addRoute(routes, "GET", `/assistant/projects/:id/${path}`, "client", async ctx => {
       await accessible(ctx.params.id);
-      const suffix = path.replace(":itemId", encodeURIComponent(ctx.params.itemId ?? ""));
+      const suffix = path.replace(":itemId", encodeURIComponent(ctx.params.itemId ?? "")).replace(":fieldId", encodeURIComponent(ctx.params.fieldId ?? ""));
       const route = matchRoute(routes, "GET", `/workspace/${encodeURIComponent(ctx.params.id)}/${suffix}`);
       if (!route) throw new ApiError(404, "not_found", "Project tool unavailable.");
       return route.handler({ ...ctx, params: route.params });
@@ -179,11 +183,11 @@ export function registerMainAssistantRoutes(options: {
   addRoute(routes, "GET", "/assistant/history", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
     const workspace = config.workspaces.find(isMainAssistant);
-    const query = z.object({ before: z.iso.date().optional(), limit: z.coerce.number().int().min(1).max(31).default(14) }).safeParse(Object.fromEntries(ctx.url.searchParams));
+    const query = z.object({ before: z.iso.date().optional(), after: z.iso.date().optional(), limit: z.coerce.number().int().min(1).max(31).default(14) }).safeParse(Object.fromEntries(ctx.url.searchParams));
     if (!query.success) throw new ApiError(400, "assistant_history_query", "Use a date and a page size from 1 to 31.");
     if (!workspace) return jsonResponse({ days: [], nextBefore: null });
     await accessible(workspace.id);
-    return jsonResponse({ workspaceId: workspace.id, ...assistant.history(workspace.id, query.data.before, query.data.limit) });
+    return jsonResponse({ workspaceId: workspace.id, ...assistant.history(workspace.id, query.data.before, query.data.limit, query.data.after) });
   });
   addRoute(routes, "GET", "/assistant/projects", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
@@ -199,7 +203,9 @@ export function registerMainAssistantRoutes(options: {
     const projects = [];
     const unavailable: string[] = [];
     const matches: { entry: WorkspaceInfo; score: number; match: string }[] = [];
-    const local = config.workspaces.filter(entry => assistant.canAccessProject(entry.id));
+    let referenceDirectory: ReturnType<typeof projectReferenceDirectory> | undefined;
+    let backOfficeUnavailable = false;
+    const local = (await visibleTimekeepingProjects(config, ctx.actor)).filter(entry => !isTimekeepingProject(entry) && assistant.canAccessProject(entry.id));
     // Search matter/client metadata as well as names, with bounded filesystem concurrency.
     for (let offset = 0; offset < local.length; offset += 16) {
       const batch = await Promise.all(local.slice(offset, offset + 16).map(async entry => {
@@ -208,7 +214,15 @@ export function registerMainAssistantRoutes(options: {
           try {
             const allowed = await accessible(entry.id);
             const details = await readProjectDetails(allowed.path);
-            match = projectMatch(summary(entry), query.data.query, details.fields.map(field => field.value ?? "").join(" "));
+            let metadata = details.fields.filter(field => field.type !== "backoffice").map(field => field.value ?? "").join(" ");
+            if (details.fields.some(field => field.type === "backoffice" && field.value)) {
+              try {
+                referenceDirectory ??= projectReferenceDirectory(config);
+                const linked = projectBackOfficeReferences(await referenceDirectory, details.fields);
+                metadata += " " + linked.records.flatMap(record => Object.values(record.values).filter(value => typeof value === "string" || typeof value === "number")).join(" ");
+              } catch { backOfficeUnavailable = true; }
+            }
+            match = projectMatch(summary(entry), query.data.query, metadata);
           } catch { unavailable.push(entry.id); }
         }
         return match ? { entry, ...match } : null;
@@ -224,7 +238,7 @@ export function registerMainAssistantRoutes(options: {
     const items = projects.slice(0, query.data.limit);
     const last = items.at(-1);
     return jsonResponse({ projects: items, nextCursor: projects.length > query.data.limit && last ? Buffer.from(JSON.stringify({ fingerprint, score: last.score, id: last.id })).toString("base64url") : null,
-      unavailable, note: "Approximate matches are spelling suggestions, not confirmed identities. For a read-only status question, inspect the likely project's overview and state which project you used. Clarify genuinely ambiguous matches before starting or changing work. An empty task search does not mean a project is absent." });
+      unavailable, backOfficeUnavailable, note: "Approximate matches are spelling suggestions, not confirmed identities. For a read-only status question, inspect the likely project's overview and state which project you used. Clarify genuinely ambiguous matches before starting or changing work. An empty task search does not mean a project is absent. If backOfficeUnavailable is true, linked-record metadata could not be searched; do not conclude no matching project exists." });
   });
   addRoute(routes, "GET", "/assistant/projects/:id/overview", "client", async ctx => {
     options.requireClientScope(ctx, "viewer");
@@ -251,10 +265,29 @@ export function registerMainAssistantRoutes(options: {
     if (access.mode === "none" || access.mode === "include") throw new ApiError(403, "assistant_project_access_denied", "Allow access to new projects in Settings → Assistant before creating a project.");
     const parsed = z.object({ name: z.string().trim().min(1).max(120) }).safeParse(await options.readJsonBodyLimited(ctx.request, 2000));
     if (!parsed.success) throw new ApiError(400, "project_name", "A project name is required.");
-    const folderPath = await createDefaultProjectFolder(parsed.data.name, defaultProjectRoot(config.projectsDirectory));
-    const { workspace } = await registerLocalProject(config, { folderPath, name: parsed.data.name, preset: "starter", position: "last", projectFields: assistant.projectDefaults() });
+    const folder = await createLocalProjectFolder(config, parsed.data.name);
+    const { workspace } = await registerLocalProject(config, { ...folder, name: parsed.data.name, preset: "starter", position: "last", projectFields: assistant.projectDefaults() });
     options.changed();
     return jsonResponse({ project: summary(workspace), details: await readProjectDetails(workspace.path) }, 201);
+  });
+  addRoute(routes, "POST", "/assistant/timekeeping-chat", "client", async ctx => {
+    write(ctx);
+    const authority = await assistantRequestAuthority(config, ctx.request, ctx.actor);
+    if (authority.scope !== "owner" || !ctx.agentAccess || !["127.0.0.1", "localhost", "::1", "[::1]"].includes(config.host))
+      throw new ApiError(403, "timekeeping_private", "Use the local owner's Assistant to delegate timekeeping.");
+    const source = config.workspaces.find(isMainAssistant);
+    if (!source || resolve(source.path) !== resolve(ctx.agentAccess.directory))
+      throw new ApiError(403, "assistant_only", "Open this chat from the main Assistant.");
+    const owner = await activeCaptureProfile(config);
+    if (!await timekeepingEnabled(owner.path)) throw new ApiError(403, "timekeeping_disabled", "Turn on time tracking in Settings.");
+    const id = timekeepingProjectId(owner.profileId);
+    assistant.assertProjectAccess(id);
+    assertAssistantDispatchAuthority(authority, id);
+    const workspace = await openTimekeepingProject(config, owner.profileId, options.changed);
+    await accessible(workspace.id);
+    const { day } = await assistant.projectDay(workspace);
+    await accessible(workspace.id);
+    return jsonResponse({ workspaceId: workspace.id, sessionId: day.sessionId, date: day.date });
   });
   addRoute(routes, "POST", "/assistant/delegate", "client", async ctx => {
     write(ctx);
@@ -273,16 +306,26 @@ export function registerMainAssistantRoutes(options: {
     const previous = await options.client(source).session.messages({ sessionID: input.sourceSessionId, limit: 1 }, { signal: AbortSignal.timeout(10000) });
     const last = previous.data?.at(-1)?.info;
     const model = input.model ?? (last?.role === "assistant" ? { providerID: last.providerID, modelID: last.modelID } : last?.model);
-    const files = await copyAssistantFiles(source.path, workspace.path, input.files ?? [], paths => options.requireApproval(ctx, {
+    const files = await copyAssistantFiles(source.path, workspaceContentPath(workspace), input.files ?? [], paths => options.requireApproval(ctx, {
       workspaceId: workspace.id, action: "workspace.file.write", summary: `Copy ${paths.length} attached files into ${workspace.displayName || workspace.name}`,
-      paths: paths.map(path => join(workspace.path, path)),
-    }));
+      paths: paths.map(path => join(workspaceContentPath(workspace), path)),
+    }), workspaceContentPath(source));
     for (const file of files) await recordAudit(workspace.path, {
       id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "workspace.file.write",
-      target: join(workspace.path, file.path), summary: `Copied from ${source.id}: ${file.sourcePath}`, timestamp: Date.now(),
+      target: join(workspaceContentPath(workspace), file.path), summary: `Copied from ${source.id}: ${file.sourcePath}`, timestamp: Date.now(),
     });
+    if (isTimekeepingProject(workspace)) {
+      const { day } = await assistant.projectDay(workspace);
+      await options.sessionAccess.authorize(day.sessionId, workspace.path, authority);
+      const delegation = { workspaceId: workspace.id, sessionId: day.sessionId, sourceWorkspaceId: source.id, sourceSessionId: input.sourceSessionId, title: input.title, projectName: workspace.name, scope: input.scope, conversationLanguage: input.conversationLanguage, model: model ?? null, authority };
+      const handoff = assistantHandoffParts({ ...input, files, setupContext: "", sender: assistant.profile() });
+      options.delegations.track(delegation);
+      const receipt = await options.sessionQueue.submit({ workspaceId: workspace.id, sessionId: day.sessionId }, handoff.map(part => part.text).join("\n\n"), authority);
+      options.changed();
+      return jsonResponse({ ok: true, delegation: { workspaceId: workspace.id, sessionId: day.sessionId, projectName: workspace.name, title: input.title, status: receipt.state }, files, resultDelivery: "automatic", nextAction: ASSISTANT_DELEGATION_WAIT_INSTRUCTIONS });
+    }
     // Metadata capture must not depend on the coordinator remembering a setup flag.
-    const setupContext = `\n\n${input.initializeProject ? "This is a newly created project. " : ""}First use legalwork_project_get_details to discover its configured metadata fields and existing values. Read the provided source files and established client/perspective in the task. Fill missing source-supported client and matter metadata with legalwork_project_set_metadata using exact field IDs, types, options and the latest revision. Preserve existing values and leave uncertain fields empty. Cite the evidence in your result; do not invent a client relationship or legal deadline. Do not delay the requested work for optional unknown metadata. Then carry out the user's task below.`;
+    const setupContext = `\n\n${input.initializeProject ? "This is a newly created project. " : ""}First use legalwork_project_get_details to discover its configured metadata fields and existing values. Read the provided source files and established client/perspective in the task. Fill missing source-supported client and matter metadata with legalwork_project_set_metadata using exact field IDs, types, options and the latest revision. For Back Office fields, use legalwork_back_office_discover to inspect the current model, reuse matching accessible records or create only missing evidence-backed items, use legalwork_project_reference_options, and save {directoryId,recordIds}. Never copy record names into reference values or create projectLinks records. Verify links with legalwork_project_back_office_context. Preserve existing values and leave uncertain fields empty. Cite the evidence in your result; do not invent a client relationship or legal deadline. Do not delay the requested work for optional unknown metadata. Then carry out the user's task below.`;
     const client = options.client(workspace);
     const created = await client.session.create({ title: input.title }, { signal: AbortSignal.timeout(10000) });
     if (!created.data) throw new ApiError(502, "delegation_create", "Could not create the project chat.");

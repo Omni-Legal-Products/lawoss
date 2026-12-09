@@ -1,5 +1,4 @@
 import { registerAiGovernanceRoutes } from "./lawoss/ai-governance-routes.js";
-import { copiesBundledCoreIntoWorkspace } from "./lawoss/bundled-core-placement.js";
 import { registerYoloModeRoutes, yoloModeActive, yoloShellAgentRules } from "./lawoss/yolo-mode.js";
 import { engineAgent, registerFileOperationRoutes } from "./lawoss/file-operations.js";
 import { ProtectedDocumentRuntime } from "./lawoss/protected-ai/runtime.js";
@@ -23,15 +22,24 @@ import { sessionFolder, sessionOwnershipChecked, workspaceChatOwnership, workspa
 import { getWorkspaceMemoryContext, getWorkspaceMemoryGrants, getWorkspaceMemoryStatus } from "./lawoss/workspace-memory.js";
 import { readMatterMemoryForChat, writeMatterMemoryForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
 import { OKF_CLI_FILE, refreshOfficeFacts } from "./lawoss/office-facts.js"; // 🟡 LAWOSS #415
+import { syncDesktopProfile } from "./time-capture/desktop-activity.js";
+import { workspaceContentPath, workspaceFileRoot } from "./project-storage.js";
+import { signOutBackOffice } from "./back-office/sync.js";
+import { withSignOutSync } from "./signout-sync.js";
+import { scheduleBackOfficeSync, cancelScheduledBackOfficeSync } from "./back-office/sync.js";
+import { prepareFormLinks } from "./back-office/native-links.js";
+import { registerBackOfficeRoutes } from "./back-office/routes.js";
 import { assistantRouteRequiresSubscription, requireAssistantSubscription, requireAssistantWorkspaceSubscription } from "./assistant-subscription.js";
 import { createAssistantRuntime } from "./assistant-runtime.js";
 import { registerBrowserConnectionRoutes } from "./routes/browser-passwords.js";
 import { createNodeRawHttpTransport } from "./agent-sandbox/raw-http-node.js";
-import { isRpcError } from "@opencode/client";
+import { nativeHandlerMissing } from "./native-delivery.js";
+import { pendingRetry } from "./pending-retry.js";
 import { createToolImageRaster } from "./tool-image-raster.js";
 import { resolveNodeToolImageRasterRuntime } from "./tool-image-raster-runtime.js";
 import { registerToolImageOriginalRoutes } from "./routes/tool-image-originals.js";
 import { toolImageOriginalStore } from "./tool-image-original-store.js";
+import { localProjectMigrationPending } from "./project-storage.js";
 import { startToolImageOriginalLifecycle } from "./tool-image-original-lifecycle.js";
 import { LegalMemoryPermissionReplySchema } from "./native-shared-values.js";
 import { isRetiredRemoteWorkspace } from "./native-shared-values.js";
@@ -58,11 +66,14 @@ import { reviewSourcePage } from "./reviews/source-page.js";
 import { searchSessionContents, searchFileContents } from "./content-search.js";
 import { withSearchSlot } from "./lawoss/search-admission.js";
 import { CorpusService } from "./corpus/service.js";
+import { serverCorpusFolderAccess } from "./corpus/folder-access.js";
 import { extractCorpusText } from "./corpus/extract.js";
 import { readSystemOneSettings, systemOne } from "./systemone.js";
 import { listProjectContents, readProjectContent, type ProjectContentSources } from "./project-contents.js";
 import { listRecordingLibrary, readRecordingTranscript } from "./recording-library.js";
 import { recordingAccess } from "./recording-access.js";
+import { firmMcpConnection } from "./firm-client-mcp.js";
+import { registerClientRequests } from "./routes/client-requests.js";
 import { registerSystemOneRoutes } from "./routes/systemone.js";
 import { registerCloudTranscriptionRoutes } from "./routes/cloud-transcription.js";
 import { SystemOneConfigurationSchema } from "./systemone-schema.js";
@@ -85,20 +96,22 @@ import { assertManagedHistoryReadable, createEngineClient, getWorkspaceEngineSes
 import { sameProjectDirectory } from "./workspace-path-match.js";
 import { canonicalFilePath } from "./file-write-lock.js";
 import { scopedNativeEvents } from "./native-proxy-events.js";
+import { sharedEngineEvents, stopWatchingEngineSessions, watchEngineSessions } from "./engine-events.js";
+import { registerLiveSubscriptionRoutes } from "./live-subscriptions.js";
 import { nativeProxyPath, assertNativeProxyRoute, nativeProxySessionID, assertNativeProxyDirectory, nativeProxyFilePath, pathWithin } from "./native-proxy-policy.js";
 import { publicNativeConfigSnapshot } from "./native-client-projection.js";
 import { mergePrivateProviderEdits, mergeNativeFields, mergeProviderModelSelection } from "./native-provider-edit.js";
 import { mergeNativeToolPermissionRules, nativeToolPermissionUpdatesSchema, type NativePermissionRule } from "./native-permission-edit.js";
 import { permissionPatternMatches } from "./agent-sandbox/permissions.js";
 import { projectPermissionEffect, rememberedProjectFolderRules } from "./project-permission-approvals.js";
-import OpenAI from "openai";
 import type { RealtimeFunctionTool } from "openai/resources/realtime/realtime";
-import type { ApprovalRequest, Capabilities, ServerConfig, ServerRuntimeOptions, WorkspaceInfo, WorkspaceMetadata, Actor, ReloadReason, ReloadTrigger, TokenScope } from "./types.js";
+import type { ApprovalRequest, Capabilities, ServerConfig, ServerRuntimeOptions, WorkspaceInfo, WorkspaceMetadata, Actor, ReloadReason, ReloadTrigger, TokenScope, WordAddinConfig } from "./types.js";
 import { announceSyncChange, onSyncChange, syncEventStream } from "./app-sync-events.js";
 import { ApprovalService } from "./approvals.js";
 import { AgentSandboxService } from "./agent-sandbox/service.js";
 import { explicitFileApprovals, managedPermissionRules } from "./agent-sandbox/engine-policy.js";
 import { rememberNativeChatApproval, listNativeProjectApprovals, removeNativeProjectApproval, updateNativeProjectApproval } from "./native-folder-approval.js";
+import { chatApprovalLineage } from "./chat-approval-scope.js";
 import { registerAgentSandboxRoutes } from "./routes/agent-sandbox.js";
 import { assertSandboxProxyAllowed, sandboxSessionBody } from "./agent-sandbox/proxy-gate.js";
 import { addPlugin, listPlugins, normalizePluginSpec, removePlugin } from "./plugins.js";
@@ -109,11 +122,13 @@ import { probeMcpServer, registerMcpClient } from "./mcp-probe.js";
 import { mcpRecovery, recoverWorkspaceMcp } from "./workspace-mcp-recovery.js";
 import { readNativeWorkspaceConfig } from "./native-workspace-config.js";
 import { deleteSkill, listSkills, resolveHubSkillKind, skillPathForScope, upsertSkill, type SkippedSkill } from "./skills.js";
+import { managedCoreLibraryRoot, prepareManagedCoreLibrary } from "./managed-core-library.js";
 import {
   deleteSkillResource,
   listSkillResources,
   readSkillResource,
   resolveSkillDir,
+  writableSkillDir,
   upsertSkillResource,
   validateResourceName,
 } from "./skill-resources.js";
@@ -126,6 +141,7 @@ import { recordAudit, readAuditEntries, readLastAudit } from "./audit.js";
 import { ReloadEventStore } from "./events.js";
 import { computeReloadFingerprint } from "./reload-fingerprint.js";
 import { startReloadWatchers } from "./reload-watcher.js";
+import { keepProjectStateDownloaded } from "./project-availability.js";
 import { globalOpencodeConfigDir, globalSkillsDir, opencodeConfigPath, legalworkConfigPath, projectCommandsDir, projectPluginsDir, projectSkillsDir } from "./workspace-files.js";
 import { ensureDir, exists, hashToken, shortId, tokensMatch } from "./utils.js";
 import { ensureWorkspaceFiles, ensureWorkspaceFilesForBootstrap, readRawOpencodeConfig } from "./workspace-init.js";
@@ -172,6 +188,7 @@ import {
 } from "./workspace-export-safety.js";
 import { serve, type ServeResult } from "./serve-node.js";
 import { adoptLaunchAnalyticsId } from "./launch-analytics-id.js";
+import { isLoopbackPortUnavailable, loopbackPortCandidates, mcpOAuthRedirectUri } from "./loopback-ports.js";
 import { handleWordAddinRequest, loadWordAddinTls, setAnalyticsConsent, WORD_ADDIN_PATH_PREFIX } from "./word-addin.js";
 import { OfficeToolRelay } from "./office-tools.js";
 import { OfficeConnectionService, loadOfficeConnectionToken } from "./office-connection.js";
@@ -186,6 +203,12 @@ import { ReviewExecutor } from "./reviews/executor.js";
 import { ReviewSessions } from "./reviews/sessions.js";
 import { registerCalendarEventDraftRoutes } from "./routes/calendar-event-drafts.js";
 import { registerEmailDraftRoutes } from "./routes/email-drafts.js";
+import { backOfficeDirectoryIdentity } from "./back-office/access.js";
+import { backOfficeStore } from "./back-office/store.js";
+import { zoneValid } from "./calendar/dates.js";
+import { readActivityEvidence, observationBatch, recordWorkspaceObservations, beginTaskObservation, currentActivityProfile } from "./time-capture/activity-workday.js";
+import { requireTimekeepingOwner, isTimekeepingProject, canOpenTimekeeping, visibleTimekeepingProjects } from "./time-capture/profile.js";
+import { registerWorkdayRoutes, checkScheduledWorkday, readCaptureSettings } from "./time-capture/routes.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerReviewRoutes } from "./routes/reviews.js";
 import { ReviewDefaults } from "./reviews/storage.js";
@@ -201,12 +224,12 @@ import { registerViewRoutes } from "./routes/views.js";
 import { WikiStore } from "./wiki/store.js";
 import { WikiSync } from "./wiki/sync.js";
 import { assertWikiWorkspaceAccess, ownsWikis, wikiForDirectory, wikiAgentCanAccess } from "./wiki/access.js";
+import { registerSupportRoutes } from "./routes/support.js";
 import { registerCoreRoutes } from "./routes/core.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerOperationRoutes } from "./routes/operations.js";
 import { addRoute, matchRoute, type AuthMode, type RequestContext, type Route } from "./routes/registry.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
-import { registerToolOutputRoutes } from "./routes/tool-output.js";
 import { registerEngineCredentialRoutes, engineCredentialMetadata, disconnectEngineCredential } from "./routes/engine-credentials.js";
 import { registerNativeCommandDefinitionRoutes } from "./routes/native-command-definitions.js";
 import { registerEngineProjectRoutes } from "./routes/engine-project.js";
@@ -254,8 +277,9 @@ import {
   readEngineEigenweltProvider,
   writeLegalworkRuntimeConfigFile,
   publishRuntimeConfigChanges,
+  activeEngineProjects,
 } from "./legalwork-runtime-config.js";
-import { providerRepairNotices } from "./runtime-provider-repair.js";
+import { awaitRegisteredEngineProjects } from "./project-engine-registration.js";
 import { discoverProviderModels } from "./provider-model-discovery.js";
 import { checkProviderKey } from "./lawoss/provider-key-check.js"; // 🟡 LAWOSS #574
 import { createCustomProviderModelRefresh, providerBaseURL, readModelRefreshSettings, readStoredProviderApiKey } from "./custom-provider-model-refresh.js";
@@ -277,7 +301,7 @@ import {
   fetchEigenweltManifest,
   isEigenweltSignInPlan,
   parseEigenweltAccountIdentity,
-  parseEigenweltEntitlements,
+  parseEigenweltDataAccess, parseEigenweltEntitlements,
   startEigenweltSignIn,
   validateEigenweltPlatformUrl,
   waitForEigenweltSignIn,
@@ -297,6 +321,8 @@ import {
 } from "./eigenwelt-connection-store.js";
 import {
   ensureFreshPlatformToken,
+  onDataTargetChange,
+  onReconnected,
   readFreshEntitlementsView,
   revokeEigenweltConnection,
 } from "./eigenwelt-refresh.js";
@@ -322,7 +348,7 @@ import {
   type EigenweltHubItemDetail,
   type EigenweltHubKind,
 } from "./eigenwelt-hub.js";
-import { startSyncEvents } from "./eigenwelt-sync-events.js";
+import { followFirmData, startSyncEvents, wakeSyncEvents } from "./eigenwelt-sync-events.js";
 import { closeFirmHubRuntime, firmHubConnectorNames, firmHubSkills, onFirmHubChange, readFirmHubSkill, readFirmHubView, scheduleFirmHubSync, setFirmHubAdded, setFirmHubMemberKey } from "./firm-hub.js";
 import { appliedOrgPolicy, closeOrgPolicyRuntime, onOrgPolicyChange, readOrgPolicyView, releaseOrgPolicyKey, requireOrgPolicyAllows, requireOrgPolicyToolsUnmanaged, requireOrgPolicyUnmanaged, scheduleOrgPolicySync } from "./org-policy.js";
 import { orgPolicyEngineLayerIntact, orgPolicyPermissions, writeOrgPolicyEngineLayer } from "./org-policy-engine.js";
@@ -334,10 +360,12 @@ import {
   EIGENWELT_INTAKE_MAX_UPLOAD_FILES,
   intakeDownloadAttachment,
   intakeListMembers,
+  onAccessOutdated,
   requireIntakeClient,
 } from "./eigenwelt-intake.js";
 import { parseTaskConflictChoice, taskStore } from "./task-store.js";
 import { startTaskReminderTimer } from "./task-notifications.js";
+import { watchCalendarReminders } from "./calendar/reminder-watch.js";
 import { runTaskSync, scheduleTaskSync, signOutOfFirmTasks, startTaskSyncTimer } from "./task-sync.js";
 import {
   configureProjectSync,
@@ -351,6 +379,7 @@ import {
   projectSyncStatus,
   resolveProjectSync,
   runProjectSync,
+  scheduleProjectSync,
   saveProjectSyncSettings,
   signOutOfFirmProjects,
   startProjectSyncTimer,
@@ -663,6 +692,8 @@ async function createOpenAiRealtimeVoiceCall(config: ServerConfig, env: EnvServi
   }
   const sessionContext = readStringField(input, "sessionContext").slice(-LEGALWORK_VOICE_SESSION_CONTEXT_MAX_CHARS);
   let response: Response;
+  // The OpenAI SDK (175 modules) loads with the first Voice Mode call.
+  const { default: OpenAI } = await import("openai");
   try {
     const openai = new OpenAI({ apiKey, fetch: globalThis.fetch });
     response = await openai.realtime.calls.create({
@@ -764,6 +795,11 @@ export function createServerLogger(config: ServerConfig): ServerLogger {
 }
 
 const SLOW_REQUEST_MS = 10_000;
+/** A sign-out with nothing left to send takes a few seconds; past this its steps are logged. */
+const SLOW_SIGN_OUT_MS = 5_000;
+/** Saving a sign-in and reloading an engine take a second or two; past this their steps are logged. */
+const SLOW_SIGN_IN_MS = 3_000;
+const SLOW_ENGINE_RELOAD_MS = 3_000;
 
 function logRequest(input: {
   logger: ServerLogger;
@@ -845,6 +881,8 @@ function isSessionCommandProxyRequest(method: string, proxyPath: string) {
 export type StartedServer = ServeResult & {
   /** Bound port of the HTTPS Word add-in listener, when enabled and started. */
   wordAddinPort: number | null;
+  /** Host-only: start, move or stop the add-in listener without restarting the server; resolves to its bound port. */
+  setWordAddin: (wordAddin: WordAddinConfig) => Promise<number | null>;
   /** Host-only; never exposed through HTTP/configuration. */
   invalidateRawHttpTrust: () => void;
   /** 🟡 LAWOSS #561: call before stopping the engine; ends engine event consumers as a planned end. */
@@ -941,7 +979,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   cleanups.push(() => rawHttpTransport?.close());
   const toolImageRaster = createToolImageRaster(runtimeOptions.toolImageRasterRuntime ?? resolveNodeToolImageRasterRuntime);
   cleanups.push(() => toolImageRaster.close());
-  const agentSandbox = new AgentSandboxService(config, approvals, undefined, rawHttpTransport?.send);
+  const agentSandbox = new AgentSandboxService(config, approvals, undefined, rawHttpTransport?.send,
+    async (workspace, sessionID) => (await getWorkspaceEngineSession(createWorkspaceOpencodeClient(config, workspace), workspace, sessionID)).model);
   cleanups.push(() => agentSandbox.stop());
   const officeTls = config.wordAddin?.enabled ? await loadWordAddinTls(config.wordAddin) : null;
   const officeConnection = new OfficeConnectionService(officeTls ? await loadOfficeConnectionToken(officeTls.keyPath) : undefined);
@@ -953,56 +992,63 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const wikiStore = new WikiStore(config);
   cleanups.push(() => wikiStore.close());
   await wikiStore.list();
-  let watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
-  cleanups.push(() => { watcherHandle.close(); workspaceBootstrapPromises.delete(config); workspaceBootstrapScopes.delete(config); });
+  // Background writers and root-bound watchers start after the engine has
+  // initialized (upstream v0.3.26); until then a bootstrap needs no suppression.
+  let backgroundStarted = false;
+  let watcherHandle: ReturnType<typeof startReloadWatchers> | undefined;
+  cleanups.push(() => { watcherHandle?.close(); workspaceBootstrapPromises.delete(config); workspaceBootstrapScopes.delete(config); });
+  cleanups.push(() => stopWatchingEngineSessions(config));
   workspaceBootstrapScopes.set(
     config,
-    (workspaceId, bootstrap) => watcherHandle.withWorkspaceBootstrap(workspaceId, bootstrap),
+    (workspaceId, bootstrap) => watcherHandle ? watcherHandle.withWorkspaceBootstrap(workspaceId, bootstrap) : bootstrap(),
   );
   // LAWOSS: registrácia, odobratie a presun klienta hneď obnoví mapu pripojených priečinkov.
   const linkedFoldersMap = linkedFoldersMapRefresher(config);
   producerStops.push(linkedFoldersMap.stop);
   const restartReloadWatchers = () => {
     if (stopping) return;
-    watcherHandle.close();
-    watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
     linkedFoldersMap.refresh();
+    if (!backgroundStarted) return;
+    if (watcherHandle) watcherHandle.syncWorkspaces();
+    else watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
   };
-  // Tasks push and pull with the firm's account in the background (a no-op
-  // while no firm is connected); each local write also asks for a round.
-  const stopTaskSync = startTaskSyncTimer(config);
-  producerStops.push(stopTaskSync);
-  // Synced projects (Akten) likewise; a project arriving from the firm is a
-  // new folder for the reload watchers too.
+  // Register change handlers now; background writers start after engine
+  // initialization has completed (see the end of startServer).
+  // Synced projects (Akten): a project arriving from the firm is a new folder
+  // for the reload watchers too.
   cleanups.push(configureProjectSync(config, { onWorkspacesChanged: () => restartReloadWatchers() }));
-  const stopProjectSyncTimer = startProjectSyncTimer(config);
-  producerStops.push(stopProjectSyncTimer);
-  // The firm pokes this computer when something changed, so rounds start at once.
-  const stopSyncEvents = startSyncEvents(config);
-  producerStops.push(stopSyncEvents);
-  const stopSandboxSettingsSync = startSandboxSettingsSync(config);
-  // The firm's policy: pulled now and whenever the firm pokes; what changes
+  config.onEngineProjectActivated = () => restartReloadWatchers();
+  // The firm moved its data to its own data service, or a token was refused:
+  // refresh now (at most once a minute) for the current address and tokens,
+  // instead of when the platform token runs out.
+  let accessRefreshAt = 0;
+  onAccessOutdated(() => {
+    if (stopping || Date.now() - accessRefreshAt < 60_000) return;
+    accessRefreshAt = Date.now();
+    void ensureFreshPlatformToken(config, { force: true }).catch(() => undefined);
+  });
+  // A refresh that names another place for the firm's data: catch up there now.
+  const stopFollowingFirmData = onDataTargetChange((changed) => {
+    if (backgroundStarted && !stopping) followFirmData(changed);
+  });
+  // Back online after an outage: the sync stream connects now.
+  const stopReconnected = onReconnected((changed) => {
+    if (backgroundStarted && !stopping) wakeSyncEvents(changed);
+  });
+  producerStops.push(stopFollowingFirmData, stopReconnected);
+  // The firm's policy: pulled at background start and whenever the firm pokes; what changes
   // the engine's settings reloads the engines once they are idle.
   const stopOrgPolicy = onOrgPolicyChange(config, (scopes) => {
     if (!stopping && scopes.has("engine")) applyOrgPolicyToEngines(config);
   });
-  void withRuntimeDb(config, () => scheduleOrgPolicySync(config, { force: true }));
   // The firm's Knowledge Hub likewise: what it installs for everyone, and what
   // the member added, follows the platform; connectors and skills reload the engines.
   const stopFirmHub = onFirmHubChange(config, (changes) => {
     if (!stopping && changes.has("engine")) applyOrgPolicyToEngines(config);
   });
-  void withRuntimeDb(config, () => scheduleFirmHubSync(config, { force: true }));
-  producerStops.push(stopSandboxSettingsSync, stopOrgPolicy, stopFirmHub);
-  // Due days are checked every minute, connected or not, for the app to announce.
-  const stopTaskReminders = startTaskReminderTimer(config);
-  producerStops.push(stopTaskReminders);
-  // LAWOSS: týždenná kontrola vydaní LAWOSS Marketplace, nikdy hneď pri štarte (lawoss/marketplace-updates.ts).
-  const stopMarketplaceCheck = startWeeklyMarketplaceCheck(config);
-  producerStops.push(stopMarketplaceCheck);
+  producerStops.push(stopOrgPolicy, stopFirmHub);
   const officeTools = new OfficeToolRelay();
   const wikiSync = new WikiSync(config, wikiStore);
-  wikiSync.start();
   producerStops.push(() => wikiSync.stop());
   const benchmarkRunner = new BenchmarkRunner({
     config,
@@ -1040,7 +1086,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
         throw new ApiError(409, "corpus_provider", "Select an available JEV provider supporting yes/no and classification in Settings.");
       return settings.selection;
     },
-    extract: (workspace, path, signal) => extractCorpusText(workspace, path, preparation, signal),
+    extract: (workspace, path, signal, contentPath) => extractCorpusText({ path: workspace, contentPath }, path, preparation, signal),
     infer: (request, selection, signal) => systemOne(config, request, { providerId: selection.providerId, signal, retry: false }),
   });
   cleanups.push(() => corpus.stop());
@@ -1051,7 +1097,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   cleanups.push(() => reviews.stop());
   const scheduledTasks = await ScheduledTaskStore.open(runtimeDbPath(config), () => announceSyncChange(config, "sessions"));
   cleanups.push(() => scheduledTasks.close());
-  const assistantRuntime = await createAssistantRuntime(config, { scheduledTasks, resolveWorkspace: id => resolveWorkspace(config, id),
+  const assistantRuntime = await createAssistantRuntime(config, { scheduledTasks, deferStart: true, resolveWorkspace: id => resolveWorkspace(config, id),
     changed: restartReloadWatchers, tokenActive: hash => tokens.isActiveHash(hash) });
   cleanups.push(() => assistantRuntime.close());
   const scheduledWorkspace = async (task: ScheduledTask) => {
@@ -1063,10 +1109,13 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const scheduledRunner = new ScheduledTaskRunner(scheduledTasks, {
     resolveSession: async task => assistantRuntime.scheduledSession(task, await scheduledWorkspace(task)),
     available: async task => {
-      if (config.readOnly) return false;
+      if (config.readOnly || config.projectStorageMigrating || config.managedEngineStarting) return false;
       const workspace = await scheduledWorkspace(task);
-      const status = await createWorkspaceOpencodeClient(config, workspace).session.active({ signal: AbortSignal.timeout(10000) });
+      if (config.projectsDirectory && !workspace.contentPath || await localProjectMigrationPending(workspace)) return false;
+      const recovery = config.managedEngineRecoveryState?.();
       const target = task.sessionId ?? scheduledTasks.runs(task.id)[0]?.sessionId;
+      if (recovery?.mode === "promoting" || recovery?.heldSessions.some(session => session.id === target)) return false;
+      const status = await createWorkspaceOpencodeClient(config, workspace).session.active({ signal: AbortSignal.timeout(10000) });
       return !target || !status[target];
     },
     createSession: async task => {
@@ -1097,7 +1146,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
       // The server records the schedule editor's authority. A collaborator edit
       // downgrades it; old schedules default to shared-wiki access.
       // LAWOSS: `allProjects` is recorded, but agent-access.ts still limits the run to its own client.
-      await grantWikiAgentSession(config, { sessionId, directory: session.location.directory, scope: task.wikiScope, allProjects: task.projectAccess === "all",
+      await grantWikiAgentSession(config, { sessionId, workspaceId: workspace.id, directory: session.location.directory, scope: task.wikiScope, allProjects: task.projectAccess === "all",
         scheduledProjects: task.projectAccess === "all" ? "all" : [workspace.id] });
       });
       const queue = registeredMessageQueue(config);
@@ -1111,7 +1160,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
       if (entry?.status === "failed" || entry?.status === "uncertain") throw new ApiError(409, "schedule_send", entry.error ?? "Check the chat before resuming this task.");
     }),
   });
-  const routes = createRoutes(config, approvals, tokens, env, officeTools, restartReloadWatchers, benchmarkRunner, ocr, preparation, reviews, corpus, documents, folderIntakes, scheduledTasks, wikiStore, wikiSync, protectedDocuments, runtimeOptions.publicEngineBinary, runtimeOptions.onboardingApplyCheckpoint);
+  const routes = createRoutes(config, approvals, tokens, env, officeTools, restartReloadWatchers, benchmarkRunner, ocr, preparation, reviews, corpus, documents, folderIntakes, scheduledTasks, wikiStore, wikiSync, protectedDocuments, assistantRuntime.startTimeReview, runtimeOptions.publicEngineBinary, runtimeOptions.onboardingApplyCheckpoint);
   await assistantRuntime.register(routes, { jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, requireApproval });
   registerToolImageOriginalRoutes({ routes, config, raster: toolImageRaster, jsonResponse, resolveWorkspace, ensureWritable, requireClientScope, requireApproval });
   // LAWOSS: a case chat lives in a subfolder of its client; agent-access.ts compares the directory itself.
@@ -1168,7 +1217,13 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
       return yoloShellAgentRules(rules, agentName, await yoloModeActive(config));
     },
   });
+  const guardPrivateTimekeeping = async (actor: Actor | undefined, project?: WorkspaceInfo) => {
+    if (!project || !isTimekeepingProject(project)) return;
+    if (!canOpenTimekeeping(actor)) throw new ApiError(404, "workspace_not_found", "Workspace not found.");
+    await requireTimekeepingOwner(config, project);
+  };
   const guardWikiWorkspace = async (actor: Actor | undefined, workspaceId: string, method: string, metadataOnly = false, readWikis: WikiStore["list"] = () => wikiStore.list()) => {
+    await guardPrivateTimekeeping(actor, config.workspaces.find(workspace => workspace.id === workspaceId));
     const wiki = (await readWikis()).find((item) => item.workspaceId === workspaceId);
     assertWikiWorkspaceAccess(actor, wiki);
     if (wiki && !metadataOnly) await wikiSync.ensureReadable(wiki, ownsWikis(actor));
@@ -1177,7 +1232,10 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const guardWikiDirectory = async (actor: Actor | undefined, request: Request, url: URL, readWikis: WikiStore["list"] = () => wikiStore.list()) => {
     const directory = url.searchParams.get("location[directory]") || url.searchParams.get("directory") || decodeOpencodeDirectoryHeader(request.headers.get("x-opencode-directory"));
     if (!directory) return;
-    const wiki = wikiForDirectory(await readWikis(), await realpath(directory).catch(() => resolve(directory)));
+    const canonical = await realpath(directory).catch(() => resolve(directory));
+    const accessibleFolder = config.workspaces.find(item => isTimekeepingProject(item) && (canonical === item.path || canonical.startsWith(item.path + sep)));
+    await guardPrivateTimekeeping(actor, accessibleFolder);
+    const wiki = wikiForDirectory(await readWikis(), canonical, config.workspaces);
     assertWikiWorkspaceAccess(actor, wiki);
     if (wiki) await wikiSync.ensureReadable(wiki, ownsWikis(actor));
     if (wiki && request.method !== "GET" && request.method !== "HEAD") await wikiSync.ensureWritable(wiki, ownsWikis(actor));
@@ -1198,7 +1256,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
       const startedAt = Date.now();
       // One authorization snapshot per request, without retaining permissions across requests.
       let registrations: ReturnType<WikiStore["list"]> | undefined;
-      const readWikis = () => registrations ??= wikiStore.list();
+      const readWikis = () => registrations ??= wikiStore.list({ registrationsOnly: /^\/workspace\/[^/]+\/pdf\/read$/.test(url.pathname) });
       let authMode: AuthMode = "none";
       let proxyService: "opencode" | undefined;
       let proxyBaseUrl: string | undefined;
@@ -1247,6 +1305,11 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
         return finalize(new Response(null, { status: 204 }));
       }
       if (!ready) return finalize(jsonResponse({ code: "server_starting", message: "LegalWork is starting." }, 503));
+      // Project reads can initialize bundled files too. Hold them while the
+      // support trees are copied, so opening the selected project cannot
+      // change its source halfway through verification.
+      if (config.projectStorageMigrating && (url.pathname.startsWith("/workspace/") || !["GET", "HEAD"].includes(request.method)))
+        return finalize(jsonResponse({ code: "project_storage_migrating", message: "Project storage is being upgraded. Retry when startup finishes." }, 503));
 
       if (url.pathname === WORD_ADDIN_PATH_PREFIX || url.pathname.startsWith(`${WORD_ADDIN_PATH_PREFIX}/`)) {
         let addinResponse: Response | null;
@@ -1341,6 +1404,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
                 : undefined);
         const workspaceId = route.params.id ?? route.params.workspaceId;
         const metadataOnly = url.pathname === "/session-inbox" || url.pathname === "/session-groups/events" || /^\/workspace\/[^/]+\/(?:events|session-groups(?:\/.*)?)$/.test(url.pathname);
+        // 🟡 LAWOSS: no engine-wide token; the engine's agent credential passes the same guards (wiki/agent-access.ts).
         if (workspaceId) await guardWikiWorkspace(actor, workspaceId, request.method, metadataOnly, readWikis);
         await guardWikiDirectory(actor, request, url, readWikis);
         if (assistantRouteRequiresSubscription(request.method, url.pathname)) await requireAssistantSubscription(config);
@@ -1348,6 +1412,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
           request,
           url,
           params: route.params,
+          agentAccess,
           config,
           approvals,
           reloadEvents,
@@ -1364,7 +1429,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
           : url.pathname === "/session-inbox" ? { field: "sessions", identity: "workspaceId" } : null;
         if (request.method === "GET" && workspaceList && response.ok) {
           const wikis = await readWikis();
-          const hidden = new Set<string>();
+          const visibleProjects = new Set((await visibleTimekeepingProjects(config, actor)).map(project => project.id));
+          const hidden = new Set(config.workspaces.filter(project => !visibleProjects.has(project.id)).map(project => project.id));
           for (const wiki of wikis) {
             if (!ownsWikis(actor) && !wiki.sync) hidden.add(wiki.workspaceId);
             else if (agentAccess && !await wikiAgentCanAccess(config, wikis, wiki, agentAccess.directory)) hidden.add(wiki.workspaceId);
@@ -1418,8 +1484,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   // the task pane talks to a single same-origin base URL. Word requires
   // HTTPS for task pane sources, hence the dedicated TLS listener.
   let wordAddinServer: ServeResult | null = null;
-  if (config.wordAddin?.enabled && officeTls) {
-    const tlsMaterial = officeTls;
+  const startWordAddinListener = async (wordAddin: WordAddinConfig, tlsMaterial: Awaited<ReturnType<typeof loadWordAddinTls>>) => {
+    let listener: ServeResult | null = null;
     if (!tlsMaterial.tls) {
       logger.log(
         "warn",
@@ -1427,36 +1493,67 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
           "Run `npx office-addin-dev-certs install` or pass --word-addin-cert/--word-addin-key.",
       );
     } else {
-      try {
-        wordAddinServer = await serve({
-          hostname: "127.0.0.1",
-          port: config.wordAddin.port,
-          fetch: serverOptions.fetch,
-          idleTimeout: 120,
-          tls: tlsMaterial.tls,
-        });
-        cleanups.push(() => wordAddinServer?.stop());
+      // Loopback is shared by all sessions on a terminal server: a taken port
+      // may belong to another user's LegalWork. Move along this user's own
+      // port sequence instead of an OS-assigned port, so the host can write
+      // a stable port into the manifests (see loopback-ports.ts).
+      const unavailable: number[] = [];
+      for (const port of loopbackPortCandidates("officeAddin", { current: wordAddin.port })) {
+        try {
+          listener = await serve({
+            hostname: "127.0.0.1",
+            port,
+            fetch: serverOptions.fetch,
+            idleTimeout: 120,
+            tls: tlsMaterial.tls,
+            // One multiplexed connection for the task pane: its event
+            // streams and the tool relay's long poll would otherwise hold
+            // the webview's six HTTP/1.1 connections and queue every other
+            // request, a sent prompt included. Same handler, same checks.
+            http2: true,
+            strictPort: true,
+          });
+          break;
+        } catch (error) {
+          if (isLoopbackPortUnavailable(error)) { unavailable.push(port); continue; }
+          logger.log("error", `Failed to start the Word add-in listener: ${String(error)}`);
+          break;
+        }
+      }
+      if (listener) {
+        if (unavailable.length) logger.log("warn", `Word add-in port(s) ${unavailable.join(", ")} in use, possibly by another user on this computer`);
         // Keep the manifest in sync with the actually bound port.
-        config.wordAddin = { ...config.wordAddin, port: wordAddinServer.port };
+        config.wordAddin = { ...wordAddin, port: listener.port };
         logger.log(
           "info",
-          `Word add-in listening on https://localhost:${wordAddinServer.port}${WORD_ADDIN_PATH_PREFIX}/ ` +
-            `(manifest: https://localhost:${wordAddinServer.port}${WORD_ADDIN_PATH_PREFIX}/manifest.xml, cert: ${tlsMaterial.certPath})`,
+          `Word add-in listening on https://localhost:${listener.port}${WORD_ADDIN_PATH_PREFIX}/ ` +
+            `(manifest: https://localhost:${listener.port}${WORD_ADDIN_PATH_PREFIX}/manifest.xml, cert: ${tlsMaterial.certPath})`,
         );
-      } catch (error) {
-        logger.log("error", `Failed to start the Word add-in listener: ${String(error)}`);
+      } else if (unavailable.length) {
+        logger.log("error", `Failed to start the Word add-in listener: ports ${unavailable.join(", ")} are all in use`);
       }
     }
-  }
+    return listener;
+  };
+  if (config.wordAddin?.enabled && officeTls) wordAddinServer = await startWordAddinListener(config.wordAddin, officeTls);
+  const setWordAddin = async (wordAddin: WordAddinConfig) => {
+    await wordAddinServer?.stop();
+    wordAddinServer = null;
+    config.wordAddin = wordAddin;
+    const tlsMaterial = wordAddin.enabled ? await loadWordAddinTls(wordAddin) : null;
+    officeConnection.setInstallationToken(tlsMaterial ? await loadOfficeConnectionToken(tlsMaterial.keyPath) : undefined);
+    if (tlsMaterial) wordAddinServer = await startWordAddinListener(wordAddin, tlsMaterial);
+    return wordAddinServer?.port ?? null;
+  };
 
-  const stopScheduledTasks = config.readOnly ? () => {} : scheduledRunner.start();
-  producerStops.push(stopScheduledTasks);
+  cleanups.push(() => wordAddinServer?.stop());
   let originalImageCleanup: ReturnType<typeof startOriginalImageCleanup>;
   cleanups.push(() => originalImageCleanup?.close());
   const engineEvents = startEngineEventsLifetime(config); // 🟡 LAWOSS #561
   const startedServer = {
     ...server,
     wordAddinPort: wordAddinServer?.port ?? null,
+    setWordAddin,
     invalidateRawHttpTrust: () => rawHttpTransport?.rotate(),
     releaseEngineEvents: async () => { engineEvents.abort(); await originalImageCleanup?.close(); }, // 🟡 LAWOSS #561
     stop,
@@ -1467,6 +1564,23 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
     // routes while its engine boots. Engine readiness is scoped separately.
     ready = true;
     await runtimeOptions.onListening?.(server.port);
+    // Startup can upgrade OpenCode and relocate project roots. Start writers
+    // and root-bound watchers only after that transition has completed.
+    if (!config.readOnly) await Promise.all(config.workspaces.filter(workspace => !config.projectsDirectory || workspace.contentPath).map(workspace => keepProjectStateDownloaded(workspace.path)));
+    if (stopping) return startedServer;
+    backgroundStarted = true;
+    restartReloadWatchers();
+    // Tasks and synced projects push and pull with the firm's account (a no-op while no firm is connected);
+    // the firm pokes this computer when something changed. Due days are checked every minute.
+    // LAWOSS: týždenná kontrola vydaní LAWOSS Marketplace, nikdy hneď pri štarte (lawoss/marketplace-updates.ts).
+    for (const start of [() => startTaskSyncTimer(config), () => startProjectSyncTimer(config), () => startSyncEvents(config),
+      () => startSandboxSettingsSync(config), () => startTaskReminderTimer(config), () => watchCalendarReminders(config),
+      () => startWeeklyMarketplaceCheck(config)]) producerStops.push(start());
+    void withRuntimeDb(config, () => scheduleOrgPolicySync(config, { force: true }));
+    void withRuntimeDb(config, () => scheduleFirmHubSync(config, { force: true }));
+    wikiSync.start();
+    await assistantRuntime.start();
+    if (!config.readOnly) producerStops.push(scheduledRunner.start(signal => checkScheduledWorkday(config, { signal, startChat: assistantRuntime.startTimeReview })));
     await toolImageOriginalStore(config).retryReferenceDeletions().catch(error => {
       console.warn("[legalwork-server] An explicitly requested original image deletion remains pending.", error);
     });
@@ -1496,7 +1610,10 @@ export async function proxyOpencodeRequest(input: NativeProxyInput) {
   const method = input.request.method.toUpperCase();
   const stopping = method === "POST" && /^\/session\/[^/]+\/interrupt$/.test(path);
   const passive = method === "GET" && (path === "/info" || path === "/event");
-  if (input.workspace && !stopping && !passive) await assertEngineProjectReady(input.config, input.workspace);
+  if (input.workspace && !stopping && !passive) {
+    if (!(method === "GET" && /^\/session(?:\/[^/]+\/message)?$/.test(path))) await awaitRegisteredEngineProjects(input.config, input.workspace);
+    await assertEngineProjectReady(input.config, input.workspace);
+  }
   const control = path.match(/^\/experimental\/mcp\/([^/]+)\/(connect|disconnect)$/);
   if (control && method === "POST") return mcpRecovery(input.config).mutate(control[1], () => forwardOpencodeRequest(input));
   const oauth = path.match(/^\/integration\/([^/]+)\/connect\/oauth(?:\/([^/]+)(\/complete)?)?$/);
@@ -1526,9 +1643,53 @@ export async function proxyOpencodeRequest(input: NativeProxyInput) {
     }
   }
   const sessionID = nativeProxySessionID(path);
+  if (method === "GET" && path === "/model") {
+    const answered = () => startupModelList(input.config).resolve();
+    return forwardOpencodeRequest(input).finally(answered);
+  }
   return method === "POST" && sessionID && /\/(?:prompt|command|shell|compact|synthetic|fork)$/.test(path)
     ? withSessionExecution(input.config, sessionID, () => forwardOpencodeRequest(input))
     : forwardOpencodeRequest(input);
+}
+
+const ENGINE_STARTUP_WAIT_MS = 60_000;
+/** Below the window's 10 s request time-out (DEFAULT_LEGALWORK_SERVER_TIMEOUT_MS), with room for the profile read itself. */
+export const TIMEKEEPING_STARTUP_DEFER_MS = 6_000;
+/** Settles when the first model list of this process was answered: until then a message cannot be sent. */
+const startupModelLists = new WeakMap<ServerConfig, { promise: Promise<void>; resolve: () => void; bounded?: boolean }>();
+function startupModelList(config: ServerConfig) {
+  let list = startupModelLists.get(config);
+  if (!list) {
+    let resolve = () => {};
+    list = { promise: new Promise<void>(done => { resolve = done; }), resolve: () => resolve() };
+    startupModelLists.set(config, list);
+  }
+  return list;
+}
+/**
+ * What the first Timekeeping profile read waits for at start: the first model
+ * list, unless none can come. No wait without an engine start of this process
+ * (remote engine), with no project (no engine starts), or once the start ended
+ * without a published engine (failed). The wait is one budget per process:
+ * after TIMEKEEPING_STARTUP_DEFER_MS from the first wait, nothing waits again
+ * (signed out, or a window that never asks for the model list).
+ */
+function timekeepingStartupWait(config: ServerConfig): Promise<void> | undefined {
+  const startup = config.managedEngineStartup;
+  if (!startup || !config.workspaces.some(workspace => workspace.path)) return undefined;
+  const list = startupModelList(config);
+  if (!list.bounded) {
+    list.bounded = true;
+    const timer = setTimeout(list.resolve, TIMEKEEPING_STARTUP_DEFER_MS);
+    timer.unref?.();
+    void list.promise.then(() => clearTimeout(timer));
+    startup.then(() => { if (!config.opencodeBaseUrl) list.resolve(); }, list.resolve);
+  }
+  return list.promise;
+}
+function waitAtMost(promise: Promise<void>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([promise, new Promise<void>(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
 }
 
 async function forwardOpencodeRequest(input: NativeProxyInput) {
@@ -1550,7 +1711,14 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   // LAWOSS: the global session history stays host-internal (lawoss/workspace-history-sessions.ts).
   if (path === "/experimental/session") throw new ApiError(403, "workspace_history_internal", "Global session history is host-internal");
   if (!["GET", "HEAD"].includes(method)) ensureWritable(input.config);
-  const connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+  let connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+  // The model list is what the app waits for before a message can be sent:
+  // while the engine starts, answer it once the engine is up instead of with
+  // a 503 the app would retry only later. Other reads still fail fast.
+  if (!connection.baseUrl && method === "GET" && path === "/model" && input.config.managedEngineStartup) {
+    await waitAtMost(input.config.managedEngineStartup, ENGINE_STARTUP_WAIT_MS).catch(() => undefined);
+    connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+  }
   if (!connection.baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available.");
   const client = createEngineClient(input.config, workspace);
   const wikis = await new WikiStore(input.config).list();
@@ -1559,7 +1727,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   const ownsChat = await workspaceChatOwnership(input.config, workspace);
   const allowed = async (directory: string) => {
     try {
-      assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, await realpath(directory).catch(() => resolve(directory))));
+      assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, await realpath(directory).catch(() => resolve(directory)), input.config.workspaces));
       return await pathWithin(root, directory) && await ownsChat({ id: "", directory });
     } catch { return false; }
   };
@@ -1591,16 +1759,24 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
     }
   }
   if (method === "GET" && path === "/event") {
-    const roots = await Promise.all(input.config.workspaces.map(async project => {
-      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, project.directory || project.path)); return project.directory || project.path; }
+    // Which projects and wikis this caller may see; re-checked when projects or the policy change, without closing the stream.
+    const scope = async (registrations: Awaited<ReturnType<WikiStore["list"]>>) => ({ registrations, roots: await Promise.all(input.config.workspaces.map(async project => {
+      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(registrations, project.directory || project.path, input.config.workspaces)); return project.directory || project.path; }
       catch { return null; }
-    }));
+    })) });
+    let visible = scope(wikis);
+    watchEngineSessions(input.config, workspace);
     return scopedNativeEvents(client, async directory => {
-      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, await realpath(directory).catch(() => resolve(directory)))); }
+      const { registrations, roots } = await visible;
+      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(registrations, await realpath(directory).catch(() => resolve(directory)), input.config.workspaces)); }
       catch { return false; }
       for (const candidate of roots) if (candidate && await pathWithin(candidate, directory)) return true;
       return false;
-    }, untilEngineEventsReleased(input.config, input.request.signal), close => onSyncChange(input.config, change => { if (change === "projects" || change === "policy") close(); })); // 🟡 LAWOSS #561
+    }, untilEngineEventsReleased(input.config, input.request.signal), reset => onSyncChange(input.config, change => { // 🟡 LAWOSS #561
+      if (change !== "projects" && change !== "policy") return;
+      visible = new WikiStore(input.config).list().then(scope);
+      reset();
+    }), { events: sharedEngineEvents(input.config, workspace) });
   }
   if (method === "GET" && path === "/session/active") {
     const active = await client.session.active();
@@ -1613,7 +1789,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   if (method === "GET" && path === "/project") {
     const projects = await client.project.list();
     return jsonResponse({ data: projects.filter(project => input.config.workspaces.some(item => resolve(item.directory || item.path) === resolve(project.canonical))).filter(project => {
-      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, project.canonical)); return true; } catch { return false; }
+      try { assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, project.canonical, input.config.workspaces)); return true; } catch { return false; }
     }) });
   }
   if (path.startsWith("/permission/saved")) {
@@ -1648,9 +1824,9 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
         permitted = projectPermissionEffect({ ...runtimeEngineConfiguration(configured), projectPermissionApprovals: runtime.projectPermissionApprovals }, "external_directory", resources, "allow") === "allow";
       }
     }
-    assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, await canonicalFilePath(file)));
+    assertWikiWorkspaceAccess(actor, wikiForDirectory(wikis, await canonicalFilePath(file), input.config.workspaces));
     if (!permitted) throw new ApiError(403, "file_access_denied", "This file is outside the project's authorized folders. Open it through LegalWork file access.");
-    if (method !== "GET" && method !== "HEAD" && wikiForDirectory(wikis, file) && !ownsWikis(actor)) throw new ApiError(403, "wiki_write_denied", "Change shared knowledge through approved LegalWork tools.");
+    if (method !== "GET" && method !== "HEAD" && wikiForDirectory(wikis, file, input.config.workspaces) && !ownsWikis(actor)) throw new ApiError(403, "wiki_write_denied", "Change shared knowledge through approved LegalWork tools.");
   }
   const protectedExecution = input.config.agentSandboxEnabled || wikis.length > 0;
   if (protectedExecution) assertSandboxProxyAllowed(method, `/api${path}`);
@@ -1689,7 +1865,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
     // chat's sandbox; the native configured-command loader must stay disabled.
   }
   // LAWOSS: the chat's own folder (a case subfolder), the directory its tools claim.
-  if (sessionID && method === "POST" && /\/(?:prompt|command|synthetic|fork)$/.test(path) && actor.scope) await grantWikiAgentSession(input.config, { sessionId: sessionID, directory: sessionDirectory, scope: actor.scope });
+  if (sessionID && method === "POST" && /\/(?:prompt|command|synthetic|fork)$/.test(path) && actor.scope) await grantWikiAgentSession(input.config, { sessionId: sessionID, workspaceId: workspace.id, directory: sessionDirectory, scope: actor.scope });
   const headers = new Headers(input.request.headers);
   for (const header of ["authorization", "x-legalwork-host-token", "x-legalwork-client-id", "x-opencode-directory", "host", "origin", "content-length"]) headers.delete(header);
   if (connection.authHeader) headers.set("Authorization", connection.authHeader);
@@ -1715,7 +1891,9 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   const releaseEngineMcp = await admitEngineMcp(input.config, method, path, engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionDirectory || directory) } : null);
   const admissionSessionID = sessionID && method === "POST" && /\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/.test(path) ? sessionID : "";
   if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
-    await recoverWorkspaceMcp(input.config, workspace, sessionDirectory, undefined, input.request.signal);
+    input.request.signal.throwIfAborted();
+    // Keep connector recovery out of the message acknowledgement path.
+    void recoverWorkspaceMcp(input.config, workspace, sessionDirectory).catch(() => undefined);
   }
   let response: Response;
   try {
@@ -1729,7 +1907,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   if (method === "POST" && response.ok && (path === "/session" || path.endsWith("/fork")) && actor.scope) {
     const result: unknown = await response.clone().json().catch(() => null);
     const session = isRecord(result) && isRecord(result.data) ? result.data : null;
-    if (session && typeof session.id === "string") await grantWikiAgentSession(input.config, { sessionId: session.id, directory, scope: actor.scope });
+    if (session && typeof session.id === "string") await grantWikiAgentSession(input.config, { sessionId: session.id, workspaceId: workspace.id, directory, scope: actor.scope });
   }
   return sanitizeProxyResponse(await projectNativeClientRead(method, path, response));
 }
@@ -2065,7 +2243,7 @@ function buildAuthorizedFoldersResponse(workspace: WorkspaceInfo, config: Author
   return {
     folders: config.folders,
     hiddenCount: config.hiddenRules.length,
-    workspaceRoot: normalizeAuthorizedFolderPath(workspace.path),
+    workspaceRoot: normalizeAuthorizedFolderPath(workspaceContentPath(workspace)),
   };
 }
 
@@ -2103,11 +2281,13 @@ function createRoutes(
   wikiStore: WikiStore,
   wikiSync: WikiSync,
   protectedDocuments: ProtectedDocumentRuntime,
+  startTimeReview: Awaited<ReturnType<typeof createAssistantRuntime>>["startTimeReview"],
   publicEngineBinary?: () => string | undefined,
   onboardingApplyCheckpoint?: (checkpoint: OnboardingApplyCheckpoint) => void,
 ): Route[] {
   const routes: Route[] = [];
   registerCloudTranscriptionRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable, requireClientScope });
+  registerClientRequests(routes, readJsonBodyLimited);
   registerSystemOneRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable, requireClientScope, onSettingsChanged: async () => {
     const primary = config.workspaces[0];
     if (primary) {
@@ -2137,9 +2317,51 @@ function createRoutes(
       unarchive: async id => { await getWorkspaceEngineSession(client, workspace, id); return client.session.update({ sessionID: id, archived: false }); },
     };
   });
-  registerReviewRoutes({ routes, config, reviews, corpus, reviewSessions, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
+  registerBackOfficeRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
+  registerReviewRoutes({ routes, config, reviews, corpus, reviewSessions, corpusFolders: serverCorpusFolderAccess(config, approvals), jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerCalendarEventDraftRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace, requireApproval });
   registerEmailDraftRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace, requireApproval });
+  registerWorkdayRoutes({routes,config,jsonResponse,readJsonBodyLimited,ensureWritable,resolveWorkspace,startChat: startTimeReview});
+  for (const method of ["GET","POST"]) addRoute(routes, method, "/private-timesheet/activity", "host-token", async ctx => {
+    if (ctx.agentAccess || !["localhost","127.0.0.1","::1","[::1]"].includes(config.host)) throw new ApiError(403,"private_activity","Open your local desktop.");
+    if (method === "GET") {
+      // The first read opens the Back Office store, whose journal check blocks
+      // this process for 1.5-1.9 s on a 4-vCPU Windows VM. At app start, let the
+      // engine start and load the first project (its plugins call this server)
+      // before that: those decide when a message can be sent.
+      await timekeepingStartupWait(config);
+      const profile = await currentActivityProfile(config);
+      const { profileId, path, principal, user, scope } = profile;
+      if (ctx.url.searchParams.has("date")) {
+        if (ctx.url.searchParams.get("profileId") !== profileId) throw new ApiError(409, "profile_changed", "The active account changed.");
+        const date = z.iso.date().parse(ctx.url.searchParams.get("date"));
+        const zone = ctx.url.searchParams.get("zone") ?? "UTC";
+        if (!zoneValid(zone)) throw new ApiError(400, "invalid_zone", "Invalid time zone.");
+        const evidence = await readActivityEvidence(config, profile, date, zone, ctx.request.signal);
+        if ((await currentActivityProfile(config)).profileId !== profileId) throw new ApiError(409, "profile_changed", "The active account changed.");
+        const settings = await readCaptureSettings(path);
+        const names = new Map(config.workspaces.map(w => [w.id, w.displayName || w.name]));
+        const rows = settings.enabled === false || settings.workspaceActivity === false ? [] : evidence
+          .filter(row => row.proposal.source === "workspace" || row.proposal.source === "agent")
+          .sort((a, b) => (a.proposal.startAt ?? a.proposal.observedAt ?? "").localeCompare(b.proposal.startAt ?? b.proposal.observedAt ?? ""))
+          .map(({ proposal }) => ({ ...proposal, projectName: proposal.projectId ? names.get(proposal.projectId) : undefined }));
+        const response = jsonResponse(rows);
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      }
+      syncDesktopProfile(config, path);
+      const [settings, directoryId] = await Promise.all([
+        readCaptureSettings(path), backOfficeStore(config).then(store => backOfficeDirectoryIdentity(config, scope, store)),
+      ]);
+      const response = jsonResponse({ profileId, directoryId, principal, user, scope,
+        enabled: settings.enabled !== false, workspaceActivity: settings.workspaceActivity !== false, desktopActivity: settings.desktopActivity === true });
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
+    ensureWritable(config);
+    await recordWorkspaceObservations(config, observationBatch.parse(await readJsonBodyLimited(ctx.request, 128 * 1024)));
+    return jsonResponse({ok:true});
+  });
   registerCalendarRoutes({ routes, config, preparation, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace, requireApproval,
     listSessions: async (workspace, search) => (await listEngineSessions(createWorkspaceOpencodeClient(config, workspace), { directory: workspaceEngineLocation(workspace).directory, limit: 200, search }))
       .map(session => ({ ...session, title: session.title ?? "New chat", directory: session.location.directory })),
@@ -2200,6 +2422,20 @@ function createRoutes(
   });
   registerViewRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, requireApproval, requireClientScope, resolveWorkspace,
     isWikiWorkspace: async id => (await wikiStore.list()).some(wiki => wiki.workspaceId === id) });
+  addRoute(routes, "GET", "/agent/file-workspace", "client", async ctx => {
+    if (!ctx.agentAccess) throw new ApiError(403, "wiki_agent_session_unknown", "An authenticated agent session is required.");
+    const { workspace, directory } = ctx.agentAccess;
+    const registrations = await wikiStore.list({ registrationsOnly: true });
+    const wiki = registrations.find(item => item.workspaceId === workspace?.id) ?? wikiForDirectory(registrations, directory, config.workspaces);
+    if (wiki) {
+      assertWikiWorkspaceAccess(ctx.actor, wiki);
+      await wikiSync.ensureReadable(wiki, ownsWikis(ctx.actor));
+    }
+    return jsonResponse({
+      workspaceId: wiki?.workspaceId ?? workspace?.id ?? null,
+      wiki: wiki ? { root: wiki.root, engineDirectory: config.workspaces.find(item => item.id === wiki.workspaceId)?.path || wiki.root } : null,
+    });
+  });
   registerWikiRoutes({ routes, config, store: wikiStore, jsonResponse, readJsonBodyLimited, ensureWritable, requireApproval, requireClientScope,
     ensureWikiReadable: async (ctx, wiki) => {
       const agent = await authenticateWikiAgentRequest(config, ctx.request);
@@ -2212,6 +2448,7 @@ function createRoutes(
     updateSharing: (id, input) => wikiSync.updateSharing(id, input), stopSharing: (id) => wikiSync.stopSharing(id),
     join: (input) => wikiSync.join(input), rename: (id, name) => wikiSync.rename(id, name) });
 
+  registerSupportRoutes({ routes, config, jsonResponse, readJsonBodyLimited });
   registerCoreRoutes({
     routes,
     config,
@@ -2296,7 +2533,6 @@ function createRoutes(
     resolveWorkspaceMetadata,
   });
 
-  registerToolOutputRoutes({ routes, config, jsonResponse, requireClientScope, resolveWorkspace });
   registerBrowserRoutes({ routes, config, jsonResponse, requireClientScope, resolveWorkspace });
   registerMcpOAuthRoutes({ routes, config, resolveWorkspace, requireClientScope, jsonResponse, recovery: mcpRecovery(config) });
   registerEngineCredentialRoutes({ routes, config, jsonResponse, requireClientScope, ensureWritable, resolveWorkspace });
@@ -2578,7 +2814,8 @@ function createRoutes(
     const affected = global ? config.workspaces : [workspace];
     for (const target of affected) {
       for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, target, reason);
-      await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
+      // Projects not yet published read the new definitions on first use.
+      if (activeEngineProjects(config).includes(target)) await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
     }
     return jsonResponse({ item: imported, preview: plan.preview });
   });
@@ -2882,7 +3119,7 @@ function createRoutes(
       await readOpencodeConfig(config, workspace),
       runtime,
     );
-    const foldersConfig = readAuthorizedFoldersFromOpencodeConfig(opencode, workspace.path, runtime.projectPermissionApprovals);
+    const foldersConfig = readAuthorizedFoldersFromOpencodeConfig(opencode, workspaceContentPath(workspace), runtime.projectPermissionApprovals);
     return jsonResponse(buildAuthorizedFoldersResponse(workspace, foldersConfig));
   });
 
@@ -2915,9 +3152,9 @@ function createRoutes(
       // Keeping a remembered folder does not turn its private approval into a
       // second native config rule. Manual native grants retain their ownership.
       const configured = folders.filter(folder => !remembered.has(folder) || (current.permissions ?? []).some(rule => rule.action === "external_directory" && externalDirectoryKeyToAuthorizedFolder(rule.resource, rule.effect) === folder));
-      const root = normalizeAuthorizedFolderPath(workspace.path), desired = new Set(folders);
+      const root = normalizeAuthorizedFolderPath(workspaceContentPath(workspace)), desired = new Set(folders);
       return { ...current,
-        permissions: mergeAuthorizedFoldersIntoExternalDirectory(configured, current.permissions ?? [], workspace.path),
+        permissions: mergeAuthorizedFoldersIntoExternalDirectory(configured, current.permissions ?? [], workspaceContentPath(workspace)),
         projectPermissionApprovals: current.projectPermissionApprovals?.flatMap(approval => {
           if (!permissionPatternMatches("external_directory", approval.action)) return [approval];
           const resources = approval.resources.filter(resource => {
@@ -2942,7 +3179,7 @@ function createRoutes(
 
     emitReloadEvent(ctx.reloadEvents, workspace, "config", buildConfigTrigger(configPath));
 
-    const updatedFoldersConfig = readAuthorizedFoldersFromOpencodeConfig(runtimeEngineConfiguration(updatedRuntime), workspace.path, updatedRuntime.projectPermissionApprovals);
+    const updatedFoldersConfig = readAuthorizedFoldersFromOpencodeConfig(runtimeEngineConfiguration(updatedRuntime), workspaceContentPath(workspace), updatedRuntime.projectPermissionApprovals);
 
     const response: AuthorizedFoldersUpdateResponse = {
       folders: updatedFoldersConfig.folders,
@@ -3009,14 +3246,6 @@ function createRoutes(
     emitReloadEvent(ctx.reloadEvents, workspace, "config", buildConfigTrigger(configPath));
 
     return jsonResponse({ migrated: true, keys, legacyKeys: legacy.keys, userOpencodeKeys: user.keys, updatedAt, legacyError: legalwork.error });
-  });
-
-  // Providers the startup self-heal dropped from this workspace's stored
-  // config (retired free tier / a block the engine cannot parse), so the app
-  // can tell the user instead of the engine silently refusing to start.
-  addRoute(routes, "GET", "/workspace/:id/provider-repairs", "client", async (ctx) => {
-    const workspace = await resolveWorkspace(config, ctx.params.id);
-    return jsonResponse({ removed: providerRepairNotices(workspace.id) });
   });
 
   addRoute(routes, "GET", "/workspace/:id/runtime-config", "client", async (ctx) => {
@@ -3249,6 +3478,14 @@ function createRoutes(
   // activated or lapsed) we rebuild the engine config once so the paid provider
   // is added or dropped live — the same fallback the recorder does for audio.
   let lastPaidEntitled: boolean | undefined;
+  let previousFirmMcp: string | null | undefined;
+  const refreshFirmMcp = async () => {
+    const current = firmMcpConnection(config, await readEigenweltConnection(config))?.identity ?? null;
+    if (previousFirmMcp !== current && (current !== null || previousFirmMcp !== undefined)) {
+      applyOrgPolicyToEngines(config);
+    }
+    previousFirmMcp = current;
+  };
 
   // The firm's model list follows the platform (admins turn models on and off
   // there): every entitlements poll re-pulls it with the firm's access token,
@@ -3306,33 +3543,45 @@ function createRoutes(
           ? body.platformToken
           : null;
 
+    // How long each step took: logged when signing out or in is slow.
+    const started = Date.now(), steps: string[] = [];
+    let at = started;
+    const lap = (step: string) => { steps.push(`${step} ${Date.now() - at}ms`); at = Date.now(); };
+
     // Sign-out (explicit): revoke the refresh-token family + clear the
     // connection AND the global paid-provider manifest, so the eigenwelt
     // provider drops out of every workspace's engine config. The firm's
     // tasks leave this machine first (a last push, then the wipe); changes
     // that could not be pushed stop the sign-out until `force` says otherwise.
     if (body.disconnect === true) {
-      const force = body.force === true;
-      // Every check first, then anything leaves: synced project copies go
-      // only once the tasks may go too.
-      const projects = await signOutOfFirmProjects(config, { force, apply: false });
-      const tasks = await signOutOfFirmTasks(config, { force });
-      const pending = (projects.ok ? 0 : projects.pending) + (tasks.ok ? 0 : tasks.pending);
-      if (pending > 0) {
-        throw new ApiError(
-          409,
-          "tasks_pending",
-          `${pending} change(s) made on this computer have not reached the firm yet.`,
-          { pending },
-        );
-      }
-      await signOutOfFirmProjects(config, { force: true });
-      await revokeEigenweltConnection(config);
-      // The firm's settings stay, and enforced settings unlock; what its hub installed goes.
-      await scheduleOrgPolicySync(config, { force: true });
-      await scheduleFirmHubSync(config, { force: true });
-      await rebuildEngineConfigFile(workspace);
-      return jsonResponse(await readEigenweltEntitlementsView(config));
+      return withSignOutSync(config, async () => {
+        const force = body.force === true;
+        // Every check first, then anything leaves: synced project copies go
+        // only once the tasks may go too.
+        const directoryPending = await signOutBackOffice(config, { force, apply: false }); lap("back office check");
+        const projects = await signOutOfFirmProjects(config, { force, apply: false }); lap("projects check");
+        const tasks = await signOutOfFirmTasks(config, { force }); lap("tasks");
+        const pending = directoryPending + (projects.ok ? 0 : projects.pending) + (tasks.ok ? 0 : tasks.pending);
+        if (pending > 0) {
+          throw new ApiError(
+            409,
+            "tasks_pending",
+            `${pending} change(s) made on this computer have not reached the firm yet.`,
+            { pending },
+          );
+        }
+        await signOutBackOffice(config, { force: true, apply: true, skipSync: true }); lap("back office");
+        await signOutOfFirmProjects(config, { force: true, skipSync: true, lap }); lap("projects");
+        await revokeEigenweltConnection(config); lap("revoke");
+        await refreshFirmMcp();
+        // The firm's settings stay, and enforced settings unlock; what its hub installed goes.
+        await scheduleOrgPolicySync(config, { force: true }); lap("policy");
+        await scheduleFirmHubSync(config, { force: true }); lap("hub");
+        await rebuildEngineConfigFile(workspace); lap("engine config");
+        return jsonResponse(await readEigenweltEntitlementsView(config));
+      }).finally(() => {
+        if (Date.now() - started >= SLOW_SIGN_OUT_MS) console.warn(`[legalwork-server] Slow sign-out (${Date.now() - started}ms): ${steps.join(", ")}`);
+      });
     }
 
     const refreshToken =
@@ -3347,6 +3596,8 @@ function createRoutes(
         : typeof body.accessTokenExpiresAt === "number"
           ? body.accessTokenExpiresAt
           : null;
+    // Sign-in: the firm's own data service, when its data lives there.
+    const dataAccess = body.dataAccess === undefined ? undefined : parseEigenweltDataAccess(body.dataAccess);
     const view = await withEigenweltConnectionLock(config, async () => {
       const view = await writeEigenweltConnection(config, {
         entitlements,
@@ -3355,6 +3606,7 @@ function createRoutes(
         platformToken,
         refreshToken,
         accessTokenExpiresAt,
+        ...(dataAccess === undefined ? {} : { dataAccess }),
       });
 
       // Sign-in: cache the GLOBAL paid manifest {baseURL, apiKey, models} and
@@ -3367,14 +3619,22 @@ function createRoutes(
           models: parseManifestModels(body.models),
           ...(SystemOneConfigurationSchema.safeParse(body.systemOne).success ? { systemOne: SystemOneConfigurationSchema.parse(body.systemOne) } : {}),
         });
-        await rebuildEngineConfigFile(workspace);
       }
       return view;
-    });
+    }); lap("account");
+    if (view.connected) scheduleProjectSync(config, 0);
+    // Global credential commits must not hold the account lock while scanning
+    // projects or checking remote model readiness. Those reads may themselves
+    // need token refresh. Publications read the latest committed credentials.
+    if (typeof body.baseURL === "string" && body.baseURL && typeof body.apiKey === "string" && body.apiKey) {
+      await rebuildEngineConfigFile(workspace); lap("engine config");
+    }
     if (view.connected) {
       void scheduleOrgPolicySync(config, { force: true });
       void scheduleFirmHubSync(config, { force: true });
     }
+    await refreshFirmMcp(); lap("firm connection");
+    if (Date.now() - started >= SLOW_SIGN_IN_MS) console.warn(`[legalwork-server] Slow sign-in save (${Date.now() - started}ms): ${steps.join(", ")}`);
     return jsonResponse(view);
   });
 
@@ -3471,8 +3731,15 @@ function createRoutes(
     // so the plan/usage the desktop shows stays live. `?refresh=1` forces the
     // pull now (the post-checkout "waiting for your subscription" poll).
     const force = ctx.url.searchParams.get("refresh") === "1";
-    const view = await readFreshEntitlementsView(config, { force });
-    if (view.connected) {
+    // `?reconnect=1` (the user needs the platform) or `?reconnect=network` (the
+    // browser reports the network back): while offline, try at once (at most
+    // every 5 s) instead of at the next scheduled attempt.
+    const reconnectParam = ctx.url.searchParams.get("reconnect");
+    const reconnect = reconnectParam === "network" ? "network" : reconnectParam === "1" ? "user" : undefined;
+    const view = await readFreshEntitlementsView(config, { force, reconnect });
+    await refreshFirmMcp();
+    // Offline these would only fail again; the sync event stream catches up once the platform answers.
+    if (view.connected && !view.offline) {
       await syncEigenweltModels(force);
       // The app reads this right after a sign-in and every few minutes after:
       // a good moment to bring the tasks, and the firm's policy, up to date too.
@@ -3545,7 +3812,7 @@ function createRoutes(
     if (!skill) throw new ApiError(400, "invalid_skill_name", "Skill name is required");
     const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : skill;
     const description = typeof body.description === "string" ? body.description : undefined;
-    const payload = await serializeWorkflowSkill(workspace.path, skill);
+    const payload = await serializeWorkflowSkill(workspace, skill, managedCoreLibraryRoot(config));
     const result = await hubCreate(client, { kind: "workflow", name, description, payload });
     return jsonResponse({ ok: true, ...result });
   });
@@ -3674,7 +3941,7 @@ function createRoutes(
     // there by this route, so a same-named file is the same document fetched
     // again rather than the firm's work. Suffixing copies instead would leave a
     // trail of "Deed (2).docx" for repeat clicks on one source.
-    const exportDir = join(workspace.path, LEGALMEMORY_EXPORT_DIR);
+    const exportDir = join(workspaceContentPath(workspace), LEGALMEMORY_EXPORT_DIR);
     await mkdir(exportDir, { recursive: true });
     const relativePath = `${LEGALMEMORY_EXPORT_DIR}/${filename}`;
     await writeFile(join(exportDir, filename), document.bytes);
@@ -3714,7 +3981,7 @@ function createRoutes(
     }
 
     const relativeRoot = `${LEGALMEMORY_EXPORT_DIR}/${folderName}`;
-    await mkdir(join(workspace.path, relativeRoot), { recursive: true });
+    await mkdir(join(workspaceContentPath(workspace), relativeRoot), { recursive: true });
 
     // A few at a time: a folder of fifty documents fetched one after another
     // leaves the user watching a spinner, and the appliance is happy to answer
@@ -3732,7 +3999,7 @@ function createRoutes(
         }
         try {
           const document = await fetchLegalMemoryDocument(legalMemory, entry.file.document_id);
-          const target = join(workspace.path, relativeRoot, relativePath);
+          const target = join(workspaceContentPath(workspace), relativeRoot, relativePath);
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, document.bytes);
           written += 1;
@@ -3955,10 +4222,10 @@ function createRoutes(
         if (kind === "skill" || kind === "workflow") {
           // Generated workflows live in the global skill library, so resolve
           // the kind against the same list the Workflows page shows.
-          const localSkills = await listSkills(workspaceAppFilesRoot(config, workspace), true);
+          const localSkills = await listSkills(workspaceAppFilesRoot(config, workspace), true, undefined, managedCoreLibraryRoot(config));
           const localSkill = localSkills.find((skill) => skill.name === ref);
           const publishedKind = resolveHubSkillKind(localSkill, kind, ref);
-          const payload = await serializeWorkflowSkill(workspaceAppFilesRoot(config, workspace), ref);
+          const payload = await serializeWorkflowSkill(workspaceAppFilesRoot(config, workspace), ref, managedCoreLibraryRoot(config));
           const res = await hubCreate(client, { kind: publishedKind, name: ref, description, payload });
           results.push({ ref, kind: publishedKind, ok: true, id: res.id, version: res.version });
         } else if (kind === "mcp") {
@@ -4228,10 +4495,10 @@ function createRoutes(
       page: z.number().int().positive(), source: z.enum(["native", "ocr"]),
       quote: z.string().min(1).max(4000), preparationPath: z.string().max(4096).optional(),
     }).parse(await readJsonBodyLimited(ctx.request, 32 * 1024));
-    return jsonResponse(await reviewSourcePage(workspace.path, source.path, {
+    return jsonResponse(await reviewSourcePage(workspaceFileRoot(workspace, source.path), source.path, {
       sourceHash: source.hash, preparationPath: source.preparationPath,
       citations: [{ page: source.page, quote: source.quote, source: source.source }],
-    }, 0, ctx.request.signal));
+    }, 0, ctx.request.signal, undefined, workspace.path));
   });
 
   addRoute(routes, "GET", "/workspace/:id/search/:kind", "client", async (ctx) => {
@@ -4240,7 +4507,7 @@ function createRoutes(
     if (query.length < 2 && !(ctx.params.kind === "tasks" && !query)) return jsonResponse({ items: [] });
     // 🟡 LAWOSS #465: obmedzený počet hľadaní naraz (lawoss/search-admission.ts).
     if (ctx.params.kind === "sessions") return jsonResponse(await withSearchSlot("sessions", ctx.request.signal, () => searchSessionContents(config, workspace, query, ctx.request.signal)));
-    if (ctx.params.kind === "files") return jsonResponse(await withSearchSlot("files", ctx.request.signal, () => searchFileContents(workspace, query, ctx.request.signal, preparation, actorReadScope(ctx), ctx.url.searchParams.get("retry") === "true")));
+    if (ctx.params.kind === "files") return jsonResponse(await withSearchSlot("files", ctx.request.signal, () => searchFileContents(workspace, query, ctx.request.signal, preparation, actorReadScope(ctx), { prepare: ctx.url.searchParams.get("prepare") === "true", retry: ctx.url.searchParams.get("retry") === "true" })));
     if (ctx.params.kind === "tasks") {
       const { orgId } = await localTaskConnection();
       const items = (await taskStore(config)).searchTasks(query, orgId, workspace.id, ctx.url.searchParams.get("scope") === "project");
@@ -4286,7 +4553,11 @@ function createRoutes(
     // An agent filing from a session names it; that link stays on this machine.
     const input = parseTaskCreate(body, workspace.id);
     if (input.projectId) await resolveWorkspace(config, input.projectId);
-    const task = store.createTask(input, actor);
+    const links = await prepareFormLinks(config, body.backOfficeLinks, "task", input.projectId ?? "");
+    const capture = input.id && store.getTask(input.id) ? undefined : await beginTaskObservation(config, ctx, actor.userId);
+    const task = store.createTask(input, actor, undefined, links?.write);
+    await capture?.(task, "Created task");
+    links?.committed();
     tasksChanged();
     return jsonResponse({ ok: true, task }, 201);
   });
@@ -4306,7 +4577,18 @@ function createRoutes(
     const body = await readJsonBodyLimited(ctx.request, 512 * 1024);
     const patch = parseTaskPatch(body);
     if (patch.projectId) await resolveWorkspace(config, patch.projectId);
+    const before = store.getTask(ctx.params.taskId);
+    const capture = await beginTaskObservation(config, ctx, actor.userId);
     const task = store.patchTask(ctx.params.taskId, patch, actor);
+    if (capture && before) {
+      const edited = (["title", "description", "status", "priority", "tags", "dueDate", "assigneeUserId", "projectId"] as const)
+        .some(field => JSON.stringify(before[field]) !== JSON.stringify(task[field]));
+      if (edited) await capture(task, task.status === "done" && before.status !== "done" ? "Completed task" : "Updated task");
+      if (patch.note && patch.noteSource !== "agent") {
+        const note = store.listNotes(task.id).reverse().find(row => row.createdAt === task.updatedAt && row.authorUserId === actor.userId && row.body === patch.note?.trim());
+        if (note) await capture({ ...task, id: note.id, updatedAt: note.createdAt }, "Added note");
+      }
+    }
     tasksChanged();
     return jsonResponse({ ok: true, task });
   });
@@ -4385,12 +4667,14 @@ function createRoutes(
     }
     let task = store.getTask(ctx.params.taskId);
     if (!task) throw new ApiError(404, "task_not_found", "That task does not exist.");
+    const capture = await beginTaskObservation(config, ctx, (await localTaskConnection()).actor.userId);
     for (const file of files) {
       task = await store.addAttachment(ctx.params.taskId, {
         filename: file.name || "attachment",
         contentType: file.type || "application/octet-stream",
         bytes: new Uint8Array(await file.arrayBuffer()),
       });
+      await capture?.({ ...task, id: task.id + ":" + file.name, title: task.title + " · " + file.name }, "Attached file");
     }
     tasksChanged();
     return jsonResponse({ ok: true, task });
@@ -4524,6 +4808,8 @@ function createRoutes(
 
   // What the app windows hear about sync (app-sync-events.ts): one stream each.
   addRoute(routes, "GET", "/sync/events", "client", async (ctx) => syncEventStream(config, ctx.request.signal));
+  // Folders and wikis a window watches while its stream is open (live-subscriptions.ts).
+  registerLiveSubscriptionRoutes({ routes, config, jsonResponse, readJsonBody, resolveWorkspace, wikiRoot: async id => (await wikiStore.get(id)).root });
 
   addRoute(routes, "GET", "/project-sync", "client", async () => {
     return jsonResponse(await projectSyncOverview(config));
@@ -4891,7 +5177,7 @@ function createRoutes(
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const includeGlobal = ctx.url.searchParams.get("includeGlobal") === "true";
     const skipped: SkippedSkill[] = [];
-    const items = await listSkills(workspaceAppFilesRoot(config, workspace), includeGlobal, skipped);
+    const items = await listSkills(workspaceAppFilesRoot(config, workspace), includeGlobal, skipped, managedCoreLibraryRoot(config));
     // The firm's skills apply in every workspace, like the member's global ones.
     return jsonResponse({ items: includeGlobal ? [...items, ...(await firmHubSkills(config))] : items, skipped });
   });
@@ -5016,7 +5302,7 @@ function createRoutes(
     if (!name) {
       throw new ApiError(400, "invalid_skill_name", "Skill name is required");
     }
-    const items = await listSkills(workspaceAppFilesRoot(config, workspace), includeGlobal);
+    const items = await listSkills(workspaceAppFilesRoot(config, workspace), includeGlobal, undefined, managedCoreLibraryRoot(config));
     const item = items.find((skill) => skill.name === name);
     if (!item) {
       throw new ApiError(404, "skill_not_found", `Skill not found: ${name}`);
@@ -5028,7 +5314,7 @@ function createRoutes(
   addRoute(routes, "GET", "/workspace/:id/skills/:name/composed", "client", async ctx => {
     requireClientScope(ctx, "viewer");
     const workspace = await resolveWorkspace(config, ctx.params.id);
-    const composed = await composedSkill(workspace.path, ctx.params.name);
+    const composed = await composedSkill(workspace, ctx.params.name, true, managedCoreLibraryRoot(config));
     return jsonResponse({ ...composed, chain: await Promise.all(composed.chain.map(skill => withResearchExperience(config, workspace.path, skill))) });
   });
 
@@ -5038,7 +5324,7 @@ function createRoutes(
     const parsed = z.object({ directory: z.string().min(1), operation: researchExperienceAction, connectionId: z.string().uuid().optional(), websiteUrl: z.string().url().optional() }).strict().safeParse(await readJsonBodyLimited(ctx.request, 8192));
     if (!parsed.success) throw new ApiError(400, "research_experience_invalid", "Use the loaded research skill and a valid experience operation.");
     const { directory, operation, connectionId, websiteUrl } = parsed.data;
-    const installed = (await listSkills(workspace.path, true)).find(item => item.name === ctx.params.name);
+    const installed = (await listSkills(workspace, true, undefined, managedCoreLibraryRoot(config))).find(item => item.name === ctx.params.name);
     if (!installed) throw new ApiError(404, "skill_not_found", "This research skill is no longer installed.");
     const skill = { ...installed, ...await inspectSkillPackage(installed.path) };
     if (connectionId || websiteUrl) requireClientScope(ctx, "collaborator");
@@ -5061,7 +5347,7 @@ function createRoutes(
     requireClientScope(ctx, "viewer");
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const input = z.object({ directory: z.string().min(1), path: z.string().min(1), offset: z.coerce.number().int().min(0).default(0) }).parse(Object.fromEntries(ctx.url.searchParams));
-    const skill = (await listSkills(workspace.path, true)).find(item => item.name === ctx.params.name);
+    const skill = (await listSkills(workspace, true, undefined, managedCoreLibraryRoot(config))).find(item => item.name === ctx.params.name);
     if (!skill) throw new ApiError(404, "skill_not_found", "This skill is no longer installed.");
     return jsonResponse(await readSkillPackageFile(skill.path, input.directory, input.path, input.offset));
   });
@@ -5091,7 +5377,7 @@ function createRoutes(
       paths: [approved],
     });
     if (scope === "project") await recheckWorkspaceFilePath(root, requested, approved);
-    const result = await upsertSkill(workspaceAppFilesRoot(config, workspace), { name, content, description, scope, lesson: body.lesson });
+    const result = await upsertSkill(workspaceAppFilesRoot(config, workspace), { name, content, description, scope, lesson: body.lesson }, managedCoreLibraryRoot(config));
     await recordAudit(workspaceAppFilesRoot(config, workspace), {
       id: shortId(),
       workspaceId: workspace.id,
@@ -5159,7 +5445,7 @@ function createRoutes(
   addRoute(routes, "GET", "/workspace/:id/skills/:skill/resources", "client", async (ctx) => {
     requireClientScope(ctx, "collaborator");
     const workspace = await resolveWorkspace(config, ctx.params.id);
-    const items = await listSkillResources(workspaceAppFilesRoot(config, workspace), String(ctx.params.skill ?? ""));
+    const items = await listSkillResources(workspaceAppFilesRoot(config, workspace), String(ctx.params.skill ?? ""), managedCoreLibraryRoot(config));
     return jsonResponse({ items });
   });
 
@@ -5171,6 +5457,7 @@ function createRoutes(
       String(ctx.params.skill ?? ""),
       String(ctx.params.name ?? "").trim(),
       ctx.url.searchParams.get("encoding") === "base64" ? "base64" : "utf8",
+      managedCoreLibraryRoot(config),
     );
     return jsonResponse(result);
   });
@@ -5186,7 +5473,7 @@ function createRoutes(
     const contentBase64 = typeof body.contentBase64 === "string" ? body.contentBase64 : undefined;
     // Validate + resolve up front so the approval prompt shows the real path.
     validateResourceName(name);
-    const skillDir = await resolveSkillDir(workspaceAppFilesRoot(config, workspace), skill);
+    const skillDir = await writableSkillDir(workspaceAppFilesRoot(config, workspace), skill, managedCoreLibraryRoot(config));
     const requested = [join(skillDir, "resources", name), join(skillDir, "SKILL.md")];
     const approved = await Promise.all(requested.map(path => resolveWorkspaceFilePath(skillDir, path)));
     await requireApproval(ctx, {
@@ -5195,11 +5482,11 @@ function createRoutes(
       summary: `Attach ${name} to skill ${skill}`,
       paths: approved,
     });
-    if (await resolveSkillDir(workspaceAppFilesRoot(config, workspace), skill) !== skillDir) {
+    if (await writableSkillDir(workspaceAppFilesRoot(config, workspace), skill, managedCoreLibraryRoot(config)) !== skillDir) {
       throw new ApiError(409, "path_changed", "Skill directory changed while awaiting approval");
     }
     for (let i = 0; i < requested.length; i++) await recheckWorkspaceFilePath(skillDir, requested[i]!, approved[i]!);
-    const result = await upsertSkillResource(workspaceAppFilesRoot(config, workspace), skill, { name, content, contentBase64 });
+    const result = await upsertSkillResource(workspaceAppFilesRoot(config, workspace), skill, { name, content, contentBase64 }, managedCoreLibraryRoot(config));
     // 🟡 LAWOSS #415: vedľa okf.js aj .office.json s jurisdikciou kancelárie (lawoss/office-facts.ts).
     if (name === OKF_CLI_FILE) await refreshOfficeFacts(config, workspace).catch(() => 0);
     await recordAudit(workspaceAppFilesRoot(config, workspace), {
@@ -5228,7 +5515,7 @@ function createRoutes(
     const skill = String(ctx.params.skill ?? "").trim();
     const name = String(ctx.params.name ?? "").trim();
     validateResourceName(name);
-    const skillDir = await resolveSkillDir(workspaceAppFilesRoot(config, workspace), skill);
+    const skillDir = await writableSkillDir(workspaceAppFilesRoot(config, workspace), skill, managedCoreLibraryRoot(config));
     const requested = [join(skillDir, "resources", name), join(skillDir, "SKILL.md")];
     const approved = await Promise.all(requested.map(path => resolveWorkspaceFilePath(skillDir, path)));
     const approvedLeaf = await resolveWorkspaceFilePath(skillDir, requested[0]!, { preserveLeaf: true });
@@ -5238,14 +5525,14 @@ function createRoutes(
       summary: `Remove ${name} from skill ${skill}`,
       paths: [approvedLeaf, approved[1]!],
     });
-    if (await resolveSkillDir(workspaceAppFilesRoot(config, workspace), skill) !== skillDir) {
+    if (await writableSkillDir(workspaceAppFilesRoot(config, workspace), skill, managedCoreLibraryRoot(config)) !== skillDir) {
       throw new ApiError(409, "path_changed", "Skill directory changed while awaiting approval");
     }
     for (let i = 0; i < requested.length; i++) await recheckWorkspaceFilePath(skillDir, requested[i]!, approved[i]!);
     if (await resolveWorkspaceFilePath(skillDir, requested[0]!, { preserveLeaf: true }) !== approvedLeaf) {
       throw new ApiError(409, "path_changed", "Resource path changed while awaiting approval");
     }
-    const result = await deleteSkillResource(workspaceAppFilesRoot(config, workspace), skill, name);
+    const result = await deleteSkillResource(workspaceAppFilesRoot(config, workspace), skill, name, managedCoreLibraryRoot(config));
     await recordAudit(workspaceAppFilesRoot(config, workspace), {
       id: shortId(),
       workspaceId: workspace.id,
@@ -5301,6 +5588,14 @@ function createRoutes(
     await resolveWorkspace(config, ctx.params.id);
     const body = await readJsonBody(ctx.request);
     return jsonResponse(await registerMcpClient(typeof body.url === "string" ? body.url : "", { headers: readMcpProbeHeaders(body) }));
+  });
+
+  // The callback a connector's own OAuth client must allow. Each account has
+  // its own loopback port, so the address differs per person on a shared host.
+  addRoute(routes, "GET", "/workspace/:id/mcp/oauth-redirect-uri", "client", async (ctx) => {
+    requireClientScope(ctx, "collaborator");
+    await resolveWorkspace(config, ctx.params.id);
+    return jsonResponse({ redirectUri: mcpOAuthRedirectUri() });
   });
 
   addRoute(routes, "POST", "/workspace/:id/mcp", "client", async (ctx) => {
@@ -5734,6 +6029,7 @@ function resolveWorkspaceMetadata(config: ServerConfig, id: string): WorkspaceIn
 
 async function resolveWorkspace(config: ServerConfig, id: string, options: { bootstrap?: boolean } = {}): Promise<WorkspaceInfo> {
   const workspace = resolveWorkspaceMetadata(config, id);
+  if (isTimekeepingProject(workspace)) await requireTimekeepingOwner(config, workspace);
   const resolvedWorkspace = resolve(workspace.path);
   // A disconnected/moved project must not be silently recreated by bootstrap.
   try {
@@ -5763,16 +6059,15 @@ async function resolveWorkspace(config: ServerConfig, id: string, options: { boo
         const bootstrapWorkspace = { ...workspace, path: resolvedWorkspace };
         const appFilesRoot = workspaceAppFilesRoot(config, bootstrapWorkspace);
         // 🟡 LAWOSS: zabudované skilly majú jednu kópiu v profile, nie v každom klientovi (PATCHES.md).
-        const bundledCore = copiesBundledCoreIntoWorkspace(config);
+        await prepareManagedCoreLibrary(config);
         if (usesExternalWorkspaceAppFiles(bootstrapWorkspace)) {
           await ensureDir(appFilesRoot);
           await ensureWorkspaceFiles(appFilesRoot, bootstrapWorkspace.preset, {
             root: resolvedWorkspace,
             name: bootstrapWorkspace.displayName ?? bootstrapWorkspace.name,
-            bundledCore,
           });
         } else {
-          await ensureWorkspaceFilesForBootstrap(bootstrapWorkspace, { bundledCore });
+          await ensureWorkspaceFilesForBootstrap(bootstrapWorkspace);
         }
         await repairCommands(appFilesRoot);
       };
@@ -6025,40 +6320,45 @@ async function refreshManagedEngineLocation(config: ServerConfig, workspace: Wor
   // registered location and refreshes domains without resetting other projects.
   if (!configurationPublished) await writeLegalworkRuntimeConfigFile(config, workspace.id);
   const client = createEngineClient(config, workspace);
-  const refresh = async () => {
-    for (const delay of [0, 150, 300, 600]) {
-      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      try { return await client.rpc.call({ rpcID: "legalwork.managed-settings", method: "refresh", input: {}, location: { directory } }); }
-      catch (error) {
-        let cause: unknown = error;
-        const seen = new Set<unknown>();
-        let refused = false;
-        while (cause instanceof Error && !seen.has(cause)) {
-          seen.add(cause);
-          if ("code" in cause && (cause.code === "ECONNREFUSED" || cause.code === "ConnectionRefused")) refused = true;
-          cause = cause.cause;
-        }
-        // A refused socket cannot have admitted the refresh. Other failures
-        // may follow an accepted request, so do not repeat the mutation.
-        if (!refused || delay === 600) throw error;
+  const location = { directory };
+  for (const delay of [0, 150, 300, 600]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      await client.rpc.call({ rpcID: "legalwork.managed-settings", method: "refresh", input: {}, location });
+      return;
+    } catch (error) {
+      if (delay === 600) throw error;
+      if (nativeHandlerMissing(error)) {
+        // Catalog reads initialize native registrations. Wait for the handler to
+        // become available before treating an unopened project as a failure.
+        await client.model.list({ location });
+        continue;
       }
+      let cause: unknown = error;
+      const seen = new Set<unknown>();
+      let refused = false;
+      while (cause instanceof Error && !seen.has(cause)) {
+        seen.add(cause);
+        if ("code" in cause && (cause.code === "ECONNREFUSED" || cause.code === "ConnectionRefused")) refused = true;
+        cause = cause.cause;
+      }
+      // A refused socket and a missing handler cannot admit the refresh.
+      if (!refused) throw error;
     }
-  };
-  try { await refresh(); }
-  catch (error) {
-    const api = findApiError(error);
-    const details = api?.details;
-    if (api?.status !== 404 && !(isRecord(details) && isRpcError(details.detail) && details.detail.type === "rpc.unavailable")) throw error;
-    // Fresh locations activate external native registrations when their model
-    // catalog is read; public plugin/agent metadata alone does not do that.
-    await client.model.list({ location: { directory } });
-    await refresh();
   }
   // LAWOSS: an outside client has no watched project file (lawoss/outside-engine-config.ts).
   await refreshOutsideEngineLocation(client, usesExternalWorkspaceAppFiles(workspace), directory);
 }
 async function reloadOpencodeEngine(config: ServerConfig, workspace: WorkspaceInfo): Promise<void> {
-  await refreshManagedEngineLocation(config, workspace);
+  // Our configuration write and the engine's answer, apart: logged when a reload is slow.
+  const started = Date.now();
+  await writeLegalworkRuntimeConfigFile(config, workspace.id);
+  const published = Date.now();
+  try {
+    await refreshManagedEngineLocation(config, workspace, undefined, true);
+  } finally {
+    if (Date.now() - started >= SLOW_ENGINE_RELOAD_MS) console.warn(`[legalwork-server] Slow engine reload (${Date.now() - started}ms): configuration ${published - started}ms, engine ${Date.now() - published}ms`);
+  }
 }
 
 // Reload the engine instance of every other local workspace, one at a time and
@@ -6366,8 +6666,10 @@ function parseMcpScope(value: unknown): McpScope {
   throw new ApiError(400, "invalid_payload", 'scope must be "global" or "workspace"');
 }
 
+// Only projects whose engine configuration is published: the others load the
+// current shared settings when they are first used.
 function otherLocalWorkspaces(config: ServerConfig, origin: WorkspaceInfo): WorkspaceInfo[] {
-  return config.workspaces.filter((workspace) => workspace.id !== origin.id);
+  return activeEngineProjects(config).filter((workspace) => workspace.id !== origin.id);
 }
 
 // Local workspaces share one managed engine, so a shared connector is
@@ -6562,7 +6864,7 @@ async function importWorkspace(workspace: WorkspaceInfo, payload: Record<string,
     for (const skill of input.skills) {
       const path = workspaceImportRelativePath(workspace, join(projectSkillsDir(workspace.path), skill.name, "SKILL.md"));
       if (!changedPath("skill", path)) continue;
-      await upsertSkill(workspace.path, skill);
+      await upsertSkill(workspace, skill);
     }
     if (input.modes.skills === "replace") {
       for (const change of preview.changes) {

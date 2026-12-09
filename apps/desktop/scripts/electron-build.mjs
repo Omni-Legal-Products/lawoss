@@ -1,8 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { engineBuildMode } from "../../../packages/opencode-release/prepare.mjs";
+import { verifyPortableAssets } from "../../../scripts/ci/portable-assets.mjs";
+import timing from "../../../scripts/ci/timing.cjs";
+import { performance } from "node:perf_hooks";
+import { prepareElectronNativeModules } from './electron-native-cache.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(__dirname, "..");
@@ -30,12 +34,14 @@ function needsShell(command) {
 }
 
 function run(command, args, cwd, env) {
+  const started = performance.now();
   const result = spawnSync(command, args, {
     cwd,
     stdio: "inherit",
     shell: needsShell(command),
     env: env ? { ...process.env, ...env } : process.env,
   });
+  timing.recordSpan(`desktop:${args.join(' ')}`, started, { status: result.status });
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -63,6 +69,8 @@ run(pnpmCmd, ["--filter", "legalwork-server", "build"], repoRoot);
 // LEGALWORK_ELECTRON_BUILD tells Vite to emit relative asset paths so
 // index.html resolves /assets/* correctly when loaded via file:// from
 // inside the packaged .app bundle.
+if (process.env.LEGALWORK_PREBUILT_UI === '1') verifyPortableAssets();
+else {
 run(pnpmCmd, ["--filter", "@legalwork/app", "build"], repoRoot, {
   LEGALWORK_ELECTRON_BUILD: "1",
 });
@@ -72,6 +80,7 @@ run(pnpmCmd, ["--filter", "@legalwork/app", "build"], repoRoot, {
 // loudly if the entry point is absent (the packaged add-in would otherwise
 // 503 with word_addin_bundle_missing).
 run(pnpmCmd, ["--filter", "@legalwork/app", "build:word-addin"], repoRoot);
+}
 const wordAddinDistDir = resolve(repoRoot, "apps", "app", "dist-word-addin");
 if (!existsSync(resolve(wordAddinDistDir, "taskpane.html"))) {
   console.error(`Word add-in bundle missing after build: ${wordAddinDistDir}/taskpane.html`);
@@ -96,14 +105,27 @@ for (const jsFile of ["server.js"]) {
   }
 }
 rmSync(packagedServerRoot, { recursive: true, force: true });
-cpSync(serverDistDir, resolve(packagedServerRoot, "dist"), { recursive: true });
+// The server build bundles its modules (apps/server/scripts/bundle-server.ts) and lists the files the
+// package needs; the individual modules the bundle replaces stay out. The plugin bundles and
+// constants.json are copied as before.
+const serverPackageFiles = resolve(serverDistDir, "bundle", "package-files.json");
+// Only when this build's embedded.js is the bundle's re-export (a stale list from another branch is ignored).
+if (existsSync(serverPackageFiles) && readFileSync(resolve(serverDistDir, "embedded.js"), "utf8").startsWith("// Re-exports the bundled server")) {
+  for (const file of [...JSON.parse(readFileSync(serverPackageFiles, "utf8")), "constants.json"]) {
+    mkdirSync(dirname(resolve(packagedServerRoot, "dist", file)), { recursive: true });
+    copyFileSync(resolve(serverDistDir, file), resolve(packagedServerRoot, "dist", file));
+  }
+  cpSync(resolve(serverDistDir, "opencode-plugins"), resolve(packagedServerRoot, "dist", "opencode-plugins"), { recursive: true });
+} else {
+  cpSync(serverDistDir, resolve(packagedServerRoot, "dist"), { recursive: true });
+}
 copyFileSync(resolve(repoRoot, "apps", "server", "package.json"), resolve(packagedServerRoot, "package.json"));
 for (const fileName of readdirSync(electronRoot).filter((name) => /\.(mjs|cjs)$/.test(name)).sort()) {
   run(nodeCmd, ["--check", resolve(electronRoot, fileName)], repoRoot);
 }
 run(nodeCmd, [resolve(__dirname, "check-electron-bridge.mjs")], repoRoot);
 run(nodeCmd, [resolve(__dirname, "check-server-deps.mjs")], repoRoot);
-run(nodeCmd, [resolve(__dirname, "check-plugin-bundles.mjs")], repoRoot);
+run(nodeCmd, [resolve(repoRoot, "apps/server/scripts/check-plugin-bundles.mjs"), resolve(packagedServerRoot, "dist/opencode-plugins")], repoRoot);
 // LAWOSS: každý modul servera sa musí načítať z rozloženia app.asar (check-packaged-server-imports.mjs).
 // Na Windows dočasné rozloženie s junction na node_modules nenájde balíky pnpm; tam beží
 // rovnaká kontrola nad skutočným app.asar po zabalení (ci-desktop-packaging.yml).
@@ -115,7 +137,7 @@ if (process.platform !== "win32") {
 const targetTriple = process.env.CARGO_CFG_TARGET_TRIPLE ?? process.env.TARGET;
 const nativeArch = targetTriple?.startsWith("aarch64-") ? "arm64"
   : targetTriple?.startsWith("x86_64-") ? "x64" : process.arch;
-run(pnpmCmd, ["exec", "electron-builder", "install-app-deps", `--arch=${nativeArch}`], desktopRoot);
+prepareElectronNativeModules(nativeArch, () => run(pnpmCmd, ["exec", "electron-builder", "install-app-deps", `--arch=${nativeArch}`], desktopRoot));
 
 process.stdout.write(
   `${JSON.stringify(

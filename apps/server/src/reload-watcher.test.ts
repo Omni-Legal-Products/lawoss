@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { startReloadWatchers } from "./reload-watcher.js";
 import type { ReloadReason, ServerConfig, WorkspaceInfo } from "./types.js";
 import { ensureWorkspaceFiles } from "./workspace-init.js";
 import { promoteSkillToWorkflow } from "./github-skills.js";
+import * as fingerprints from "./reload-fingerprint.js";
 
 async function withWorkspace(fn: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "legalwork-reload-watcher-"));
@@ -103,6 +104,29 @@ describe("reload watcher fingerprints", () => {
       } finally { watcher.close(); }
     });
   }, 10000);
+  test("an explicit refresh waits for the initial baseline before accepting later changes", async () => {
+    await withWorkspace(async (root) => {
+      const { config, workspace } = buildConfig(root);
+      const initialStarted = Promise.withResolvers<void>();
+      const releaseInitial = Promise.withResolvers<void>();
+      let first = true;
+      const compute = spyOn(fingerprints, "computeReloadFingerprint").mockImplementation(async (_root, reason) => {
+        if (first) { first = false; initialStarted.resolve(); await releaseInitial.promise; }
+        return reason;
+      });
+      const watcher = startReloadWatchers({ config, reloadEvents: new ReloadEventStore(), debounceMs: 30 });
+      let refreshed = false;
+      const ready = watcher.refreshWorkspace(workspace.id).then(() => { refreshed = true; });
+      try {
+        await initialStarted.promise;
+        await sleep(0); // Drain the unblocked explicit scan while the first scan is held.
+        expect(refreshed).toBe(false);
+        releaseInitial.resolve();
+        await ready;
+        expect(refreshed).toBe(true);
+      } finally { releaseInitial.resolve(); await ready; watcher.close(); compute.mockRestore(); }
+    });
+  });
 
   test("does not emit when a watched file is rewritten with identical content", async () => {
     await withWorkspace(async (root) => {
@@ -163,7 +187,7 @@ describe("reload watcher fingerprints", () => {
         });
         await sleep(250);
 
-        expect(ensured.reloadReasons.sort()).toEqual(["agents", "commands", "skills"]);
+        expect(ensured.reloadReasons).toEqual([]);
         expect(events.list(workspace.id)).toEqual([]);
         await writeFile(join(root, "AGENTS.md"), "External edit after bootstrap\n");
         expect((await waitForEvent(events, workspace.id))?.reason).toBe("agents");
@@ -497,4 +521,39 @@ describe("reload watcher reconcile after a new fs.watch", () => {
       } finally { clearTimeout(deadline); }
     });
   }, 12_000);
+});
+
+test("with projects on demand only projects in use are watched; a project is watched once used", async () => {
+  await withWorkspace(async (root) => {
+    const previous = process.env.LEGALWORK_RUNTIME_DB; process.env.LEGALWORK_RUNTIME_DB = join(root, "runtime.sqlite");
+    const { activateEngineProject, writeLegalworkRuntimeConfigFile } = await import("./legalwork-runtime-config.js");
+    const used = join(root, "used"), unused = join(root, "unused");
+    await mkdir(used); await mkdir(unused);
+    const { config } = buildConfig(used);
+    config.configPath = join(root, "server.json");
+    config.workspaces = [
+      { id: "ws_used", name: "Used", path: used, preset: "starter", workspaceType: "local" },
+      { id: "ws_unused", name: "Unused", path: unused, preset: "starter", workspaceType: "local" },
+    ];
+    config.authorizedRoots = [used, unused];
+    config.engineConfigurationMode = "native-project"; config.engineProjectsOnDemand = true;
+    const events = new ReloadEventStore();
+    let watcher: ReturnType<typeof startReloadWatchers> | undefined;
+    config.onEngineProjectActivated = () => watcher?.syncWorkspaces();
+    try {
+      await writeLegalworkRuntimeConfigFile(config, "ws_used");
+      watcher = startReloadWatchers({ config, reloadEvents: events, debounceMs: 30 });
+      await watcher.refreshWorkspace("ws_used");
+      await writeFile(join(unused, "opencode.jsonc"), '{ "plugin": ["a"] }\n', "utf8");
+      await sleep(150);
+      expect(events.list("ws_unused")).toEqual([]);
+      await activateEngineProject(config, config.workspaces[1]!);
+      await watcher.refreshWorkspace("ws_unused");
+      await writeFile(join(unused, "opencode.jsonc"), '{ "plugin": ["b"] }\n', "utf8");
+      expect((await waitForEvent(events, "ws_unused"))?.reason).toBe("config");
+    } finally {
+      watcher?.close();
+      if (previous === undefined) delete process.env.LEGALWORK_RUNTIME_DB; else process.env.LEGALWORK_RUNTIME_DB = previous;
+    }
+  });
 });

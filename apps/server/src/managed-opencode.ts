@@ -5,7 +5,8 @@ import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { OpenCode, type MigrationV1StatusOutput } from "@opencode/client";
-import { expectedOpencodeServiceFilename, expectedOpencodeVersion, type VerifiedOpencodeCandidate } from "@legalwork/opencode-release/candidate";
+import { opencodeEngineIdentity, type VerifiedOpencodeCandidate } from "@legalwork/opencode-release/candidate";
+import { verifyEngineBinaryForExecution, type EngineBinaryRecordOptions } from "./engine-binary-record.js";
 import { prepareManagedOpencodeService, type ManagedOpencodeServiceOptions } from "./managed-opencode-service.js";
 
 import { withoutServerCredentials } from "./lawoss/engine-credentials.js";
@@ -310,6 +311,8 @@ export async function createManagedOpencodeServer(options: {
   bin?: string;
   /** Host-only verified artifact; never sourced from HTTP or authored config. */
   candidateBuild?: VerifiedOpencodeCandidate;
+  /** Host-only: remember a passed full binary check (engine-binary-record.ts). */
+  binaryRecord?: EngineBinaryRecordOptions;
   cwd: string;
   hostname?: string;
   port?: number;
@@ -337,11 +340,10 @@ export async function createManagedOpencodeServer(options: {
   // LAWOSS: the server's own credentials never reach the engine (lawoss/engine-credentials.ts).
   const env: Record<string, string | undefined> = withoutServerCredentials({ ...(options.inheritEnvironment === false ? {} : process.env), ...options.env });
   const command = await resolveEngineExecutable(options.bin?.trim() || "opencode", options.cwd, env);
-  await expectedOpencodeVersion(command, options.candidateBuild);
+  const identity = await opencodeEngineIdentity(command, options.candidateBuild);
   if (options.service && options.parentLease) throw new Error("A managed engine cannot combine native service and stdin lease modes.");
   const serviceEnv = options.service ? await prepareManagedOpencodeService({ ...options.service,
-    filename: await expectedOpencodeServiceFilename(command, options.candidateBuild),
-    executablePath: command,
+    filename: identity.serviceFilename,
   }, password) : {};
   await options.beforeSpawn?.();
   // LAWOSS: engine bez sťahovania katalógu a aktualizácie (lawoss/engine-network.ts); ide posledné pred heslom.
@@ -350,6 +352,8 @@ export async function createManagedOpencodeServer(options: {
     ...serviceEnv,
     // FFF's background scan reads document contents; filename lookup can use ripgrep.
     OPENCODE_DISABLE_FFF: "true",
+    // Use the native saver inside each project, grouped by chat.
+    OPENCODE_PROJECT_TOOL_OUTPUT: "1",
     // Use the runtime's supported OS trust store for native provider/MCP TLS.
     NODE_USE_SYSTEM_CA: "1",
     ...lawossEnv,
@@ -362,6 +366,7 @@ export async function createManagedOpencodeServer(options: {
     ...(options.env ?? {}),
     ...serviceEnv,
     OPENCODE_DISABLE_FFF: "true",
+    OPENCODE_PROJECT_TOOL_OUTPUT: "1",
     NODE_USE_SYSTEM_CA: "1",
     ...lawossEnv,
     ...(options.service ? {} : { OPENCODE_PASSWORD: password }),
@@ -381,7 +386,8 @@ export async function createManagedOpencodeServer(options: {
     const port = options.port ?? (await findFreePort(hostname, options.excludedPorts));
     const args = ["serve", ...(options.service ? ["--service"] : options.parentLease ? ["--stdio"] : []), "--hostname", hostname, "--port", String(port), "--cors", "*"];
     if (options.logLevel) args.push("--log-level", options.logLevel);
-    const expectedVersion = await expectedOpencodeVersion(command, options.candidateBuild);
+    const expectedVersion = await verifyEngineBinaryForExecution(command, options.candidateBuild, options.binaryRecord);
+    options.signal?.throwIfAborted();
     const spawnedAt = Date.now();
     const child: ChildProcess = spawn(command, args, {
       cwd: options.cwd,

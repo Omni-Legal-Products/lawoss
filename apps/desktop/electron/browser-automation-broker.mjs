@@ -29,7 +29,7 @@ async function readBody(request, maximum = 64000) {
 }
 
 /** A capability URL grants access to one explicitly registered browser tab. */
-export function createBrowserAutomationBroker({ authorize, capture = createBrowserCaptureQueue() }) {
+export function createBrowserAutomationBroker({ authorize, capture = createBrowserCaptureQueue(), captured = undefined }) {
   if (typeof authorize !== "function") throw new Error("Browser automation requires a network policy check.");
   const grants = new Map();
   const websocketServer = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
@@ -92,6 +92,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
     // Cancelling a caller does not cancel Chromium's screenshot or its temporary
     // viewport. Keep the page lease until that native operation actually settles.
     const result = method === "Page.captureScreenshot" ? await operation() : await browserAbortable(operation, signal);
+    if (method === "Page.captureScreenshot" && result.data && activity) captured?.(grant.webContents, Buffer.from(result.data, "base64"));
     return method === "Accessibility.getFullAXTree" ? normalizeAccessibilityTree(result) : result;
   }
 
@@ -112,13 +113,10 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
     return capture(grant.webContents, stopping, active => withDebugger(grant, async send => {
       active.throwIfAborted();
       const cleanup = prepare?.();
-      const restoreOnStop = () => cleanup?.();
-      active.addEventListener("abort", restoreOnStop, { once: true });
       try {
         active.throwIfAborted();
         return await action(send);
       } finally {
-        active.removeEventListener("abort", restoreOnStop);
         cleanup?.();
       }
     }, active, activity));
@@ -318,7 +316,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
       if (!grant) throw new Error("Browser tab has no automation grant.");
       return withDebugger(grant, (send) => browserSnapshot(send, webContents));
     },
-    async preview(webContents, prepare) {
+    async preview(webContents, prepare, signal) {
       const grant = [...grants.values()].find(entry => entry.webContents === webContents);
       if (!grant) return null;
       return withCapture(grant, async send => {
@@ -329,7 +327,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
           clip: { x: 0, y: 0, width: 1200, height: 800, scale: 0.4 },
         });
         return image.data ? `data:image/png;base64,${image.data}` : null;
-      }, undefined, false, prepare);
+      }, signal, false, prepare);
     },
     async close() {
       closed = true;

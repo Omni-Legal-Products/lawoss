@@ -6,7 +6,7 @@ import { isWithinClientFolder } from "@/lawoss/shell/session-directory";
 import { resolveLegalworkConnection } from "../../../shell/legalwork-connection";
 import type { DocumentProject } from "./document-runtime-store";
 
-type ProjectWorkspace = { id: string; path?: string | null };
+type ProjectWorkspace = { id: string; path?: string | null; contentPath?: string | null };
 type ProjectEndpoint = Pick<DocumentProject, "client" | "workspaceId"> & { isRemote: boolean };
 
 /** Resolves tasks that are not in the sidebar cache, including when the app
@@ -37,7 +37,7 @@ export async function findDocumentProject<W extends ProjectWorkspace>(sessionId:
   const lookup = async ({ workspace, endpoint }: Candidate) => {
     const { item } = await endpoint.client.getSession(endpoint.workspaceId, sessionId);
     if (!endpoint.isRemote && !isWithinClientFolder(workspace.path || "", item.directory)) throw new Error("Different project");
-    return { directory: item.directory, project: { projectId: workspace.id, workspaceId: endpoint.workspaceId, workspaceRoot: workspace.path || "", client: endpoint.client, isRemoteWorkspace: endpoint.isRemote } };
+    return { directory: item.directory, project: { projectId: workspace.id, workspaceId: endpoint.workspaceId, workspaceRoot: workspace.path || "", contentRoot: workspace.contentPath || workspace.path || "", client: endpoint.client, isRemoteWorkspace: endpoint.isRemote } };
   };
   const inside = (outer: string, inner: string) => Boolean(outer) && Boolean(inner) && isWithinClientFolder(outer, inner);
   // 🟡 LAWOSS #480: when the URL's workspace holds the chat, only local workspaces nested in it that

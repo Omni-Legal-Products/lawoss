@@ -1,5 +1,39 @@
 # LAWOSS downstream patches
 
+## Upstream sync v0.3.26 (2026-12-09)
+
+Merge upstream `v0.3.26` do `dev`; postup, rozhodnutia a overenie sú v [docs/upstream-sync-v0.3.26.md](docs/upstream-sync-v0.3.26.md). Nové alebo zmenené adaptácie upstream súborov:
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/lawoss/feature-flags.ts` | Skryté `time-tracking`, `billing` (nastavenia), `navRequests`, `navBackOffice`, `navTimeTracking` (lišta), projektový pohľad `back-office`, trasy `/requests`, `/back-office`, `/time`, komerčná plocha `support`; `navAssistant` skrytý so skrytým Asistentom. |
+| `apps/app/src/react-app/app-root.tsx` | Trasy `/requests`, `/time/*`, `/back-office/*` cez `upstreamRoute(...)`. |
+| `apps/app/src/react-app/domains/session/sidebar/main-action-rail.tsx` | Položky cez `hideCommercialSidebarItems` a `isMainRailItemVisible`; `SupportMenu` len bez skrytej plochy `support`. |
+| `apps/app/src/react-app/domains/session/sidebar/app-sidebar.tsx` | Bez upstream bloku Asistenta (presunutý do lišty, skrytý). |
+| `apps/app/src/react-app/shell/loading-overlay.tsx` | Pomoc pri štarte len bez skrytej plochy `support`; LAWOSS tlačidlá Opakovať a nahlásenie alfy ostávajú. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx`, `apps/app/src/react-app/shell/shell-config.tsx`, `apps/app/src/react-app/shell/session-route.tsx` | Stavový riadok LAWOSS (#454, #477, #494) ostáva, hoci ho upstream zrušil: `ShellConfig.statusBar`, props `legalworkServerStatus`, `mcpConnectedCount`, `statusBar`. |
+| `apps/app/src/react-app/shell/session-route.tsx` | Migrácia vyradeného bezplatného tarifu (#231), ktorú upstream odstránil, ostáva; `RETIRED_FREE_PROVIDER_IDS` sa reexportuje z `provider-list-query.ts`. |
+| `apps/app/src/react-app/domains/recorder/recorder-store.ts` | `downloadModel` nespúšťa `ensureDiarizationReady` (stráž). |
+| `packages/openui/src/catalog.ts` | Pozičné argumenty (LAWOSS) ostávajú; z pravidiel vypustený odkaz na nástroje Back Office. |
+| `apps/server/src/embedded.ts`, `apps/server/src/cli.ts` | `LAWOSS_LOCAL_PROJECT_STORAGE=false` (lawoss/project-storage-policy.ts): bez lokálneho úložiska projektov a migrácie; `engineProjectsOnDemand = false`; `config.lawossProjectsRoot`. |
+| `apps/server/src/routes/files.ts` | `resolveWorkspaceArtifactTargets` ostáva v LAWOSS podobe (rozsah tokenu, historické cesty). |
+| `apps/server/src/server.ts` | Úprava zručností cez `resolveSkillDir` s kontrolou ciest ostáva; týždenná kontrola Marketplace v zozname `producerStops`. |
+| `apps/server/src/support-ticket.ts`, `apps/server/src/host-process.ts` | Podpora pri štarte skladá úplný `ServerConfig` (`resolveServerConfig`), lebo runtime DB LAWOSS ho vyžaduje. |
+| `apps/server/src/wiki/agent-access.ts` | Bez upstream `engineLocationRequest` a tokenu enginu; test odstránený. |
+| `apps/desktop/electron/main.mjs`, `apps/desktop/electron/runtime.mjs` | LAWOSS `guardAppWindow`, `announceNewAlpha`, priečinok projektov a overenie enginu pred spustením nad upstream `server-process-host`. |
+| `.github/**`, `scripts/ci/**` | Ostávajú na LAWOSS verzii; z upstreamu len `run-tests.mjs`, `timing.cjs`, `portable-assets.mjs`, `sandbox-test-files.mjs`. |
+| `packages/opencode-release/**` | Derivát `2.1.4-legalwork.lawoss-project-stop.1` bez zmeny (upstream http-policy.7 neprevzatý). |
+| `lawoss/user-guide/screens.mjs`, `lawoss/scripts/check-no-eigenwelt.mjs` (+ test) | Nové upstream obrazovky skryté v pomocníkovi; `ALLOWED` a pravidlo Marketplace podľa v0.3.26. |
+| `apps/app/src/components/chat/tool-run.tsx`, `apps/app/src/react-app/domains/session/sync/parse-tool-parts.ts` | Zlyhaný krok nástroja ostáva viditeľne označený (LAWOSS #427), upstream tiché zotaviteľné chyby (#477) ho neskrývajú. |
+| `apps/app/src/react-app/domains/session/sync/message-merge.ts` | Komentár modelu sa pri zlúčení snímky páruje len s iným komentárom (`isCommentaryPart`, #269, N-A5-2); inak ostal v správe dvakrát. |
+| `apps/app/src/react-app/domains/connections/provider-list-query.ts` | `RETIRED_FREE_PROVIDER_IDS` rozšírené o `eigenwelt-free`. |
+| `packages/types/src/project-templates.ts`, `packages/types/src/project-template-strings.ts` | Predvolené šablóny projektov ostávajú textové, bez polí Back Office; `projects.schema.matter` po česky „Případy“, slovensky „Prípady“. |
+| `apps/app/src/i18n/locales/sk.ts`, `cs.ts`, `lawoss/i18n/terms.ts`, `scripts/lawoss-i18n-missing.ts` | 256 nových viditeľných kľúčov preložených; menné priestory skrytých plôch (`HIDDEN_UNTRANSLATED_NAMESPACES`) ostávajú po anglicky. |
+| `apps/server/src/legalwork-runtime-config.ts` | Úplná publikácia konfigurácie (bez projektov na požiadanie) s upstream zlučovaním po sebe idúcich prestavieb (`queueRuntimePublication`); kombinované balíky pluginov sa nestavajú. |
+| `apps/server/src/opencode-plugins/lawoss-editor-approval.ts`, `legalwork-extensions-preview.ts`, `resources/core-opencode/skills/docx-edit/SKILL.md` | Nový `inapp_docx_preview` je len čítanie (bez karty schválenia); texty volajú `tools.inapp_docx_edit` a `tools.inapp_docx_preview` v Code Mode. |
+| `apps/server/src/task-sync.ts`, `apps/server/src/project-sync.ts` | Zastavenie synchronizácie čaká na `promise` bežiaceho kola (upstream zmenil mapu kôl na objekty). |
+| Testy (server, appka) | Upstream testy vypnutých alebo skrytých funkcií majú `test.skip` s komentárom `LAWOSS v0.3.26:`; zoznam a dôvody sú v docs/upstream-sync-v0.3.26.md. |
+
 ## Anthropic len API kľúčom, bez prihlásenia predplatným Claude (MČ, 2026-12-08)
 
 Rozhodnutie MČ 8. 12. 2026 nahrádza rozhodnutie z 8. 11. 2026 („port, nie vypustenie“). Anthropic v [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) tretím stranám nedovoľuje ponúkať prihlásenie claude.ai ani posielať požiadavky cez kredenciály plánov Free/Pro/Max/Ultra; port navyše posielal user-agent a úvodný systémový text Claude Code. Upstream plugin zrušil už v0.2.11, takže LAWOSS sa v tomto bode vracia k upstreamu.

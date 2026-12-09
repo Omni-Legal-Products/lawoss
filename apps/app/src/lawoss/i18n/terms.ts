@@ -77,7 +77,6 @@ export const termsEn: Readonly<Record<string, string>> = {
   "ext.voice_desc": "Realtime voice control backed by the current chat's authoritative OpenCode worker.",
   "extensions.import_all_projects": "Available in all clients",
   "extensions.import_remove_global": "This removes the package and its components from every client on this computer.",
-  "free_retired.keep_body": "Workspaces, chats and documents stay on this computer, exactly as they are.",
   "home.choose_project": "Choose client",
   "home.existing_project_hint": "Files will be copied into this client.",
   "home.new_project": "New client",
@@ -106,10 +105,6 @@ export const termsEn: Readonly<Record<string, string>> = {
   "project_browser.search_files": "Search client files…",
   "project_browser.search_sessions": "Search chats by name…",
   "project_browser.unarchive": "Restore chat",
-  "project_chat.failed": "Could not load this client content. Try again.",
-  "project_chat.loading": "Loading client contents…",
-  "project_chat.title": "Client contents",
-  "project_chat.untitled_session": "New chat",
   "project_files.choose_project": "Choose a destination client",
   "project_files.copy": "Copy into client",
   "project_files.copy_to_project": "Copy to client",
@@ -398,6 +393,15 @@ export const termsEn: Readonly<Record<string, string>> = {
   "session.revert_failed": "Could not trim the conversation. Try again once the current run finishes.",
   // LAWOSS nemá plány Eigenweltu ani synchronizáciu medzi zariadeniami (nález N-A7-15).
   "sandbox.sync_local": "Saved on this computer.",
+  // v0.3.26: new upstream case strings.
+  "projects.schema.matter": "Cases",
+  "projects.matters.label": "Cases",
+  "projects.connections.inherited_clients": "Clients from linked cases",
+  "projects.matters.choose": "Select cases",
+  "projects.matters.search": "Search by case, client or reference…",
+  "projects.matters.saved_separately": "This case is saved separately and remains in Back Office if you cancel creating the client.",
+  "projects.matters.create": "Create a new case",
+  "projects.matters.unavailable": "Cases are unavailable. You can still create the client without a case.",
 };
 
 export const termsDe: Readonly<Record<string, string>> = {
@@ -461,7 +465,6 @@ export const termsDe: Readonly<Record<string, string>> = {
   "ext.voice_desc": "Echtzeit-Sprachsteuerung über den maßgeblichen OpenCode-Worker des aktuellen Chats.",
   "extensions.import_all_projects": "In allen Mandanten verfügbar",
   "extensions.import_remove_global": "Das Paket und seine Komponenten werden aus allen Mandanten auf diesem Computer entfernt.",
-  "free_retired.keep_body": "Workspaces, Chats und Dokumente bleiben genau so auf diesem Computer.",
   "home.choose_project": "Mandanten auswählen",
   "home.existing_project_hint": "Dateien werden in diesen Mandanten kopiert.",
   "home.new_project": "Neuer Mandant",
@@ -491,10 +494,6 @@ export const termsDe: Readonly<Record<string, string>> = {
   "project_browser.search_sessions": "Chats nach Namen suchen…",
   "project_browser.sessions_description": "Chats finden, Gespräche fortsetzen oder einen neuen Chat starten.",
   "project_browser.unarchive": "Chat wiederherstellen",
-  "project_chat.failed": "Dieser Mandanteninhalt konnte nicht geladen werden. Bitte erneut versuchen.",
-  "project_chat.loading": "Mandanteninhalte werden geladen…",
-  "project_chat.title": "Mandanteninhalte",
-  "project_chat.untitled_session": "Neuer Chat",
   "project_files.copy": "In den Mandanten kopieren",
   "project_files.copy_to_project": "In den Mandanten kopieren",
   "project_files.drop_add": "Zum Mandanten hinzufügen · Kopie oder Verknüpfung",
@@ -775,4 +774,13 @@ export const termsDe: Readonly<Record<string, string>> = {
   "session.revert_failed": "Die Unterhaltung konnte nicht gekürzt werden. Versuchen Sie es erneut, sobald der aktuelle Lauf beendet ist.",
   // LAWOSS nemá plány Eigenweltu ani synchronizáciu medzi zariadeniami (nález N-A7-15).
   "sandbox.sync_local": "Auf diesem Computer gespeichert.",
+  // v0.3.26: neue Upstream-Texte zu Fällen.
+  "projects.schema.matter": "Fälle",
+  "projects.matters.label": "Fälle",
+  "projects.connections.inherited_clients": "Mandanten aus verknüpften Fällen",
+  "projects.matters.choose": "Fälle auswählen",
+  "projects.matters.search": "Nach Fall, Mandant oder Aktenzeichen suchen…",
+  "projects.matters.saved_separately": "Der Fall wird separat gespeichert und bleibt im Back Office, wenn Sie das Anlegen des Mandanten abbrechen.",
+  "projects.matters.create": "Neuen Fall anlegen",
+  "projects.matters.unavailable": "Fälle sind derzeit nicht verfügbar. Sie können den Mandanten auch ohne Fall anlegen.",
 };

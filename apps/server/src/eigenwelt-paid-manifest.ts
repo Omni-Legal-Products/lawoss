@@ -1,3 +1,5 @@
+import { readEigenweltConnection, withEigenweltConnectionLock } from "./eigenwelt-connection-store.js";
+import { eigenweltConnectionPlatformUrl } from "./eigenwelt-endpoints.js";
 import { SystemOneConfigurationSchema, type SystemOneConfiguration } from "./systemone-schema.js";
 /**
  * Global (account-level) manifest for the PAID Eigenwelt Model API provider.
@@ -5,7 +7,7 @@ import { SystemOneConfigurationSchema, type SystemOneConfiguration } from "./sys
  * Eigenwelt is a firm account, not a per-workspace model provider — so its
  * gateway URL + key + model list live in ONE disk cache and the provider is
  * injected into EVERY workspace's engine config (see legalwork-runtime-config's
- * buildLegalworkRuntimeConfigObject), exactly like the free tier. Signing in
+ * buildLegalworkRuntimeConfigObject). Signing in
  * writes the cache; "Refresh models" and background refresh update the model
  * list around the kept key; signing out clears it.
  *
@@ -136,10 +138,21 @@ export async function refreshEigenweltPaidManifest(
   const cached = await readCachedEigenweltPaidManifest(config);
   if (!cached) return { modelCount: 0, changed: false };
 
-  const { baseURL, models, systemOne } = await fetchEigenweltManifest(options); // throws on unreachable
+  const connection = await readEigenweltConnection(config);
+  if (options?.platformToken && options.platformToken !== connection.platformToken) throw new Error("The Eigenwelt account changed before model refresh.");
+  const platformURL = eigenweltConnectionPlatformUrl(connection);
+  const { baseURL, models, systemOne } = await fetchEigenweltManifest({ platformToken: connection.platformToken, platformURL }); // throws on unreachable
   const next: EigenweltPaidManifest = { ...cached, baseURL, models, ...(systemOne ? { systemOne } : {}) };
   const changed = JSON.stringify(cached) !== JSON.stringify(next);
-  if (changed) await writeCachedEigenweltPaidManifest(config, next);
+  if (changed) await withEigenweltConnectionLock(config, async () => {
+    const current = await readEigenweltConnection(config);
+    const latest = await readCachedEigenweltPaidManifest(config);
+    if (eigenweltConnectionPlatformUrl(current) !== platformURL || current.account?.orgId !== connection.account?.orgId ||
+      current.account?.userId !== connection.account?.userId || latest?.apiKey !== cached.apiKey) {
+      throw new Error("The Eigenwelt account changed during model refresh.");
+    }
+    await writeCachedEigenweltPaidManifest(config, next);
+  });
   return { modelCount: next.models.length, changed };
 }
 

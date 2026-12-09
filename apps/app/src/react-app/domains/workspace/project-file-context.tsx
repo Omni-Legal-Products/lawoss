@@ -20,7 +20,7 @@ export function createProjectFileAccess(groups: WorkspaceSessionGroup[], local: 
   const projects = groups.flatMap(({ workspace }) => {
     const endpoint = resolveWorkspaceEndpoint(workspace, { baseUrl: local?.baseUrl, token: local?.token });
     if (!endpoint) return [];
-    return [{ ...endpoint, client: !endpoint.isRemote && endpoint.baseUrl === local?.baseUrl ? local : endpoint.client, projectId: workspace.id, name: workspaceLabel(workspace), root: workspace.path, isWiki: workspace.preset === "wiki" }];
+    return [{ ...endpoint, client: !endpoint.isRemote && endpoint.baseUrl === local?.baseUrl ? local : endpoint.client, projectId: workspace.id, name: workspaceLabel(workspace), root: workspace.contentPath || workspace.path, localRoot: workspace.path, isWiki: workspace.preset === "wiki" }];
   });
   const project = (id: string) => {
     const result = projects.find(item => item.projectId === id);
@@ -45,6 +45,10 @@ export function createProjectFileAccess(groups: WorkspaceSessionGroup[], local: 
     };
   return {
     projects, project, sourceProject, attach, identify,
+    canReference(source: ProjectFileSource, client: LegalworkServerClient, workspaceId: string) {
+      const owner = sourceProject(source);
+      return !source.connectionId && owner.workspaceId === workspaceId && owner.client.baseUrl === client.baseUrl && owner.client.token === client.token;
+    },
     drag(data: DataTransfer, client: LegalworkServerClient, workspaceId: string, file: { name: string; path: string; connectionId?: string }) {
       const source = identify(client, workspaceId, file);
       if (source) writeProjectFileDrag(data, source);
@@ -63,11 +67,12 @@ export function createProjectFileAccess(groups: WorkspaceSessionGroup[], local: 
       const data = forCopy && !source.connectionId && isViewFile(source.path) ? await prepareViewFileCopy(owner.client, owner.workspaceId, download.data) : download.data;
       return { ...download, data, version, projectName: owner.name, filename: attachmentFilename(path) };
     },
-    async newChat(projectId: string, source: ProjectFileSource | ProjectFileSource[]) {
+    async newChat(projectId: string, source: ProjectFileSource | ProjectFileSource[], prompt?: string) {
       const sources = Array.isArray(source) ? source : [source];
       sources.forEach(sourceProject);
       const id = await createChat(projectId);
       if (!id) throw new Error(t("project_files.chat_unavailable"));
+      if (prompt) useComposerStateStore.getState().setDraft(id,prompt);
       sources.forEach(source => attach(source, id));
     },
   };

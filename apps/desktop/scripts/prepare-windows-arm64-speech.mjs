@@ -8,6 +8,8 @@ import { compileCMakeJsAddon, ensureNodeDistribution } from "./windows-arm64-spe
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import assert from 'node:assert/strict';
+import { currentSpeechCacheKey, restoreSpeechCache, sealSpeechCache } from './windows-arm64-speech-cache.mjs';
 
 const target = process.env.CARGO_CFG_TARGET_TRIPLE ?? process.env.TARGET;
 if (target !== "aarch64-pc-windows-msvc" && !(target == null && process.platform === "win32" && process.arch === "arm64")) process.exit(0);
@@ -18,6 +20,19 @@ const require = createRequire(path.join(desktop, "package.json"));
 const pin = JSON.parse(await readFile(path.join(desktop, "build/windows-arm64-speech.json"), "utf8"));
 const installed = require("sherpa-onnx-node/package.json");
 if (installed.version !== pin.version) throw new Error("Update Windows ARM64 speech pins alongside sherpa-onnx-node.");
+const destination = path.dirname(require.resolve("sherpa-onnx-node/package.json"));
+const cache = process.env.LEGALWORK_SPEECH_CACHE_DIRECTORY;
+const cacheKey = cache ? currentSpeechCacheKey() : undefined;
+if (cache) {
+  assert.equal(process.env.LEGALWORK_SPEECH_CACHE_KEY, cacheKey, 'Native speech cache must match this build');
+  if (restoreSpeechCache(cache, destination, cacheKey)) {
+    const loaded = spawnSync(process.execPath, ['-e', "const s=require('sherpa-onnx-node');console.log('ARM64 speech cache hit:',s.version)"], { cwd: desktop, stdio: 'inherit' });
+    if (loaded.error) throw loaded.error;
+    assert.equal(loaded.status, 0, 'Restored native speech adapter must load with its DLLs');
+    process.exit(0);
+  }
+  console.log('Native speech cache miss: compile the pinned adapter.');
+}
 const temporary = await mkdtemp(path.join(tmpdir(), "legalwork-arm64-speech-"));
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", ...options });
@@ -29,12 +44,6 @@ async function download(url, sha256) {
   if (!response.ok) throw new Error(`Speech dependency download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Checksum mismatch: ${url}`);
-  return bytes;
-}
-async function vendoredNotice(name, sha256) {
-  const file = path.join(desktop, "build", "notices", `onnxruntime-${pin.onnxruntimeVersion}`, name);
-  const bytes = Buffer.from((await readFile(file, "utf8")).replace(/\r\n/g, "\n"), "utf8");
-  if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Checksum mismatch: ${file}`);
   return bytes;
 }
 async function extract(url, name, sha256, members = []) {
@@ -57,6 +66,17 @@ try {
     `${sourceName}/sherpa-onnx/c-api/c-api.h`, `${sourceName}/LICENSE`,
   ]);
   await extract(`https://github.com/k2-fsa/sherpa-onnx/releases/download/v${pin.version}/${nativeName}.tar.bz2`, "native.tar.bz2", pin.nativeSha256);
+  const onnxPackage = `microsoft.ml.onnxruntime.managed.${pin.onnxruntimeVersion}.nupkg`;
+  await extract(`https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.managed/${pin.onnxruntimeVersion}/${onnxPackage}`,
+    "onnxruntime-notices.nupkg", pin.onnxruntimeNoticesArchiveSha256, ["LICENSE.txt", "ThirdPartyNotices.txt"]);
+  const onnxNotices = await Promise.all([
+    ["LICENSE.txt", "onnxruntime-LICENSE", pin.onnxruntimeLicenseSha256],
+    ["ThirdPartyNotices.txt", "onnxruntime-ThirdPartyNotices.txt", pin.onnxruntimeNoticesSha256],
+  ].map(async ([source, name, expected]) => {
+    const bytes = Buffer.from((await readFile(path.join(temporary, source), "utf8")).replace(/\r\n/g, "\n"));
+    if (createHash("sha256").update(bytes).digest("hex") !== expected) throw new Error(`Speech notice checksum mismatch: ${name}`);
+    return [name, bytes];
+  }));
   const source = path.join(temporary, sourceName);
   const addon = path.join(source, "scripts/node-addon-api");
   const native = path.join(temporary, nativeName);
@@ -112,7 +132,6 @@ try {
     if (previousNodePath === undefined) delete process.env.NODE_PATH;
     else process.env.NODE_PATH = previousNodePath;
   }
-  const destination = path.dirname(require.resolve("sherpa-onnx-node/package.json"));
   await copyFile(artifact, path.join(destination, "sherpa-onnx.node"));
   for (const name of await readdir(path.join(native, "lib"))) {
     if (name.endsWith(".dll")) await copyFile(path.join(native, "lib", name), path.join(destination, name));
@@ -120,13 +139,10 @@ try {
   const notices = path.join(destination, "arm64-notices");
   await mkdir(notices, { recursive: true });
   await copyFile(path.join(source, "LICENSE"), path.join(notices, "sherpa-onnx-LICENSE"));
-  // 🟡 LAWOSS: onnxruntime notices are vendored (build/notices), because the upstream GitHub repository
-  // stopped answering (HTTP 404, 18. 11. 2026). Taken from the PyPI wheel onnxruntime==1.24.4 and checked
-  // against the same pinned hashes as before; line endings are normalized so a CRLF checkout still matches.
-  await writeFile(path.join(notices, "onnxruntime-LICENSE"), await vendoredNotice("LICENSE", pin.onnxruntimeLicenseSha256));
-  await writeFile(path.join(notices, "onnxruntime-ThirdPartyNotices.txt"), await vendoredNotice("ThirdPartyNotices.txt", pin.onnxruntimeNoticesSha256));
+  for (const [name, bytes] of onnxNotices) await writeFile(path.join(notices, name), bytes);
   // Prove that the generated adapter can load its native DLLs before packaging.
   run(process.execPath, ["-e", "const s=require('sherpa-onnx-node');console.log('ARM64 speech:',s.version)"] , { cwd: desktop });
+  if (cache) sealSpeechCache(cache, destination, cacheKey);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

@@ -1,3 +1,4 @@
+import { workspaceContentPath } from "./project-storage.js";
 import { existsSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { opendir, realpath, stat } from "node:fs/promises";
@@ -149,7 +150,8 @@ type FileEntry = {
 // root: the palette searches every client with one query, so evicting a fresh entry only moves the
 // re-preparation to the next client or round. Otherwise the file is refused (`limited`, not `preparing`). Queued files of a root nobody searched for `idleMs`,
 // or of a workspace whose root changed, are dropped.
-type QueuedFile = { root: string; path: string; revision: string; retry: boolean };
+/** `root` is the searched content folder; `engine` the project folder that owns preparation data. */
+type QueuedFile = { root: string; engine: string; path: string; revision: string; retry: boolean };
 type PreparationState = {
   cache: Map<string, FileEntry>;
   queue: Map<string, QueuedFile>;
@@ -256,6 +258,7 @@ function makeRoom(state: PreparationState) {
 function documentEntry(
   preparation: DocumentPreparation,
   root: string,
+  engine: string,
   path: string,
   revision: string,
   retry: boolean,
@@ -270,7 +273,7 @@ function documentEntry(
     if (prior.pending || !prior.retryRequested) return prior;
   }
   const again = retry || (prior?.revision === revision && prior.retryRequested === true);
-  const file = { root, path, revision, retry: again };
+  const file = { root, engine, path, revision, retry: again };
   if (state.running >= CONCURRENCY) {
     // A waiting file is updated in place; a new one only while the cache can still hold it.
     if (state.queue.has(key) || (state.queue.size < limits.queue && (prior || fits(state, state.queue.size)))) {
@@ -291,7 +294,7 @@ function prepare(preparation: DocumentPreparation, state: PreparationState, file
   state.cache.set(key, entry);
   state.running++;
   void limits.extract(
-    file.root,
+    file.root === file.engine ? file.root : { path: file.engine, contentPath: file.root },
     file.path,
     preparation,
     AbortSignal.timeout(5 * 60_000),
@@ -299,6 +302,8 @@ function prepare(preparation: DocumentPreparation, state: PreparationState, file
       retry: file.retry,
       // 🟡 LAWOSS #465: bez výslovného zopakovania hľadanie skeny nevykresľuje (corpus/extract.ts).
       scans: file.retry ? "prepare" : "native-only",
+      // The user's search asked for it; nobody's chat waits for these documents.
+      origin: "user",
     },
   )
     .then(
@@ -346,9 +351,12 @@ export async function searchFileContents(
   signal: AbortSignal,
   preparation: DocumentPreparation,
   scope: TokenScope,
-  retry = false,
+  options: { prepare?: boolean; retry?: boolean } = {},
 ): Promise<ContentSearchResponse> {
-  const root = await realpath(workspace.path);
+  // 🟡 LAWOSS: an explicit "prepare" also renders scans; ordinary searches stay native-only (#465).
+  const retry = options.retry === true || options.prepare === true;
+  const root = await realpath(workspaceContentPath(workspace));
+  const engine = await realpath(workspace.path).catch(() => workspace.path);
   // 🟡 LAWOSS: viewer nesmie nájsť chránenú konfiguráciu ani jej aliasy, ani podľa názvu, ani úryvkom.
   const isProtected = scope === "viewer" ? await viewerProtectedPaths(root) : () => false;
   const items: ContentSearchResult[] = [],
@@ -416,6 +424,7 @@ export async function searchFileContents(
             const document = documentEntry(
               preparation,
               root,
+              engine,
               relativePath,
               `${info.mtimeMs}:${info.ctimeMs}:${info.size}`,
               retry,

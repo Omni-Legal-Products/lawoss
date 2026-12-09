@@ -3,7 +3,7 @@ import { t } from "../src/i18n";
 import { sendErrorText } from "../src/lawoss/domains/ai/send-error";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HIDDEN_SETTINGS_TABS, hideCommercialTabs, isCommercialSurfaceHidden } from "../src/lawoss/feature-flags";
+import { HIDDEN_SETTINGS_TABS, hideCommercialSidebarItems, hideCommercialTabs, isCommercialSurfaceHidden } from "../src/lawoss/feature-flags";
 
 /**
  * Rozhodnutie MČ 8. 11. 2026: osobný Assistant upstreamu v0.3.0 (predplatné Eigenwelt Plus/Pro) ostáva skrytý.
@@ -20,8 +20,12 @@ describe("LAWOSS: upstream Assistant ostáva skrytý", () => {
   });
 
   test("bočný panel ani prispôsobenie navigácie Assistanta neponúkajú", () => {
-    expect(source("react-app/domains/session/sidebar/app-sidebar.tsx")).toContain('{!isCommercialSurfaceHidden("assistant") && shellConfig.navAssistant !== false && props.onOpenAssistant && <SidebarMenu');
-    expect(source("react-app/domains/session/sidebar/sidebar-customization.tsx")).toContain('{isCommercialSurfaceHidden("assistant") ? null : <VisibilityToggle checked={config.navAssistant !== false}');
+    // Upstream v0.3.26 presunul Assistanta do hlavnej lišty (`navAssistant`); lišta aj jej prispôsobenie
+    // berú položky cez hideCommercialSidebarItems, ktorý ho pri skrytom Asistentovi vypustí.
+    expect(hideCommercialSidebarItems(["navHome", "navAssistant", "navProjects"])).toEqual(["navHome", "navProjects"]);
+    expect(source("react-app/domains/session/sidebar/app-sidebar.tsx")).not.toContain("<AssistantNavigation");
+    expect(source("react-app/domains/session/sidebar/main-action-rail.tsx")).toContain("const items = hideCommercialSidebarItems(config.navOrder)");
+    expect(source("react-app/domains/session/sidebar/sidebar-customization.tsx")).toContain("const visibleMainActions = hideCommercialSidebarItems(mainActions);");
   });
 
   test("Domov ho nedá vybrať a bez klienta žiada zvoliť alebo pridať klienta, nič nezakladá", () => {

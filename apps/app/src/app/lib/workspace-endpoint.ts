@@ -46,6 +46,14 @@ export function workspaceServerId(workspace: WorkspaceEndpointInput): string {
 
 /** LAWOSS: effective routing/auth operands, without allocating a transport. */
 export type WorkspaceEndpointConnection = Pick<ResolvedWorkspaceEndpoint, "baseUrl" | "token" | "workspaceId" | "isRemote" | "hostToken"> & { localClient?: LegalworkServerClient };
+// Endpoints are resolved per project on every render and every list answer.
+// Building the large client object each time cost seconds with 300 projects.
+let lastClient: { key: string; client: LegalworkServerClient } | null = null;
+function sharedClient(baseUrl: string, token: string | undefined, hostToken: string | undefined) {
+  const key = JSON.stringify([baseUrl, token, hostToken]);
+  if (lastClient?.key !== key) lastClient = { key, client: createLegalworkServerClient({ baseUrl, token, hostToken }) };
+  return lastClient.client;
+}
 
 /**
  * Resolve the right server endpoint for a workspace. Returns null when the
@@ -70,7 +78,7 @@ export function resolveWorkspaceEndpointConnection(
 /** Allocate a client only after the caller has resolved the connection. */
 export function createWorkspaceEndpoint(connection: WorkspaceEndpointConnection): ResolvedWorkspaceEndpoint {
   const { baseUrl, token, hostToken, workspaceId, localClient } = connection;
-  const client = localClient ?? createLegalworkServerClient({ baseUrl, token: token || undefined, hostToken });
+  const client = localClient ?? sharedClient(baseUrl, token || undefined, hostToken);
   const mountedBaseUrl = (
     buildLegalworkWorkspaceBaseUrl(baseUrl, workspaceId) ?? baseUrl
   ).replace(/\/+$/, "");

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Model } from "@opencode/schema/model";
 import { createManagedOpencodeServer } from "./managed-opencode.js";
 import { nativeMcpEngine } from "./native-mcp-engine.test-support.js";
+import { waitForNativeFixture } from "./native-mcp.test-support.js";
 import { legalworkMandatoryRuntimeConfigContent, legalworkRuntimeConfigFilePath, writeLegalworkRuntimeConfigFile } from "./legalwork-runtime-config.js";
 import { orgPolicyEngineDir } from "./org-policy-engine.js";
 import { closeRuntimeOpencodeConfig, readRuntimeOpencodeConfig, writeRuntimeOpencodeConfig } from "./runtime-opencode-config-store.js";
@@ -98,7 +99,10 @@ async function fixture(run: (context: {
 
 async function prompt(client: OpenCodeClient, directory: string, modelID: string, variant?: string) {
   const location = { directory };
-  const models = (await client.model.list({ location })).data;
+  // Project plugins activate lazily; finish catalog readiness before inference,
+  // including projects registered after startup and locations after restart.
+  await client.location.get({ location });
+  const models = (await waitForNativeFixture(() => client.model.list({ location }), () => true, "model request fixture plugin activation")).data;
   expect(models.some(model => model.providerID === "fixture" && model.id === modelID)).toBe(true);
   const session = await client.session.create({ location, title: "LW287 synthetic model request", agent: "legalwork", model: { providerID: "fixture", id: modelID, ...(variant ? { variant } : {}) } });
   await client.session.prompt({ sessionID: session.id, text: `LW287 fixture: ${modelID}` });
@@ -106,7 +110,21 @@ async function prompt(client: OpenCodeClient, directory: string, modelID: string
   const completed = await client.session.get({ sessionID: session.id });
   const diagnostic = completed.outcome === "failed" ? JSON.stringify(await client.message.list({ sessionID: session.id })) : undefined;
   expect(completed.outcome, diagnostic).toBe("succeeded");
+  return session;
 }
+
+test.skipIf(!binary)("a follow-up suggestion repeats the chat's last request before its own instruction, so it reads that request's prompt cache", async () => {
+  await fixture(async ({ client, config, captures }) => {
+    const session = await prompt(client(), config.workspaces[0]!.path, "temperature-unsupported");
+    const chat = captures.filter(request => request.sessionID === session.id && request.primary).at(-1);
+    await client().session.generate({ sessionID: session.id, prompt: "Suggest a follow-up." });
+    const suggestion = captures.at(-1);
+    if (!chat || !suggestion || suggestion === chat) throw new Error("Both requests must reach the provider.");
+    expect(suggestion.body.tools).toEqual(chat.body.tools);
+    expect(suggestion.body.messages.slice(0, chat.body.messages.length)).toEqual(chat.body.messages);
+    expect(JSON.stringify(suggestion.body.messages.at(-1))).toContain("Suggest a follow-up.");
+  });
+}, 60_000);
 
 test.skipIf(!binary)("a project registered after native engine startup admits its first new chat", async () => {
   await fixture(async ({ client, config, captures }) => {

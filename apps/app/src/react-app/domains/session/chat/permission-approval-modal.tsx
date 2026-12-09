@@ -86,11 +86,13 @@ const metadataDetailKeys: Array<{ key: string; labelKey: string; multiline?: boo
 ];
 
 function readablePermissionLabel(permission: string): string {
+  if (permission === "timekeeping.entry.remove") return t("timesheets.remove.confirm");
   if (permission === "legalwork_project_set_instructions") return t("project_settings.writing");
   if (permission === "bash") return currentUiMode() === "lite" ? t("lawoss.lite.permission_command") : "Bash"; // LAWOSS-lite: bez technických pojmů
   if (permission === "edit") return t("session.permission_kind_edit");
   if (permission === "read") return t("session.permission_kind_read");
   if (permission === "external_directory") return t("session.permission_kind_external_directory");
+  if (permission === "corpus.folder.search") return t("session.permission_kind_corpus_folder");
   if (permission === "task") return t("session.permission_kind_task");
   if (permission === "todowrite") return t("session.permission_kind_todowrite");
   if (permission === "question") return t("session.permission_kind_question");
@@ -99,6 +101,10 @@ function readablePermissionLabel(permission: string): string {
 }
 
 function permissionCopy(permission: string): Pick<PermissionPresentation, "title" | "message"> {
+  if (permission === "timekeeping.entry.remove") return {
+    title: t("timesheets.remove.title"),
+    message: t("timesheets.remove.chat_hint"),
+  };
   if (permission === "legalwork_project_set_instructions") return {
     title: t("session.project_instructions_approval_title"),
     message: t("session.project_instructions_approval_message"),
@@ -127,6 +133,10 @@ function permissionCopy(permission: string): Pick<PermissionPresentation, "title
       message: t("session.permission_message_external_directory"),
     };
   }
+  if (permission === "corpus.folder.search") return {
+    title: t("session.permission_title_corpus_folder"),
+    message: t("session.permission_message_corpus_folder"),
+  };
   if (permission === "task") {
     return {
       title: t("session.permission_title_task"),
@@ -255,7 +265,7 @@ export function describePermissionRequest(permission: PendingPermission, lite = 
 
 export function PermissionApprovalModal(props: PermissionApprovalModalProps) {
   const projectInstructions = props.permission.permission === "legalwork_project_set_instructions";
-  const projectFolder = props.permission.permission === "external_directory" && props.permission.protocol === "v2";
+  const projectFolder = props.permission.permission === "external_directory" && props.permission.protocol === "v2" || props.permission.permission === "corpus.folder.search";
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const locale = useLocale();
@@ -443,7 +453,7 @@ export function PermissionApprovalModal(props: PermissionApprovalModalProps) {
 
 export function PermissionApprovalPanel(props: PermissionApprovalModalProps) {
   const projectInstructions = props.permission.permission === "legalwork_project_set_instructions";
-  const projectFolder = props.permission.permission === "external_directory" && props.permission.protocol === "v2";
+  const projectFolder = props.permission.permission === "external_directory" && props.permission.protocol === "v2" || props.permission.permission === "corpus.folder.search";
   const locale = useLocale();
   const lite = useUiMode() === "lite";
   // LAWOSS: the card text is translated while describing it, so the language is a dependency.

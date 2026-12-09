@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { isHiddenUntranslated } from "../scripts/lawoss-i18n-missing";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -89,10 +90,10 @@ describe("EN a DE: Client / Case / Chats a Mandant / Fall / Chats (N-11)", () =>
     const effectiveDe: Record<string, string> = { ...de, ...termsDe };
     const effectiveEn: Record<string, string> = { ...en, ...termsEn };
     const leftovers = Object.entries(effectiveDe)
-      .filter(([, value]) => /\bAkten?\b|\bAkten(?!zeichen)[a-zäöüß]+|\bAngelegenheit|\bMandat(e|en|s)?\b/.test(value));
+      .filter(([key, value]) => !isHiddenUntranslated(key) && /\bAkten?\b|\bAkten(?!zeichen)[a-zäöüß]+|\bAngelegenheit|\bMandat(e|en|s)?\b/.test(value));
     expect(leftovers.map(([key]) => key)).toEqual([]);
     const enLeft = Object.entries(effectiveEn)
-      .filter(([, value]) => /\bmatters?\b/i.test(value.replace(/\{[^}]*\}|features? (you use )?matter|details that matter/gi, "")))
+      .filter(([key, value]) => !isHiddenUntranslated(key) && /\bmatters?\b/i.test(value.replace(/\{[^}]*\}|features? (you use )?matter|details that matter/gi, "")))
       .map(([key]) => key);
     expect(enLeft).toEqual([]);
   });

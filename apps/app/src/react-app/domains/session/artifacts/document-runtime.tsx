@@ -1,9 +1,9 @@
 import { useTaskBrowserTabs } from "../background/task-browser-tabs";
 import { openBackgroundTab } from "../background/open-background-tab";
-import { useSessionActivityStore } from "../status/session-activity-store";
+import { changedActivityRecords, useSessionActivityStore } from "../status/session-activity-store";
 import { usePanelTabStore, workspacePanelKey } from "../panel/panel-tab-store";
 import { resolveDocumentProject } from "./document-project";
-import { createDocumentRuntime, documentKey, stringArg, type Entry, type DocumentProject } from "./document-runtime-store";
+import { createDocumentRuntime, documentKey, stringArg, visibleDocumentDestination, type Entry, type DocumentProject } from "./document-runtime-store";
 import { useLocation, useNavigate } from "react-router-dom";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -16,6 +16,11 @@ async function browserContext(project: DocumentProject, sessionId: string) {
   const browser = window.__LEGALWORK_ELECTRON__?.browser;
   const registration = project.client.token ? await browser?.registerConnection?.({ baseUrl: project.client.baseUrl, token: project.client.token }) : undefined;
   return { workspaceId: project.workspaceId, sessionId, directory: project.workspaceRoot, ...(registration ? { connectionId: registration.connectionId } : {}) };
+}
+
+function browserTaskActive(workspaceId: string, sessionId: string, state = useSessionActivityStore.getState()) {
+  const record = state.recordsByWorkspaceId[workspaceId]?.[sessionId];
+  return Boolean(record && (record.runActive || record.compacting || record.waitingPermissionIds.length || record.waitingQuestionIds.length));
 }
 
 type Runtime = ReturnType<typeof createDocumentRuntime>;
@@ -51,18 +56,17 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
   const [parking, setParking] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const tabs = usePanelTabStore.subscribe(() => runtime.prune());
-    const attach = (sessionId: string) => void runtime.getProject(sessionId).then(async project =>
-      window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.(await browserContext(project, sessionId))).catch(() => {});
+    const attach = (sessionId: string) => void runtime.getProject(sessionId).then(async project => {
+      const context = await browserContext(project, sessionId);
+      return window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.({ ...context, taskActive: browserTaskActive(project.workspaceId, sessionId) });
+    }).catch(() => {});
     const activity = useSessionActivityStore.subscribe((state, previous) => {
-      for (const records of Object.values(state.recordsByWorkspaceId)) for (const [sessionId, record] of Object.entries(records)) {
-        if (record.runActive && !Object.values(previous.recordsByWorkspaceId).some(prior => prior[sessionId]?.runActive)) attach(sessionId);
-      }
-      for (const [workspace, records] of Object.entries(previous.recordsByWorkspaceId)) {
-        for (const [sessionId, record] of Object.entries(records)) {
-          if (record.runActive && !state.recordsByWorkspaceId[workspace]?.[sessionId]?.runActive) {
-            runtime.releaseTask(sessionId);
-            void window.__LEGALWORK_ELECTRON__?.browser?.releaseSession?.(sessionId);
-          }
+      for (const { workspaceId, sessionId } of changedActivityRecords(state, previous)) {
+        const active = browserTaskActive(workspaceId, sessionId, state), wasActive = browserTaskActive(workspaceId, sessionId, previous);
+        if (active && !wasActive) attach(sessionId);
+        if (wasActive && !active) {
+          runtime.releaseTask(sessionId);
+          void window.__LEGALWORK_ELECTRON__?.browser?.releaseSession?.(sessionId);
         }
       }
     });
@@ -73,7 +77,7 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
     const update = (state: import("@/app/lib/desktop").BrowserStatePayload) => {
       useTaskBrowserTabs.getState().update(state.tabs ?? []);
       const focused = state.focusedTabId ? state.tabs?.find(tab => tab.id === state.focusedTabId) : undefined;
-      if (focused?.taskSessionId && focused.workspaceId) openBackgroundTab(workspacePanelKey(focused.workspaceId), focused.taskSessionId, { ...focused, background: false });
+      if (focused?.taskSessionId && focused.workspaceId) openBackgroundTab(workspacePanelKey(focused.workspaceId), focused.taskSessionId, { ...focused, background: false }, state.openerTabId);
     };
     const unsubscribe = browser?.onStateChange?.(update);
     void browser?.getState?.().then(state => { if (state) update(state); });
@@ -82,7 +86,10 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sessionId = location.pathname.match(/\/session\/([^/]+)/)?.[1];
     if (!sessionId) return;
-    void runtime.getProject(sessionId).then(async project => window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.({ ...await browserContext(project, sessionId), takeControl: true })).catch(() => {});
+    void runtime.getProject(sessionId).then(async project => {
+      const context = await browserContext(project, sessionId);
+      return window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.({ ...context, takeControl: true, taskActive: browserTaskActive(project.workspaceId, sessionId) });
+    }).catch(() => {});
   }, [runtime, location.pathname]);
   useControlAction({ id: "browser.connection", label: "Access a task browser's extended capabilities", background: true, execute: async (args, { callerSessionId }) => {
     const browser = window.__LEGALWORK_ELECTRON__?.browser;
@@ -128,13 +135,13 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
 
 function RuntimeDocument({ entry, runtime, parking }: { entry: Entry; runtime: Runtime; parking: HTMLElement | null }) {
   const sessionIds = useMemo(() => [entry.props.sessionId, ...entry.sessions], [entry, entry.sessions.size]);
-  const destination = [...entry.destinations.keys()].find(node => node.isConnected) ?? null;
-  const active = destination ? entry.destinations.get(destination) === true : false;
+  const destination = visibleDocumentDestination(entry);
+  const active = destination ? entry.destinations.get(destination)?.active === true : false;
   useLayoutEffect(() => {
     // A returning route's destination may still be detached during render.
     // Resolve it after React commits, otherwise the editor stays parked until
     // an unrelated runtime update happens to render this component again.
-    const committedDestination = [...entry.destinations.keys()].find(node => node.isConnected) ?? null;
+    const committedDestination = visibleDocumentDestination(entry);
     const parent = committedDestination ?? [...entry.previews].find(node => node.isConnected) ?? parking;
     if (committedDestination !== destination) runtime.changed();
     if (!parent || entry.host.parentElement === parent) return;
@@ -159,6 +166,7 @@ export function PersistentArtifactPanel(props: ArtifactPanelProps) {
   const runtime = use(RuntimeContext);
   const [destination, setDestination] = useState<HTMLDivElement | null>(null);
   const active = useControlScope();
+  const visible = props.visible ?? true;
   const sessions = useDocumentControlSessions(props.sessionId);
   const key = documentKey(props);
   const latest = useRef(props); latest.current = props;
@@ -166,10 +174,10 @@ export function PersistentArtifactPanel(props: ArtifactPanelProps) {
     if (!runtime || !destination) return;
     const entry = runtime.ensure(latest.current);
     sessions.forEach(session => entry.sessions.add(session));
-    entry.destinations.set(destination, active);
+    entry.destinations.set(destination, {active, visible});
     runtime.changed();
     return () => { entry.destinations.delete(destination); runtime.changed(); runtime.prune(); };
-  }, [runtime, key, destination, active, sessions]);
+  }, [runtime, key, destination, active, visible, sessions]);
   if (!runtime) return <ArtifactPanelContent {...props} />;
   return <div ref={setDestination} className="h-full min-h-0 min-w-0" />;
 }

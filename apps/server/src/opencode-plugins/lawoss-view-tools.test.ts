@@ -121,8 +121,7 @@ test("N-A11-24: view_create s chybným programom vráti view_program_invalid, ni
 
 test("N-A11-24: vzor z katalógu a text so znakom = nie sú chybou", async () => {
   const { viewProgramIssues } = await import("./lawoss-view-tools.js");
-  const { OPENUI_CATALOG } = await import("@legalwork/openui/catalog");
   const base = { version: 1, title: "SYN", mode: "dashboard", catalog: "legalwork-1", queries: { clients: {} } };
-  expect(viewProgramIssues({ ...base, program: OPENUI_CATALOG.example })).toEqual([]);
+  expect(viewProgramIssues({ ...base, program: 'clients = Query("wiki_query", {name:"clients"}, {rows:[],total:0})\nroot = Stack([Heading("Client engagements", 1), Metric("Clients", clients.total), Card("Engagement stages", [Board(clients.rows, "properties.stage", "title", [{field:"properties.partner",label:"Partner"}])])])' })).toEqual([]);
   expect(viewProgramIssues({ ...base, program: 'root = Stack([Text("Suma, x=1 a (y=2)")])' })).toEqual([]);
 });

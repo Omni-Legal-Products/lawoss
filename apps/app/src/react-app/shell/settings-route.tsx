@@ -7,7 +7,9 @@ import { OrgPolicyFeatureOff } from "@/react-app/domains/connections/org-policy-
 import { OfficeProfileView } from "@/lawoss/domains/settings/office-profile-view";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/ui/sonner";
+import { savedAssistantQuery } from "./assistant-navigation";
 
 import { NativeCatalog } from "@/lawoss/domains/marketplace/native-catalog";
 import { useNativeIntegrations } from "@/lawoss/domains/marketplace/use-native-integrations";
@@ -36,6 +38,7 @@ import type {
 } from "@/app/types";
 import { getWorkspaceTaskLoadErrorDisplay } from "@/app/utils";
 import { removeProjectFromSidebar } from "./project-removal";
+import { isProjectRemoving, retainRemovingProjects } from "@/app/lib/project-removal-state";
 import { currentLocale, t } from "@/i18n";
 import { useModelPicker } from "@/react-app/domains/session/modals/use-model-picker";
 import {
@@ -82,6 +85,7 @@ import "@/react-app/domains/settings/open-computer-use-config";
 import "@/react-app/domains/settings/actaport-config";
 import "@/react-app/domains/settings/google-workspace-config";
 import "@/react-app/domains/settings/connector-config";
+import "@/react-app/domains/settings/ris-config";
 import { useSettingsExtensionController } from "@/react-app/domains/settings/settings-extension-controller";
 import { buildExtensionItems } from "@/react-app/domains/settings/extension-items";
 import { isLegalWorkExtensionEnabled, LEGALWORK_EXTENSION_STATE_CHANGED, setLegalWorkExtensionEnabled } from "@/react-app/domains/settings/extension-state";
@@ -108,6 +112,8 @@ import { Chevron7IntegrationCard } from "@/lawoss/domains/integrations/chevron7-
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
+import { BackOfficePage } from "@/react-app/domains/back-office/back-office-page";
+import { TimeTrackingSettingsView } from "@/react-app/domains/settings/pages/time-tracking-view";
 import { RecorderSettingsView } from "@/react-app/domains/settings/pages/recorder-view";
 import { WorkflowsView } from "@/react-app/domains/settings/pages/workflows-view";
 import { UpdatesView } from "@/react-app/domains/settings/pages/updates-view";
@@ -227,6 +233,8 @@ function parseSettingsPath(pathname: string): SettingsPathParts & { redirectPath
     case "updates":
     case "recovery":
     case "office-addins":
+    case "time-tracking":
+    case "billing":
     case "recorder":
     case "debug":
       return { tab: head, redirectPath: null };
@@ -402,6 +410,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
   const [baseUrl, setBaseUrl] = useState("");
   const [token, setToken] = useState("");
   const [legalworkClient, setLegalworkClient] = useState<LegalworkServerClient | null>(null);
+  const assistantIcon = useQuery(savedAssistantQuery(props.singleView && route.tab !== "general" ? null : legalworkClient)).data?.profile.icon;
   // On its own route, Settings keeps the window's line to the server (inside a session, that has it).
   useSyncEvents(props.embedded ? null : legalworkClient);
   const [activeClient, setActiveClient] = useState<Client | null>(null);
@@ -693,8 +702,9 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             action: "updated",
           });
         },
+        reportEngineReloadFailure: reloadCoordinator.reportReloadFailure,
       }),
-    [legalworkServerStore, reloadCoordinator.markReloadRequired],
+    [legalworkServerStore, reloadCoordinator.markReloadRequired, reloadCoordinator.reportReloadFailure],
   );
   const extensionsStore = useMemo(
     () =>
@@ -1226,7 +1236,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         const listWarnings = announceServerConfigWarnings(list.warnings); // 🟡 LAWOSS #553
         if (listWarnings.length) notifyAlert({ kind: "system", title: "Remote agent workspaces retired", body: listWarnings.join("\n"), dedupeKey: "retired-remote-workspaces" });
         const serverWorkspaceIds = new Set(list.items.map((workspace) => workspace.id));
-        const nextWorkspaces = mergeRouteWorkspaces(list.items, desktopWorkspaces);
+        const nextWorkspaces = retainRemovingProjects(normalizedBaseUrl, mergeRouteWorkspaces(list.items, desktopWorkspaces), workspacesRef.current);
         // Account/settings navigation needs the registry, not every engine's
         // cold session index. Publish the connection before starting that work.
         setLegalworkClient(client);
@@ -1243,7 +1253,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         });
         void Promise.all(
           nextWorkspaces.map(async (workspace) => {
-            if (!serverWorkspaceIds.has(workspace.id)) {
+            if (isProjectRemoving(workspace.id) || !serverWorkspaceIds.has(workspace.id)) {
               return { workspaceId: workspace.id, sessions: [], error: null as string | null };
             }
             try {
@@ -1893,7 +1903,12 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         await workspaceSetRuntimeActive(createdId).catch(() => undefined);
       }
       setCreateWorkspaceOpen(false);
-      await refreshRouteState();
+      const created = list.workspaces.find(workspace => workspace.id === createdId);
+      if (created) {
+        workspacesRef.current = [mapDesktopWorkspace(created), ...workspacesRef.current.filter(item => item.id !== createdId)];
+        setWorkspaces(workspacesRef.current);
+        setLegacySelectedWorkspaceId(createdId);
+      }
     } catch (error) {
       setCreateWorkspaceError(describeWorkspaceCreateError(error));
     } finally {
@@ -1922,11 +1937,11 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
     const target = selectedWorkspaceId
       ? workspaceSettingsRoute(selectedWorkspaceId, route.redirectPath)
       : `/settings/${route.redirectPath}`;
-    return <Navigate to={target} replace state={location.state} />;
+    return <Navigate to={{ pathname: target, search: location.search, hash: location.hash }} replace state={location.state} />;
   }
 
   if (!props.embedded && selectedWorkspaceId && (!routeWorkspaceId || (hasLoadedServerWorkspaces && routeWorkspaceId !== selectedWorkspaceId))) {
-    return <Navigate to={workspaceSettingsRoute(selectedWorkspaceId, settingsPathForRoute(route))} replace state={location.state} />;
+    return <Navigate to={{ pathname: workspaceSettingsRoute(selectedWorkspaceId, settingsPathForRoute(route)), search: location.search, hash: location.hash }} replace state={location.state} />;
   }
 
   // LAWOSS-lite: nastavení patří kanceláři, ne složce věci aktivní po konverzaci (PATCHES.md).
@@ -1938,6 +1953,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
       case "general":
         return (
           <GeneralSettingsView
+            assistantIcon={assistantIcon}
             onNavigateTab={(tab) => navigateSettingsPath(tab)}
             developerMode={developerMode}
           />
@@ -2280,6 +2296,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             connectMcp={connectionsStore.connectMcp}
             probeMcp={connectionsStore.probeMcp}
             registerMcpClient={connectionsStore.registerMcpClient}
+            mcpOAuthRedirectUri={connectionsStore.mcpOAuthRedirectUri}
             cancelPendingMcpAuth={connectionsStore.cancelPendingMcpAuth}
             configSlotForEntry={extensionController.configSlotForEntry}
             isExtensionConnected={extensionController.isConnected}
@@ -2453,6 +2470,12 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         );
       case "office-addins":
         return <OfficeAddinsView />;
+      case "billing": {
+        const client = legalworkClient ?? legalworkServerSnapshot.legalworkServerClient;
+        return client ? <BackOfficePage client={client} billingSettings /> : <p role="status">{t("timesheets.loading")}</p>;
+      }
+      case "time-tracking":
+        return <TimeTrackingSettingsView client={legalworkClient ?? legalworkServerSnapshot.legalworkServerClient} />;
       case "recorder":
         return recorderOff ? <SettingsStack><OrgPolicyFeatureOff policyKey="recorder.allow" /></SettingsStack> : (
           <RecorderSettingsView
@@ -2483,6 +2506,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
       ) : (
         <SettingsShell
           accountClient={legalworkClient ?? legalworkServerSnapshot.legalworkServerClient}
+          assistantIcon={assistantIcon}
           activeTab={route.workflowsSection === "skills" ? "skills" : route.tab}
           onSelectTab={(tab) => navigateSettingsPath(tab)}
           developerMode={developerMode}

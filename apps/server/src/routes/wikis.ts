@@ -1,3 +1,5 @@
+import { beginFileAction } from "../time-capture/routes.js";
+import { isBackOfficeQuery } from "../views/schema.js";
 import { isViewFile, copyViewFile } from "../views/schema.js";
 import { viewSaveSource, recordViewSaveSource } from "../views/save-source.js";
 import { registerWikiProjectRoutes } from "./wiki-projects.js";
@@ -192,7 +194,12 @@ export function registerWikiRoutes(options: Options): WikiStore {
     const wiki = await selected(ctx, true), input = await viewInput(ctx);
     if (input.mode === "report" && Object.keys(input.queries).length) {
       const pages = await store.indexedPages(wiki.id);
-      input.datasets = { ...input.datasets, ...Object.fromEntries(Object.entries(input.queries).map(([name, query]) => [name, input.datasets?.[name] ?? { ...queryWikiPages(pages, query), sourceOwner: { kind: "wiki", id: wiki.id } }])) };
+      input.datasets = { ...input.datasets };
+      for (const [name, query] of Object.entries(input.queries)) {
+        if (input.datasets[name]) continue;
+        if (isBackOfficeQuery(query)) throw new ApiError(400, "report_snapshot_missing", "Refresh the Back Office report before saving its snapshot.");
+        input.datasets[name] = { ...queryWikiPages(pages, query), sourceOwner: { kind: "wiki", id: wiki.id } };
+      }
     }
     const source = viewSaveSource(ctx.request);
     await authorize(ctx, wiki, "wiki.view.create", [input.mode === "report" ? "Reports" : "Dashboards"], input);
@@ -236,11 +243,11 @@ export function registerWikiRoutes(options: Options): WikiStore {
     const items: WikiVault[] = [];
     for (const wiki of await store.list()) if (visible(ctx, wiki)) {
       try { await options.ensureWikiReadable?.(ctx, wiki); } catch { continue; }
-      try { items.push(await vault(ctx, await store.snapshot(wiki.id))); }
+      try { items.push(await vault(ctx, await store.listedSnapshot(wiki.id))); }
       catch (error) {
         // A disconnected local folder must not hide the other wikis or prevent reconnecting it.
         const status = options.getSyncStatus ? await options.getSyncStatus(wiki.id) : { state: "error", lastSyncedAt: null, error: error instanceof Error ? error.message : "Wiki folder unavailable.", conflicts: [] };
-        items.push({ ...wiki, writable: false, pageCount: 0, totalBytes: 0, syncStatus: { ...status, state: "error", error: error instanceof Error ? error.message : "Wiki folder unavailable." } });
+        items.push({ ...wiki, engineDirectory: config.workspaces.find(item => item.id === wiki.workspaceId)?.path || wiki.root, writable: false, pageCount: 0, totalBytes: 0, syncStatus: { ...status, state: "error", error: error instanceof Error ? error.message : "Wiki folder unavailable." } });
       }
     }
     return jsonResponse({ items });
@@ -371,7 +378,9 @@ export function registerWikiRoutes(options: Options): WikiStore {
     if (!parsed.success) throw new ApiError(400, "invalid_wiki_page", "Provide a path, Markdown content and optional base revision.");
     const path = queryPath(ctx, parsed.data.path);
     await authorize(ctx, wiki, "wiki.write", [path], parsed.data);
+    const capture = await beginFileAction(config, ctx, wiki.workspaceId, path, "wiki:" + wiki.id, "Saved");
     const document = await store.write(wiki.id, path, parsed.data.content, parsed.data.baseRevision ?? "");
+    if (document.revision !== parsed.data.baseRevision) await capture?.();
     change(wiki.id);
     return jsonResponse(document);
   });
@@ -398,7 +407,9 @@ export function registerWikiRoutes(options: Options): WikiStore {
     const parsed = restoreSchema.safeParse(await readJsonBodyLimited(ctx.request, 8 * 1024));
     if (!parsed.success) throw new ApiError(400, "invalid_wiki_revision", "Provide a page path and revision to restore.");
     await authorize(ctx, wiki, "wiki.restore", [parsed.data.path]);
+    const capture = await beginFileAction(config, ctx, wiki.workspaceId, parsed.data.path, "wiki:" + wiki.id, "Saved");
     const document = await store.restore(wiki.id, parsed.data.path, parsed.data.revisionId, parsed.data.baseRevision ?? "");
+    if (document.revision !== parsed.data.baseRevision) await capture?.();
     change(wiki.id);
     return jsonResponse(document);
   });
@@ -421,7 +432,9 @@ export function registerWikiRoutes(options: Options): WikiStore {
       try { bytes = Buffer.from(copyViewFile(bytes)); }
       catch (error) { throw new ApiError(400, "invalid_view_import", error instanceof Error ? error.message : "Invalid dashboard file."); }
     }
+    const capture = await beginFileAction(config, ctx, wiki.workspaceId, parsed.data.path, "wiki:" + wiki.id, parsed.data.baseRevision ? "Saved" : "Attached");
     const result = await store.writeAsset(wiki.id, parsed.data.path, bytes, parsed.data.baseRevision ?? "");
+    await capture?.();
     change(wiki.id);
     return jsonResponse(result);
   });

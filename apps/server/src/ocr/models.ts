@@ -20,13 +20,15 @@ export const layoutModelAsset = {
   sha256: "45bf71750b00739a41fc209f132eb104a4d6b5bb29483c9078164d8b87cf28ba",
 };
 export type ModelDownloadFetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+export type ModelDownloadProgress = (received: number, total: number) => void;
 
 type Asset = { url: string; bytes: number; sha256: string };
 
 /** Bounded streaming downloads, verified before atomic publication. Complete assets survive retries. */
-export async function downloadModelAsset(asset: Asset, path: string, signal: AbortSignal, download: ModelDownloadFetch = fetch) {
+export async function downloadModelAsset(asset: Asset, path: string, signal: AbortSignal, download: ModelDownloadFetch = fetch, progress?: ModelDownloadProgress) {
   signal.throwIfAborted();
   if (await assetReady(path, asset, signal)) return;
+  progress?.(0, asset.bytes);
   // Five minutes plus 1 MB/s, so large models also finish on slower connections. Node requires whole milliseconds.
   const response = await download(asset.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(300_000 + Math.ceil(asset.bytes / 1000))]) });
   if (!response.ok || !response.body || Number(response.headers.get("content-length")) > asset.bytes) throw new Error("Could not download OCR model");
@@ -40,6 +42,7 @@ export async function downloadModelAsset(asset: Asset, path: string, signal: Abo
       if (size > asset.bytes) throw new Error("OCR model exceeds download limit");
       digest.update(value);
       await file.write(value);
+      progress?.(size, asset.bytes);
     }
     await file.close();
     if (size !== asset.bytes || digest.digest("hex") !== asset.sha256) throw new Error("OCR model checksum mismatch");
@@ -52,8 +55,12 @@ export async function downloadModelAsset(asset: Asset, path: string, signal: Abo
   }
 }
 
-// Avoid hashing large assets on every settings poll; recheck whenever a file's metadata changes.
+// Avoid hashing large assets on every settings poll and every launch; recheck
+// whenever a file's identity or metadata changes. A verified result is kept in
+// a receipt next to the file, so a restart does not re-read 150 MB of models.
 const checkedAssets = new Map<string, { signature: string; ready: boolean }>();
+const VerifiedReceipt = z.object({ sha256: z.string(), signature: z.string() });
+const receiptPath = (path: string) => `${path}.verified.json`;
 export async function assetReady(path: string, asset: Asset, signal?: AbortSignal): Promise<boolean> {
   signal?.throwIfAborted();
   try {
@@ -62,9 +69,14 @@ export async function assetReady(path: string, asset: Asset, signal?: AbortSigna
     const signature = `${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}:${file.ctimeMs}`;
     const checked = checkedAssets.get(path);
     if (checked?.signature === signature) return checked.ready;
-    const digest = createHash("sha256");
-    for await (const chunk of createReadStream(path)) { signal?.throwIfAborted(); digest.update(chunk); }
-    const ready = digest.digest("hex") === asset.sha256;
+    const receipt = VerifiedReceipt.safeParse(JSON.parse(await readFile(receiptPath(path), "utf8").catch(() => "null")));
+    let ready = receipt.success && receipt.data.sha256 === asset.sha256 && receipt.data.signature === signature;
+    if (!ready) {
+      const digest = createHash("sha256");
+      for await (const chunk of createReadStream(path)) { signal?.throwIfAborted(); digest.update(chunk); }
+      ready = digest.digest("hex") === asset.sha256;
+      if (ready) await writeFile(receiptPath(path), JSON.stringify({ sha256: asset.sha256, signature }), { mode: 0o600 }).catch(() => undefined);
+    }
     if (checkedAssets.size >= 32) checkedAssets.clear();
     checkedAssets.set(path, { signature, ready });
     return ready;
@@ -73,10 +85,10 @@ export async function assetReady(path: string, asset: Asset, signal?: AbortSigna
   }
 }
 
-export async function prepareSmallModel(directory: string, signal: AbortSignal, download?: ModelDownloadFetch) {
+export async function prepareSmallModel(directory: string, signal: AbortSignal, download?: ModelDownloadFetch, progress?: ModelDownloadProgress) {
   const assets = join(directory, "pp-ocrv6-small");
   await mkdir(assets, { recursive: true, mode: 0o700 });
-  for (const asset of smallModelAssets) await downloadModelAsset(asset, join(assets, asset.name), signal, download);
+  for (const asset of smallModelAssets) await downloadModelAsset(asset, join(assets, asset.name), signal, download, progress);
   const config = z.object({ PostProcess: z.object({ character_dict: z.array(z.string()).min(1).max(100000) }) }).parse(
     parse(await readFile(join(assets, "inference.yml"), "utf8")),
   );
@@ -92,10 +104,10 @@ export async function prepareSmallModel(directory: string, signal: AbortSignal, 
   } finally { await rm(temporary, { force: true }); }
 }
 
-export async function prepareLayoutModel(directory: string, signal: AbortSignal, download?: ModelDownloadFetch) {
+export async function prepareLayoutModel(directory: string, signal: AbortSignal, download?: ModelDownloadFetch, progress?: ModelDownloadProgress) {
   const assets = join(directory, "pp-doclayout-v3-onnx");
   await mkdir(assets, { recursive: true, mode: 0o700 });
-  await downloadModelAsset(layoutModelAsset, join(assets, layoutModelAsset.name), signal, download);
+  await downloadModelAsset(layoutModelAsset, join(assets, layoutModelAsset.name), signal, download, progress);
 }
 
 export async function layoutModelReady(directory: string, signal?: AbortSignal): Promise<boolean> {

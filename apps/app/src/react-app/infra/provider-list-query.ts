@@ -9,7 +9,13 @@ import { filterSubscriptionModels, nativeConnectionSource } from "../../lawoss/p
 import type { ProviderListView } from "../../app/types";
 import { ensureNativeCatalogReady, invalidateNativeCatalogReady } from "../../app/lib/opencode-catalog-ready";
 import { createCoalescedRefresh } from "../shell/coalesced-refresh";
-import type { NativeProviderDisplay } from "@legalwork/types/native-model-display";
+import { refetchWhileShown } from "../kernel/sync-events";
+import { RETIRED_FREE_PROVIDER_IDS as UPSTREAM_RETIRED_FREE_PROVIDER_IDS, type NativeProviderDisplay } from "@legalwork/types/native-model-display";
+
+/** 🟡 LAWOSS #231: upstream v0.3.26 už nevyraďuje `eigenwelt-free`; LAWOSS ho naďalej nikdy neponúka. */
+/** LAWOSS: the retired free OpenCode Zen provider (its id, kept for the LAWOSS provider tests and filters). */
+export const OPENCODE_ZEN_PROVIDER_ID = "opencode";
+const RETIRED_FREE_PROVIDER_IDS: ReadonlySet<string> = new Set([...UPSTREAM_RETIRED_FREE_PROVIDER_IDS, "eigenwelt-free", OPENCODE_ZEN_PROVIDER_ID]);
 
 export const PROVIDER_LIST_CACHE_MS = 5 * 60 * 1000;
 const PROVIDER_LIST_QUERY_ROOT = ["opencode-provider-list"] as const;
@@ -76,7 +82,9 @@ export async function fetchProviderList(input: {
       source: nativeConnectionSource(integration),
       settings: provider.settings, integrationID: provider.integrationID, hasCustomEndpoint: display.legalwork?.hasCustomEndpoint,
       env: integration?.methods.flatMap(method => method.type === "env" ? method.names : []) ?? [],
-      models: Object.fromEntries(models.data.filter(model => model.providerID === provider.id).map(model => [model.id, model])),
+      models: provider.activation === "disabled" ? {} : Object.fromEntries(
+        models.data.filter(model => model.enabled !== false && model.providerID === provider.id).map(model => [model.id, model]),
+      ),
     };
   });
   const known = new Set(all.map(provider => provider.id));
@@ -84,10 +92,12 @@ export async function fetchProviderList(input: {
     if (known.has(integration.id) || connectorIntegrations.has(integration.id)) continue;
     all.push({ id: integration.id, name: integration.name, source: "config", models: {}, env: integration.methods.flatMap(method => method.type === "env" ? method.names : []) });
   }
+  const nativeDefault = modelDefault.data;
   // LAWOSS: ChatGPT subscription offers only models its account accepts, filtered before the snapshot.
   const value: ProviderListView = filterSubscriptionModels({
-    all, connected: providers.data.map(provider => provider.id),
-    default: modelDefault.data ? { [modelDefault.data.providerID]: modelDefault.data.id } : {},
+    all, connected: providers.data.filter(provider => provider.activation !== "disabled").map(provider => provider.id),
+    default: nativeDefault && all.some(provider => provider.id === nativeDefault.providerID && provider.models[nativeDefault.id])
+      ? { [nativeDefault.providerID]: nativeDefault.id } : {},
   });
   recordConnectedProviderSnapshot(input, value);
   return value;
@@ -98,7 +108,8 @@ export function getConnectedProviderItems(value: ProviderListView | null | undef
   return (value?.all ?? []).filter(
     (provider) =>
       connected.has(provider.id) &&
-      (provider.source !== "custom" || provider.id === "opencode" || Object.keys(provider.models ?? {}).length > 0),
+      !RETIRED_FREE_PROVIDER_IDS.has(provider.id.trim().toLowerCase()) &&
+      (provider.source !== "custom" || Object.keys(provider.models ?? {}).length > 0),
   );
 }
 
@@ -171,13 +182,8 @@ export function getDefaultModelForSingleConnectedProvider(
   return pickDefaultModel(providers, value?.default ?? {});
 }
 
-/** The built-in OpenCode Zen provider id. Retired as a fallback: the server
- * always disables it — no unauthenticated free models exist anymore. */
-export const OPENCODE_ZEN_PROVIDER_ID = "opencode";
-
-/** Retired free-tier provider id — kept only so old persisted selections can
- * be recognized and cleared (see the retirement migration in session-route). */
-export const RETIRED_FREE_PROVIDER_IDS = new Set(["eigenwelt-free", OPENCODE_ZEN_PROVIDER_ID]);
+/** Retired free-tier provider ids now live in @legalwork/types; LAWOSS modules keep importing them from here. */
+export { RETIRED_FREE_PROVIDER_IDS };
 
 export function getConnectedProviderSnapshotChange(input: {
   baseUrl?: string | null;
@@ -301,6 +307,37 @@ export async function observeProviderCatalog(client: Client, refresh: () => Prom
   }
 }
 
+type CatalogConsumer = { client: Client; refresh: () => Promise<void> };
+type CatalogObserver = { consumers: Map<symbol, CatalogConsumer>; owner: CatalogConsumer; controller: AbortController };
+const catalogObservers = new Map<string, CatalogObserver>();
+
+/** One engine event subscription per catalog: every open chat of a project shares it instead of opening its own. */
+export function shareProviderCatalogObserver(key: string, client: Client, refresh: () => Promise<void>,
+  observe: typeof observeProviderCatalog = observeProviderCatalog) {
+  const id = Symbol(key), consumer = { client, refresh };
+  const start = (observer: CatalogObserver, owner: CatalogConsumer) => {
+    observer.owner = owner;
+    observer.controller = new AbortController();
+    void observe(owner.client, () => observer.owner.refresh(), observer.controller.signal);
+  };
+  let observer = catalogObservers.get(key);
+  if (!observer) {
+    observer = { consumers: new Map(), owner: consumer, controller: new AbortController() };
+    catalogObservers.set(key, observer);
+    start(observer, consumer);
+  }
+  observer.consumers.set(id, consumer);
+  const shared = observer;
+  return () => {
+    if (!shared.consumers.delete(id) || shared.owner !== consumer) return;
+    // The subscription's own chat went away: hand it to a remaining chat, or end it.
+    shared.controller.abort();
+    const next = shared.consumers.values().next().value;
+    if (next) start(shared, next);
+    else catalogObservers.delete(key);
+  };
+}
+
 export function useProviderListQuery(input: {
   client: Client | null;
   baseUrl?: string | null;
@@ -311,12 +348,11 @@ export function useProviderListQuery(input: {
   useEffect(() => {
     const client = input.client;
     if (!client || input.enabled === false) return;
-    const controller = new AbortController();
     const queryKey = providerListQueryKey(input);
-    void observeProviderCatalog(client, async () => {
-      await queryClient.invalidateQueries({ queryKey, exact: true });
-    }, controller.signal);
-    return () => controller.abort();
+    return shareProviderCatalogObserver(JSON.stringify(queryKey), client, async () => {
+      // A minimised window reads the changed catalog once when it is shown again.
+      await queryClient.invalidateQueries({ queryKey, exact: true, refetchType: refetchWhileShown() });
+    });
   }, [input.client, input.baseUrl, input.directory, input.enabled, queryClient]);
   return useQuery({
     queryKey: providerListQueryKey(input),

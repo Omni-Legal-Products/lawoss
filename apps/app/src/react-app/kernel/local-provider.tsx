@@ -1,8 +1,6 @@
 /** @jsxImportSource react */
 import {
-  createContext,
   useCallback,
-  use,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +19,9 @@ import type { ModelRef, ReleaseChannel, SettingsTab, View } from "../../app/type
 import { DEFAULT_DOCUMENT_AUTHOR, normalizeDocumentAuthor } from "../../app/lib/document-author";
 import { readStoredDefaultModel } from "./model-config";
 import { initializeAssistantModel, type ModelSelection } from "./model-preferences";
+import { LocalContext, type LocalContextValue } from "./local-context";
+
+export { useLocal, useOptionalLocal } from "./local-context";
 
 export type LocalUIState = {
   view: View;
@@ -35,6 +36,8 @@ export type LocalUIState = {
 export type HideAppMode = "never" | "recording" | "always";
 
 export type LocalPreferences = {
+  /** Display estimated model costs for prompts and whole conversations. */
+  showCosts: boolean;
   /** Show the model's reasoning in the chat. Off unless the user turns it on. */
   showThinking: boolean;
   /**
@@ -101,16 +104,6 @@ export type LocalPreferences = {
   fusionModels: ModelRef[];
 };
 
-type LocalContextValue = {
-  ui: LocalUIState;
-  setUi: (updater: (previous: LocalUIState) => LocalUIState) => void;
-  prefs: LocalPreferences;
-  setPrefs: (updater: (previous: LocalPreferences) => LocalPreferences) => void;
-  ready: boolean;
-};
-
-const LocalContext = createContext<LocalContextValue | undefined>(undefined);
-
 const UI_STORAGE_KEY = "legalwork.ui";
 const PREFS_STORAGE_KEY = "legalwork.preferences";
 export const DEFAULT_SHOW_THINKING = false;
@@ -123,6 +116,7 @@ export const SHOW_THINKING_DEFAULT_VERSION = 2;
 
 const INITIAL_UI: LocalUIState = { view: "settings", tab: "general" };
 const INITIAL_PREFS: LocalPreferences = {
+  showCosts: false,
   showThinking: DEFAULT_SHOW_THINKING,
   showThinkingChosen: false,
   // 0, not the current version: readPersisted fills missing fields from here,
@@ -304,17 +298,4 @@ export function LocalProvider({ children }: LocalProviderProps) {
   );
 
   return <LocalContext.Provider value={value}>{children}</LocalContext.Provider>;
-}
-
-/** LAWOSS: like useLocal, but undefined outside the provider (LAWOSS screens rendered standalone). */
-export function useOptionalLocal(): LocalContextValue | undefined {
-  return use(LocalContext);
-}
-
-export function useLocal(): LocalContextValue {
-  const context = use(LocalContext);
-  if (!context) {
-    throw new Error("Local context is missing");
-  }
-  return context;
 }

@@ -12,6 +12,7 @@ import { LegalworkControlProvider } from "@/react-app/shell/control/control-prov
 import { SessionRoute } from "@/react-app/shell/session-route";
 import { ShellConfigProvider } from "@/react-app/shell/shell-config";
 import { t } from "@/i18n";
+import { PaneConnectionNotice } from "./pane-connection";
 import { paneIconButtonClass, WordSessionsScreen, WordWorkspacesScreen } from "./word-screens";
 import { WordToolRelayHost } from "./word-tool-relay";
 import { WorkspaceAutoOpen } from "./workspace-auto-open";
@@ -71,6 +72,7 @@ export function WordAddinRoot() {
           </Routes>
           <WordToolRelayHost />
           <WorkspaceAutoOpen />
+          <PaneConnectionNotice />
         </LegalworkControlProvider>
       </AppMenuProvider>
     </ShellConfigProvider>

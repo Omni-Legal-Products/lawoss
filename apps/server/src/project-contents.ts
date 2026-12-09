@@ -1,3 +1,4 @@
+import { workspaceContentPath } from "./project-storage.js";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, extname } from "node:path";
 import { z } from "zod";
@@ -260,7 +261,7 @@ export async function listProjectContents(
           };
         } else if (kind === "files" || kind === "notes") {
           page = await fileSection(
-            workspace.path,
+            workspaceContentPath(workspace),
             kind,
             query.path,
             query.limit,
@@ -418,7 +419,7 @@ export async function readProjectContent(
       .join("\n");
   } else {
     if (query.kind === "notes" && !/^Notes\/[^/]+\.md$/i.test(query.id)) missing();
-    const path = await projectPath(workspace.path, query.id);
+    const path = await projectPath(workspaceContentPath(workspace), query.id);
     if (sources.scope === "viewer") await resolveReadableWorkspaceFilePath(workspace.path, query.id, sources.scope);
     if (!textExtensions.has(extname(query.id).toLowerCase())) {
       throw new ApiError(400, "document_tool_required", "Call lawoss_documents_prepare with this project-relative path, then lawoss_documents_list and lawoss_documents_read using returned UUIDs, never file paths.", { nextTool: "lawoss_documents_prepare", arguments: { paths: [query.id] }, then: ["lawoss_documents_list", "lawoss_documents_read"] });
