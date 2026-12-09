@@ -46,7 +46,9 @@ test("pinned local inputs retain their exact bytes in a Windows-style checkout",
   const pins = Object.values(recipe.inputs).filter(pin => pin.path);
   try {
     await git("init");
-    await writeFile(path.join(root, ".gitattributes"), await readFile(path.join(repository, ".gitattributes")));
+    // LAWOSS: the repository-wide `* text=auto eol=lf` would keep the control LF too. Without it the
+    // control converts and the pins must hold their bytes through their own explicit entries.
+    await writeFile(path.join(root, ".gitattributes"), (await readFile(path.join(repository, ".gitattributes"), "utf8")).replace(/^\* text=auto eol=lf$/m, ""));
     await writeFile(path.join(root, "control.txt"), "Windows checkout\n");
     for (const pin of pins) {
       const target = path.join(root, pin.path);
