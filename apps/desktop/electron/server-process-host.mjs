@@ -5,7 +5,7 @@
 // on quit or update) and answers the host capabilities the server asks for over
 // the parent port (apps/server/src/host-channel.ts).
 //
-// Switch: LEGALWORK_SERVER_PROCESS=in-process (old mode) | utility (default), or
+// Switch: LEGALWORK_SERVER_PROCESS=in-process (LAWOSS default) | utility (upstream default), or
 // {"mode": "in-process" | "utility"} in <userData>/legalwork-server-process.json.
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -52,7 +52,11 @@ export function serverProcessMode({ env = process.env, userDataDirectory } = {})
       // No setting: default.
     }
   }
-  return "utility";
+  // 🟡 LAWOSS: default in-process. The utility start message carries no LAWOSS host hooks
+  // (hostWorkspaces with client IDs and names, hostWorkspaceAppFiles, reconnectHostWorkspace),
+  // so the server would re-derive project IDs from paths, and it is one more process
+  // against the 2 GB RAM budget (AGENTS.md). Utility mode stays available via the switch.
+  return "in-process";
 }
 
 /** Main → window event with the server process status the window shows (preload: serverProcess.onStatus). */

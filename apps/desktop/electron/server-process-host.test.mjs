@@ -56,10 +56,12 @@ const embedded = (extra = {}) => ({
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(check()); };
 
-test("the mode switch defaults to the server process and honours the environment and the saved setting", () => {
+test("the mode switch defaults to in-process (LAWOSS) and honours the environment and the saved setting", () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "server-process-mode-"));
   try {
-    assert.equal(serverProcessMode({ env: {} }), "utility");
+    // LAWOSS v0.3.26: in-process by default (server-process-host.mjs, PATCHES.md).
+    assert.equal(serverProcessMode({ env: {} }), "in-process");
+    assert.equal(serverProcessMode({ env: { LEGALWORK_SERVER_PROCESS: "utility" } }), "utility");
     assert.equal(serverProcessMode({ env: { LEGALWORK_SERVER_PROCESS: "in-process" } }), "in-process");
     writeFileSync(path.join(directory, SERVER_PROCESS_SETTING_FILE), JSON.stringify({ mode: "in-process" }));
     assert.equal(serverProcessMode({ env: {}, userDataDirectory: directory }), "in-process");
