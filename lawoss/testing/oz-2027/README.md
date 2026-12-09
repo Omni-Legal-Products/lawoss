@@ -31,3 +31,7 @@ After native reload: no console errors, no failed requests, no horizontal overfl
 ## Release boundaries
 
 These are synthetic acceptance scenarios, not exhaustive legal certification or all scenarios in specification 0021. Explicit-mode reports were created successfully; the native visual and persistence checks exercised the automatic-mode reports. The signed alpha and required product PR CI have not been tested here. Before alpha distribution, publish the reviewed marketplace revision, pin it in the product bundled marketplace snapshot, complete product CI and obtain maintainer approval. Neither PR approval nor merge is authorized by this record.
+
+## Published catalog pin
+
+Marketplace PR #50 now contains ba5b608b30588e35a072d1ed8d46daa7afa53d09. Both bundled catalog files pin this published revision and list OZ 2027 version 0.2.0 as a standalone Slovak skill. Snapshot consistency passed; 62 marketplace tests passed with 569 assertions. Product CI and approval remain pending.
