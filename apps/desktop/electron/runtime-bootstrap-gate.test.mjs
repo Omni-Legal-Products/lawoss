@@ -75,5 +75,6 @@ test("main nespúšťa bootstrap mimo brány", () => {
   const source = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
   assert.equal(source.includes("runtimeBootstrapPromise"), false);
   assert.match(source, /createRuntimeBootstrapGate\(\(\) =>/);
-  assert.match(source, /void ensureRuntimeBootstrap\(\)/);
+  // v0.3.26: upstream spúšťa bootstrap po signáli štartu servera (`return ensureRuntimeBootstrap()`), stále cez bránu.
+  assert.match(source, /(void|return) ensureRuntimeBootstrap\(\)/);
 });

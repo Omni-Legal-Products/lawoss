@@ -1518,8 +1518,10 @@ async function bootRuntimeForSelectedWorkspace() {
 
 // LAWOSS: zlyhanie ({ ok: false } aj výnimka) brána zabudne, aby „Skúsiť znova“
 // spustilo engine odznova. Úspech a rozbehnutý pokus ostávajú jeden promise.
+// LAWOSS v0.3.26: značka štartu (upstream) potrebuje vedieť, či bootstrap už vyžiadal renderer; brána to nepovie, preto príznak.
+let runtimeBootstrapStarted = false;
 const ensureRuntimeBootstrap = createRuntimeBootstrapGate(() =>
-  bootRuntimeForSelectedWorkspace().catch(describeRuntimeBootFailure),
+  (runtimeBootstrapStarted = true) && bootRuntimeForSelectedWorkspace().catch(describeRuntimeBootFailure),
 );
 
 async function projectUsesExternalAppFiles(projectDir) {
@@ -3446,8 +3448,8 @@ ipcMain.on("legalwork:audio:overlay-hide", () => {
 });
 
 registerMigrationIpc({ app, ipcMain });
-const { ensureAutoUpdater } = registerUpdaterIpc({ app, ipcMain, getMainWindow: () => mainWindow, beforeRestart: () => shutdownGuard.confirm("restart"),
-  platformReleases: () => runtimeManager.desktopReleaseChannels() });
+// LAWOSS v0.3.26: aktualizácie idú len z vydaní LAWOSS na GitHube, nie z kanálov platformy Eigenwelt (`platformReleases`).
+const { ensureAutoUpdater } = registerUpdaterIpc({ app, ipcMain, getMainWindow: () => mainWindow, beforeRestart: () => shutdownGuard.confirm("restart") });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -3656,7 +3658,7 @@ if (!app.requestSingleInstanceLock()) {
       console.warn("[ui-control] failed to start", error);
     });
     void serverStartSignal.then((reason) => {
-      startupMark(`server-start:${runtimeBootstrapPromise ? "renderer-request" : reason}`);
+      startupMark(`server-start:${runtimeBootstrapStarted ? "renderer-request" : reason}`);
       return ensureRuntimeBootstrap();
     }).then(() => {
       startupMark("runtime-ready");
