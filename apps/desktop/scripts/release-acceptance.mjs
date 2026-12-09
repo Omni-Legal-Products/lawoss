@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { runMacAcceptance } from './release-acceptance-macos.mjs';
+import { runWindowsAcceptance } from './release-acceptance-windows.mjs';
+import { runLinuxAcceptance } from './release-acceptance-linux.mjs';
 import { randomUUID } from 'node:crypto';
 import { cp, lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -8,6 +10,16 @@ import { pathToFileURL } from 'node:url';
 import { readPackagedBuildInfo } from '../electron/build-info.mjs';
 import { REQUIRED_NATIVE_SCENARIOS, sha256, validateReleaseEvidence } from '../../../scripts/release/release-evidence.mjs';
 const markerName = '.lawoss-release-acceptance-profile.json';
+/** Select the real native adapter for a packaged target. Unknown platforms stay unavailable. */
+export function selectNativeAdapter(platform) {
+    if (platform === 'darwin')
+        return runMacAcceptance;
+    if (platform === 'win32')
+        return runWindowsAcceptance;
+    if (platform === 'linux')
+        return runLinuxAcceptance;
+    return null;
+}
 async function ownedProfile(root, kind) {
     const path = resolve(root);
     const info = await lstat(path);
@@ -69,7 +81,7 @@ export function validateNativeObservation(observed, expected) {
         if (observed.scenarios?.filter(x => x.scenario === scenario && x.status === 'pass').length !== 1)
             throw new Error(`Missing native scenario: ${scenario}`);
 }
-export async function runReleaseAcceptance({ installedApp, asset, evidence, profileKind, profileRoot, output, manual = false, evidenceUrl, operator, adapter = runMacAcceptance }) {
+export async function runReleaseAcceptance({ installedApp, asset, evidence, profileKind, profileRoot, output, manual = false, evidenceUrl, operator, adapter }) {
     if (!['fresh', 'migrated'].includes(profileKind))
         throw new Error('Expected fresh or migrated profile');
     const profile = await ownedProfile(profileRoot, profileKind);
@@ -82,20 +94,22 @@ export async function runReleaseAcceptance({ installedApp, asset, evidence, prof
     const embedded = await readPackagedBuildInfo({ resourcesPath, version: evidence.build.version, platform: evidence.build.platform, arch: evidence.build.arch });
     const reasons = [];
     let observed;
+    // Explicit null keeps the unavailable gate for tests and unknown injectors; omit adapter to select by platform.
+    const selectedAdapter = adapter === undefined ? selectNativeAdapter(evidence.build.platform) : adapter;
     if (profileKind === 'migrated' && (!profile.migratedFrom?.baseline || profile.migratedFrom.baseline.status !== 'pass' || profile.migratedFrom.baseline.profileOwner !== profile.migratedFrom.owner || profile.migratedFrom.baseline.build?.version === evidence.build.version))
         reasons.push('supported-old-profile-baseline-not-proven');
     if (!embedded || JSON.stringify(embedded) !== JSON.stringify(evidence.build))
         reasons.push('installed-build-identity-unavailable-or-different');
     if (process.platform !== evidence.build.platform || process.arch !== evidence.build.arch)
         reasons.push('target-platform-unavailable');
-    if (evidence.build.platform !== 'darwin')
+    if (!selectedAdapter)
         reasons.push('native-adapter-unavailable-for-target');
     const lease = join(profileRoot, '.acceptance-running.lock');
     await writeFile(lease, JSON.stringify({ owner: profile.owner, pid: process.pid }), { flag: 'wx', mode: 0o600 });
     try {
         if (!reasons.length) {
             try {
-                observed = await adapter({ installedApp, asset, evidence, profileKind, profileRoot, manual, evidenceUrl, operator });
+                observed = await selectedAdapter({ installedApp, asset, evidence, profileKind, profileRoot, manual, evidenceUrl, operator });
             }
             catch (error) {
                 reasons.push('native-preflight-failed');
