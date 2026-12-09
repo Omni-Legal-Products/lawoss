@@ -126,10 +126,12 @@ try {
         return response.json();
       };
       const list = await get("/workspaces");
-      const matches = list.items.filter((item) => item.contentPath === workspace);
+      // LAWOSS v0.3.26: local project storage is off (LAWOSS_LOCAL_PROJECT_STORAGE=false), so the
+      // client folder itself is the engine home and the list carries no contentPath.
+      const matches = list.items.filter((item) => path.resolve(item.contentPath ?? item.path) === path.resolve(workspace));
       assert.equal(matches.length, 1, "Exact packaged workspace is required");
       const selected = matches[0];
-      assert.equal(selected.path, await realpath(path.join(projectsDirectory, selected.id)), "Engine home must belong to this isolated project");
+      assert.equal(selected.path, selected.contentPath ? await realpath(path.join(projectsDirectory, selected.id)) : workspace, "Engine home must belong to this isolated project");
       assert.equal(selected.opencode?.directory, selected.path, "Native engine must use the registered local home");
       assert.equal(selected.opencodeUsername, undefined); assert.equal(selected.opencodePassword, undefined);
       assert.equal(selected.opencode?.username, undefined); assert.equal(selected.opencode?.password, undefined);
