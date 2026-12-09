@@ -82,6 +82,24 @@ class SchedulingTest(unittest.TestCase):
         self.assertEqual(serve.next_action(both, {7: [], 8: []}, SHA, self.wanted, set()), ("done", None))
 
 
+class RunsForTest(unittest.TestCase):
+    def test_skips_runs_of_an_earlier_attempt_for_the_same_sha(self):
+        branch = serve.branch_for(689, SHA)
+        listed = {"workflow_runs": [
+            {**run(1, "ci-tests", "completed"), "head_branch": branch},
+            {**run(2, "ci-desktop-packaging", "completed"), "head_branch": branch},
+            {**run(3, "ci-tests"), "head_branch": branch},
+            {**run(4, "ci-desktop-packaging"), "head_branch": branch},
+            {**run(5, "ci-tests"), "head_branch": "other"},
+            {**run(6, "telegram-notify"), "head_branch": branch}]}
+        with patch.object(serve, "api", return_value=listed):
+            self.assertEqual([r["id"] for r in serve.runs_for(branch, SHA)], [1, 2, 3, 4])
+            current = serve.runs_for(branch, SHA, frozenset({1, 2}))
+        self.assertEqual([r["id"] for r in current], [3, 4])
+        done = [{**r, "status": "completed"} for r in current]
+        self.assertEqual(serve.next_action(done, {3: [], 4: []}, SHA, {"runtime", "tests", "package", "ram"}, set()), ("done", None))
+
+
 class GroupTest(unittest.TestCase):
     def setUp(self):
         self.branch = serve.branch_for(635, SHA)

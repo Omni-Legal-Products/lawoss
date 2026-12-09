@@ -121,9 +121,11 @@ def set_group_entries(add=(), remove=()):
     return entries
 
 
-def runs_for(branch, sha):
+def runs_for(branch, sha, earlier=frozenset()):
+    """Push runs of this branch and SHA, without the runs of an earlier attempt for the same SHA."""
     runs = api(f"{ROOT}/actions/runs?branch={quote(branch, safe='')}&event=push&head_sha={sha}&per_page=20")
-    return [r for r in runs["workflow_runs"] if r["path"] in RUN_PATHS and r["head_branch"] == branch]
+    return [r for r in runs["workflow_runs"]
+            if r["path"] in RUN_PATHS and r["head_branch"] == branch and r["id"] not in earlier]
 
 
 def jobs_for(run):
@@ -193,6 +195,9 @@ def serve(number, sha, wanted, notify):
     branch = branch_for(number, sha)
     # Never take over or delete a branch this command did not create.
     require(not branch_exists(branch), f"{branch} already exists. Finish or clean it up first (--cleanup)")
+    # A repeated attempt recreates the same branch name; its completed runs from before must not
+    # count, or the two expected workflows never match and the command waits until the deadline.
+    earlier = frozenset(r["id"] for r in runs_for(branch, sha))
     results = []
     try:
         lock(branch, sha)
@@ -201,7 +206,7 @@ def serve(number, sha, wanted, notify):
         served, started = set(), time.monotonic()
         end = started + DEADLINE
         while time.monotonic() < end:
-            runs = runs_for(branch, sha)
+            runs = runs_for(branch, sha, earlier)
             require(runs or time.monotonic() < started + RUNS_APPEAR, "GitHub started no push run for the locked branch")
             action, item = next_action(runs, {r["id"]: jobs_for(r) for r in runs}, sha, wanted, served)
             if action == "done":

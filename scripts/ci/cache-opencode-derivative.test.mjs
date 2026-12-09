@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { developmentCacheKey, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
+import { developmentCacheKey, fallbackBaseRef, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
 import { writeFixtureDerivativeDistribution } from '../../packages/opencode-release/test-fixture.mjs';
 import { sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import { assembleDerivativeDistribution } from '../../packages/opencode-release/build/distribution.mjs';
@@ -52,6 +52,19 @@ test('a cache miss reuses only a trusted base-branch producer with unchanged eng
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other] }), 456);
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other], readFileAt: changedAtOther }), 123);
   await assert.rejects(reusableBaseProducer({ ...options, identity: { ...options.identity, mode: 'production' } }), /Production/);
+});
+
+test('runs without a PR base reuse dev producers only on dev and on the locked local macOS branch', () => {
+  const sha = 'e'.repeat(40);
+  assert.equal(fallbackBaseRef({ BASE_REF: 'dev', GITHUB_REF_NAME: 'feat/x', GITHUB_EVENT_NAME: 'pull_request' }), 'dev');
+  assert.equal(fallbackBaseRef({ GITHUB_REF_NAME: 'dev', GITHUB_EVENT_NAME: 'workflow_dispatch' }), 'dev');
+  assert.equal(fallbackBaseRef({ GITHUB_REF_NAME: `ci/local-macos/pr-689/${sha}`, GITHUB_EVENT_NAME: 'push' }), 'dev');
+  for (const [ref, event] of [[`ci/local-macos/pr-689/${sha}`, 'workflow_dispatch'], [`ci/local-macos/pr-689/${sha.slice(1)}`, 'push'],
+    [`ci/local-macos/pr-0/${sha}`, 'push'], [`ci/local-macos/pr-689/${sha}/x`, 'push'], [`x/ci/local-macos/pr-689/${sha}`, 'push'],
+    ['feat/x', 'push'], ['', 'push']]) {
+    assert.equal(fallbackBaseRef({ GITHUB_REF_NAME: ref, GITHUB_EVENT_NAME: event }), '', `${event} ${ref}`);
+  }
+  assert.equal(fallbackBaseRef(), '');
 });
 
 test('complete cached archives are verified without recompiling; tampering and missing receipts fail', async () => {

@@ -67,6 +67,12 @@ Job „macOS kontroly spustí operátor na izolovanom Macu“ v PR behu nič nes
 
 Voliteľný `Native ISIR (macos-15, nepovinné)` obslúži skript len s `--isir`. Má `continue-on-error`.
 
+### Engine na zamknutej vetve
+
+Push beh vetvy `ci/local-macos/...` nemá základ PR. Ak engine chýba v cache, prevezme hotový engine z behu `dev` s bajtovo zhodnými vstupmi enginu a overí ho na Ubuntu, rovnako ako PR beh. Na hostovaný `macos-15` ide build enginu len vtedy, keď PR mení vstupy enginu. Vtedy beh závisí od hostovaného macOS a pri jeho výpadku sa macOS joby nespustia (PR 689, 9. 12. 2026).
+
+Opakovaný beh pre tú istú SHA vytvorí vetvu s rovnakým menom. `serve-pr.py` behy z predchádzajúceho pokusu ignoruje.
+
 ### Keď Mac nie je dostupný
 
 Povinná kontrola ostane očakávaná a PR sa nedá zlúčiť. Nevzniká zrušený ani visiaci job. Automatický návrat na hostovaný macOS runner neexistuje. Výnimku pre konkrétny PR (napríklad zlúčenie bez macOS kontroly) môže rozhodnúť len MČ a zapíše sa do PR.

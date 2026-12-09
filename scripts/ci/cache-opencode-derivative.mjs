@@ -20,6 +20,17 @@ export function developmentCacheKey(identity, helpers) {
   return `opencode-development-v2-${digest}`;
 }
 
+// 🟡 LAWOSS: a run without a PR base reuses a dev producer with identical engine inputs when it runs
+// on dev itself (manual or push) or on the locked local macOS branch ci/local-macos/pr-<n>/<SHA>
+// (ADR 0023). That push run has no PR base; without this it compiles on hosted macos-15, which
+// GitHub left without a machine for PR 689 on 9. 12. 2026.
+export function fallbackBaseRef({ BASE_REF = '', GITHUB_REF_NAME = '', GITHUB_EVENT_NAME = '' } = {}) {
+  if (BASE_REF) return BASE_REF;
+  if (GITHUB_REF_NAME === 'dev') return 'dev';
+  if (GITHUB_EVENT_NAME === 'push' && /^ci\/local-macos\/pr-[1-9][0-9]*\/[a-f0-9]{40}$/.test(GITHUB_REF_NAME)) return 'dev';
+  return '';
+}
+
 export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef, readFileAt, artifacts, limit = 5 }) {
   assert.equal(identity.mode, 'development', 'Production engines cannot reuse a base artifact');
   const inputs = { ...Object.fromEntries(Object.entries(identity.files)
@@ -79,8 +90,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (process.argv[2] === 'key') output = `key=${developmentCacheKey(identity, helpers)}\n`;
     else {
       const { BASE_SHA: baseSha = '', GITHUB_REPOSITORY: repository, GH_TOKEN: token } = process.env;
-      // 🟡 LAWOSS: a manual or push run on dev reuses a dev producer with identical engine inputs.
-      const baseRef = process.env.BASE_REF || (process.env.GITHUB_REF_NAME === 'dev' ? 'dev' : '');
+      const baseRef = fallbackBaseRef(process.env);
       let producer;
       if (baseRef) {
         if (baseSha) assert.match(baseSha, /^[a-f0-9]{40}$/);
