@@ -1,3 +1,4 @@
+import { registerOwnWorkspaceWrites } from "./lawoss/own-workspace-writes.js";
 import { registerAiGovernanceRoutes } from "./lawoss/ai-governance-routes.js";
 import { registerYoloModeRoutes, yoloModeActive, yoloShellAgentRules } from "./lawoss/yolo-mode.js";
 import { engineAgent, registerFileOperationRoutes } from "./lawoss/file-operations.js";
@@ -1002,6 +1003,11 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
     config,
     (workspaceId, bootstrap) => watcherHandle ? watcherHandle.withWorkspaceBootstrap(workspaceId, bootstrap) : bootstrap(),
   );
+  // LAWOSS: the client's settings projection is the server's own write, not a change to reload for.
+  cleanups.push(registerOwnWorkspaceWrites(config, async (workspaceId, work) => {
+    try { return await work(); }
+    finally { await watcherHandle?.refreshWorkspace(workspaceId, ["config"]); }
+  }));
   // LAWOSS: registrácia, odobratie a presun klienta hneď obnoví mapu pripojených priečinkov.
   const linkedFoldersMap = linkedFoldersMapRefresher(config);
   producerStops.push(linkedFoldersMap.stop);

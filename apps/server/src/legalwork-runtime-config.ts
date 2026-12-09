@@ -112,6 +112,7 @@ import { readEigenweltConnection } from "./eigenwelt-connection-store.js";
 import { repairRuntimeProviders } from "./runtime-provider-repair.js";
 import { externalOpencodeConfigDir, usesExternalWorkspaceAppFiles } from "./lawoss/workspace-app-files.js";
 import { retireOutsideProjection } from "./lawoss/outside-stale-projection.js";
+import { withOwnWorkspaceWrite } from "./lawoss/own-workspace-writes.js";
 import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, withOutsideAgentSkeletons } from "./lawoss/outside-engine-config.js";
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
@@ -749,7 +750,7 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
         await retireOutsideProjection(config, workspace).catch(error => console.warn("[lawoss] An earlier generated settings file of an outside client could not be retired.", error instanceof Error ? error.message : error));
         continue;
       }
-      try { await writeNativeProjectProjection(config, workspace, projectConfiguration); }
+      try { await withOwnWorkspaceWrite(config, workspace.id, () => writeNativeProjectProjection(config, workspace, projectConfiguration)); }
       catch (error) {
         if (!(error instanceof Error && "code" in error && error.code === "project_engine_configuration_conflict")) throw error;
       }
