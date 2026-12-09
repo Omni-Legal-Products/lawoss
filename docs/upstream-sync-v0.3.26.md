@@ -89,6 +89,7 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 3. Kombinované pluginy enginu z upstreamu posúdiť z hľadiska RAM rozpočtu 2 GB.
 4. Preveriť upstream vyhľadávanie názvov súborov (`files/filename-search`) s hranicou priečinka klienta.
 5. User-Agent RIS klienta prepísať na LAWOSS.
+6. Windows: testy `lawoss-documents` s 500 záznamami („capacity permits…“, „interrupted original at 500…“) trvajú na runneri windows-2022 po syncu 24 až 30 s namiesto 10 s na dev (Bun 1.4.2 aj 1.4.4); na Linuxe je čas rovnaký (lokálne 17 až 18 s dev aj sync). Limit testov je dočasne 60 s. Príčinu na Windows (súborový systém, nové moduly servera) treba ešte nájsť.
 
 **Zrušenie streamu udalostí (LAWOSS test `opencode-proxy-cancellation`):** od v0.3.26 všetky okná zdieľajú jedno predplatné udalostí enginu (`engine-events.ts`), ktoré drží aj serverový sledovač relácií. Odchod okna preto nezatvára upstream spojenie; test overuje nový kontrakt (jedno spojenie pre všetky okná, prežije odchod okna, ostatné okná dostávajú udalosti). Zrušenie požiadavky pred hlavičkami ostáva overené na `session/.../message`.
 
