@@ -60,6 +60,8 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 
 **Preskočené upstream testy** majú pri sebe komentár `LAWOSS v0.3.26:` s dôvodom (28 súborov). Väčšina testuje funkcie, ktoré LAWOSS zámerne vypína alebo skrýva: projekty na požiadanie, lokálne úložisko projektov, Asistent, Back Office a evidenciu času, podporu a plány Eigenwelt, účet Eigenwelt, kombinované balíky pluginov, upstream reštart enginu (nahrádza ho LAWOSS supervízor #454), a volania hostiteľských trás poverením agenta (bezpečnostná oprava LAWOSS). Komentár **NA POSÚDENIE** majú:
 
+**Preklady skrytých funkcií:** upstream pridal 1185 anglických textov pre Back Office, evidenciu času, kontrolu faktúr, žiadosti, podporu a plány Eigenwelt. LAWOSS tieto funkcie skrýva, preto ich sk/cs nepreklada a kontrola `test:i18n` ich vynecháva (`LAWOSS_HIDDEN_PREFIXES`). Pri sprístupnení funkcie treba preložiť.
+
 - `engine-project.test.ts` (rozhodnutie MČ 9. 12. 2026: zálohovať a obnoviť): vygenerovaný súbor `.opencode/opencode.json` s hlavičkou LegalWork, ktorý sa zmenil mimo appky (ručná úprava, obnovená staršia verzia, iná inštalácia s rovnakou cestou knižnice), inštalácia s potvrdenkou odloží do súkromnej zálohy `native-project-projection-recovery` a vytvorí nanovo. Súbor z inej inštalácie s inou knižnicou ide do archívu `.foreign.jsonc` (#509). Súbor bez hlavičky ostáva nedotknutý a hlási konflikt, inštalácia bez potvrdenky nič neprepíše. Oba testy sú zapnuté.
 - `project-sync.test.ts`: firemná synchronizácia projektov cez platformu Eigenwelt (v LAWOSS vypnutá) nezapíše pri vypnutom úložisku `syncProjectId` do kópie.
 - `session-history-revert.test.ts`: Späť pri chate dlhšom ako okno posledných správ.

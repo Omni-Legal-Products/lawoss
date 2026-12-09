@@ -232,6 +232,16 @@ for (const [tag, expected] of DETECTION_CASES) {
  * `LANGUAGES` once it is finished, so a partial one can never reach the
  * Settings picker or auto-detection.
  */
+/**
+ * LAWOSS v0.3.26: upstream added strings for features LAWOSS hides (Back Office, time tracking, invoice
+ * review, requests, support, Eigenwelt plans). They are not visible in sk/cs, so their keys may stay
+ * untranslated there and fall back to English in t(). Every other key, and every translation that exists,
+ * is still checked. Translate a prefix and remove it here when LAWOSS shows that feature.
+ */
+const LAWOSS_HIDDEN_PREFIXES = ["back_office.", "timesheets.", "timeWorkspace.", "timeChat.", "invoiceReview.", "requests.", "support.", "ai_plans."];
+const lawossHidden = (language: Language, key: string): boolean =>
+  (language === "sk" || language === "cs") && LAWOSS_HIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix));
+
 for (const language of LANGUAGES) {
   if (language === "en") continue;
   const dict = LOCALES[language];
@@ -244,7 +254,7 @@ for (const language of LANGUAGES) {
     return base !== key && (`${base}_other` in SOURCE || base in SOURCE);
   };
 
-  const missing = Object.keys(SOURCE).filter((key) => !(key in dict));
+  const missing = Object.keys(SOURCE).filter((key) => !(key in dict) && !lawossHidden(language, key));
   if (missing.length) {
     fail(`${language}: ${missing.length} key(s) missing, first: ${missing.slice(0, 5).join(", ")}`);
   }
@@ -275,7 +285,7 @@ for (const language of LANGUAGES) {
     if (base !== key) families.add(base);
   }
   for (const base of families) {
-    if (!(`${base}_other` in dict) && !(base in dict)) {
+    if (!(`${base}_other` in dict) && !(base in dict) && !lawossHidden(language, base)) {
       fail(`${language}: plural family "${base}" resolves to nothing (no "${base}_other", no "${base}")`);
     }
   }
@@ -396,7 +406,8 @@ for (const file of sourceFiles) {
 
 /* ---------------------------------------------------------------- */
 
-failures.push(...presentationLocaleFailures({ app: LOCALES, native: NATIVE_STRINGS, office: OFFICE_SHELL_COPY }));
+failures.push(...presentationLocaleFailures({ app: LOCALES, native: NATIVE_STRINGS, office: OFFICE_SHELL_COPY },
+  (name: string, language: Language, key: string) => name === "app" && lawossHidden(language, key)));
 
 if (failures.length) {
   console.error(`i18n check FAILED (${failures.length} problem(s)):\n`);
