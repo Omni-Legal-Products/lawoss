@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { opencodeEngineSelection } from "@legalwork/opencode-release/selection";
+import { HOST_MODULES } from "../../server/scripts/host-modules.mjs";
 const opencodeRelease = createRequire(import.meta.url)("@legalwork/opencode-release/release.json");
 const regression = fileURLToPath(new URL("./packaged-startup-regression.mjs", import.meta.url));
 
@@ -17,6 +18,14 @@ async function packagedArchiveFor(target) {
   const resources = path.resolve(path.dirname(target), process.platform === "darwin" ? "../Resources" : "resources");
   const source = await mkdtemp(path.join(tmpdir(), "packaged-archive-src-"));
   await writeFile(path.join(source, "package.json"), "{}");
+  // LAWOSS v0.3.26: skript overuje aj moduly servera, ktoré desktop načíta podľa cesty (HOST_MODULES), a koffi
+  // pre vrstvu Windows API. Syntetický archív ich dostane ako prázdne moduly.
+  for (const module of HOST_MODULES) {
+    await mkdir(path.dirname(path.join(source, "server", "dist", module)), { recursive: true });
+    await writeFile(path.join(source, "server", "dist", module), "");
+  }
+  await mkdir(path.join(source, "node_modules", "koffi"), { recursive: true });
+  await writeFile(path.join(source, "node_modules", "koffi", "package.json"), "{}");
   await mkdir(resources, { recursive: true });
   // @electron/asar je závislosť electron-builderu, rovnako ako v check-packaged-server-imports.mjs.
   const require = createRequire(import.meta.url);

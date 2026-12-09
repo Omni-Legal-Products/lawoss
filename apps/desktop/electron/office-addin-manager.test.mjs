@@ -33,9 +33,10 @@ function fixture(t, { failManifest = false } = {}) {
 
 // Upstream v0.2.18: the installation credential comes from the server's private
 // token file; LAWOSS keeps the state file private and atomically written.
+// LAWOSS v0.3.26: upstream už neexportuje refreshManifests; obnovu spúšťa syncListenerPort na uloženom porte.
 test("existing Office installs refresh every manifest with the private connection credential", async (t) => {
   const f = fixture(t);
-  await f.manager.refreshManifests();
+  await f.manager.syncListenerPort(47443);
   assert.deepEqual(f.manifests.map((entry) => entry.id), ["word", "excel", "powerpoint"]);
   assert.ok(f.manifests.every((entry) => entry.input.connectionToken === "t".repeat(64)));
   const config = await f.manager.serverConfig();
@@ -47,14 +48,14 @@ test("existing Office installs refresh every manifest with the private connectio
 
 test("a failed manifest refresh does not block the Office listener", async (t) => {
   const f = fixture(t, { failManifest: true });
-  await f.manager.refreshManifests();
+  await f.manager.syncListenerPort(47443);
   assert.notEqual(await f.manager.serverConfig(), null);
 });
 
 test("an uninstalled Office integration starts no listener and writes no manifest", async (t) => {
   const f = fixture(t);
   writeFileSync(f.statePath, JSON.stringify({ apps: { word: false, excel: false, powerpoint: false } }));
-  await f.manager.refreshManifests();
+  await f.manager.syncListenerPort(47443);
   assert.equal(await f.manager.serverConfig(), null);
   assert.equal(f.manifests.length, 0);
 });
@@ -121,7 +122,7 @@ test("only a successful explicit final uninstall invalidates trust, preserving d
 });
 
 test("a first install uses the account's own port, and a moved listener rewrites the manifests", async () => {
-  const f = await fixture();
+  const f = await trustFixture();
   try {
     f.state.trusted = true;
     assert.equal((await f.manager.install("word")).ok, true);
@@ -142,7 +143,7 @@ test("a first install uses the account's own port, and a moved listener rewrites
 });
 
 test("an existing install keeps its stored port while it is free and only refreshes the manifests", async () => {
-  const f = await fixture();
+  const f = await trustFixture();
   try {
     await writeFile(join(f.data, "office-addins.json"), JSON.stringify({ apps: { word: true }, port: 47444, installedAt: 1 }));
     await f.manager.syncListenerPort(47444);
@@ -156,7 +157,7 @@ test("an existing install keeps its stored port while it is free and only refres
 });
 
 test("the trust prompt is awaited without blocking the main process", async () => {
-  const f = await fixture();
+  const f = await trustFixture();
   try {
     /** @type {(result: { ok: boolean }) => void} */
     let answer = () => {};

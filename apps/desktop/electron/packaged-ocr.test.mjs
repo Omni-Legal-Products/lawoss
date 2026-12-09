@@ -164,10 +164,11 @@ async function sidecarFixture(t, platform, arch) {
   await mkdir(path.join(engineDirectory, "stale-artifact"), { recursive: true });
   await writeFile(path.join(engineDirectory, "artifact-fixture", engineTarget, `opencode${suffix}`), "verified engine fixture");
   const verified = [];
-  for (const base of ["legalwork-orchestrator", "versions.json"]) {
+  // LAWOSS v0.3.26: upstream už orchestrátor nebalí na žiadnej platforme; zostáva len manifest verzií.
+  for (const base of ["versions.json"]) {
     // Upstream v0.3.9 (#358): Windows version manifests keep the .json name and never enter executable signing.
-    const target = base === "versions.json" ? `${base}-${triple}` : `${base}-${triple}${suffix}`;
-    const alias = base === "versions.json" ? base : `${base}${suffix}`;
+    const target = `${base}-${triple}`;
+    const alias = base;
     assert.ok(filter.includes(target), `packaging config must include ${target}`);
     await writeFile(path.join(sidecars, target), `target contents: ${target}`);
     await writeFile(path.join(sidecars, alias), "stale alias");
@@ -196,6 +197,10 @@ async function sidecarFixture(t, platform, arch) {
       if (name === "./packaged-ocr.cjs") return { pruneOcrRuntime: (...args) => pruned.push(args) };
       // Upstream v0.2.11 checks the staged OpenCode SDK; packaged-opencode-sdk.test.mjs covers it.
       if (name === "./packaged-opencode-sdk.cjs") return { assertPackagedOpencodeSdk: (resources) => sdkChecks.push(resources) };
+      // LAWOSS v0.3.26: nové kroky afterPack (asar, zdieľané súbory Wordu, reč) pokrýva packaged-sidecars.test.mjs.
+      if (name === "./asar-layout.cjs") return { alignAsarData: () => {} };
+      if (name === "./word-addin-shared.cjs") return { shareWordAddinFiles: () => {} };
+      if (name === "./packaged-speech.cjs") return { pruneSpeechRuntime: () => {} };
       if (name === "node:child_process") return { spawnSync: (...args) => { signed.push(args); return { status: 0 }; } };
       throw new Error(`Unexpected hook dependency: ${name}`);
     },
@@ -223,19 +228,15 @@ for (const platform of ["darwin", "linux", "win32"]) for (const arch of ["arm64"
       assert.deepEqual(JSON.parse(JSON.stringify(fixture.verified)), [[path.join(fixture.engineDirectory, "artifact-fixture", fixture.engineTarget, `opencode${fixture.suffix}`), { target: fixture.engineTarget }]]);
       assert.deepEqual(await readdir(fixture.engineDirectory), ["artifact-fixture"]);
       assert.deepEqual(await readdir(path.join(fixture.engineDirectory, "artifact-fixture")), [fixture.engineTarget]);
-      for (const base of ["legalwork-orchestrator", "versions.json"]) {
-        const alias = base === "versions.json" ? base : `${base}${fixture.suffix}`;
-        assert.equal(await readFile(path.join(fixture.sidecars, alias), "utf8"),
-          `target contents: ${base}-${fixture.triple}${base === "versions.json" ? "" : fixture.suffix}`);
-      }
+      assert.equal(await readFile(path.join(fixture.sidecars, "versions.json"), "utf8"), `target contents: versions.json-${fixture.triple}`);
       // Upstream v0.2.9 (#274) zrušil pomocnú appku Computer Use; afterPack už nič nepodpisuje.
       assert.equal(fixture.signed.length, 0);
     });
   }
   test(`afterPack rejects a missing required sidecar for ${platform}/${arch}`, async (t) => {
     const fixture = await sidecarFixture(t, platform, arch);
-    await rm(path.join(fixture.sidecars, `legalwork-orchestrator-${fixture.triple}${fixture.suffix}`));
-    await assert.rejects(fixture.run(Arch[arch]), /Missing packaged sidecar for target: legalwork-orchestrator-/);
+    await rm(path.join(fixture.sidecars, `versions.json-${fixture.triple}`));
+    await assert.rejects(fixture.run(Arch[arch]), /Missing packaged sidecar metadata for target: versions\.json-/);
     assert.equal(fixture.signed.length, 0);
   });
 }
