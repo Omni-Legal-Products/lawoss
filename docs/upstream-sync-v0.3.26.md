@@ -63,7 +63,7 @@ Linux x64 (cloud kontajner), Node 22.23.5, pnpm 11.4.0, Bun 1.4.4.
 - `project-sync.test.ts`: firemná synchronizácia projektov cez platformu Eigenwelt (v LAWOSS vypnutá) nezapíše pri vypnutom úložisku `syncProjectId` do kópie.
 - `session-history-revert.test.ts`: Späť pri chate dlhšom ako okno posledných správ.
 
-**Stále zlyhávajú (server, upstream testy, neskúmané do hĺbky):** `agent-sandbox/service` (webfetch pravidlá a zapamätané schválenia, 4), `workspace-activate.e2e` (3), `engine-location-access`, `mcp.engine-sync.e2e`, `session-view-delete.e2e`, `session-message-queue`, `startup-import`, `plugin-import-lifecycle`, `bundled-workflow-presentation`, `eigenwelt-sign-in-reload-events`, `wiki/store` (1 nový), `office-plugin-shared`, `legalwork-storage-tools`, `project-templates.e2e`, `project-reference-filters.e2e`, `calendar/subscriptions` (2), Back Office testy (3) a `test-support/project-sync-first-failure-timing` (2). Pred merge do `dev` ich treba opraviť alebo vedome označiť.
+**Stále zlyhávajú (server, upstream testy, neskúmané do hĺbky):** `agent-sandbox/service` (webfetch pravidlá a zapamätané schválenia, 4), `workspace-activate.e2e` (3), `engine-location-access`, `mcp.engine-sync.e2e`, `session-view-delete.e2e`, `session-message-queue`, `startup-import`, `plugin-import-lifecycle`, `bundled-workflow-presentation`, `eigenwelt-sign-in-reload-events`, `wiki/store` (1 nový), `office-plugin-shared`, `legalwork-storage-tools`, `project-templates.e2e`, `project-reference-filters.e2e`, `calendar/subscriptions` (2), Back Office testy (3). Pred merge do `dev` ich treba opraviť alebo vedome označiť.
 
 | Príkaz | Výsledok |
 |---|---|

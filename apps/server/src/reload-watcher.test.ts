@@ -553,6 +553,11 @@ test("with projects on demand only projects in use are watched; a project is wat
       expect((await waitForEvent(events, "ws_unused"))?.reason).toBe("config");
     } finally {
       watcher?.close();
+      // LAWOSS: runtime DB ostáva otvorená do výslovného zatvorenia; na Windows by inak rm skončil EBUSY.
+      const { closeRuntimeOpencodeConfig } = await import("./runtime-opencode-config-store.js");
+      const { closeOrgPolicyRuntime } = await import("./org-policy.js");
+      await closeOrgPolicyRuntime(config);
+      await closeRuntimeOpencodeConfig(config);
       if (previous === undefined) delete process.env.LEGALWORK_RUNTIME_DB; else process.env.LEGALWORK_RUNTIME_DB = previous;
     }
   });
