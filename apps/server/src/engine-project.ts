@@ -374,7 +374,9 @@ async function writeProjectProjection(config: ServerConfig, workspace: Workspace
       const elsewhere = generated !== undefined && (generated.foreign || record.projection !== undefined);
       if (elsewhere) foreign = true; else if (generated !== undefined) unreceipted = true;
       if (adopted && current !== undefined && current !== content) {
-        if (elsewhere) await archiveForeignProjection(config, workspace.id, current);
+        // LAWOSS v0.3.26 (MČ 9. 12. 2026): our own earlier revision with a receipt is backed up like upstream.
+        if (record.projection && !generated.foreign && currentBytes !== undefined) recoveryBackup = await preserveDivergedProjection(config, workspace, currentBytes);
+        else if (elsewhere) await archiveForeignProjection(config, workspace.id, current);
         else await writeFile(`${path}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`, current, { flag: "wx", mode: 0o600 });
       } else if (!adopted && currentBytes !== undefined && (record.projection?.path !== path || digest(currentBytes) !== record.projection.digest)) {
         // Synced folders can restore an earlier generated revision. The private

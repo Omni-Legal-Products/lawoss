@@ -78,8 +78,7 @@ test("projection preserves authored JSONC and uses private references for full n
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-// LAWOSS v0.3.26: NA POSÚDENIE: upstream obnovu vygenerovanej projekcie (záloha a prestavba) a LAWOSS #509 (ručná úprava = konflikt) treba zosúladiť; rozhodnutie MČ.
-test.skip("a restored generated revision is backed up and rebuilt from current settings after restart", async () => {
+test("a restored generated revision is backed up and rebuilt from current settings after restart", async () => {
   const { root, directory, config, workspace } = await fixture();
   try {
     const staleSettings = Schema.decodeUnknownSync(Config.Info)({ permissions: [{ action: "legalwork_jev_corpus_question", resource: "*", effect: "deny" }] });
@@ -374,13 +373,16 @@ test("#509: projekcia z inej inštalácie sa prevezme (A → B → A), bez kópi
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-// LAWOSS v0.3.26: NA POSÚDENIE: upstream obnovu vygenerovanej projekcie (záloha a prestavba) a LAWOSS #509 (ručná úprava = konflikt) treba zosúladiť; rozhodnutie MČ.
-test.skip("#509: ručná úprava projekcie (aj z inej inštalácie) stále hlási konflikt a nič sa neprepíše", async () => {
+// LAWOSS v0.3.26 (rozhodnutie MČ 9. 12. 2026): ručne zmenená projekcia sa nezablokuje. Inštalácia s potvrdenkou
+// ju odloží do súkromnej zálohy a prestavia; inštalácia bez potvrdenky ju neprepíše.
+test("#509: ručne zmenenú projekciu (aj z inej inštalácie) inštalácia s potvrdenkou zálohuje a prestavia, bez potvrdenky nič neprepíše", async () => {
   const { root, directory, config, workspace } = await fixture();
   const other = secondInstallation(root, config);
   try {
     const input = Schema.decodeUnknownSync(Config.Info)({ agents: { legalwork: { system: "Synthetic managed prompt", description: "Synthetic description", steps: 5, hidden: false } } });
     const path = await writeNativeProjectProjection(config, workspace, input);
+    const generated = await readFile(path, "utf8");
+    const checksum = (value: string) => createHash("sha256").update(value).digest("hex");
     // An authored opencode.jsonc keeps installation B (no receipt) from writing a second generated file.
     const authored = "{ \"model\": \"fixture/authored\" }\n";
     await writeFile(join(directory, ".opencode", "opencode.jsonc"), authored);
@@ -411,12 +413,22 @@ test.skip("#509: ručná úprava projekcie (aj z inej inštalácie) stále hlás
       const status = await engineProjectStatus(config, workspace);
       expect(status.state).toBe("configuration_conflict");
       if (foreign) expect(status.projection.diagnostic).toContain("Another LegalWork installation");
-      else expect(status.projection.diagnostic).toContain("changed outside LegalWork");
-      await expect(writeNativeProjectProjection(config, workspace, input)).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
-      expect(await readFile(path, "utf8")).toBe(text);
-      // Without a receipt (installation B) the same edits are not taken over either.
+      else expect(status.projection.diagnostic).toMatch(/changed outside LegalWork|contains edits/);
+      // Without a receipt (installation B) the edits are not taken over.
       await expect(writeNativeProjectProjection(other, workspace, input)).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
       expect(await readFile(path, "utf8")).toBe(text);
+      if (!text.startsWith(header)) {
+        // Not the generator's document (no header): an authored file stays untouched, as upstream.
+        await expect(writeNativeProjectProjection(config, workspace, input)).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
+        expect(await readFile(path, "utf8")).toBe(text);
+        await writeFile(path, generated);
+        continue;
+      }
+      // Installation A (receipt) keeps the edit in its private backup and rebuilds; the client is not blocked.
+      await writeNativeProjectProjection(config, workspace, input);
+      expect(await readFile(path, "utf8")).toBe(generated);
+      expect(await readFile(join(root, "private", "native-project-projection-recovery", checksum(workspace.id), `${checksum(text)}.jsonc`), "utf8")).toBe(text);
+      expect((await engineProjectStatus(config, workspace)).state).not.toBe("configuration_conflict");
     }
     expect((await readdir(join(directory, ".opencode"))).filter(name => name !== "opencode.json" && name !== "opencode.jsonc")).toEqual([]);
     expect(await readFile(join(directory, ".opencode", "opencode.jsonc"), "utf8")).toBe(authored);
@@ -444,8 +456,8 @@ test("#509: projekcia inej inštalácie s rovnakou cestou knižnice (rovnaký po
     expect(await readFile(path, "utf8")).toBe(own);
     expect((await engineProjectStatus(config, workspace)).state).toBe("ready");
     expect((await readdir(join(directory, ".opencode")))).toEqual(["opencode.json"]);
-    const archived = (await readdir(join(root, "private"), { recursive: true })).filter(name => name.endsWith(".foreign.jsonc"));
-    expect(archived).toHaveLength(1);
-    expect(await readFile(join(root, "private", archived[0]!), "utf8")).toBe(elsewhere);
+    // LAWOSS v0.3.26: the generator's own format with a receipt is kept in upstream's private recovery backup.
+    const checksum = (value: string) => createHash("sha256").update(value).digest("hex");
+    expect(await readFile(join(root, "private", "native-project-projection-recovery", checksum(workspace.id), `${checksum(elsewhere)}.jsonc`), "utf8")).toBe(elsewhere);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
