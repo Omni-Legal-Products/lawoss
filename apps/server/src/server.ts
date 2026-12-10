@@ -6349,7 +6349,7 @@ async function refreshManagedEngineLocation(config: ServerConfig, workspace: Wor
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     try {
       await client.rpc.call({ rpcID: "legalwork.managed-settings", method: "refresh", input: {}, location });
-      return;
+      break;
     } catch (error) {
       if (delay === 600) throw error;
       if (nativeHandlerMissing(error)) {

@@ -551,3 +551,41 @@ test("global skill-only plugin import publishes runtime skills and refreshes act
     engine.stop(true);
   }
 }), 30_000);
+
+test("global skill-only plugin import also refreshes lawoss.outside-config on outside workspaces", async () => temp(async (root, config) => {
+  const outsideRefreshed: string[] = [];
+  const managedRefreshed: string[] = [];
+  const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/session/active") return Response.json({ data: {} });
+    if (url.pathname === "/api/skill") return Response.json([]);
+    if (url.pathname === "/api/plugin") return Response.json({ data: [{ id: "lawoss.outside-config", state: { status: "active" } }] });
+    if (url.pathname === "/api/rpc/legalwork.managed-settings/refresh") {
+      managedRefreshed.push(url.searchParams.get("location[directory]") ?? "");
+      return Response.json({ refreshed: true });
+    }
+    if (url.pathname === "/api/rpc/lawoss.outside-config/refresh") {
+      outsideRefreshed.push(url.searchParams.get("location[directory]") ?? "");
+      return Response.json({ refreshed: true });
+    }
+    return Response.json({});
+  } });
+  config.workspaces[0] = { ...config.workspaces[0]!, appFiles: "outside", baseUrl: engine.url.href };
+  const server = await startServer(config);
+  const source = join(root, "outside-skill-source");
+  await writeFixture(source, { ".claude-plugin/plugin.json": '{"name":"isir-outside"}', "skills/cz-isir/SKILL.md": skill });
+  const base = `http://127.0.0.1:${server.port}/workspace/test`;
+  const ownerHeaders = { Authorization: "Bearer test", "X-LegalWork-Host-Token": "host", "Content-Type": "application/json" };
+  const payload = { source: { provider: "claude", path: source }, scope: "global" };
+  try {
+    expect((await fetch(`${base}/opencode/api/skill`, { headers: { Authorization: "Bearer test" } })).status).toBe(200);
+    const preview = (await (await fetch(`${base}/plugin-imports/preview`, { method: "POST", headers: ownerHeaders, body: JSON.stringify(payload) })).json()).items[0];
+    const installRes = await fetch(`${base}/plugin-imports/install`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ ...payload, root: preview.root, digest: preview.digest, validationId: preview.validationId }) });
+    expect(installRes.status).toBe(200);
+    expect(managedRefreshed).toContain(config.workspaces[0]!.path);
+    expect(outsideRefreshed).toContain(config.workspaces[0]!.path);
+  } finally {
+    await server.stop();
+    engine.stop(true);
+  }
+}), 30_000);
