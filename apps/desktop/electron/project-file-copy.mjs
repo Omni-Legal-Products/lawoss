@@ -1,6 +1,112 @@
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, unlink, utimes } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
+
+const FILE_COPY_CAPABILITY_TTL_MS = 30_000;
+const MAX_PENDING_FILE_COPY_CAPABILITIES = 512;
+const MAX_FILE_COPY_SOURCES = 256;
+
+function invalidFileSelection() {
+  return new Error("Native file selection is invalid or has expired");
+}
+
+/**
+ * @typedef {{ path: string; dev: number; ino: number; birthtimeMs: number; directory: boolean; size: number; mtimeMs: number }} SelectedSource
+ */
+
+/** @param {string} source @returns {Promise<SelectedSource>} */
+async function selectedSourceIdentity(source) {
+  if (typeof source !== "string" || !path.isAbsolute(source)) throw invalidFileSelection();
+  const selected = await lstat(source);
+  if (!selected.isFile() && !selected.isDirectory()) throw invalidFileSelection();
+  const canonicalPath = await realpath(source);
+  const canonical = await lstat(canonicalPath);
+  if (selected.dev !== canonical.dev || selected.ino !== canonical.ino || selected.isDirectory() !== canonical.isDirectory()) {
+    throw invalidFileSelection();
+  }
+  return {
+    path: canonicalPath,
+    dev: canonical.dev,
+    ino: canonical.ino,
+    birthtimeMs: canonical.birthtimeMs,
+    directory: canonical.isDirectory(),
+    size: canonical.size,
+    mtimeMs: canonical.mtimeMs,
+  };
+}
+
+/** @param {SelectedSource} selected */
+async function revalidateSelectedSource(selected) {
+  const current = await lstat(selected.path);
+  if ((!current.isFile() && !current.isDirectory()) || current.dev !== selected.dev || current.ino !== selected.ino ||
+      current.birthtimeMs !== selected.birthtimeMs || current.isDirectory() !== selected.directory ||
+      (!selected.directory && (current.size !== selected.size || current.mtimeMs !== selected.mtimeMs))) {
+    throw invalidFileSelection();
+  }
+}
+
+/**
+ * Opaque grants keep raw picker paths inside the isolated preload/main boundary.
+ * Each grant is bound to one renderer, destination and canonical source identity.
+ * @param {{ now?: () => number; ttlMs?: number; capacity?: number }} [options]
+ */
+export function createFileCopyCapabilities(options = {}) {
+  const now = options.now ?? Date.now;
+  const ttlMs = options.ttlMs ?? FILE_COPY_CAPABILITY_TTL_MS;
+  const capacity = options.capacity ?? MAX_PENDING_FILE_COPY_CAPABILITIES;
+  /** @type {Map<string, { owner: object; expiresAt: number; workspaceId: string; folder: string; sources: SelectedSource[] }>} */
+  const pending = new Map();
+  const purgeExpired = () => {
+    const current = now();
+    for (const [capability, grant] of pending) {
+      if (grant.expiresAt <= current) pending.delete(capability);
+    }
+  };
+
+  return {
+    /**
+     * @param {object} owner
+     * @param {{ workspaceId?: unknown; paths?: unknown; folder?: unknown } | null | undefined} request
+     */
+    async issue(owner, request) {
+      const workspaceId = typeof request?.workspaceId === "string" ? request.workspaceId : "";
+      const folder = request?.folder === undefined ? "" : request.folder;
+      if (!owner || typeof owner !== "object" || !workspaceId || typeof folder !== "string" || path.isAbsolute(folder) ||
+          folder.split(/[/\\]/).includes("..") || !Array.isArray(request?.paths) || !request.paths.length ||
+          request.paths.length > MAX_FILE_COPY_SOURCES) {
+        throw invalidFileSelection();
+      }
+      /** @type {SelectedSource[]} */
+      const sources = [];
+      try {
+        for (const source of request.paths) sources.push(await selectedSourceIdentity(source));
+      } catch {
+        throw invalidFileSelection();
+      }
+      purgeExpired();
+      if (pending.size >= capacity) throw new Error("Too many pending native file selections");
+      let capability;
+      do capability = randomBytes(32).toString("base64url"); while (pending.has(capability));
+      pending.set(capability, { owner, expiresAt: now() + ttlMs, workspaceId, folder, sources });
+      return capability;
+    },
+
+    /** @param {object} owner @param {unknown} capability */
+    async consume(owner, capability) {
+      const grant = typeof capability === "string" ? pending.get(capability) : undefined;
+      if (typeof capability === "string") pending.delete(capability);
+      purgeExpired();
+      if (!grant || grant.owner !== owner || grant.expiresAt <= now()) throw invalidFileSelection();
+      try {
+        for (const source of grant.sources) await revalidateSelectedSource(source);
+      } catch {
+        throw invalidFileSelection();
+      }
+      return { workspaceId: grant.workspaceId, folder: grant.folder, paths: grant.sources.map((source) => source.path) };
+    },
+  };
+}
 
 /** Resolve only registered local projects, including projects created by the
  * server after desktop startup. Never accept a destination path from renderer.
