@@ -25,6 +25,9 @@ ROOT = f"repos/{REPO}"
 WORKFLOW_FILES = ("ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml")
 RUN_PATHS = {".github/workflows/ci-tests.yml", ".github/workflows/ci-desktop-packaging.yml"}
 LANE_ORDER = ("runtime", "tests", "package", "ram", "isir")
+FULL_LANES = frozenset({"runtime", "tests", "package", "ram"})
+# Rýchly pruh cez deň: povinný `macOS gate` potrebuje len testy; balenie a RAM overí nočný beh nad dev.
+FAST_LANES = frozenset({"runtime", "tests"})
 # Files whose PR version defines what runs in the guest or how the host admits it.
 SENSITIVE = (".github/", "scripts/ci/local-mac/")
 POLL = 20
@@ -241,6 +244,8 @@ if __name__ == "__main__":
     p.add_argument("pr", type=int)
     p.add_argument("approved_sha")
     p.add_argument("--isir", action="store_true", help="Also serve the optional Native ISIR macOS job")
+    p.add_argument("--fast", action="store_true",
+                   help="Serve only runtime and tests (~20 min); package and RAM run in the nightly dev check")
     p.add_argument("--workflows-reviewed", action="store_true", help="The head changes CI definitions and you reviewed them")
     p.add_argument("--no-comment", action="store_true", help="Do not comment on the PR")
     p.add_argument("--cleanup", action="store_true", help="Only cancel runs, remove group entries and delete the branch")
@@ -256,7 +261,7 @@ if __name__ == "__main__":
                 cleanup(branch_for(args.pr, args.approved_sha), args.approved_sha)
             else:
                 check_pr(args.pr, args.approved_sha, args.workflows_reviewed)
-                lanes = {"runtime", "tests", "package", "ram"} | ({"isir"} if args.isir else set())
+                lanes = set(FAST_LANES if args.fast else FULL_LANES) | ({"isir"} if args.isir else set())
                 serve(args.pr, args.approved_sha, lanes, not args.no_comment)
         except RuntimeError as error:
             sys.exit(str(error))

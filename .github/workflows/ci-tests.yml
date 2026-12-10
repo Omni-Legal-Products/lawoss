@@ -68,6 +68,7 @@ jobs:
       windows_meetings: ${{ steps.scope.outputs.windows_meetings }}
       windows_drafts: ${{ steps.scope.outputs.windows_drafts }}
       units: ${{ steps.scope.outputs.units }}
+      macos: ${{ steps.scope.outputs.macos }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -720,11 +721,50 @@ jobs:
           pnpm --filter legalwork-server build
           LEGALWORK_TEST_OPENCODE_BIN="$(command -v opencode)" bun test --preload ./apps/server/test-preload.ts --preload ./apps/server/test-preload-lawoss.ts --timeout 180000 apps/server/src/agent-sandbox/engine.integration.test.ts apps/server/src/opencode-plugins/legalwork-skill-resources.integration.test.ts
 
+  # 🟡 LAWOSS: povinná kontrola `macOS gate`. PR z LAWOSS bez macOS zmeny (change-scope.mjs, `macos`) ju splní
+  # hneď, macOS overí nočný beh nad dev. PR s macOS zmenou ju dostane až z behu zamknutej vetvy
+  # ci/local-macos/pr-N/SHA po úspešnom `legalwork-tests (macos-15)` na izolovanom Macu. Inde má job iné meno,
+  # takže preskočený alebo neplatný job povinnú kontrolu nikdy nesplní.
+  macos-gate:
+    name: >-
+      ${{ ((github.event_name == 'pull_request' && needs.pr-verification.outputs.mac == 'local' && needs.changes.result == 'success' && needs.changes.outputs.macos == 'false') ||
+          (github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) && 'macOS gate' ||
+          github.event_name == 'pull_request' && 'macOS gate čaká na izolovaný Mac' || 'macOS gate sa tu nevyhodnocuje' }}
+    needs: [pr-verification, changes, legalwork-tests]
+    if: always() && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the macOS gate
+        env:
+          PASSES: >-
+            ${{ github.event_name == 'pull_request' && needs.pr-verification.outputs.mac == 'local' && needs.changes.result == 'success' && needs.changes.outputs.macos == 'false' && 'scope' ||
+                (github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha))) && 'mac' || 'none' }}
+          MAC_RESULT: ${{ needs.legalwork-tests.result }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          case "$PASSES" in
+            scope)
+              echo "Zmeny tohto PR neovplyvňujú macOS. PR na izolovaný Mac nečaká, macOS overí nočný beh nad dev." >> "$GITHUB_STEP_SUMMARY" ;;
+            mac)
+              echo "legalwork-tests (macos-15) na izolovanom Macu: $MAC_RESULT" >> "$GITHUB_STEP_SUMMARY"
+              test "$MAC_RESULT" = success ;;
+            *)
+              if [ -n "$PR" ]; then
+                {
+                  echo "PR mení časť, ktorá ovplyvňuje macOS (alebo nie je z repozitára LAWOSS). Povinná kontrola \`macOS gate\` vznikne až na izolovanom Macu."
+                  echo
+                  echo "\`python3 scripts/ci/local-mac/serve-pr.py --fast $PR $HEAD_SHA\`"
+                } >> "$GITHUB_STEP_SUMMARY"
+              fi ;;
+          esac
+
   # Upstream v0.3.0 súhrnný job; needs ako v upstreame v0.3.9. Povinné kontroly rulesetu sa nemenia.
   ci-result:
     name: Selected checks passed
     if: always() && !github.event.deleted
-    needs: [pr-verification, changes, documentation, opencode-derivative, unit-tests, legalwork-tests, windows-meetings, windows-drafts, sandbox-runtime, sandbox-engine, signing-inputs, unit-inputs, windows-archive-inputs, windows-archive-acceptance, windows-protected-runtime, windows-desktop-acceptance, mac-signing-acceptance, engine-source-build, desktop-packaging]
+    needs: [pr-verification, changes, macos-gate, documentation, opencode-derivative, unit-tests, legalwork-tests, windows-meetings, windows-drafts, sandbox-runtime, sandbox-engine, signing-inputs, unit-inputs, windows-archive-inputs, windows-archive-acceptance, windows-protected-runtime, windows-desktop-acceptance, mac-signing-acceptance, engine-source-build, desktop-packaging]
     runs-on: ubuntu-latest
     steps:
       - name: Require every selected check to succeed
