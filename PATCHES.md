@@ -2842,6 +2842,16 @@ The regressions in `scripts/ci/engine-reuse-workflow.test.mjs` and `scripts/ci/w
 | `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.code_copied`, `providers.authorization_code_required`, `providers.paste_code_here`), nový `apps/app/src/lawoss/providers/oauth-instructions.ts` | Pokyn poskytovateľa, ktorý je vetou (napríklad „Complete authorization in your browser…“), sa pri čakaní na prihlásenie neukáže ako kód na kopírovanie; čakanie opisujú preložené texty dialógu. Známa výzva „Paste the authorization code here:“, chyba prázdneho kódu, „Copy/Copied“ a „Verifying...“ sú preložené. |
 
 
+## Právne porovnanie OZ v OpenUI (9. 12. 2026)
+
+Rozhodnutie MČ: dokončiť návrh vzhľadu LAWOSS a skill z [marketplace PR #50](https://github.com/Omni-Legal-Products/lawoss-marketplace/pull/50). Rozsah vychádza z [koordinačného PR #145](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/145) a [vizuálneho návrhu](https://github.com/Omni-Legal-Products/lawoss-marketplace/tree/b8966ce34a22b433490641d3a4a16d436549b91d/docs/review/oz-2027).
+
+| Súbor | Odchýlka a overenie pri synce |
+| --- | --- |
+| `packages/openui/src/catalog.ts`, `runtime.tsx`, `styles.css` | Registrácia a štýl jediného read-only komponentu `LegalComparisonReport`. Implementácia a dátová schéma sú oddelené v `src/lawoss/`. Zachovať existujúce komponenty, pozičné argumenty, Query, hostiteľské otváranie odkazov a načítavanie. Overiť `bun test packages/openui/src` a natívne zobrazenie aj uloženie reportu. |
+
+Komponent používa existujúce tokeny LAWOSS a geometriu `lawoss/brand/lawoss-mark.svg` kontrolovanú testom. Nevkladá HTML, nevykonáva modelový kód ani sám nezapisuje súbory. Právny obsah a dátum overenia sú uložené dáta; značka nepotvrdzuje správnosť právneho záveru.
+
 ## Alfa macOS na izolovanom Macu (9. 12. 2026)
 
 Rozhodnutie MČ: hostované macOS runnery nebudú k dispozícii, macOS joby alfy obslúži izolovaný Mac podľa ADR 0023.
