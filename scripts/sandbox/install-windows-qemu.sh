@@ -32,6 +32,8 @@ while read -r checksum filename; do
 done < "$download/SHA256SUMS"
 (cd "$download" && sha256sum -c SHA256SUMS)
 
-retry pacman -S --noconfirm --needed "${package}-cc"
+# qemu-system-* links libncursesw6.dll, but the pinned QEMU package does not declare ncurses:
+# it only arrived transitively until MSYS2 dropped that path on 2026-12-10 (STATUS_DLL_NOT_FOUND).
+retry pacman -S --noconfirm --needed "${package}-cc" "${package}-ncurses"
 # Install all pinned QEMU packages in one transaction, preserving signature checks.
 retry pacman -U --noconfirm --needed "${archives[@]}"
