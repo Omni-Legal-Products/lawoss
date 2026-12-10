@@ -100,7 +100,7 @@ Kód z forku sa na lokálnom Macu nespúšťa. PR job to oznámi menom „macOS 
 ### Čo ostáva na hostovaných runneroch
 
 - Push do `dev` a ručné behy (`workflow_dispatch`) zatiaľ spúšťajú macOS joby na hostovanom `macos-15`. Pri výpadku tam zlyhá len tip, nie PR. Či ich presunúť na Mac, rozhoduje MČ (ADR 0023).
-- `ci-opencode-derivative.yml` pri prázdnej cache enginu kompiluje na hostovanom `macos-15`. Bežne použije pripravený engine na Ubuntu. Push beh vetvy `ci/local-macos/pr-N/<SHA>` nemá základ PR, preto pripravený engine hľadá v behoch `dev` s rovnakými vstupmi enginu. Na hostovaný `macos-15` ide, len keď sa vstupy enginu zmenili.
+- `ci-opencode-derivative.yml` pri prázdnej cache enginu kompiluje na hostovanom `macos-15`. Bežne použije pripravený engine na Ubuntu. Push beh vetvy `ci/local-macos/pr-N/<SHA>` nemá základ PR, preto pripravený engine hľadá v behoch `dev` s rovnakými vstupmi enginu. Ak PR vstupy enginu mení, prevezme artefakt `opencode-derivative-ci` z PR behu tej istej SHA, preto serve-pr spúšťaj až po dobehnutí `opencode-derivative / build` v PR behu. Na hostovaný `macos-15` ide, len keď ani ten artefakt neexistuje.
 - Vydania (`release-macos-aarch64.yml`, `alpha-macos-aarch64.yml`) a podpisové skúšky ostávajú na hostovaných runneroch.
 
 ### Alfa na izolovanom Macu
