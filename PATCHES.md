@@ -1,5 +1,17 @@
 # LAWOSS downstream patches
 
+## Skrytá wiki Legal Research v Nastaveniach (alfa z dev 9d3b008, 2026-12-10)
+
+Na čistej inštalácii alfy z `9d3b008` sprievodca založil wiki „Legal Research“ (`useResearchWiki`) a Nastavenia ju vybrali ako jediný priestor. Od syncu v0.3.26 `wikiForDirectory` páruje aj priečinok priestoru wiki, takže požiadavky Nastavení (token klienta, nie vlastník) dostali 404 `workspace_not_found` a Poskytovatelia AI sa nenačítali („Pridať poskytovateľa“ nereagoval). Wiki je v LAWOSS skrytá (`isWikiHidden`), preto sa nezakladá ani neponúka; server a pravidlá prístupu k wiki sa nemenia.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/shell/session-route.tsx` | `useResearchWiki` dostane `owner` len pri `!isWikiHidden()` (+1 import, 1 zmenený riadok). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Zoznam priestorov Nastavení prejde `withoutHiddenSystemWorkspaces` (+1 import, 1 zmenený riadok): bez wiki a priestoru Asistenta, kým sú skryté, takže výber aj `preferRealWorkspace` padnú na skutočný priečinok alebo domov. |
+| nový `apps/app/src/lawoss/hidden-workspaces.ts` (LAWOSS) | `isHiddenSystemWorkspace`, `withoutHiddenSystemWorkspaces`. |
+
+Test: `apps/app/tests/lawoss-hidden-system-workspaces.test.ts`. Už založená wiki ostane zaregistrovaná, len sa neponúka.
+
 ## Upstream sync v0.3.26 (2026-12-09)
 
 Merge upstream `v0.3.26` do `dev`; postup, rozhodnutia a overenie sú v [docs/upstream-sync-v0.3.26.md](docs/upstream-sync-v0.3.26.md). Nové alebo zmenené adaptácie upstream súborov:
