@@ -165,3 +165,50 @@ class LockedPushTest(unittest.TestCase):
         self.refs[self.protection]["enforce_admins"]["enabled"] = False
         with patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
             worker.group_for_job(self.run, SHA, "tests")
+
+
+class AlphaDispatchTest(unittest.TestCase):
+    def setUp(self):
+        repo = {"full_name": worker.REPO}
+        self.run = {"event": "workflow_dispatch", "id": 10, "run_attempt": 1, "path": worker.ALPHA, "head_sha": SHA,
+                    "head_branch": "dev", "actor": {"id": 421}, "repository": repo, "head_repository": repo}
+        self.jobs = {lane: {"run_id": 10, "run_attempt": 1, "name": name, "status": "queued",
+                            "labels": [f"lawoss-{SHA}-10-1-{lane}"]} for lane, name in worker.ALPHA_JOB_NAMES.items()}
+        root = f"repos/{worker.REPO}"
+        self.dev = f"{root}/git/ref/heads/dev"
+        self.refs = {"user": {"id": 421}, self.dev: {"object": {"type": "commit", "sha": SHA}}}
+        self.group = {"name": worker.GROUP, "id": 3, "visibility": "selected", "restricted_to_workflows": True,
+                      "selected_workflows": [f"{worker.REPO}/{path}@refs/heads/dev" for path in worker.ALPHA_DEFINITIONS.values()]}
+        self.refs[f"orgs/{worker.ORG}/actions/runner-groups"] = {"runner_groups": [self.group]}
+        self.refs[f"orgs/{worker.ORG}/actions/runner-groups/3/repositories"] = {"total_count": 1, "repositories": [repo]}
+
+    def test_serves_the_operator_alpha_from_the_reviewed_dev_tip(self):
+        for lane, job in self.jobs.items():
+            with self.subTest(lane=lane), patch.object(worker, "api", side_effect=self.refs.__getitem__):
+                self.assertEqual(worker.admit(job, self.run, SHA), job["labels"][0])
+                self.assertEqual(worker.group_for_job(self.run, SHA, lane), 3)
+
+    def test_rejects_other_dispatches_jobs_and_moved_dev(self):
+        job = self.jobs["alpha"]
+        for key, bad in [("event", "push"), ("event", "pull_request"), ("path", ".github/workflows/alpha-windows-x64.yml"),
+                         ("head_branch", "feat/x"), ("head_sha", "b" * 40), ("actor", {"id": 422})]:
+            with self.subTest(key=key), patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
+                worker.admit(job, {**self.run, key: bad}, SHA)
+        for key, bad in [("name", "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)"), ("run_attempt", 2),
+                         ("labels", job["labels"] + ["other"])]:
+            with self.subTest(key=key), patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
+                worker.admit({**job, key: bad}, self.run, SHA)
+        moved = {**self.refs, self.dev: {"object": {"type": "commit", "sha": "b" * 40}}}
+        with patch.object(worker, "api", side_effect=moved.__getitem__), self.assertRaises(RuntimeError):
+            worker.admit(job, self.run, SHA)
+
+    def test_group_must_allow_the_lane_definition_on_dev(self):
+        for lane in worker.ALPHA_JOB_NAMES:
+            self.group["selected_workflows"] = [e for e in self.group["selected_workflows"]
+                                                if not e.endswith(f"{worker.ALPHA_DEFINITIONS[lane]}@refs/heads/dev")]
+            with self.subTest(lane=lane), patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
+                worker.group_for_job(self.run, SHA, lane)
+            self.setUp()
+        self.group["selected_workflows"].append(f"{worker.REPO}/{worker.ALPHA}@refs/heads/feat/x")
+        with patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
+            worker.group_for_job(self.run, SHA, "alpha")

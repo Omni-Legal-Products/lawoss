@@ -2899,3 +2899,15 @@ Rozhodnutie MČ: dokončiť návrh vzhľadu LAWOSS a skill z [marketplace PR #50
 | `packages/openui/src/catalog.ts`, `runtime.tsx`, `styles.css` | Registrácia a štýl jediného read-only komponentu `LegalComparisonReport`. Implementácia a dátová schéma sú oddelené v `src/lawoss/`. Zachovať existujúce komponenty, pozičné argumenty, Query, hostiteľské otváranie odkazov a načítavanie. Overiť `bun test packages/openui/src` a natívne zobrazenie aj uloženie reportu. |
 
 Komponent používa existujúce tokeny LAWOSS a geometriu `lawoss/brand/lawoss-mark.svg` kontrolovanú testom. Nevkladá HTML, nevykonáva modelový kód ani sám nezapisuje súbory. Právny obsah a dátum overenia sú uložené dáta; značka nepotvrdzuje správnosť právneho záveru.
+
+## Alfa macOS na izolovanom Macu (9. 12. 2026)
+
+Rozhodnutie MČ: hostované macOS runnery nebudú k dispozícii, macOS joby alfy obslúži izolovaný Mac podľa ADR 0023.
+
+| Súbor | Odchýlka a overenie pri synce |
+| --- | --- |
+| `.github/workflows/alpha-macos-aarch64.yml` | Vstup `isolated_macos` (predvolene vypnutý). Pri dispatchi z `dev` presmeruje build do skupiny `lawoss-macos-isolated` so štítkom `lawoss-<sha>-<run>-<attempt>-alpha` a odovzdá vstup `sandbox-runtime.yml`; v hosťovi doinštaluje `gh`. Bez vstupu ostáva `macos-15`. Overiť `node --test scripts/ci/engine-reuse-workflow.test.mjs`. |
+| `.github/workflows/sandbox-runtime.yml` | Vstup `isolated_macos` pre `workflow_call`; runtime `darwin-arm64` volaný z `alpha-macos-aarch64.yml` na `dev` dostane štítok `...-alpharuntime`. Smerovanie zamknutej PR vetvy sa nemení. |
+
+Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred registráciou runnera overí beh, meno jobu, operátora, hlavu `dev` a položku skupiny. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
