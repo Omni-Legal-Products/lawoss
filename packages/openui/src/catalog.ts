@@ -1,4 +1,5 @@
 import { MORNING_BRIEFING_TEMPLATE } from "./briefing-template.js";
+import { LEGAL_COMPARISON_CATALOG } from "./lawoss/legal-comparison-schema.js";
 import { z } from "zod";
 
 const text = z.string();
@@ -9,6 +10,7 @@ export const SourceOwnerSchema = z.object({ kind: z.enum(["wiki", "workspace"]),
 export type SourceOwner = z.infer<typeof SourceOwnerSchema>;
 // Order is the OpenUI positional argument contract. Keep this module React-free.
 export const schemas = {
+  LegalComparisonReport: z.object({ rows }),
   Stack: z.object({ children: z.array(z.unknown()), columns: z.number().optional() }),
   Card: z.object({ title: text, children: z.array(z.unknown()), subtitle: text.optional() }),
   Heading: z.object({ text, level: z.number().optional() }),
@@ -28,6 +30,7 @@ export const schemas = {
 export const OPENUI_CATALOG = {
   id: "legalwork-1",
   components: {
+    LegalComparisonReport: "LegalComparisonReport(rows): LAWOSS legal comparison with branded header, paired provisions, citations, timeline and review. Exactly one report object in rows; see templates.legalComparison for the versioned schema. Use for the OZ 2027 skill instead of composing stock cards.",
     Stack: "Stack(children, columns?): responsive layout; columns is a number 1 to 4, default 1",
     Card: "Card(title, children, subtitle?): stock OpenUI card",
     Heading: "Heading(text, level?): level 1 or 2, default 2",
@@ -43,7 +46,7 @@ export const OPENUI_CATALOG = {
     Callout: "Callout(title, description?, tone?): tone neutral|info|success|warning|danger, default info",
     Source: "Source(path, label?, bindingName?): open a source in a named dataset's source owner, or this view's owner when binding is omitted",
   },
-  templates: { morningBriefing: MORNING_BRIEFING_TEMPLATE },
+  templates: { morningBriefing: MORNING_BRIEFING_TEMPLATE, legalComparison: LEGAL_COMPARISON_CATALOG },
   rules: [
     "Return bare OpenUI Lang, never JavaScript, JSX, HTML, cloud bundles or fenced program text.",
     "Assign root = Stack([...]). Assignments use '=' and references use their variable name; no return statement.",

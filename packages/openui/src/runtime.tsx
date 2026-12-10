@@ -11,6 +11,7 @@ import { Callout } from "@openuidev/react-ui/Callout";
 import { Input } from "@openuidev/react-ui/Input";
 import { ThemeProvider } from "@openuidev/react-ui/ThemeProvider";
 import { isLocalOpenUIProgram, schemas, SourceOwnerSchema, type SourceOwner } from "./catalog";
+import { LegalComparison } from "./lawoss/legal-comparison";
 
 type Row = Record<string, unknown>;
 type Column = { field: string; label: string };
@@ -134,6 +135,10 @@ function RowsReady({ rows, children }: { rows: Row[] | null | undefined; childre
 }
 
 export const openUILibrary = createLibrary({ id: "legalwork-1", components: [
+  defineComponent({ name: "LegalComparisonReport", props: schemas.LegalComparisonReport, description: "LAWOSS legal comparison", component: ({ props }) => {
+    const host = useContext(Host);
+    return <RowsReady rows={props.rows}><LegalComparison rows={props.rows} openLink={host.openLink} streaming={host.streaming} /></RowsReady>;
+  } }),
   defineComponent({ name: "Stack", props: schemas.Stack, description: "Responsive layout", component: ({ props, renderNode }) => <div className="lw-view-stack" style={{ gridTemplateColumns: `repeat(${Math.min(4, Math.max(1, Math.round(props.columns ?? 1)))}, minmax(0, 1fr))` }}>{props.children.map((child, i) => <div className="lw-view-stack-item" key={i}>{renderNode(child)}</div>)}</div> }),
   defineComponent({ name: "Card", props: schemas.Card, description: "Titled card", component: ({ props, renderNode }) => <Card width="full" className="lw-view-card"><CardHeader title={props.title} subtitle={props.subtitle} /><div className="lw-view-card-body">{props.children.map((child, i) => <div key={i}>{renderNode(child)}</div>)}</div></Card> }),
   defineComponent({ name: "Heading", props: schemas.Heading, description: "Section heading", component: ({ props }) => props.level === 1 ? <h1 className="lw-view-title">{props.text}</h1> : <h2 className="lw-view-heading">{props.text}</h2> }),
