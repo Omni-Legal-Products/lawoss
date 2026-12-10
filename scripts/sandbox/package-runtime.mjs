@@ -15,7 +15,7 @@ const executable = `qemu-system-${architecture}${extension}`;
 if (basename(source) !== executable) throw new Error(`Expected ${executable}`);
 function run(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr ?? result.error}`);
+  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (status ${result.status}, signal ${result.signal}): ${result.stderr || result.error || result.stdout}`);
   return result.stdout;
 }
 const version = run(source, ['--version']).split('\n')[0];
