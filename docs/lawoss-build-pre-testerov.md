@@ -153,7 +153,7 @@ Na prípravu sady spustite z koreňa zdrojového repozitára nasledujúci príka
 uv --no-config run --no-project lawoss/testing/tester/signature_samples.py --output "<priečinok syntetického prípadu>"
 ```
 
-**Podpis cez Chevron7 na Macu s Apple Silicon.** Pri lokálnom PDF zvoľte **Podpísať v Chevron7**. Najprv zrušte potvrdenie konkrétneho súboru. Potom skúste podpis na syntetickej kópii schváliť, certifikát a PIN zadajte v Chevron7. Otvorte výsledné PDF a porovnajte počet podpisov s originálom. Pri súbore z iného klienta prvá akcia iba otvorí PDF v zdrojovom klientovi. Až tam možno spustiť podpis. Bez kompatibilnej inštalácie alebo testovacieho certifikátu zaznamenajte prekážku. Skutočný podpis cez Chevron7 potvrdil používateľ na svojom Macu. Kontrolu konkrétneho nového buildu a validáciu podpisu zapisujte osobitne.
+**Podpis cez Chevron7 na Macu s Apple Silicon.** Otvorte lokálne skúšobné PDF a zvoľte **Podpísať v Chevron7**. Potvrďte cestu k PDF v LAWOSS. Kartu alebo USB token vyberte v Chevron7, kde zadáte PIN a potvrdíte podpis. LAWOSS ukáže názov uloženej kópie a výsledok overenia nového podpisu a časovej pečiatky. Inštaláciu spárujte s vydaním Chevron7, ktoré v stave CLI inzeruje `cardOnlySigning` a `expectedInputHash`.
 
 ## 6. Aktualizácie
 

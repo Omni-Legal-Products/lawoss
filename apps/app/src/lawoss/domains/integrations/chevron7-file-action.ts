@@ -34,7 +34,7 @@ export function chevron7SourceAction(windowProject: string | undefined, workspac
   };
 }
 
-/** A native return may mean the original changed or a separate copy was saved. */
+/** Refresh the project files after Chevron7 reports a delivered or uncertain result. */
 export function refreshChevron7Files(cache: QueryClient, selection: Selection) {
   void cache.invalidateQueries({
     queryKey: ["artifact-panel", selection.workspaceId],
@@ -64,7 +64,8 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
         return;
       }
       if (install) return await openDesktopUrl(CHEVRON7_INSTALL_URL);
-      const { status } = await desktopBridge.chevron7SignPdf(selection);
+      const result = await desktopBridge.chevron7SignPdf(selection);
+      const { status } = result;
       if (status === "cancelled") return;
       if (status === "unavailable") {
         const fresh = await statusQuery.refetch();
@@ -75,9 +76,15 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
         } else {
           toast.error(t(fresh.isError ? "lawoss.integrations.chevron7.unknown" : "lawoss.integrations.chevron7.failed"));
         }
-      } else if (status === "busy" || status === "returned" || status === "interrupted") {
-        if (status === "returned" || status === "interrupted") refreshChevron7Files(cache, selection);
-        toast.info(t(`lawoss.integrations.chevron7.${status}`));
+      } else if (status === "completed") {
+        refreshChevron7Files(cache, selection);
+        toast.info(t(`lawoss.integrations.chevron7.validation_${result.validation}`), {
+          description: `${result.filename} · ${t(`lawoss.integrations.chevron7.timestamp_${result.timestamp}`)}`,
+        });
+      } else if (status === "busy" || status === "outcome-unknown" || status === "output-exists") {
+        if (status === "outcome-unknown") refreshChevron7Files(cache, selection);
+        const key = status === "busy" ? "busy" : status === "output-exists" ? "output_exists" : "interrupted";
+        toast.info(t(`lawoss.integrations.chevron7.${key}`));
       } else {
         toast.error(t(status === "invalid-file" ? "lawoss.integrations.chevron7.invalid" : "lawoss.integrations.chevron7.failed"));
       }

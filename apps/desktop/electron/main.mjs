@@ -173,7 +173,11 @@ const APP_START_URL = process.env.LEGALWORK_ELECTRON_START_URL?.trim() || proces
 const APP_ROOT = app.isPackaged ? path.join(process.resourcesPath, "app-dist") : path.resolve(__dirname, "../../app/dist");
 const isAppUrl = createAppUrlMatcher({ devServerUrl: APP_START_URL, appRoot: APP_ROOT });
 const uiLocales = createNativeLocaleState(() => preferredSystemLocale(systemLanguageList(app)));
-const chevron7Signing = createChevron7Signing({ platform: process.platform, roots: ["/Applications", path.join(os.homedir(), "Applications")] });
+const chevron7Signing = createChevron7Signing({
+  platform: process.platform, arch: process.arch,
+  roots: ["/Applications", path.join(os.homedir(), "Applications")],
+  journalDirectory: () => path.join(app.getPath("userData"), "chevron7-jobs"),
+});
 app.on("will-quit", () => chevron7Signing.dispose());
 
 // Browser preload events are validated by the owning panel; other desktop
@@ -3056,6 +3060,13 @@ const desktopCommandHandlers = {
           const url = trustedWindow() ? frame.url : null;
           const root = await signingWorkspaceRoot(request, url, state, server);
           return trustedWindow() && frame.url === url ? root : null;
+        },
+        confirmUnknown: async () => {
+          if (!trustedWindow()) return false;
+          const result = await dialog.showMessageBox(window, { type: "warning", title: "Chevron7",
+            message: copy.chevron7PreviousUnknown, buttons: [copy.close, copy.chevron7NewRequest],
+            defaultId: 0, cancelId: 0, noLink: true });
+          return result.response === 1 && Boolean(trustedWindow());
         },
         confirmFile: async (file) => {
           if (!trustedWindow()) return false;

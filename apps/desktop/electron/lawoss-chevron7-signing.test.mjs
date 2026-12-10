@@ -1,70 +1,168 @@
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm, realpath, symlink, mkdir, rename } from "node:fs/promises";
+import { mkdtemp, writeFile, rm, realpath, symlink, mkdir, rename, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
-import { createChevron7Signing, currentSigningWorkspace, signingWorkspaceRoot, findChevron7Signing, isSigningPdf, runChevron7QuickAction } from "./lawoss-chevron7-signing.mjs";
+import { createChevron7Signing, currentSigningWorkspace, signingWorkspaceRoot, findChevron7Signing, isSigningPdf } from "./lawoss-chevron7-signing.mjs";
 
 test("unsupported platform never probes or launches installed apps", async () => {
   assert.equal(await findChevron7Signing({ platform: "linux", roots: [] }), null);
 });
 
-test("signing requires one valid chosen PDF and native confirmation; duplicate requests are bounded", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-"));
+const ok = (result, code = 0) => ({ code, envelope: { apiVersion: 1, ok: true, result } });
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const jobId = "1259c244-da03-4d62-80f7-9c79e7700808";
+const nativeOptions = { platform: "darwin", arch: "arm64", roots: [] };
+const ready = { ready: true, cardOnlySigning: true, expectedInputHash: true, confirmationRequired: true, formats: ["pades"], levels: ["T"] };
+
+async function fixture(run, use, overrides = {}) {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-")));
+  const journalDirectory = path.join(dir, "jobs");
   const file = path.join(dir, "SYN example.pdf");
-  await writeFile(file, "%PDF-1.4\n%%EOF");
+  const original = "%PDF-1.4\n%%EOF";
+  await writeFile(file, original);
   const calls = [];
-  let release = (_file) => {};
-  const bridge = createChevron7Signing({ platform: "darwin", roots: [] }, {
-    find: async () => ({ available: true, bundle: "/test/Chevron7.app", script: "/test/quick-action.sh", version: "1.18.0" }),
-    verify: async bundle => calls.push(["verify", bundle]),
-    run: async (script, input) => { calls.push(["run", script, input]); return { status: "returned" }; },
+  const bridge = createChevron7Signing({ ...nativeOptions, journalDirectory }, {
+    find: async () => ({ bundle: "/test/Chevron7.app", helper: "/test/chevron7" }),
+    findInstalled: async () => ({ version: "1.23.3" }),
+    verify: async () => {},
+    run: async (helper, args) => {
+      assert.equal(helper, "/test/chevron7");
+      const cmd = args[0] === "status" ? "status" : args[5];
+      calls.push(cmd);
+      if (cmd === "status") return ok(ready);
+      assert.deepEqual(args.slice(2, 5), ["--root", dir, "--json"]);
+      if (cmd === "inspect") return ok({ input: { sha256: hash(original) }, signatureCount: 1, tree: { signatures: [{ id: "prior" }] } });
+      return run(cmd, args.slice(6));
+    },
+    pollMilliseconds: 0,
+    ...overrides,
   });
   try {
-    assert.equal((await bridge.status()).signingAvailable, true);
-    assert.equal(calls.length, 0);
-    const input = { relativePath: "SYN example.pdf", resolveWorkspace: async () => dir };
-    assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => false }), { status: "cancelled" });
-    assert.equal(calls.length, 0);
-    let confirmed;
-    let waiting;
-    const ready = new Promise(resolve => { waiting = resolve; });
-    const first = bridge.sign({ ...input, confirmFile: name => {
-      confirmed = name;
-      waiting();
-      return new Promise(resolve => { release = resolve; });
-    } });
-    await ready;
-    assert.equal(confirmed, await realpath(file));
-    assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => true }), { status: "busy" });
-    release(true);
-    assert.deepEqual(await first, { status: "returned" });
-    assert.deepEqual(calls, [["verify", "/test/Chevron7.app"], ["run", "/test/quick-action.sh", await realpath(file)]]);
-    bridge.dispose();
-    assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => true }), { status: "unavailable" });
+    const input = { relativePath: path.basename(file), resolveWorkspace: async () => dir, confirmFile: async () => true };
+    await use({ bridge, dir, file, input, calls, original, journalDirectory });
   } finally { bridge.dispose(); await rm(dir, { recursive: true, force: true }); }
+}
+
+test("requires native confirmation, signs approved bytes and reports only the new signature", async () => {
+  const signed = "%PDF-1.4\nSigned copy";
+  let receipt;
+  await fixture(async (cmd, args) => {
+    if (cmd === "sign") {
+      const [file, , output] = args;
+      assert.deepEqual(args.slice(3, 11), [
+        "--format", "pades", "--level", "T", "--method", "card", "--input-sha256", hash("%PDF-1.4\n%%EOF"),
+      ]);
+      assert.equal(path.dirname(output), path.dirname(file));
+      await writeFile(output, signed, { flag: "wx" });
+      receipt = { jobId, state: "completed", result: {
+        signed: true, method: "card", format: "pades", signatureLevel: "PAdES_BASELINE_T",
+        inputs: [{ sha256: hash("%PDF-1.4\n%%EOF") }],
+        output: { path: output, byteCount: signed.length, sha256: hash(signed) },
+      } };
+      return ok({ jobId, state: "awaitingConfirmation" });
+    }
+    if (cmd === "jobs") return ok(receipt);
+    assert.equal(cmd, "validate");
+    return ok({
+      input: { sha256: hash(signed) }, validationPerformed: true,
+      tree: { signatures: [
+        { id: "prior", state: "invalid" },
+        { id: "new", state: "valid", certificateQualification: "QESIG", hasQualifiedTimestamp: true },
+      ] },
+    }, 10);
+  }, async ({ bridge, input, file, calls, original, journalDirectory, dir }) => {
+    assert.equal((await bridge.status()).signingAvailable, true);
+    const blocked = await bridge.sign({ ...input, confirmFile: async () => false });
+    assert.deepEqual(blocked, { status: "cancelled" });
+    assert.deepEqual(calls, ["status", "status"]);
+    await writeFile(path.join(dir, "SYN example_podepsano.pdf"), "preexisting");
+    const { promise: confirmation, resolve } = Promise.withResolvers();
+    const { promise: dialogShown, resolve: show } = Promise.withResolvers();
+    const first = bridge.sign({ ...input, confirmFile: name => { assert.equal(name, file); show(); return confirmation; } });
+    await dialogShown;
+    assert.deepEqual(await bridge.sign(input), { status: "busy" });
+    resolve(true);
+    const result = await first;
+    assert.equal(result.status, "completed");
+    assert.equal(result.validation, "qualified");
+    assert.equal(result.timestamp, "qualified");
+    assert.equal(await readFile(path.join(dir, result.filename), "utf8"), signed);
+    assert.equal(await readFile(path.join(dir, "SYN example_podepsano.pdf"), "utf8"), "preexisting");
+    assert.equal(await readFile(file, "utf8"), original);
+    assert.deepEqual(await readdir(journalDirectory), []);
+  });
 });
 
-test("rejects directories and disguised PDFs; signature verification failure does not launch helper", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-"));
-  const file = path.join(dir, "SYN.pdf");
-  let ran = false;
-  const bridge = createChevron7Signing({}, {
-    find: async () => ({ available: true, bundle: "bundle", script: "script" }),
-    verify: async () => { throw Error("invalid signature"); },
-    run: async () => { ran = true; },
-  });
-  try {
-    await writeFile(file, "not a pdf");
-    assert.equal(await isSigningPdf(dir), false);
-    assert.deepEqual(await bridge.sign({ relativePath: "SYN.pdf", resolveWorkspace: async () => dir, confirmFile: async () => true }), { status: "invalid-file" });
-    await writeFile(file, Buffer.from([0xa5, 0xd0, 0xc4, 0xc6, 0xad]));
-    assert.equal(await isSigningPdf(file), false);
+test("disguised PDFs and unverified installations cannot launch the helper", async () => {
+  await fixture(async () => assert.fail("unexpected helper call"), async ({ bridge, input, dir, file, calls }) => {
     await writeFile(file, "%PDF-1.4");
-    assert.deepEqual(await bridge.sign({ relativePath: "SYN.pdf", resolveWorkspace: async () => dir, confirmFile: async () => true }), { status: "failed" });
-    assert.equal(ran, false);
-  } finally { bridge.dispose(); await rm(dir, { recursive: true, force: true }); }
+    assert.equal(await isSigningPdf(dir), false);
+    assert.deepEqual(await bridge.sign(input), { status: "unavailable" });
+    assert.deepEqual(calls, []);
+    await writeFile(file, "not a PDF");
+    assert.equal(await isSigningPdf(file), false);
+    assert.deepEqual(await bridge.sign(input), { status: "invalid-file" });
+  }, { verify: async () => { throw Error("invalid signature"); } });
+});
+
+test("a lost sign reply is recovered by key and a failed delivery is saved without signing again", async () => {
+  let originalHash;
+  let successfulJob;
+  const signed = "%PDF-1.4\nRecovered";
+  await fixture(async (cmd, args) => {
+    if (cmd === "sign") return { code: null, reason: "timeout" };
+    if (cmd === "jobs" && args[0] === "find") {
+      return ok({ jobId, state: "failed", error: { code: "OUTPUT_DELIVERY_FAILED" } }, 7);
+    }
+    if (cmd === "jobs" && args[0] === "save") {
+      const output = args[3];
+      await writeFile(output, signed, { flag: "wx" });
+      successfulJob = { jobId, state: "completed", result: {
+        signed: true, method: "card", format: "pades", signatureLevel: "PAdES_BASELINE_T",
+        inputs: [{ sha256: originalHash }], output: { path: output, sha256: hash(signed), byteCount: signed.length },
+      } };
+      return ok(successfulJob);
+    }
+    assert.equal(cmd, "validate");
+    return ok({ input: { sha256: hash(signed) }, validationPerformed: false,
+      tree: { signatures: [{ id: "prior" }, { id: "new", state: "valid", hasTimestamp: true }] } }, 10);
+  }, async ({ bridge, input, original, calls }) => {
+    originalHash = hash(original);
+    const result = await bridge.sign(input);
+    assert.equal(result.status, "completed");
+    assert.equal(result.validation, "indeterminate");
+    assert.equal(result.timestamp, "present");
+    assert.deepEqual(calls, ["status", "inspect", "sign", "jobs", "jobs", "validate"]);
+  });
+});
+
+test("the helper's terminal cancellation exit clears the request without reporting a signature", async () => {
+  await fixture(async (cmd, args) => {
+    if (cmd === "sign") return ok({ jobId, state: "awaitingConfirmation" });
+    assert.equal(cmd, "jobs");
+    assert.deepEqual(args, ["get", jobId]);
+    return ok({ jobId, state: "cancelled", error: { code: "CANCELLED" } }, 5);
+  }, async ({ bridge, input, journalDirectory }) => {
+    assert.deepEqual(await bridge.sign(input), { status: "cancelled" });
+    assert.deepEqual(await readdir(journalDirectory), []);
+  });
+});
+
+test("an unresolved job does not silently start a new signature", async () => {
+  await fixture(async (cmd, args) => {
+    if (cmd === "sign") return { code: null, reason: "timeout" };
+    assert.deepEqual(args.slice(0, 1), ["find"]);
+    return { code: 9, envelope: { ok: false, error: { code: "JOB_UNKNOWN" } } };
+  }, async ({ bridge, input, journalDirectory, calls }) => {
+    assert.deepEqual(await bridge.sign(input), { status: "outcome-unknown" });
+    const [journal] = await readdir(journalDirectory);
+    assert.ok(journal);
+    assert.deepEqual(await bridge.sign({ ...input, confirmUnknown: async () => false }), { status: "outcome-unknown" });
+    assert.equal(calls.filter(command => command === "sign").length, 1);
+  });
 });
 
 test("binds file actions to the current window and local server", () => {
@@ -115,10 +213,13 @@ test("refuses out-of-workspace, changed or switched documents before handoff", a
   await writeFile(file, "%PDF-1.4");
   await writeFile(outside, "%PDF-1.7");
   if (process.platform !== "win32") await symlink(outside, path.join(dir, "link.pdf"));
-  const bridge = createChevron7Signing({}, {
-    find: async () => ({ available: true, bundle: "bundle", script: "script" }),
+  const bridge = createChevron7Signing({ ...nativeOptions, journalDirectory: path.join(parent, "jobs") }, {
+    find: async () => ({ bundle: "bundle", helper: "chevron7" }),
     verify: async () => {},
-    run: async () => { throw Error("unexpected handoff"); },
+    run: async (_helper, args) => {
+      if (args[0] === "status") return ok(ready);
+      assert.fail("unexpected handoff");
+    },
   });
   try {
     for (const relativePath of [file, "../outside.pdf", "link.pdf", "https://example.org/x.pdf", "nonexistent.pdf", "../workspace/inside.pdf"]) {
@@ -131,17 +232,4 @@ test("refuses out-of-workspace, changed or switched documents before handoff", a
     assert.deepEqual(await bridge.sign({ relativePath: "inside.pdf", resolveWorkspace: async () => dir,
       confirmFile: async () => { await rename(outside, file); return true; } }), { status: "invalid-file" });
   } finally { bridge.dispose(); await rm(parent, { recursive: true, force: true }); }
-});
-
-test("helper receives literal argv, no inherited provider secret, and timeout stops descendants", async () => {
-  if (process.platform === "win32") return;
-  const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-"));
-  const script = path.join(dir, "fake.sh");
-  process.env.LAWOSS_SYN_SECRET = "do-not-inherit";
-  try {
-    await writeFile(script, '[[ "$1" == \'/tmp/SYN $(false).pdf\' ]] || exit 2\n[[ -z "$LAWOSS_SYN_SECRET" ]] || exit 3\nexit 0\n');
-    assert.deepEqual(await runChevron7QuickAction(script, "/tmp/SYN $(false).pdf"), { status: "returned" });
-    await writeFile(script, "sleep 60\n");
-    assert.deepEqual(await runChevron7QuickAction(script, "/tmp/SYN.pdf", { timeout: 30 }), { status: "interrupted" });
-  } finally { delete process.env.LAWOSS_SYN_SECRET; await rm(dir, { recursive: true, force: true }); }
 });

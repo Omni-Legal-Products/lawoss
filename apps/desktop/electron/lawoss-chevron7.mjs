@@ -1,9 +1,5 @@
-// LAWOSS: presence check for Chevron7 (github.com/originalmagneto/chevron7),
-// a separate native macOS signing app by the same author. The Integrations
-// card only shows "installed" from this. Nothing here launches, opens, signs
-// with or otherwise calls Chevron7: it reads `Contents/Info.plist` of the app
-// bundles in the given folders and compares the bundle identifier.
-import { readdir, readFile } from "node:fs/promises";
+// Installed Chevron7 discovery and the identity shared by the desktop integrations.
+import { readdir, readFile, stat, open } from "node:fs/promises";
 import path from "node:path";
 
 export const CHEVRON7_BUNDLE_ID = "app.slovensko.chevron7";
@@ -32,7 +28,7 @@ export function plistDeclaresChevron7(buffer) {
   return match?.[1] === CHEVRON7_BUNDLE_ID;
 }
 
-async function listAppBundles(root) {
+export async function listAppBundles(root) {
   try {
     const entries = await readdir(root, { withFileTypes: true });
     return entries
@@ -60,4 +56,18 @@ export async function findChevron7App({ platform, roots }) {
     }
   }
   return { installed: false };
+}
+
+const pdfHeader = Buffer.from("%PDF-");
+
+export async function isSigningPdf(file) {
+  if (typeof file !== "string" || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== ".pdf") return false;
+  const info = await stat(file);
+  if (!info.isFile() || info.size < 5) return false;
+  const handle = await open(file, "r");
+  try {
+    const header = Buffer.alloc(5);
+    await handle.read(header, 0, 5, 0);
+    return header.equals(pdfHeader);
+  } finally { await handle.close(); }
 }
