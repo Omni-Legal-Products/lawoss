@@ -14,6 +14,10 @@ on:
         description: Run sandbox validation after preparing the runtime
         type: boolean
         default: true
+      isolated_macos:
+        description: "LAWOSS: macOS runtime alfy na izolovanom Macu (len alpha-macos-aarch64.yml z dev, serve-alpha.py)"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       targets:
@@ -73,6 +77,9 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-runtime"}}',
+          github.sha, github.run_id, github.run_attempt)) ||
+      matrix.os == 'macos-15' && inputs.isolated_macos && github.event_name == 'workflow_dispatch' && github.repository == 'Omni-Legal-Products/lawoss' && github.ref == 'refs/heads/dev' && startsWith(github.workflow_ref, 'Omni-Legal-Products/lawoss/.github/workflows/alpha-macos-aarch64.yml@') &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-alpharuntime"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
     timeout-minutes: 90
     steps:
