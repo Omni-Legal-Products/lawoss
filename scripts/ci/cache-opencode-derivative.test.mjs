@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { developmentCacheKey, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
+import { defaultBaseRef, developmentCacheKey, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
 import { writeFixtureDerivativeDistribution } from '../../packages/opencode-release/test-fixture.mjs';
 import { sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import { assembleDerivativeDistribution } from '../../packages/opencode-release/build/distribution.mjs';
@@ -52,6 +52,17 @@ test('a cache miss reuses only a trusted base-branch producer with unchanged eng
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other] }), 456);
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other], readFileAt: changedAtOther }), 123);
   await assert.rejects(reusableBaseProducer({ ...options, identity: { ...options.identity, mode: 'production' } }), /Production/);
+});
+
+test('dev and locked isolated-Mac push runs look for a dev producer; other branches do not', () => {
+  assert.equal(defaultBaseRef({ BASE_REF: 'dev', GITHUB_REF_NAME: 'feat/x' }), 'dev');
+  assert.equal(defaultBaseRef({ GITHUB_REF_NAME: 'dev' }), 'dev');
+  assert.equal(defaultBaseRef({ GITHUB_REF_NAME: `ci/local-macos/pr-689/${'e'.repeat(40)}` }), 'dev');
+  for (const name of ['feat/x', 'ci/local-macos/pr-689/main', `ci/local-macos/pr-x/${'e'.repeat(40)}`,
+    `ci/local-macos/pr-689/${'e'.repeat(40)}/extra`, `x/ci/local-macos/pr-689/${'e'.repeat(40)}`, '']) {
+    assert.equal(defaultBaseRef({ GITHUB_REF_NAME: name }), '', name);
+  }
+  assert.equal(defaultBaseRef(), '');
 });
 
 test('complete cached archives are verified without recompiling; tampering and missing receipts fail', async () => {

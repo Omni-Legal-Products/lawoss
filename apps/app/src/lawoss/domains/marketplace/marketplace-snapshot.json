@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "LAWOSS Marketplace",
   "repository": "Omni-Legal-Products/lawoss-marketplace",
-  "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
-  "metadataRef": "c0e38584290dc5498a15177f5c62ab344860e855",
+  "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
+  "metadataRef": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
   "categories": [
     {
       "id": "sk",
@@ -50,10 +50,33 @@
   ],
   "plugins": [
     {
+      "name": "oz-2027-prechod",
+      "version": "0.2.0",
+      "path": "plugins/oz-2027-prechod",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
+      "kind": "skill-only",
+      "category": "sk",
+      "jurisdictions": [
+        "SK"
+      ],
+      "title": {
+        "sk": "OZ 2027 · porovnanie a použiteľné právo",
+        "cs": "OZ 2027 · srovnání a rozhodné právo",
+        "en": "Slovak Civil Code 2027 · comparison and applicable law",
+        "de": "Slowakisches Zivilgesetzbuch 2027 · Vergleich und anwendbares Recht"
+      },
+      "summary": {
+        "sk": "Porovnanie doterajšej a novej úpravy alebo určenie práva na konkrétny prípad. Vyžaduje Slov-Lex; značkový report v podporovanej verzii LAWOSS.",
+        "cs": "Srovnání dosavadní a nové úpravy nebo určení práva pro konkrétní případ. Vyžaduje Slov-Lex; značkový report v podporované verzi LAWOSS.",
+        "en": "Compare the previous and new law or determine the law applicable to a case. Requires Slov-Lex; branded report in supported LAWOSS versions.",
+        "de": "Bisheriges und neues Recht vergleichen oder das anwendbare Recht bestimmen. Erfordert Slov-Lex; gestalteter Bericht in unterstützten LAWOSS-Versionen."
+      }
+    },
+    {
       "name": "slovlex",
       "version": "1.1.6",
       "path": "plugins/slovlex",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -76,7 +99,7 @@
       "name": "orsr",
       "version": "1.2.2",
       "path": "plugins/orsr",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -99,7 +122,7 @@
       "name": "judikaty",
       "version": "1.3.1",
       "path": "plugins/judikaty",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -122,7 +145,7 @@
       "name": "kalkulacky",
       "version": "1.2.4",
       "path": "plugins/kalkulacky",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -145,7 +168,7 @@
       "name": "ruz",
       "version": "1.3.2",
       "path": "plugins/ruz",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -168,7 +191,7 @@
       "name": "rpo",
       "version": "1.2.4",
       "path": "plugins/rpo",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -191,7 +214,7 @@
       "name": "crz",
       "version": "1.5.1",
       "path": "plugins/crz",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -214,7 +237,7 @@
       "name": "ov",
       "version": "1.2.3",
       "path": "plugins/ov",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -237,7 +260,7 @@
       "name": "rpvs",
       "version": "1.2.1",
       "path": "plugins/rpvs",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -260,7 +283,7 @@
       "name": "ru",
       "version": "1.2.1",
       "path": "plugins/ru",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -283,7 +306,7 @@
       "name": "disq",
       "version": "1.2.1",
       "path": "plugins/disq",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -306,7 +329,7 @@
       "name": "fs-opendata-mcp",
       "version": "1.2.1",
       "path": "plugins/fs-opendata-mcp",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -329,7 +352,7 @@
       "name": "uvo",
       "version": "1.2.1",
       "path": "plugins/uvo",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -352,7 +375,7 @@
       "name": "kataster-sk",
       "version": "0.1.0",
       "path": "plugins/kataster-sk",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "sk",
       "jurisdictions": [
@@ -375,7 +398,7 @@
       "name": "cz-agents",
       "version": "1.1.3",
       "path": "plugins/cz-agents",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "cz",
       "jurisdictions": [
@@ -398,7 +421,7 @@
       "name": "eurlex-celex",
       "version": "1.2.2",
       "path": "plugins/eurlex-celex",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "mcp-skill-cli",
       "category": "general",
       "jurisdictions": [
@@ -421,7 +444,7 @@
       "name": "zrsr",
       "version": "0.1.0",
       "path": "plugins/zrsr",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "sk",
       "jurisdictions": [
@@ -444,7 +467,7 @@
       "name": "google-workspace-gog",
       "version": "0.1.0",
       "path": "plugins/google-workspace-gog",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "general",
       "jurisdictions": [],
@@ -465,7 +488,7 @@
       "name": "esbirka",
       "version": "0.1.0",
       "path": "plugins/esbirka",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "cz",
       "jurisdictions": [
@@ -488,7 +511,7 @@
       "name": "judikatura-cz",
       "version": "0.1.0",
       "path": "plugins/judikatura-cz",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "cz",
       "jurisdictions": [
@@ -511,7 +534,7 @@
       "name": "lhuty-kalkulacky-cz",
       "version": "0.1.1",
       "path": "plugins/lhuty-kalkulacky-cz",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "cz",
       "jurisdictions": [
@@ -534,7 +557,7 @@
       "name": "katastr-cz",
       "version": "0.1.1",
       "path": "plugins/katastr-cz",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "cz",
       "jurisdictions": [
@@ -557,7 +580,7 @@
       "name": "lawoss-remote-skills",
       "version": "0.1.0",
       "path": "plugins/lawoss-remote-skills",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "sk",
       "jurisdictions": [
@@ -581,7 +604,7 @@
       "name": "lawoss-selfhost",
       "version": "0.3.0",
       "path": "plugins/lawoss-selfhost",
-      "ref": "c0e38584290dc5498a15177f5c62ab344860e855",
+      "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "general",
       "jurisdictions": [],

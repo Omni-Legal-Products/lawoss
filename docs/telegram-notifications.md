@@ -40,8 +40,31 @@ The workflow sends:
 - pull request lifecycle events,
 - issue lifecycle events,
 - published releases,
-- failures of the named CI and release workflows,
 - a manual test through `workflow_dispatch`.
+
+Failed workflow runs are not sent one by one. The `CI digest` workflow
+(`.github/workflows/ci-digest.yml`, `.github/scripts/ci_digest.py`) posts a
+summary at 8:00 and 18:00 Europe/Bratislava: failures grouped by workflow and
+branch, `dev` first, with a link to the latest failed run and a mark when the
+latest run of that group is green again. A run belongs to the window in which it
+finished. Without failures the digest is one line.
+
+The 8:00 run also e-mails a 24-hour digest when these are configured:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `DIGEST_SMTP_HOST` | SMTP server, for example `smtp.mail.me.com` |
+| Secret | `DIGEST_SMTP_USER` | SMTP login |
+| Secret | `DIGEST_SMTP_PASSWORD` | app-specific password, never the account password |
+| Secret | `DIGEST_EMAIL_TO` | recipient (a secret, because the repository is public) |
+| Variable | `DIGEST_SMTP_PORT` | optional, default `587` (STARTTLS) |
+| Variable | `DIGEST_EMAIL_FROM` | optional, default the SMTP login |
+
+Without them the e-mail step is skipped. Run `CI digest` manually with
+`dry_run` (default) to print the digest to the log without sending anything.
+GitHub's own e-mails about failed runs are a personal setting: under
+*Settings → Notifications → System → Actions* switch e-mail off and keep only
+the web inbox.
 
 Routine pushes are intentionally not sent. This keeps the topic focused on events that require attention.
 
@@ -107,6 +130,6 @@ must only be used when that notification is intended.
 
 - A skipped notification usually means a variable or secret is missing.
 - A Telegram API error can mean an invalid token, chat ID, topic ID, or insufficient bot permissions.
-- If a CI workflow is renamed, update the names under `workflow_run.workflows`.
+- Scheduled runs can start late; the digest keeps its 8:00 or 18:00 window, so nothing is lost or counted twice.
 - GitHub does not reveal a stored secret value. Replace the secret if the token is unavailable.
 - Keep the bot in the Telegram group with permission to post to forum topics.

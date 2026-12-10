@@ -13,6 +13,7 @@ import { Input } from "@openuidev/react-ui/Input";
 import { ThemeProvider } from "@openuidev/react-ui/ThemeProvider";
 import { BackOfficeMoneySchema, backOfficeMajorAmount } from "@legalwork/types/back-office";
 import { isLocalOpenUIProgram, schemas, SourceOwnerSchema, type SourceOwner } from "./catalog";
+import { LegalComparison } from "./lawoss/legal-comparison";
 
 type Row = Record<string, unknown>;
 type Column = { field: string; label: string };
@@ -213,6 +214,10 @@ function childList(value: unknown) {
   return Array.isArray(value) ? value : value == null ? [] : [value];
 }
 export const openUILibrary = createLibrary({ id: "legalwork-1", components: [
+  defineComponent({ name: "LegalComparisonReport", props: schemas.LegalComparisonReport, description: "LAWOSS legal comparison", component: ({ props }) => {
+    const host = useContext(Host);
+    return <RowsReady rows={props.rows}><LegalComparison rows={props.rows} openLink={host.openLink} streaming={host.streaming} /></RowsReady>;
+  } }),
   defineComponent({ name: "Stack", props: schemas.Stack.extend({ children: readableChildren }), description: "Responsive layout", component: ({ props, renderNode }) => {
     const columns = typeof props.columns === "object" ? props.columns?.columns : props.columns;
     const count = Math.min(4, Math.max(1, Math.round(columns ?? 1)));
