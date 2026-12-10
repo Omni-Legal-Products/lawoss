@@ -220,6 +220,8 @@ test("registers an existing canonical workspace without changing its files and p
     id: matterId,
     name: "Same title",
     path: matterRealPath,
+    contentPath: null,
+    previousPath: null,
     preset: "starter",
     workspaceType: "local",
     baseUrl: null,

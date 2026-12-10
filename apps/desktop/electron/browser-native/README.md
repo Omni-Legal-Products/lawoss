@@ -29,6 +29,9 @@ Adapted source:
   URLs against their owning WebContents; return native UI command results; forward
   the optional host screenshot queue into each page. A host callback retains live
   pages during trusted app reloads; other host navigation still closes the pane.
+  Forward popup opener information so visible website popups join their opener's
+  pane. Report command activity to the host's idle timer and suspend expired pages
+  while retaining their URLs with a new document generation for lazy reload.
 - `chromium.ts`: reserve the existing project-bound download destination; preserve
   complete locally retained downloads above the native RPC transfer limit;
   read the complete frame accessibility tree, omit empty layout wrappers and
@@ -43,8 +46,9 @@ Adapted source:
   beyond-viewport capture, which otherwise removes the scrollbar, changes page
   layout and loses right-edge pixels. Full-page and element capture keep the
   upstream setting. Screenshot limits remain unchanged.
-  The compositor capture used after element scrolling acquires the same queue;
-  a screenshot already holding it reuses that lease instead of nesting acquisition.
+  Native pointer operations retain that lease through mouse dispatch. Their post-scroll
+  compositor update uses a private viewport CDP screenshot. Explicit agent screenshots
+  still publish their pixels to the host's cached preview.
   Default accessibility observations traverse nested controls without an AX depth
   cutoff, omit unnamed layout wrappers and retain the existing rendered output
   limits. Explicit depth bounds the displayed tree. Focused find filters during
@@ -67,8 +71,17 @@ way to release such native work.
 Queue admission and asynchronous authorization both verify the exact current owner;
 disposal aborts the queue's signal even for embed captures without a caller signal.
 
-Hidden-window capture remains a known platform limitation under investigation.
-Exact pre-migration modules reproduced a Linux hidden-preview stall, while visible
-tabs passed the same pixel checks. This source integration must not be described
-as complete background-capture acceptance. The API remains available; no forced
-window visibility or platform flags are introduced.
+On Windows, background captures temporarily attach the existing browser view to
+a shown, fully transparent host window that cannot take focus or appear in the
+taskbar. Fully hidden or offscreen Windows views can stall captures. The host is
+destroyed when the physical operation finishes. Other platforms attach the view
+outside the app's visible bounds; Electron does not support window opacity on Linux.
+A user-opened tab keeps its current parent and bounds. The card only displays the
+last successful capture; reading its preview never starts another screenshot.
+Navigation readiness, load completion and in-page navigation request a preview
+after a 300 ms debounce outside the capture queue. Busy input defers the refresh;
+only one refresh runs at a time, and newer navigation invalidates stale results.
+No independent preview page, fixed-interval screenshot polling or platform flags are used.
+After a finished task has been idle for 15 minutes, the host releases background
+pages and their previews. Expanded user tabs and active tasks remain live; later
+agent use reloads suspended URLs with the shared profile's stored cookies.

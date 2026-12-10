@@ -3,19 +3,28 @@ import { fileURLToPath } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dockBounds, DOCKS, nearestDock } from "./dictation-dock.mjs";
+import { HudStopwatch } from "./hud-stopwatch.mjs";
 import { watchFocusedDisplay } from "./focused-display.mjs";
 
 const CHANNEL = "legalwork:dictation-hud";
 
 /** A non-activating control bar: clicking it must preserve the paste target. */
 export class DictationHud {
-  /** @param {{ onStart: () => void, onStop: () => void, onCancel: () => void, onMicrophoneMenu?: () => void, onMeetingStart?: () => void, onMeetingStop?: () => void, onMeetingDismiss?: () => void, onMeetingOpen?: () => void }} actions */
+  /** @param {{ onStart: () => void, onStop: () => void, onCancel: () => void, onMicrophoneMenu?: () => void, onSetup?: () => void, onMeetingStart?: () => void, onMeetingStop?: () => void, onMeetingDismiss?: () => void, onMeetingOpen?: () => void, stopwatchRequest?: (action?: {type: string, id: string}, profileId?: string, includeMatters?: boolean) => Promise<unknown>, watchServer?: (onPoke: (poke: Record<string, unknown>) => void, onLive: (live: boolean) => void) => () => void }} actions */
   constructor(actions) {
     this.actions = actions;
     /** @type {BrowserWindow | null} */
     this.window = null;
     /** @type {Promise<BrowserWindow> | null} */
     this.windowPromise = null;
+    this.stopwatchState = null;
+    this.stopwatch = actions.stopwatchRequest && new HudStopwatch(actions.stopwatchRequest, value => {
+      this.stopwatchState = value;
+      this.sendState();
+    });
+    this.stopwatchTimer = null;
+    /** @type {(() => void) | null} */
+    this.stopWatchingServer = null;
     this.state = "idle";
     this.message = "";
     this.microphoneName = "";
@@ -50,17 +59,24 @@ export class DictationHud {
     this.onDisplayChange = () => {
       if (!this.drag && this.window && !this.window.isDestroyed()) { this.followDisplay(); this.positionWindow(); }
     };
-    this.onAction = (event, action) => {
+    this.onAction = (event, action, version, matterId, note) => {
       if (!this.window || event.sender !== this.window.webContents) return;
       if (action === "ready") this.sendState();
       if (!this.status.miniBarEnabled) return;
+      if (action === "stopwatch-close") { this.editingStopwatch = false; this.window.setFocusable(false); this.positionWindow(); return; }
+      if (action === "stopwatch-prepare") { this.editingStopwatch = true; this.positionWindow(); this.window.setFocusable(true); this.window.focus(); }
+      if (["stopwatch-start", "stopwatch-stop", "stopwatch-retry", "stopwatch-prepare", "stopwatch-assign"].includes(action))
+        void this.stopwatch?.act(action.slice("stopwatch-".length), version, typeof matterId === "string" ? matterId : undefined, typeof note === "string" ? note.slice(0, 2000) : undefined);
       if (action === "meeting-start" && ["idle", "meeting-error"].includes(this.displayState)) this.actions.onMeetingStart?.();
       if (action === "meeting-stop" && this.displayState === "meeting-recording") this.actions.onMeetingStop?.();
       if (action === "meeting-dismiss") this.actions.onMeetingDismiss?.();
       if (action === "meeting-open") this.actions.onMeetingOpen?.();
       if (this.meeting && this.meeting.state !== "idle") return;
       if (action === "microphone-menu" && this.state === "idle") this.actions.onMicrophoneMenu?.();
-      if (action === "start" && this.state === "idle" && this.status.enabled && this.status.registered) this.actions.onStart();
+      if (action === "start" && this.state === "idle") {
+        if (this.status.enabled) this.actions.onStart();
+        else this.actions.onSetup?.();
+      }
       if (action === "stop" && this.state === "listening") this.actions.onStop();
       if (action === "stop" && this.state === "starting") this.actions.onCancel();
       if (action === "cancel" && ["starting", "listening", "transcribing", "inserting"].includes(this.state)) this.actions.onCancel();
@@ -185,7 +201,7 @@ export class DictationHud {
   positionWindow() {
     const display = this.display();
     this.displayId = display.id;
-    this.window?.setBounds(dockBounds(display.workArea, this.dock));
+    this.window?.setBounds(dockBounds(display.workArea, this.dock, this.editingStopwatch ? { width: 440, height: 330 } : undefined));
     this.sendState();
   }
 
@@ -270,6 +286,7 @@ export class DictationHud {
     this.window.webContents.send(`${CHANNEL}:state`, {
       state: this.displayState,
       meeting: this.meeting,
+      stopwatch: this.stopwatchState,
       message: this.message,
       microphoneName: this.microphoneName,
       dock: this.dock,
@@ -317,6 +334,10 @@ export class DictationHud {
 
   /** @param {import("@legalwork/types/audio").AudioSystemDictationStatus} status */
   async setStatus(status) {
+    if (this.stopwatch && status.miniBarEnabled !== this.status.miniBarEnabled) {
+      this.stopStopwatchRefresh();
+      if (status.miniBarEnabled) this.startStopwatchRefresh();
+    }
     this.status = status;
     await this.setState(this.state, this.message);
   }
@@ -363,7 +384,38 @@ export class DictationHud {
     this.window.webContents.send(`${CHANNEL}:level`, level);
   }
 
+  /**
+   * The clock changes through the server's stopwatch routes, which announce it
+   * ("stopwatch"); while the main process hears those announcements the bar
+   * re-reads only then (and after every reconnect). While the line is down it
+   * reads every 10 seconds as before.
+   */
+  startStopwatchRefresh() {
+    const stopwatch = this.stopwatch;
+    if (!stopwatch) return;
+    const every = (ms) => {
+      clearInterval(this.stopwatchTimer);
+      this.stopwatchTimer = null;
+      if (!ms) return;
+      this.stopwatchTimer = setInterval(() => void stopwatch.refresh(), ms);
+      this.stopwatchTimer.unref();
+    };
+    void stopwatch.refresh();
+    every(10_000);
+    this.stopWatchingServer = this.actions.watchServer?.((poke) => {
+      if (poke.stopwatch || poke.backOffice || poke.policy || poke.resync) void stopwatch.refresh();
+    }, (live) => every(live ? 0 : 10_000)) ?? null;
+  }
+
+  stopStopwatchRefresh() {
+    clearInterval(this.stopwatchTimer);
+    this.stopwatchTimer = null;
+    this.stopWatchingServer?.();
+    this.stopWatchingServer = null;
+  }
+
   destroy() {
+    this.stopStopwatchRefresh();
     this.updateVersion += 1;
     clearInterval(this.cursorTimer);
     clearInterval(this.dragTimer);

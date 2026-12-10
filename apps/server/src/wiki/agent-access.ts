@@ -11,7 +11,7 @@ import { reviewExecutionActor } from "../reviews/execution-actor.js";
 import { reviewWorkerClaims } from "../reviews/worker.js";
 
 /** `allProjects` is recorded only by the scheduled runner for an all-projects task, never from a request. */
-type SessionOrigin = { sessionId: string; directory: string; scope: TokenScope; generation: string; allProjects?: boolean; scheduledProjects?: "all" | string[] };
+type SessionOrigin = { sessionId: string; workspaceId?: string; directory: string; scope: TokenScope; generation: string; allProjects?: boolean; scheduledProjects?: "all" | string[] };
 export const SessionAuthoritySchema = z.object({ scope: z.enum(["owner", "collaborator", "viewer"]), scheduledProjects: z.union([z.literal("all"), z.array(z.string())]).optional(), sourceSessionId: z.string().optional() });
 export type SessionAuthority = z.infer<typeof SessionAuthoritySchema>;
 type SessionLookup = (workspace: WorkspaceInfo, sessionId: string, directory: string, signal: AbortSignal) => Promise<unknown>;
@@ -54,6 +54,13 @@ export function observeWikiAgentSessions(config: ServerConfig, changed: NonNulla
 
 export function currentWikiAgentSession(config: ServerConfig, sessionId: string): SessionOrigin | undefined {
   return runtime(config).sessions.get(sessionId);
+}
+
+/** The native move was verified by storage recovery. Change only placement;
+ * persisted authority is relocated in the same recovery, never re-granted. */
+export function relocateWikiAgentSession(config: ServerConfig, sessionId: string, from: string, to: string): void {
+  const access = runtime(config), origin = access.sessions.get(sessionId);
+  if (origin?.directory === from) access.sessions.set(sessionId, { ...origin, directory: to });
 }
 
 /** One server-created inference attempt, with no general workspace or inherited authority. */
@@ -139,6 +146,7 @@ export function closeWikiAgentTicketWindow(config: ServerConfig): void {
 /** Called by the authenticated proxy, never from request-body identity claims. */
 export async function grantWikiAgentSession(config: ServerConfig, input: {
   sessionId: string;
+  workspaceId?: string;
   directory: string;
   scope: TokenScope;
   allProjects?: boolean;
@@ -173,7 +181,7 @@ export async function grantWikiAgentSession(config: ServerConfig, input: {
   const unchanged = previous?.scope === input.scope && JSON.stringify(previous.scheduledProjects) === JSON.stringify(input.scheduledProjects);
   if (previous && !unchanged || access.parents.has(input.sessionId)) revokeProjectTree(config, input.sessionId);
   access.parents.delete(input.sessionId);
-  access.sessions.set(input.sessionId, { sessionId: input.sessionId, directory, scope: input.scope, scheduledProjects: input.scheduledProjects,
+  access.sessions.set(input.sessionId, { sessionId: input.sessionId, workspaceId: input.workspaceId ?? previous?.workspaceId, directory, scope: input.scope, scheduledProjects: input.scheduledProjects,
     generation: unchanged ? previous.generation : randomBytes(16).toString("hex"),
     ...(input.allProjects ? { allProjects: true } : {}) });
   access.revoked.delete(input.sessionId);
@@ -195,7 +203,7 @@ export async function verifiedWikiSessionOrigin(config: ServerConfig, workspace:
     if (!inherited) throw new ApiError(403, "wiki_agent_session_unknown", "This chat's originating permissions are unavailable.");
     return inherited;
   }
-  await grantWikiAgentSession(config, { sessionId, directory, scope });
+  await grantWikiAgentSession(config, { sessionId, workspaceId: workspace.id, directory, scope });
   const origin = access.sessions.get(sessionId);
   if (!origin) throw new ApiError(403, "wiki_agent_session_unknown", "This chat is unavailable.");
   return origin;
@@ -235,12 +243,14 @@ async function inheritedOrigin(config: ServerConfig, access: RuntimeAccess, sess
 }
 
 function narrowWikiPath(method: string, pathname: string): boolean {
-  if (method === "POST" && /^\/assistant\/(?:delegate|follow-up|session-control|save-report|scratchpad|briefing)$/.test(pathname)) return true;
+  if (method === "POST" && /^\/assistant\/(?:delegate|follow-up|session-control|timekeeping-chat|save-report|scratchpad|briefing)$/.test(pathname)) return true;
   // Recording reads inherit the authenticated session's scope. The library
   // routes separately require owner access, including after a scope downgrade.
   if (method === "GET" && /^\/recorder\/recordings(?:\/[^/]+)?$/.test(pathname)) return true;
   if (method === "GET" && /^\/wikis\/[^/]+\/sessions\/[^/]+\/projects(?:\/[^/]+\/(?:files|read))?$/.test(pathname)) return true;
   if (method === "POST" && /^\/wikis\/[^/]+\/sessions\/[^/]+\/projects\/[^/]+\/access$/.test(pathname)) return true;
+  // Upstream v0.3.26: wiki tools ask which workspace this chat files into (office-plugin-shared sessionFileWorkspace).
+  if (method === "GET" && pathname === "/agent/file-workspace") return true;
   if (method === "GET" && pathname === "/wikis/file-policy") return true;
   if (method === "GET" && pathname === "/wikis") return true;
   if (method === "GET" && /^\/wikis\/(?!deleted$|team$)[^/]+$/.test(pathname)) return true;
@@ -267,7 +277,7 @@ const WORKSPACE_TOOL_ROUTES: readonly ToolRule[] = [
   { methods: READ, route: /^sandbox\/session\/([^/]+)$/, ownSession: true },
   { methods: WRITE, route: /^sandbox\/(?:execute|command|web|http)$/ },
   // Upstream v0.3.0: saved tool output, history images and original images of this chat only.
-  { methods: READ, route: /^sessions\/([^/]+)\/(?:history-images|tool-image-originals|tool-output\/authorize)$/, ownSession: true },
+  { methods: READ, route: /^sessions\/([^/]+)\/(?:view-previews|history-images|tool-image-originals|tool-output\/authorize)$/, ownSession: true },
   { methods: WRITE, route: /^sessions\/([^/]+)\/(?:history-images\/read|tool-image-originals\/(?:capture|read|crop|export))$/, ownSession: true },
   // Upstream v0.3.0: a review worker reads its contract and submits its answer for its own chat.
   { methods: READ, route: /^reviews\/workers\/([^/]+)\/contract$/, ownSession: true },
@@ -363,6 +373,7 @@ export function agentMayList(agent: { workspaceId: string | null; allProjects: b
  */
 export async function authenticateWikiAgentRequest(config: ServerConfig, request: Request): Promise<{
   actor: Actor;
+  workspace?: WorkspaceInfo;
   directory: string;
   sessionId: string;
   originSessionId: string;
@@ -449,7 +460,7 @@ export async function authenticateWikiAgentRequest(config: ServerConfig, request
   }
   // LAWOSS: like allProjects above, a scheduled all-projects run reads only its own client's recordings.
   const scheduledProjects = origin.scheduledProjects === "all" ? (allProjects ? "all" : own ? [own.id] : []) : origin.scheduledProjects;
-  return { directory, sessionId, originSessionId: origin.sessionId, generation: origin.generation, workspaceId: own?.id ?? null, allProjects, scheduledProjects,
+  return { workspace: own, directory, sessionId, originSessionId: origin.sessionId, generation: origin.generation, workspaceId: own?.id ?? null, allProjects, scheduledProjects,
     actor: { type: "remote", clientId: `wiki-agent:${sessionId}`, scope, tokenHash } };
 }
 

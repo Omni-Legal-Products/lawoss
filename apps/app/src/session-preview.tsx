@@ -42,6 +42,9 @@ import { usePanelTabStore, workspacePanelKey } from "@/react-app/domains/session
 import { useSessionInboxStore } from "@/react-app/domains/session/sidebar/session-inbox-store";
 import { requestPanelTab } from "@/react-app/domains/session/panel/panel-tab-request";
 import { useLocale } from "@/i18n/use-locale";
+import { TimeWorkspacePanels } from "./react-app/domains/back-office/time-workspace-panels";
+import { TimeWorkspaceChat } from "./react-app/domains/back-office/time-workspace-chat";
+import "./react-app/domains/back-office/timesheet-workday.css";
 import { SessionPage } from "@/react-app/domains/session/chat/session-page";
 import { ProviderAuthModal } from "@/react-app/domains/connections/provider-auth";
 import { AiPlansOverlay } from "@/react-app/domains/onboarding/ai-plans-overlay";
@@ -64,6 +67,7 @@ import { AppHome } from "@/react-app/domains/session/home/app-home";
 import { submitHomeMessage, type PendingHomeMessage } from "@/react-app/domains/session/home/home-submission";
 import { providerUsageLimitErrorText } from "@/app/lib/provider-usage-limit";
 import { organizationRequestLimit, usageLimitFixture } from "@/react-app/design-system/usage-limit-fixture";
+import { chatModelKey, useSessionModelStore } from "@/react-app/domains/session/chat/session-model-store";
 
 if (!import.meta.env.DEV) throw new Error("The session fixture is available only in development.");
 initLocale();
@@ -82,19 +86,23 @@ const trialPreview = previewParams.has("trial");
 const fundedTrialPreview = previewParams.get("trial") === "member-limit";
 const limitParam = previewParams.get("limit") ?? (subscriptionPreview ? "pro" : trialPreview ? "plus" : null);
 const assistantPreview = previewParams.has("assistant");
+const timekeepingPreview = previewParams.has("timekeeping-chat");
+const keepPreviewWorkspace = () => {};
 const modelSettingsPreview = previewParams.has("model-settings");
 const assistantToday = "2026-10-07";
 const limitPlan = limitParam === "sync" || limitParam === "plus" || limitParam === "pro" ? limitParam : null;
 const model = { providerID: previewParams.get("provider") ?? (trialPreview ? "eigenwelt" : "openai"), modelID: previewParams.has("composer-layout") ? "GPT-5.6 Terra" : "Preview model" };
 const requestTooLarge = previewParams.has("requestTooLarge");
-const limitFixture = usageLimitFixture(limitPlan, previewParams.get("role") !== "member", model.providerID, requestTooLarge);
+const searchLimitPreview = previewParams.has("search-limit");
+const limitFixture = usageLimitFixture(limitPlan, previewParams.get("role") !== "member", searchLimitPreview ? "eigenwelt" : model.providerID, requestTooLarge);
 const upgradePreview = previewParams.get("upgrade");
 const topUpPreview = previewParams.get("topup") ?? (trialPreview ? "success" : null);
 const intentPreview = requestTooLarge ? "request" : fundedTrialPreview ? "personal" : previewParams.get("intent");
 let topUpPending: { operationId: string; amountCents: number } | null = null;
 let topUpReadyAt = 0;
+let topUpQuote: { status: "requires_confirmation"; operationId: string; amountCents: number; taxCents: number; totalCents: number } | null = null;
 let failNextUsageRead = false;
-let hostedUpgrade: { plan: "plus" | "pro"; readyAt: number } | null = null;
+let hostedUpgrade: { plan: "plus" | "pro" | "max"; readyAt: number } | null = null;
 if (upgradePreview) limitFixture.usage.me.blockedReason = "wallet_empty";
 if (topUpPreview) {
   limitFixture.usage.walletCents = 0;
@@ -311,6 +319,52 @@ if (previewParams.has("activity")) {
     if (event instanceof CustomEvent && typeof event.detail === "number") activityStep(event.detail);
   });
 }
+// A finished run in which the agent recovered from failed actions.
+if (previewParams.has("tool-failures")) {
+  const history = snapshots.get("visual-review");
+  if (!history) throw new Error("Missing tool failure preview history");
+  const turn = snapshot("visual-review", "Notice periods", "Check the notice periods in the supplier agreement.", "Both parties can terminate with three months' notice. This is a simulated response for visual review.");
+  const [user, assistant] = turn.messages;
+  const tools: Array<[string, Record<string, string>, string?]> = [
+    ["read", { filePath: "/synthetic/agreement.docx" }, "File not found"],
+    ["grep", { pattern: "notice period" }],
+    ["read", { filePath: "/synthetic/Supplier agreement.docx" }],
+    ["bash", { command: "ls", description: "List project files" }, "Command timed out"],
+    ["webfetch", { url: "https://example.com" }],
+  ];
+  const parts: Part[] = tools.map(([tool, input, error], index) => ({ id: `failure-tool-${index}`, messageID: assistant.info.id, sessionID: turn.session.id, type: "tool", tool, callID: `failure-call-${index}`,
+    state: error ? { status: "error", input, error, time: { start: now, end: now + 1 } } : { status: "completed", input, output: "Done.", title: tool, metadata: {}, time: { start: now, end: now + 1 } } }));
+  saveSnapshot({ ...turn, messages: [...history.messages, user, { ...assistant, parts: [...parts, ...assistant.parts] }] });
+}
+// `?chat-errors=<case>` shows one failed or retrying turn per case with
+// synthetic provider errors: retrying, recovered, connection, busy, blocked,
+// timeout, auth, signin (an expired Eigenwelt sign-in).
+const chatErrorCase = previewParams.get("chat-errors");
+if (chatErrorCase) {
+  const dropped = { type: "provider.transport", message: "Connection lost while reading the response: ECONNRESET: The socket connection was closed unexpectedly.", status: 200 };
+  const errors: Record<string, { type: string; message: string; status?: number }> = {
+    connection: dropped,
+    busy: { type: "provider.rate-limit", message: "exceeded retry limit, last status: 429 Too Many Requests", status: 429 },
+    blocked: { type: "provider.content-filter", message: "Provider blocked the response" },
+    timeout: { type: "provider.timeout", message: "The provider did not answer within 10 minutes." },
+    auth: { type: "provider.auth", message: "Incorrect API key provided.", status: 401 },
+    signin: { type: "provider.auth", message: "Authentication Error, Invalid proxy server token passed.", status: 401 },
+  };
+  const turn = snapshot("visual-errors", "Notice periods", "Check the notice periods in the supplier agreement.", "Both parties can terminate with three months' notice. This is a simulated response for visual review.");
+  const [user, assistant] = turn.messages;
+  const partial = { ...assistant, info: { ...assistant.info, error: dropped }, parts: [{ ...assistant.parts[0], text: "I am reading the supplier agreement now." }] };
+  const next = (id: string, error?: { type: string; message: string; status?: number }) => ({
+    ...assistant, info: { ...assistant.info, id, time: { created: now - 50_000, completed: now - 45_000 }, ...(error ? { error } : {}) },
+    parts: error ? [] : assistant.parts.map(part => ({ ...part, id: `${id}-text`, messageID: id })),
+  });
+  const messages = chatErrorCase === "retrying" ? [user, { ...assistant, parts: [], info: { ...assistant.info, time: { created: now - 5_000 } } }]
+    : chatErrorCase === "recovered" ? [user, partial, next("visual-errors-continued")]
+    : chatErrorCase === "blocked" ? [user, partial, next("visual-errors-blocked", errors.blocked)]
+    : [user, { ...assistant, parts: [], info: { ...assistant.info, ...(chatErrorCase === "signin" ? { providerID: "eigenwelt" } : {}), error: errors[chatErrorCase] ?? dropped } }];
+  saveSnapshot({ ...turn, messages, status: chatErrorCase === "retrying"
+    ? { type: "retry", attempt: 3, message: dropped.message, next: Date.now() + 45_000 }
+    : { type: "idle" } });
+}
 if (previewParams.has("sent-by")) {
   const delegated = snapshots.get("visual-review");
   const prompt = delegated?.messages[0]?.parts[0];
@@ -341,10 +395,16 @@ if (previewParams.has("statusStates")) {
   });
 }
 if (limitParam) {
+  // Keep provider variants deterministic when the same preview chat was opened before.
+  if (searchLimitPreview) useSessionModelStore.getState().select(chatModelKey("https://legalwork-preview.invalid/opencode", workspace.id, "visual-limit"), { model, variant: null });
   const item = snapshot("visual-limit", "Review supplier agreement", "Review the supplier agreement and highlight the clauses that need attention.");
   saveSnapshot({
     ...item,
-    messages: item.messages.map(message => message.info.role === "assistant" ? {
+    messages: item.messages.map(message => message.info.role === "assistant" && searchLimitPreview ? {
+      ...message, parts: [{ id: "search-limit-tool", sessionID: item.session.id, messageID: message.info.id, type: "tool", callID: "search-limit-call", tool: "legalwork_websearch",
+        state: { status: "error", input: { query: "§ 203 StGB" }, time: { start: now, end: now + 1 },
+          error: 'Web search is blocked because your AI allowance or spending limit has been reached. Eigenwelt usage limit: {"reason":"member_limit","requiredMicros":1,"availableMicros":0}' } }],
+    } : message.info.role === "assistant" ? {
       ...message, parts: [], info: { ...message.info, error: subscriptionPreview ? {
         name: "APIError", data: { statusCode: 403, providerID: "eigenwelt", message: "Forbidden",
           responseBody: '{"error":{"message":"team not allowed to access model","type":"team_model_access_denied"}}' },
@@ -584,6 +644,8 @@ function previewFile(path: string): { content: string; updatedAt: number } {
 let previewAssistantSettings = { ...DEFAULT_ASSISTANT_SETTINGS };
 const fixtureClient: LegalworkServerClient = {
   ...createLegalworkServerClient({ baseUrl: "https://legalwork-preview.invalid", token: "visual-fixture" }),
+  privateTimeConversation: async () => ({ workspace, day: { date: assistantToday, sessionId: welcomeId } }),
+  privateTimeHistory: async () => ({ days: [], nextBefore: null }),
   assistantSettings: async () => ({ settings: previewAssistantSettings }),
   updateAssistantSettings: async settings => ({ settings: previewAssistantSettings = AssistantSettingsSchema.parse(settings) }),
   ...(dashboardExplorer ? {
@@ -676,15 +738,37 @@ const fixtureClient: LegalworkServerClient = {
       }
       return {
         card: { id: "visual-card", brand: "visa", last4: "4242", expMonth: 9, expYear: 2027 },
-        pendingTopUps: topUpPending ? [topUpPending] : [],
+        pendingTopUps: topUpPending ? [topUpPending] : topUpQuote ? [topUpQuote] : [],
       };
     }
     // Explicit dev-only simulation. No payment service, account, or credentials are used.
     if (action.action === "topUp" && topUpPreview) {
-      topUpPending = { operationId: action.operationId, amountCents: action.amountCents };
+      topUpPending = { operationId: action.operationId, amountCents: Math.round(action.amountCents / 1.19) };
+      topUpReadyAt = Date.now();
+      return { status: "paid", operationId: action.operationId };
+    }
+    if (action.action === "quoteTopUp" && topUpPreview) {
+      if (topUpPending) return { status: "paid", operationId: topUpPending.operationId };
+      const taxCents = Math.round(action.amountCents * 0.19);
+      topUpQuote = { status: "requires_confirmation", operationId: action.operationId,
+        amountCents: action.amountCents, taxCents, totalCents: action.amountCents + taxCents };
+      return topUpQuote;
+    }
+    if (action.action === "resumeTopUp" && topUpQuote) {
+      if (action.expectedTotalCents === undefined) {
+        if (!action.preview) throw new Error("top_up_confirmation_required");
+        return topUpQuote;
+      }
+      if (action.expectedTotalCents !== topUpQuote.totalCents) throw new Error("top_up_amount_changed");
+      topUpPending = { operationId: topUpQuote.operationId, amountCents: topUpQuote.amountCents };
+      topUpQuote = null;
       topUpReadyAt = Date.now() + (topUpPreview === "delayed" ? 10_000 : 0);
       failNextUsageRead = topUpPreview === "refresh-failed";
       return { status: "paid", operationId: action.operationId };
+    }
+    if (action.action === "cancelTopUp" && topUpQuote) {
+      topUpQuote = null;
+      return { status: "canceled", operationId: action.operationId };
     }
     if (action.action === "memberChange" && action.preview) return {
       quoteId: "visual-quote", amountCents: 1500, recurringAmountCents: 12800, billingInterval: "month",
@@ -792,8 +876,9 @@ const fixtureClient: LegalworkServerClient = {
   writeWorkspaceBinaryFile: async (_workspaceId, payload) => {
     if (previewParams.has("review-checks")) await new Promise(resolve => setTimeout(resolve, Number(previewParams.get("save-delay") ?? 2500)));
     const updatedAt = Date.now();
-    localStorage.setItem(`legalwork:synthetic-binary:${payload.path}`, JSON.stringify({ data: btoa(Array.from(new Uint8Array(payload.data), byte => String.fromCharCode(byte)).join("")), updatedAt }));
-    return { ok: true, path: payload.path, bytes: payload.data.byteLength, updatedAt };
+    const bytes = payload.data instanceof Blob ? new Uint8Array(await payload.data.arrayBuffer()) : new Uint8Array(payload.data);
+    localStorage.setItem(`legalwork:synthetic-binary:${payload.path}`, JSON.stringify({ data: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")), updatedAt }));
+    return { ok: true, path: payload.path, bytes: bytes.byteLength, updatedAt };
   },
   storageRoots: async () => ({ roots: [{ id: "visual-cloud", name: "Northstar cloud files", kind: "s3", writable: true }] }),
   storageChildren: async () => ({ entries: [{ name: "Cloud review.md", path: "Cloud review.md", kind: "file", size: 4820, modifiedAt: null }] }),
@@ -828,7 +913,7 @@ function SessionPreview() {
   } : undefined);
   // Repaint on language change, the way AppRoot does in the real app.
   useLocale();
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(window.location.hash.includes("view=workspace") ? null : subagentApprovals || subagentTabs || previewParams.has("sent-by") || previewParams.has("activity") ? "visual-review" : limitParam ? "visual-limit" : emptyChatId ?? welcomeId);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(window.location.hash.includes("view=workspace") ? null : subagentApprovals || subagentTabs || previewParams.has("sent-by") || previewParams.has("activity") || previewParams.has("tool-failures") ? "visual-review" : chatErrorCase ? "visual-errors" : limitParam ? "visual-limit" : emptyChatId ?? welcomeId);
   const [activeWorkspace, setActiveWorkspace] = useState(workspace);
   const location = useLocation();
   const navigate = useNavigate();
@@ -958,7 +1043,12 @@ function SessionPreview() {
           projectCalendarView={<CalendarView client={fixtureClient} workspaceId={activeWorkspace.id} projectId={activeWorkspace.id} projectName={activeWorkspace.name} />}
           homePage={showHome}
           workflowLibraryView={<WorkflowsPreview active={showWorkflows} workspaceId={activeWorkspace.id} reviewClient={fixtureClient} />}
-          mainView={showHome ? <AppHome
+          selectEmbeddedWorkspace={timekeepingPreview ? keepPreviewWorkspace : undefined}
+          mainView={timekeepingPreview ? <div className="flex h-full min-h-0 flex-col">
+            <TimeWorkspacePanels visible scope="visual-timekeeping" entries={<p>Sample time entries</p>} timeline={() => <p>Sample workday</p>}
+              chat={visible => <TimeWorkspaceChat client={fixtureClient} date={assistantToday} visible={visible}
+                identity={{ profileId: "visual-timekeeping", user: "local", scope: "local", principal: "" }} />} />
+          </div> : showHome ? <AppHome
             workspaces={[workspace, otherWorkspace]} projectId={homeProject}
             onProjectChange={(id) => { setHomeProject(id); pendingHome.current = { sessionId: null, uploads: new Map() }; }} onCreateProject={previewNotice}
             disabled={false} providerConnectedCount={1} onConnect={previewNotice}
@@ -986,10 +1076,10 @@ function SessionPreview() {
           selectedWorkspaceRoot={activeWorkspace.path} runtimeWorkspaceId={activeWorkspace.id} workspaces={fixtureWorkspaces}
           wikiWorkspace={activeWorkspace.id === wikiWorkspace.id ? fixtureWiki : undefined}
           wiki={dashboardExplorer ? { client: fixtureClient, serverUrl: fixtureClient.baseUrl, workspaceId: activeWorkspace.id, workspaces: fixtureWorkspaces, selectedWikiId: fixtureWiki.id, onOpenWiki: wiki => navigate(`/wikis/${wiki.workspaceId}`), onOpenWikiSession: async () => { previewNotice(); } } : undefined}
-          clientConnected legalworkServerStatus="connected" legalworkServerClient={fixtureClient} environmentClient={fixtureClient}
+          clientConnected legalworkServerClient={fixtureClient} environmentClient={fixtureClient}
           legalworkServerToken="visual-fixture" opencodeBaseUrl="https://legalwork-preview.invalid/opencode"
           developerMode={false} headerStatus="Ready" busyHint={null} startupPhase="ready" providerConnectedIds={[model.providerID]}
-          mcpConnectedCount={0} onOpenSettings={previewNotice} onStartProjectRecording={previewNotice} todos={[]} sessionLoadingById={() => false}
+          onOpenSettings={previewNotice} onStartProjectRecording={previewNotice} todos={[]} sessionLoadingById={() => false}
           onCreateProjectSession={() => { newTask(); }}
           onArchiveSession={(id, archived) => {
             const item = snapshots.get(id);
@@ -1038,9 +1128,9 @@ function SessionPreview() {
               limitFixture.usage = updated.usage;
               queryClient.setQueryData(eigenweltEntitlementsQueryKey(), updated.entitlements);
             },
-            modelPickerOpen, modelSelectorLocked: !modelSettingsPreview && !previewParams.has("composer-layout") && !previewParams.has("review-checks"), selectedModel, onModelPickerOpenChange: setModelPickerOpen,
+            modelPickerOpen, modelSelectorLocked: !modelSettingsPreview && !chatErrorCase && !previewParams.has("composer-layout") && !previewParams.has("review-checks"), selectedModel, onModelPickerOpenChange: setModelPickerOpen,
             onModelChange: next => { setSelectedModel(next); setModelPickerOpen(false); },
-            onSendDraft: sendDraft, onDraftChange: () => {}, attachmentsEnabled: false, attachmentsDisabledReason: "Use the connected app to upload files.",
+            onSendDraft: sendDraft, onDraftChange: () => {}, attachmentsEnabled: timekeepingPreview, attachmentsDisabledReason: timekeepingPreview ? null : "Use the connected app to upload files.",
             modelVariantLabel: "Standard", modelVariant, onModelVariantChange: setModelVariant,
             modelBehaviorOptions: modelSettingsPreview ? [{ value: "balanced", label: "Balanced" }, { value: "light", label: "Light" }] : previewParams.has("composer-layout") ? [{ value: null, label: "Reasoning effort", isDefault: true }, { value: "high", label: "High" }] : [],
             agentLabel: "Assistant", selectedAgent: null,

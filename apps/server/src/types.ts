@@ -1,6 +1,7 @@
 import type { HostApprovalRequest } from "@legalwork/types/desktop-ipc";
 import type { AudioRecordingDetail, AudioRecordingMeta } from "@legalwork/types/audio";
 import type { WorkspaceWire } from "@legalwork/types/workspace";
+import type { MigrationProgress } from "@legalwork/types/migration-progress";
 
 /** Host callbacks are never loaded from saved configuration or exposed over HTTP. */
 export type ServerRuntimeOptions = {
@@ -24,6 +25,8 @@ export type LogFormat = "pretty" | "json";
 export interface WorkspaceConfig {
   id?: string;
   path: string;
+  contentPath?: string;
+  previousPath?: string;
   name?: string;
   preset?: string;
   /** Legacy remote records are read only to preserve their original configuration. */
@@ -49,6 +52,8 @@ export interface WorkspaceInfo {
   id: string;
   name: string;
   path: string;
+  contentPath?: string;
+  previousPath?: string;
   preset: string;
   workspaceType: "local";
   baseUrl?: string;
@@ -142,6 +147,12 @@ export interface RecorderBridge {
   ) => RecorderLiveTranscriptStatus | Promise<RecorderLiveTranscriptStatus>;
 }
 
+export type DesktopSupport = {
+  confirm: (signal: AbortSignal) => Promise<import("@legalwork/types/desktop-ipc").SupportTicketChoice>;
+  collectLogs: (days: number, signal: AbortSignal) => Promise<string>;
+  readChatLog: (sessionId: string) => string[];
+};
+
 export interface ServerConfig {
   /** Host-owned, presentation-only locale of the paired desktop. Never accepted over HTTP. */
   getUiLocale?: () => string;
@@ -153,8 +164,10 @@ export interface ServerConfig {
   hostToken: string;
   configPath?: string;
   wordAddin?: WordAddinConfig;
-  /** Native host default for new project folders; existing workspace paths stay authoritative. */
+  /** Host-owned local project homes. Set by managed startup; absent keeps standalone legacy folder behavior. */
   projectsDirectory?: string;
+  /** 🟡 LAWOSS: default folder for new client folders (lawoss/project-storage-policy.ts). */
+  lawossProjectsRoot?: string;
   /**
    * Host-app hook that opens a native "choose folder" dialog. Set by the
    * desktop app (which owns OS dialogs); null when the server runs
@@ -167,16 +180,24 @@ export interface ServerConfig {
   pickDirectory?: ((options: { title?: string; defaultPath?: string; returnFocusTo?: string; existingOnly?: boolean }) => Promise<string | null>) | null;
   /** LAWOSS: moves a file or folder to the OS Trash (desktop host, Electron `shell.trashItem`). */
   trashItem?: ((path: string) => Promise<void>) | null;
+  /** Host-owned, isolated HTML renderer. Never loaded from configuration or accepted through HTTP. */
+  renderHtmlPdf?: (document: { html: string; sourceUrl: string; title: string }, signal: AbortSignal) => Promise<Uint8Array>;
   /** Desktop-owned recorder controls used by browser-hosted Office add-ins. */
   recorder?: RecorderBridge | null;
   /** In-process host confirmation. Never set from client input or persisted config. */
   requestHostApproval?: HostApprovalHandler;
+  desktopSupport?: DesktopSupport;
   /** Host-owned managed execution capability, not the user’s sandbox preference. Routes both native and protected commands; never accepted from API config patches. */
   agentSandboxEnabled?: boolean;
   /** Host-owned admission boundary for native project automation discovery. */
   engineProjectTrustRequired?: boolean;
   /** Host-owned source policy. Managed engines ignore project/ancestor native discovery. */
   engineConfigurationMode?: "managed" | "native-project";
+  /** Host-owned: publish a project's engine configuration on its first use instead of
+   * every project's on each start and global change. Unpublished projects stay unadmitted. */
+  engineProjectsOnDemand?: boolean;
+  /** Called after a project's engine configuration was first published in this process. */
+  onEngineProjectActivated?: (workspaceId: string) => void;
   managedEngineStorageDirectory?: string;
   /** Host-owned history identity and current owned connection; never client configuration. */
   managedImageAffinity?: (workspace: WorkspaceInfo) => import("./managed-image-affinity.js").ManagedImageAffinity | undefined;
@@ -185,7 +206,14 @@ export interface ServerConfig {
   managedEngineStarting?: boolean;
   managedEngineStatus?: "starting" | "migrating" | "ready" | "error";
   waitForManagedEngineEndpoint?: () => Promise<void>;
+  /** Host-only: settles when the managed engine this process starts is published (or failed to start). */
+  managedEngineStartup?: Promise<void>;
   /** Host-only coordinator state; never accepted from project/client config. */
+  /** Host-owned startup gate, never supplied through project configuration. */
+  projectStorageMigrating?: boolean;
+  /** Host-generated progress; never loaded from saved project configuration. */
+  migrationProgress?: MigrationProgress;
+  migrateProjectStorageSessions?: (workspace?: WorkspaceInfo) => Promise<void>;
   managedEngineRecoveryState?: () => { mode: "service" | "recovery" | "promoting"; heldSessions: Array<{ id: string; directory: string }>; error?: { code: string; message: string } };
   retryManagedEngineRecovery?: () => Promise<void>;
   /** 🟡 LAWOSS #477: immediate restart attempt of a stopped managed engine; false when the engine runs or an attempt is under way. */

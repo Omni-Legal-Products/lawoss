@@ -657,7 +657,7 @@ test("capacity permits deduplicated readable reuse, failed retry and retry-desce
   await writeFile(join(root, "rejected.txt"), "Synthetic rejected source");
   await expect(service.prepare(workspace, ["rejected.txt"])).rejects.toThrow("record limit");
   expect((await service.list(workspace))).toHaveLength(500);
-}), 30000);
+}), 60000); // LAWOSS v0.3.26: Windows runner 10 s (dev) -> 24 to 30 s after the sync, Linux unchanged (docs/upstream-sync-v0.3.26.md).
 
 test("an interrupted original at 500 records remains retryable after real process restart", () => fixture(async (service, workspace, root) => {
   for (let offset = 0; offset < 499; offset += 20) {
@@ -679,7 +679,7 @@ await service.prepare(workspace, ["interrupted-capacity.txt"]); process.exit(0);
   const interrupted = before.find(record => record.path === "interrupted-capacity.txt")!; expect(interrupted.status).toBe("failed"); expect(interrupted.issue).toContain("interrupted");
   const [retry] = await service.prepare(workspace, ["interrupted-capacity.txt", "interrupted-capacity.txt"]); expect(retry.id).toBe(interrupted.id);
   const end = await settled(service, workspace); expect(end).toHaveLength(500); expect(end.find(record => record.id === retry.id)?.status).toBe("readable");
-}), 30000);
+}), 60000); // LAWOSS v0.3.26: Windows runner 10 s (dev) -> 24 to 30 s after the sync, Linux unchanged (docs/upstream-sync-v0.3.26.md).
 
 test("exactly 32 nested attachments remain readable within the shared count budget", () => fixture(async (service, workspace, root) => {
   const inner = await PDFDocument.load(await pdf("Synthetic valid inner count cover"));

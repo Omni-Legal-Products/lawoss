@@ -17,8 +17,22 @@ import { emptyCalendar, itemCalendar, parseCalendar, serializeCalendar, updateCa
 import type { DeadlineResult } from "./deadline-rules.js";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+type WriteLinks = (db: SqliteHandle, id: string) => void;
+
+const itemChanges = new Set<() => void>();
+/** Hear every calendar entry this computer saves (created, changed, removed, received); returns the unsubscribe. */
+export function onCalendarItemsChange(listener: () => void): () => void {
+  itemChanges.add(listener);
+  return () => {
+    itemChanges.delete(listener);
+  };
+}
 export class CalendarStore {
   private constructor(private db: SqliteHandle) {}
+  private readonly parsedForReminders = new Map<string, { data: string; item: CalendarItem }>();
+  // Every change of stored entries goes through this class: bumped on each one, it tells cached lists apart.
+  private generation = 0;
+  private readonly withReminders = new Map<string, { generation: number; items: CalendarItem[] }>();
   static async open(path: string) {
     await mkdir(dirname(path), { recursive: true });
     return initializeSqlite(path, db => {
@@ -41,6 +55,28 @@ export class CalendarStore {
   close() { this.db.close(); }
   list(projectId: string, deleted = false): CalendarItem[] {
     return this.db.all("SELECT data FROM calendar_items WHERE project_id = ?", [projectId]).map(row => CalendarItemSchema.parse(JSON.parse(String(row.data)))).filter(item => deleted || !item.deletedAt);
+  }
+  /**
+   * Active entries that have reminders: the only ones the reminder claim can act on (imported entries have none).
+   * The claim runs every minute over all projects, so the text test skips entries without reminders before
+   * parsing; the list is kept until any entry changes, parsed entries until their stored text changes. Callers must not modify the result.
+   */
+  listWithReminders(projectId: string): readonly CalendarItem[] {
+    const cached = this.withReminders.get(projectId);
+    if (cached?.generation === this.generation) return cached.items;
+    const items: CalendarItem[] = [];
+    for (const row of this.db.all(`SELECT id, data FROM calendar_items WHERE project_id = ? AND instr(data, '"reminders":[]') = 0`, [projectId])) {
+      const id = String(row.id), data = String(row.data), parsed = this.parsedForReminders.get(id);
+      let item = parsed?.data === data ? parsed.item : null;
+      if (!item) {
+        item = CalendarItemSchema.parse(JSON.parse(data));
+        if (this.parsedForReminders.size >= 10000) this.parsedForReminders.clear();
+        this.parsedForReminders.set(id, { data, item });
+      }
+      if (item.status === "active" && !item.deletedAt && item.reminders.length) items.push(item);
+    }
+    this.withReminders.set(projectId, { generation: this.generation, items });
+    return items;
   }
   get(projectId: string, id: string): CalendarItem {
     const row = this.db.get("SELECT data FROM calendar_items WHERE project_id = ? AND id = ?", [projectId, id]);
@@ -73,7 +109,7 @@ export class CalendarStore {
     this.write(item, previous?.revision);
     return { item, savedRevision: draft.revision };
   }
-  private write(item: CalendarItem, expected?: number, remoteRevision?: number, replica = false, transaction = true): CalendarItem {
+  private write(item: CalendarItem, expected?: number, remoteRevision?: number, replica = false, transaction = true, writeLinks?: WriteLinks): CalendarItem {
     CalendarItemSchema.parse(item);
     if (transaction) this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -81,13 +117,20 @@ export class CalendarStore {
       const current = old ? CalendarItemSchema.parse(JSON.parse(String(old.data))) : null;
       if (expected !== undefined && current?.revision !== expected) throw new ApiError(409, "calendar_conflict", "This deadline changed. Review the current entry before saving.", { current });
       if (current && (current.uid !== item.uid || current.projectId !== item.projectId)) throw new ApiError(409, "calendar_identity", "Calendar identity cannot change.");
+      this.generation++;
       this.db.run(`INSERT INTO calendar_items (id, project_id, uid, data, remote_revision, dirty, replica) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET data = excluded.data, remote_revision = CASE WHEN ? IS NULL THEN calendar_items.remote_revision ELSE excluded.remote_revision END,
         dirty = excluded.dirty, replica = CASE WHEN ? IS NULL THEN calendar_items.replica ELSE excluded.replica END`,
         [item.id, item.projectId, item.uid, JSON.stringify(item), remoteRevision ?? 0, remoteRevision === undefined ? 1 : 0, replica ? 1 : 0, remoteRevision ?? null, remoteRevision ?? null]);
       this.db.run("INSERT INTO calendar_history (item_id, revision, data) VALUES (?, ?, ?)", [item.id, item.revision, JSON.stringify(item)]);
       this.db.run("DELETE FROM calendar_reminders WHERE delivered = 0 AND json_extract(data, '$.itemId') = ?", [item.id]);
-      if (transaction) this.db.exec("COMMIT"); return item;
+      if (writeLinks) {
+        if (item.kind !== "deadline") throw new ApiError(400, "native_link_kind", "Only deadlines can have Back Office links.");
+        writeLinks(this.db, item.id);
+      }
+      if (transaction) this.db.exec("COMMIT");
+      for (const listener of itemChanges) listener();
+      return item;
     } catch (error) { if (transaction) this.db.exec("ROLLBACK"); throw error; }
   }
   private checkedCalculation(projectId: string, calculationId: string, input: Pick<CalendarItem, "kind" | "start" | "timeZone">, reviewed = false): DeadlineCalculation {
@@ -103,17 +146,33 @@ export class CalendarStore {
     if (input.kind !== "deadline" || input.start !== calculation.deadlineDay || input.timeZone !== calculation.timeZone) throw new ApiError(400, "calculation_mismatch", "The entered deadline must match the calculation receipt.");
     return calculation;
   }
-  create(projectId: string, raw: unknown, calculationId?: string, review?: { id: string; transaction: boolean }): CalendarItem {
-    const input = CalendarCreateSchema.parse(raw), now = new Date().toISOString(), id = randomUUID();
+  create(projectId: string, raw: unknown, calculationId?: string, review?: { id: string; transaction: boolean }, id: string = randomUUID(), writeLinks?: WriteLinks): CalendarItem {
+    const input = CalendarCreateSchema.parse(raw), now = new Date().toISOString();
+    const previous = this.db.get("SELECT data FROM calendar_items WHERE id=?", [id]);
+    if (previous) {
+      const item = CalendarItemSchema.parse(JSON.parse(String(previous.data)));
+      if (!item.deletedAt && item.projectId === projectId && item.revision === 1 && item.title === input.title && item.start === input.start && item.kind === input.kind && item.timeZone === input.timeZone) return item;
+      throw new ApiError(409,"calendar_identity","This calendar entry already exists.");
+    }
     const calculation = calculationId ? this.checkedCalculation(projectId, calculationId, input, !!review) : null;
     const item: CalendarItem = { ...input, id, uid: `${id}@legalwork`, projectId, end: input.end ?? null,
       status: "active", verified: !!review, provenance: calculation ? { kind: "calculated", calculation } : { kind: "manual", source: input.source, reason: input.reason },
       revision: 1, createdAt: now, updatedAt: now, deletedAt: null, ical: "" };
-    this.validateDates(item); item.ical = itemCalendar(item); return this.write(item, undefined, undefined, false, review?.transaction ?? true);
+    this.validateDates(item); item.ical = itemCalendar(item); return this.write(item, undefined, undefined, false, review?.transaction ?? true, writeLinks);
   }
-  patch(projectId: string, id: string, raw: unknown): CalendarItem {
+  patch(projectId: string, id: string, raw: unknown, writeLinks?: WriteLinks): CalendarItem {
     const { revision, source, reason, calculationId, ...patch } = CalendarPatchSchema.parse(raw), current = this.get(projectId, id);
     if (current.deletedAt) throw new ApiError(410, "calendar_deleted", "Restore this entry before editing it.");
+    if (writeLinks && !Object.keys(patch).length && calculationId === undefined && source === undefined && reason === undefined) {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const latest = this.get(projectId, id);
+        if (latest.deletedAt || latest.kind !== "deadline") throw new ApiError(404, "native_link_missing", "This deadline is unavailable.");
+        writeLinks(this.db, id);
+        this.db.exec("COMMIT");
+        return latest;
+      } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    }
     const item = { ...current, ...patch, revision: current.revision + 1, updatedAt: new Date().toISOString() };
     if (calculationId) {
       item.provenance = { kind: "calculated", calculation: this.checkedCalculation(projectId, calculationId, item) };
@@ -125,7 +184,7 @@ export class CalendarStore {
     }
     const changed = new Set(Object.keys(patch));
     if (calculationId || (current.provenance.kind === "calculated" && item.provenance.kind === "manual")) changed.add("reminders");
-    this.validateDates(item); item.ical = updateCalendar(item, changed); return this.write(item, revision);
+    this.validateDates(item); item.ical = updateCalendar(item, changed); return this.write(item, revision, undefined, false, true, writeLinks);
   }
   remove(projectId: string, id: string, revision: number, restore = false) {
     const current = this.get(projectId, id), now = new Date().toISOString();
@@ -269,9 +328,14 @@ export class CalendarStore {
     }
     return this.get(projectId, id);
   }
+  /** The firm's server has another copy of the firm's data (a new database): every item here goes to it again. */
+  resendAll(projectId: string) {
+    this.db.run("UPDATE calendar_items SET remote_revision = 0, dirty = 1 WHERE project_id = ?", [projectId]);
+  }
   withdraw(projectId: string, keepLocal: boolean) {
     if (keepLocal) this.db.run("UPDATE calendar_items SET replica = 0, remote_revision = 0, dirty = 1 WHERE project_id = ?", [projectId]);
     else this.db.run("DELETE FROM calendar_items WHERE project_id = ? AND replica = 1", [projectId]);
+    this.generation++;
   }
   createFeed(projectId: string | null) {
     const token = `${randomUUID()}${randomUUID()}`;
@@ -294,7 +358,14 @@ export class CalendarStore {
   removeSubscription(account: string, workspaceId: string | null) {
     this.db.run("DELETE FROM calendar_subscriptions WHERE account = ? AND scope = ?", [account, workspaceId ?? ""]);
   }
-  enqueueReminder(key: string, data: unknown) { this.db.run("INSERT INTO calendar_reminders (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data WHERE delivered = 0", [key, JSON.stringify(data)]); }
+  enqueueReminder(key: string, data: unknown) { this.enqueueReminders([{ key, data }]); }
+  /** One write for a whole claim, and none for a reminder that is already queued unchanged. */
+  enqueueReminders(reminders: { key: string; data: unknown }[]) {
+    if (!reminders.length) return;
+    // One statement for all of them: preparing a statement per reminder cost more than writing it.
+    this.db.run(`INSERT INTO calendar_reminders (key, data) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?) WHERE true
+      ON CONFLICT(key) DO UPDATE SET data = excluded.data WHERE delivered = 0 AND data <> excluded.data`, [JSON.stringify(reminders.map(({ key, data }) => [key, JSON.stringify(data)]))]);
+  }
   claimReminders(allowedProjects?: Set<string>, userId: string | null = null) {
     this.db.exec("BEGIN IMMEDIATE");
     try {

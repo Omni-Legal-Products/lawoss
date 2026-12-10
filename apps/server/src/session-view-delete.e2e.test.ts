@@ -3,11 +3,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { ViewRecordSchema, type ViewPreview } from "@legalwork/types/views";
+import { ViewPreviewSchema, ViewRecordSchema, type ViewPreview } from "@legalwork/types/views";
 import { withSessionExecution } from "./session-execution-gate.js";
+import { grantWikiAgentSession, ensureWikiAgentToken } from "./wiki/agent-access.js";
+import { nativePluginTools } from "./opencode-plugins/native-plugin-test-support.js";
+import wikiTools from "./opencode-plugins/legalwork-wiki-tools.js";
 import { startServer } from "./server.js";
 import type { ServerConfig } from "./types.js";
 import { enforceAiBoundaries } from "./lawoss/test-support/ai-boundaries.js";
+import { adoptWikiAgentSecret, wikiAgentSecret } from "./opencode-plugins/wiki-agent-secret.js";
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
 async function fixture(options: { aiBoundaries?: boolean } = {}) {
@@ -42,7 +46,7 @@ async function fixture(options: { aiBoundaries?: boolean } = {}) {
   if (options.aiBoundaries) await enforceAiBoundaries(config);
   const server = await startServer(config); cleanup.push(() => server.stop());
   const request = (path: string, method = "GET", body?: unknown, source?: unknown) => fetch(`http://127.0.0.1:${server.port}${path}${source ? `?source=${encodeURIComponent(JSON.stringify(source))}` : ""}`, { method, headers: { authorization: "Bearer test", "x-legalwork-host-token": "host", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  return { root, state, request, preview, config };
+  return { root, state, request, preview, config, serverUrl: `http://127.0.0.1:${server.port}` };
 }
 const reviewSchema = z.object({ items: z.array(z.object({ callId: z.string() })), reviewToken: z.string() });
 const endpoint = "/workspace/project/sessions/chat";
@@ -200,4 +204,54 @@ test("with AI boundaries on, server-mediated recovery preserves typed governance
     expect(state.prompts).toBe(0);
   }
   expect((await request(`${endpoint}/queue`, "POST", { type: "pause", paused: true })).status).toBe(200);
+});
+
+test("chat preview edits use the stored transcript, retain bindings and enforce the originating session", async () => {
+  const { config, root, serverUrl, preview } = await fixture();
+  preview.input.datasets = { existing: { rows: [{ amount: 27 }], total: 1, revision: "r1", asOf: 1, truncated: false } };
+  const env = { LEGALWORK_SERVER_URL: serverUrl, LEGALWORK_SERVER_TOKEN: config.token, LEGALWORK_WIKI_AGENT_TOKEN: await ensureWikiAgentToken(config) };
+  for (const [key, value] of Object.entries(env)) {
+    const prior = process.env[key];
+    cleanup.push(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior; });
+    process.env[key] = value;
+  }
+  // LAWOSS v0.3.26: plugins read the agent secret through wiki-agent-secret.ts, never from the environment.
+  const priorSecret = wikiAgentSecret();
+  adoptWikiAgentSecret(env.LEGALWORK_WIKI_AGENT_TOKEN);
+  cleanup.push(() => adoptWikiAgentSecret(priorSecret ?? ""));
+  await grantWikiAgentSession(config, { sessionId: "chat", directory: root, scope: "owner" });
+  const { tool, close, runtime } = await nativePluginTools(wikiTools, { directory: root, sessionID: "chat" });
+  cleanup.push(close);
+  expect(runtime.tools.get("view_update")?.options?.codemode).toBe(false);
+  expect(JSON.parse(await tool.view_chat_previews.execute({})).previews).toEqual([{ preview_id: "call1", title: preview.input.title }]);
+  expect(JSON.parse(await tool.view_chat_previews.execute({ preview_id: "call1" })).datasets).toEqual(["existing"]);
+  const context = { sessionID: "chat", system: [] };
+  await runtime.hook("session", "context", context);
+  const instructions = z.array(z.object({ text: z.string() })).parse(context.system).map(part => part.text).join("\n");
+  expect(instructions).toContain("view_catalog");
+  expect(instructions).not.toMatch(/parameterOrder|componentSchemas|square brackets|Card\(title/);
+  const catalog = JSON.parse(await tool.view_catalog.execute({ component: "Card" }));
+  expect(Object.keys(catalog.componentSchemas)).toEqual(["Card"]);
+  expect(catalog.componentSchemas.Card.parameterOrder).toEqual(["title", "children", "subtitle"]);
+  const invalid = 'root = Card("Latest", Table([], []))';
+  const failure = { ok: false, code: "invalid_view_program", details: {
+    issueCount: 1, issues: [{ component: "Card", path: "/children", hint: expect.stringContaining("square brackets") }],
+  } };
+  const create = await tool.view_create.executeResult({ input: { ...preview.input, program: invalid } });
+  expect(create.output).toMatchObject(failure);
+  expect(create.metadata).not.toHaveProperty("legalworkViewPreview");
+  const rejected = await tool.view_update.executeResult({ preview_id: "call1", program: invalid });
+  expect(rejected.output).toMatchObject(failure);
+  expect(JSON.parse(await tool.view_chat_previews.execute({ preview_id: "call1" })).program).toBe(preview.input.program);
+  preview.input.program = invalid;
+  expect(JSON.parse(await tool.view_chat_previews.execute({ preview_id: "call1" })).validationErrors).toMatchObject(failure.details);
+  const program = 'root = Card("Latest", [Table([], [])])';
+  const result = await tool.view_update.executeResult({ preview_id: "call1", program });
+  const revision = ViewPreviewSchema.parse(result.output);
+  expect(revision).toEqual({ ...preview, input: { ...preview.input, program }, replacesCallId: "call1" });
+  expect(JSON.parse(await tool.view_update.execute({ preview_id: "child-call", program })).code).toBe("preview_unavailable");
+  const response = await fetch(serverUrl + "/workspace/project/sessions/child/view-previews", { headers: {
+    "x-legalwork-wiki-agent-token": env.LEGALWORK_WIKI_AGENT_TOKEN, "x-legalwork-wiki-agent-session": "chat", "x-legalwork-wiki-agent-directory": encodeURIComponent(root),
+  } });
+  expect(response.status).toBe(403);
 });

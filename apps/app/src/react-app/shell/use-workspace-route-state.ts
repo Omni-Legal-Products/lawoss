@@ -7,9 +7,12 @@ import { isInternalSession } from "@legalwork/types/session-visibility";
 // session-route.tsx as the final step of its decomposition; the route keeps
 // composition, handlers, and JSX.
 import { createCoalescedRefresh } from "./coalesced-refresh";
+import { isProjectRemoving, retainRemovingProjects, useProjectRemoving } from "@/app/lib/project-removal-state";
 import { usePanelTabStore } from "../domains/session/panel/panel-tab-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useStore } from "zustand";
+import { createLocalReconnectRecovery } from "./local-reconnect-recovery";
 
 import { publishInspectorSlice, recordInspectorEvent } from "@/app/lib/app-inspector";
 import {
@@ -37,6 +40,8 @@ import { workspaceErrorMessage } from "@/lawoss/shell/workspace-folder"; // 🟡
 import { useLocal } from "@/react-app/kernel/local-provider";
 import { avoidLawossHomeId, conversationWorkspaceId, defaultWorkspaceId, withoutLawossHome } from "../../lawoss/home-workspace";
 import { useBootState } from "./boot-state";
+import { whenEngineReady } from "./engine-readiness";
+import { useSessionManagementStore } from "../domains/session/sidebar/session-management-store";
 import { ensureDesktopLocalLegalworkConnection } from "./desktop-local-legalwork";
 import { resolveLegalworkConnection } from "./legalwork-connection";
 import {
@@ -60,12 +65,19 @@ import {
 } from "./session-memory";
 import { isSessionIndexRoute, legacySessionRoute, wikiWorkspaceRoute, workspaceSessionRoute } from "./workspace-routes";
 import { announceServerConfigWarnings } from "@/lawoss/domains/workspaces/server-config-warning"; // 🟡 LAWOSS #553
+import { loadFirstThenFew } from "./load-first-then-few";
+import { useSessionListDemand, wantedSessionListIds } from "./session-list-demand";
+import { useSessionInboxStore } from "../domains/session/sidebar/session-inbox-store";
+import { workspaceServerId } from "@/app/lib/workspace-endpoint";
 
+
+const BACKGROUND_SESSION_LOADS = 4;
 export type UseWorkspaceRouteStateInput = {
   /** Keep embedded non-session pages addressable while loading workspace data. */
   preserveRoute?: boolean;
   /** Still redirect a first run to /welcome when preserveRoute is set (landing pages). */
   firstRunRedirect?: boolean;
+  pageWorkspace?: RouteWorkspace | null;
   /** Invoked when the legalwork-server settings-changed event fires (the route bumps its settings version). */
   onServerSettingsChanged: () => void;
   /** Receives the local legalwork-server host info discovered during refresh. */
@@ -139,15 +151,17 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
   const [errorsByWorkspaceId, setErrorsByWorkspaceId] = useState<Record<string, string | null>>({});
   const [workspaceConnectionOverrides, setWorkspaceConnectionOverrides] = useState<Record<string, WorkspaceConnectionState>>({});
   const [routeError, setRouteError] = useState<string | null>(null);
+  const refreshConnectionError = useRef<string | null>(null);
   const [legacySelectedWorkspaceId, setLegacySelectedWorkspaceId] = useState<string>(() => readActiveWorkspaceId() ?? "");
   // An explicit route may point at a wiki just created on the server. Never
   // borrow another workspace's tabs, connection or agent directory while loading it.
-  const selectedWorkspaceId = routeWorkspaceId || (hasLoadedServerWorkspaces
+  const selectedWorkspaceId = routeWorkspaceId || input.pageWorkspace?.id || (hasLoadedServerWorkspaces
     ? resolveRouteWorkspaceId(workspaces, [legacySelectedWorkspaceId, defaultWorkspaceId(workspaces)])
     : legacySelectedWorkspaceId);
+  const selectedWorkspaceRemoving = useProjectRemoving(selectedWorkspaceId);
   const selectedWorkspace = useMemo(
-    () => workspaces.find((workspace) => workspace.id === selectedWorkspaceId) ?? (selectedWorkspaceId ? null : workspaces.find((workspace) => workspace.id === defaultWorkspaceId(workspaces)) ?? null),
-    [selectedWorkspaceId, workspaces],
+    () => (input.pageWorkspace?.id === selectedWorkspaceId ? input.pageWorkspace : undefined) ?? workspaces.find((workspace) => workspace.id === selectedWorkspaceId) ?? (selectedWorkspaceId ? null : workspaces.find((workspace) => workspace.id === defaultWorkspaceId(workspaces)) ?? null),
+    [selectedWorkspaceId, workspaces, input.pageWorkspace],
   );
   // Workspace-scoped API calls (sessions, events, activate, opencode/*) must
   // hit the worker that owns the workspace, not the user's local server. The
@@ -186,12 +200,21 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
     writeWorkspaceOrderIds(nextOrder);
   }, [workspaces]);
   const sessionsByWorkspaceIdRef = useRef<Record<string, RouteSession[]>>(remount.sessionsByWorkspaceId); // 🟡 LAWOSS #418
+  // Lists actually fetched; the map above also holds empty placeholders.
+  const loadedSessionListIdsRef = useRef(new Set<string>());
+  const wantedSessionLists = useCallback((selectedId: string) => wantedSessionListIds({
+    workspaces: workspacesRef.current, serverId: workspaceServerId, selectedWorkspaceId: selectedId,
+    shown: useSessionListDemand.getState().shown, entries: useSessionInboxStore.getState().entries,
+    pinnedSessionIds: useSessionManagementStore.getState().pinnedIds,
+  }), []);
   const pendingCreatedSessionIdsRef = useRef<Record<string, Record<string, number>>>({});
   const startupRetryTimerRef = useRef<number | null>(null);
   const [retryingWorkspaceIds, setRetryingWorkspaceIds] = useState<string[]>(remount.retryingWorkspaceIds);
   const launchActivatedWorkspaceIdsRef = useRef(new Set<string>());
   const reconnectAttemptedWorkspaceIdRef = useRef("");
   const backgroundSessionLoadInFlight = useRef<Map<string, number>>(new Map());
+  // Projects whose chat list came from the engine in this run (for the startup snapshot).
+  const liveSessionWorkspaceIdsRef = useRef(new Set<string>());
   const rememberPendingCreatedSession = useCallback((workspaceId: string, sessionId: string) => {
     const id = sessionId.trim();
     if (!workspaceId || !id) return;
@@ -283,8 +306,11 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       const MAX_ATTEMPTS = 6;
       const backoffMs = (attempt: number) => Math.min(500 * Math.pow(2, attempt), 4_000);
 
+      // The first project is the one on screen. The others load a few at a
+      // time so hundreds of projects do not queue in front of it on the server.
+      const warmupRetry = workspaces.length <= BACKGROUND_SESSION_LOADS;
       const fetchOnce = async (workspace: RouteWorkspace, attempt: number): Promise<void> => {
-        if (!workspacesRef.current.some(item => item.id === workspace.id)) return;
+        if (isProjectRemoving(workspace.id) || !workspacesRef.current.some(item => item.id === workspace.id)) return;
         const endpoint = endpointForWorkspace(workspace);
         if (!endpoint) return;
         const startedAt = backgroundSessionLoadInFlight.current.get(workspace.id) ?? 0;
@@ -294,14 +320,16 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         const isCurrentRequest = () => {
           const current = workspacesRef.current.find(item => item.id === workspace.id);
           const currentEndpoint = endpointForWorkspace(current);
-          return Boolean(current && currentEndpoint?.baseUrl === endpoint.baseUrl && currentEndpoint?.token === endpoint.token
+          return Boolean(!isProjectRemoving(workspace.id) && current && currentEndpoint?.baseUrl === endpoint.baseUrl && currentEndpoint?.token === endpoint.token
             && backgroundSessionLoadInFlight.current.get(workspace.id) === requestStartedAt);
         };
         try {
           const response = await endpoint.client.listSessions(endpoint.workspaceId, { limit: 200 });
           if (!isCurrentRequest()) return;
+          loadedSessionListIdsRef.current.add(workspace.id);
           const fetchedItems = response.items ?? [];
           const items = sessionsWithinWorkspace(workspace, fetchedItems);
+          liveSessionWorkspaceIdsRef.current.add(workspace.id);
           setSessionsByWorkspaceId((current) => {
             const nextItems = mergeFetchedSessionsWithPending(workspace.id, items, current[workspace.id] ?? []);
             const next = { ...current, [workspace.id]: nextItems };
@@ -322,7 +350,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
           // load, OpenCode may still be warming up its index.  Schedule a
           // single delayed retry so the sidebar doesn't stay permanently
           // empty while the managed engine finishes starting.
-          if (items.length === 0 && attempt === 0) {
+          if (items.length === 0 && attempt === 0 && warmupRetry) {
             window.setTimeout(() => {
               if (backgroundSessionLoadInFlight.current.get(workspace.id)) return;
               backgroundSessionLoadInFlight.current.delete(workspace.id);
@@ -359,7 +387,10 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         }
       };
 
-      await Promise.all(workspaces.map((workspace) => fetchOnce(workspace, 0)));
+      // Chat lists come from the engine: while it starts, wait instead of
+      // spending the retries (the sidebar shows each project as loading).
+      await whenEngineReady();
+      await loadFirstThenFew(workspaces, BACKGROUND_SESSION_LOADS, workspace => fetchOnce(workspace, 0));
     },
     [endpointForWorkspace, mergeFetchedSessionsWithPending],
   );
@@ -397,6 +428,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         const seeded = remountRetryingRef.current;
         remountRetryingRef.current = [];
         if (seeded.length) setRetryingWorkspaceIds((current) => withoutRemountRetrying(current, seeded));
+        refreshConnectionError.current = t("session.reconnect_failed");
         hasLoadedServerWorkspacesRef.current = false;
         setHasLoadedServerWorkspaces(false);
         // Keep `localServerRef` in lockstep with the disconnected state.
@@ -450,6 +482,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       clientConnectionRef.current = { key: connectionKey, client: legalworkClient };
       const list = await legalworkClient.listWorkspaces();
       if (!isCurrent()) return;
+      refreshConnectionError.current = null;
       // Restore saved dashboard tabs to the current desktop port before
       // exposing the new client. Only server-confirmed local owners can move.
       if (isDesktopRuntime()) usePanelTabStore.getState().reconnectLocalTabs(normalizedBaseUrl, [], list.items.map(workspace => workspace.id));
@@ -459,7 +492,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       const warnings = [...(desktopList?.warnings ?? []), ...announceServerConfigWarnings(list.warnings)]; // 🟡 LAWOSS #553
       if (warnings.length) setRouteError([...new Set(warnings)].join("\n"));
       const nextWorkspaces = orderRouteWorkspaces(
-        mergeRouteWorkspaces(list.items, desktopWorkspaces),
+        retainRemovingProjects(normalizedBaseUrl, mergeRouteWorkspaces(list.items, desktopWorkspaces), workspacesRef.current),
         workspaceOrderIdsRef.current,
       );
 
@@ -510,7 +543,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       setRetryingWorkspaceIds(
         cachedEntries.flatMap((entry) =>
           entry.sessions.length === 0 &&
-          (entry.workspaceId === nextWorkspaceId || !alreadyLoadedWorkspaceIds.has(entry.workspaceId))
+          (entry.workspaceId === nextWorkspaceId || (!alreadyLoadedWorkspaceIds.has(entry.workspaceId) && wantedSessionLists(nextWorkspaceId).has(entry.workspaceId)))
             ? [entry.workspaceId]
             : [],
         ),
@@ -539,8 +572,10 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       // so the UI is interactive immediately; the sidebar shows a
       // loading state per-workspace until the list arrives.
       const selectedWorkspace = nextWorkspaces.find((workspace) => workspace.id === nextWorkspaceId);
+      // Only lists that can be seen; others load when shown (session-list-demand.ts).
+      const wanted = wantedSessionLists(nextWorkspaceId);
       const backgroundWorkspaces = nextWorkspaces.filter(
-        (workspace) => workspace.id === nextWorkspaceId || !alreadyLoadedWorkspaceIds.has(workspace.id),
+        (workspace) => workspace.id === nextWorkspaceId || (!alreadyLoadedWorkspaceIds.has(workspace.id) && wanted.has(workspace.id)),
       );
       if (backgroundWorkspaces.length > 0) {
         const orderedWorkspaces = selectedWorkspace
@@ -567,6 +602,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         const unloaded = seeded.filter((id) => !sessionsByWorkspaceIdRef.current[id]?.length);
         if (unloaded.length) setErrorsByWorkspaceId((current) => ({ ...current, ...Object.fromEntries(unloaded.map((id) => [id, current[id] ?? message])) }));
       }
+      refreshConnectionError.current = message;
       if (!hasLoadedServerWorkspacesRef.current && desktopWorkspaces.length > 0) {
         const orderedDesktopWorkspaces = orderRouteWorkspaces(desktopWorkspaces, workspaceOrderIdsRef.current);
         workspacesRef.current = orderedDesktopWorkspaces;
@@ -584,7 +620,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         markBootRouteReady();
       }
     }
-  }, [loadWorkspaceSessionsInBackground, markBootRouteReady]);
+  }, [loadWorkspaceSessionsInBackground, markBootRouteReady, navigate, navigateToWorkspaceSession, wantedSessionLists]);
   const refreshRouteState = useMemo(() => createCoalescedRefresh(refreshOnce), [refreshOnce]);
   // LAWOSS #418: keep the loaded list of this connection for the next remount of the route.
   useEffect(() => {
@@ -592,6 +628,17 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
     rememberWorkspaceRoute({ settingsKey: storedSettingsKey(readLegalworkServerSettings()), connectionKey: workspaceConnectionKey(baseUrl, token, hostToken),
       client, baseUrl, token, hostToken, workspaces, sessionsByWorkspaceId: settledSessions(sessionsByWorkspaceId, retryingWorkspaceIds) });
   }, [baseUrl, client, hasLoadedServerWorkspaces, hostToken, token, workspaces, sessionsByWorkspaceId, retryingWorkspaceIds]);
+  const reconnectRecovery = useMemo(() => createLocalReconnectRecovery(async () => {
+    const workspace = workspacesRef.current.find(item => item.id === selectedWorkspaceId);
+    const info = await ensureDesktopLocalLegalworkConnection({ route: "session", workspace, allWorkspaces: workspacesRef.current });
+    if (!info) throw new Error(t("session.reconnect_failed"));
+    await refreshRouteState();
+    if (refreshConnectionError.current) throw new Error(refreshConnectionError.current);
+  }), [selectedWorkspaceId, refreshRouteState]);
+  const reconnect = useStore(reconnectRecovery);
+  useEffect(() => {
+    if (client) reconnectRecovery.getState().clear();
+  }, [client, reconnectRecovery]);
 
   // Changing the URL selects a known project without rerunning desktop boot,
   // reconnecting the server, or reloading every project's sessions.
@@ -748,7 +795,8 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
       }
       return;
     }
-    if (["/home", "/scheduled", "/calendar", "/projects", "/tasks", "/workflows", "/recorder", "/evals"].includes(pathname)) return;
+    if (pathname.startsWith("/back-office") || pathname === "/time" || pathname.startsWith("/time/")) return;
+    if (["/home", "/scheduled", "/calendar", "/projects", "/requests", "/tasks", "/workflows", "/recorder", "/evals"].includes(pathname)) return;
     if (!routeWorkspaceId && selectedWorkspaceId) {
       // LAWOSS: vybraný domovský priestor ostáva na úvodnej stránke, nie je to projekt (P8).
       if (!conversationWorkspaceId(workspaces, selectedWorkspaceId)) return;
@@ -807,15 +855,8 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
     if (!workspaceId || reconnectAttemptedWorkspaceIdRef.current === workspaceId) return;
     reconnectAttemptedWorkspaceIdRef.current = workspaceId;
 
-    void ensureDesktopLocalLegalworkConnection({
-      route: "session",
-      workspace: selectedWorkspace,
-      allWorkspaces: workspaces,
-    }).catch((error) => {
-      const message = error instanceof Error ? error.message : describeRouteError(error);
-      setRouteError(message);
-    });
-  }, [client, loading, selectedWorkspace, workspaces]);
+    void reconnectRecovery.getState().retry();
+  }, [client, loading, selectedWorkspace, workspaces, reconnectRecovery]);
 
   const selectedWorkspaceRoot = selectedWorkspace?.path?.trim() || "";
   const selectedSession = selectedSessionId
@@ -829,14 +870,14 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
   const selectedWorkspaceEndpoint = useSelectedWorkspaceEndpoint(selectedWorkspace, { baseUrl, token, hostToken, localClient: client });
   const selectedWorkspaceServerToken = selectedWorkspaceEndpoint?.token ?? "";
   const opencodeBaseUrl = selectedWorkspaceEndpoint?.opencodeBaseUrl ?? "";
-  const selectedWorkspaceIsLoading = retryingWorkspaceIds.includes(selectedWorkspaceId);
-  const selectedWorkspaceError = errorsByWorkspaceId[selectedWorkspaceId] ?? null;
+  const selectedWorkspaceIsLoading = selectedWorkspaceRemoving || retryingWorkspaceIds.includes(selectedWorkspaceId);
+  const selectedWorkspaceError = selectedWorkspaceRemoving ? null : errorsByWorkspaceId[selectedWorkspaceId] ?? null;
   const selectedSessionKnown = Boolean(
     selectedSessionId &&
       (sessionsByWorkspaceId[selectedWorkspaceId] ?? []).some((session) => session?.id === selectedSessionId),
   );
   const routeNotFoundMessage = (() => {
-    if (loading) return null;
+    if (loading || selectedWorkspaceRemoving || !client) return null;
     if (routeWorkspaceId && !selectedWorkspace) {
       return t("workspace.not_found");
     }
@@ -851,16 +892,35 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
 
   const opencodeClient = useMemo(
     () =>
-      opencodeBaseUrl && selectedWorkspaceServerToken && !selectedWorkspaceError
+      opencodeBaseUrl && selectedWorkspaceServerToken && !selectedWorkspaceError && !selectedWorkspaceRemoving
         ? createClient(opencodeBaseUrl, selectedWorkspaceRoot || undefined, {
             token: selectedWorkspaceServerToken,
             hostToken: selectedWorkspaceEndpoint?.hostToken,
             mode: "legalwork",
           })
         : null,
-    [opencodeBaseUrl, selectedWorkspaceError, selectedWorkspaceRoot, selectedWorkspaceServerToken, selectedWorkspaceEndpoint?.hostToken],
+    [opencodeBaseUrl, selectedWorkspaceError, selectedWorkspaceRoot, selectedWorkspaceServerToken, selectedWorkspaceEndpoint?.hostToken, selectedWorkspaceRemoving],
   );
+  // Inbox refreshes reach only lists that are loaded or can be seen.
+  const loadShownSessionLists = useCallback((targets: RouteWorkspace[]) => {
+    const wanted = wantedSessionLists(selectedWorkspaceId);
+    return loadWorkspaceSessionsInBackground(targets.filter(workspace => wanted.has(workspace.id) || loadedSessionListIdsRef.current.has(workspace.id)));
+  }, [loadWorkspaceSessionsInBackground, selectedWorkspaceId, wantedSessionLists]);
+  // A project expanded in the sidebar, or named by a recent or pinned chat, loads its list then.
+  useEffect(() => {
+    const requestedSessionListIds = new Set<string>();
+    const loadNewlyWanted = () => {
+      const wanted = wantedSessionLists(selectedWorkspaceId);
+      const missing = workspacesRef.current.filter(workspace => wanted.has(workspace.id) && !loadedSessionListIdsRef.current.has(workspace.id) && !requestedSessionListIds.has(workspace.id));
+      for (const workspace of missing) requestedSessionListIds.add(workspace.id);
+      if (missing.length) void loadWorkspaceSessionsInBackground(missing);
+    };
+    const stopDemand = useSessionListDemand.subscribe(loadNewlyWanted);
+    const stopInbox = useSessionInboxStore.subscribe((state, previous) => { if (state.entries !== previous.entries) loadNewlyWanted(); });
+    return () => { stopDemand(); stopInbox(); };
+  }, [loadWorkspaceSessionsInBackground, selectedWorkspaceId, wantedSessionLists]);
   return {
+    loadShownSessionLists,
     navigateToWorkspaceSession,
     routeWorkspaceId,
     selectedSessionId,
@@ -903,6 +963,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
     routeNotFoundMessage,
     endpointForWorkspace,
     refreshRouteState,
+    reconnect,
     loadWorkspaceSessionsInBackground,
     rememberPendingCreatedSession,
     handleRuntimeSessionLoaded,

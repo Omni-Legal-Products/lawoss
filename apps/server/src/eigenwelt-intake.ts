@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { fetchAnswerWithin, PLATFORM_ANSWER_MS, PLATFORM_UPLOAD_ANSWER_MS } from "./platform-answer-timeout.js";
 import { ApiError } from "./errors.js";
-import { eigenweltPlatformUrl } from "./eigenwelt-auth.js";
+import { eigenweltDataTarget } from "./eigenwelt-endpoints.js";
 
 /**
  * Client for the Eigenwelt platform "Intake" — the firm's shared inbox, where
@@ -59,6 +61,7 @@ export type IntakeTask = {
 };
 
 export type IntakeMember = {
+  canRecordTimeFor?: boolean;
   userId: string;
   name: string | null;
   email: string | null;
@@ -181,7 +184,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // Entitlement + client
 // ---------------------------------------------------------------------------
 
-export type IntakeClient = { platformURL: string; platformToken: string };
+export type IntakeClient = {
+  platformURL: string;
+  platformToken: string;
+  signal?: AbortSignal;
+  /**
+   * The current token for this client's address, refreshed first when `force`
+   * (after a 401) or when it is about to run out; null when there is none or
+   * the firm's data moved elsewhere. A client with it outlives its first
+   * token: a 401 is refreshed once and the request sent again.
+   */
+  renew?: (force: boolean) => Promise<string | null>;
+};
 
 /**
  * Build a platform client from a stored connection, or fail with a clear 403.
@@ -192,15 +206,11 @@ export type IntakeClient = { platformURL: string; platformToken: string };
  * addresses, and the platform enforces that where it matters — its
  * `not_entitled` answers are mapped onto `intake_not_entitled` below.
  */
-export function requireIntakeClient(connection: {
-  platformURL: string | null;
-  platformToken: string | null;
-}): IntakeClient {
-  // Platform traffic always targets the configured trusted platform. The stored
-  // URL is display metadata from OAuth and must never become a server-side
-  // fetch destination.
-  const platformURL = eigenweltPlatformUrl();
-  const platformToken = connection.platformToken ?? "";
+export function requireIntakeClient(connection: Parameters<typeof eigenweltDataTarget>[0]): IntakeClient {
+  // The firm's own data service when it has one, otherwise the platform.
+  const target = eigenweltDataTarget(connection);
+  const platformURL = target?.url ?? "";
+  const platformToken = target?.token ?? "";
   if (!platformURL || !platformToken) {
     throw new ApiError(
       403,
@@ -223,15 +233,47 @@ type IntakeFetchInit = {
   contentType?: string;
 };
 
+let accessOutdated: (() => void) | null = null;
+
+/**
+ * What to do when an answer says this computer's access is out of date: the
+ * firm's data moved to its own data service, or a token was refused (revoked
+ * after a role change, say). A sign-in refresh brings the current ones.
+ */
+export function onAccessOutdated(handler: (() => void) | null): void {
+  accessOutdated = handler;
+}
+
 export async function intakeFetch(
   client: IntakeClient,
   method: string,
   path: string,
   init: IntakeFetchInit = {},
 ): Promise<Response> {
+  const used = client.platformToken;
+  try {
+    return await intakeSend(client, method, path, init);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 401) || !client.renew) throw error;
+    // Expired between rounds or mid-round: refresh once, and send it again with the new token.
+    const fresh = client.platformToken !== used ? client.platformToken : await client.renew(true).catch(() => null);
+    if (!fresh || fresh === used) throw error;
+    client.platformToken = fresh;
+    return intakeSend(client, method, path, init);
+  }
+}
+
+async function intakeSend(
+  client: IntakeClient,
+  method: string,
+  path: string,
+  init: IntakeFetchInit,
+): Promise<Response> {
+  const timesheet = path === "/api/back-office/timesheet" || path.startsWith("/api/back-office/timesheet?");
+  const requestId = timesheet ? randomUUID() : undefined;
   let response: Response;
   try {
-    response = await fetch(`${client.platformURL}${path}`, {
+    response = await fetchAnswerWithin(`${client.platformURL}${path}`, {
       method,
       // The platform never redirects an API call: a redirect is a gate turning
       // the request away (to its sign-in page, say), and following it would
@@ -240,10 +282,12 @@ export async function intakeFetch(
       headers: {
         Authorization: `Bearer ${client.platformToken}`,
         Accept: init.accept ?? "application/json",
+        ...(requestId ? { "X-Request-Id": requestId } : {}),
         ...(init.contentType === undefined ? {} : { "Content-Type": init.contentType }),
       },
       body: init.body,
-    });
+      signal: client.signal,
+    }, init.body === undefined ? PLATFORM_ANSWER_MS : PLATFORM_UPLOAD_ANSWER_MS);
   } catch {
     throw new ApiError(502, "intake_unreachable", "Could not reach the Eigenwelt intake service.");
   }
@@ -254,7 +298,17 @@ export async function intakeFetch(
       "The Eigenwelt intake service redirected the request instead of answering it.",
     );
   }
-  if (!response.ok) throw await intakeFailure(response);
+  if (!response.ok) {
+    if (requestId && response.status >= 500) {
+      const upstreamId = response.headers.get("x-request-id");
+      console.warn("[back-office] Model API timesheet request failed", {
+        requestId, status: response.status,
+        ...(upstreamId && upstreamId !== requestId && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(upstreamId)
+          ? { upstreamRequestId: upstreamId } : {}),
+      });
+    }
+    throw await intakeFailure(response, path);
+  }
   return response;
 }
 
@@ -306,7 +360,7 @@ function errorFrom(text: string): { code: string; message: string } {
   return { code: "", message: text.trim().slice(0, 500) };
 }
 
-async function intakeFailure(response: Response): Promise<ApiError> {
+async function intakeFailure(response: Response, path: string): Promise<ApiError> {
   let text = "";
   try {
     text = await response.text();
@@ -315,11 +369,21 @@ async function intakeFailure(response: Response): Promise<ApiError> {
   }
   const { code, message } = errorFrom(text);
   const json = text ? safeParseJson(text) : null;
+  if (response.status === 501 && (path === "/api/back-office/timesheet" || path.startsWith("/api/back-office/timesheet/")))
+    return new ApiError(501, "timesheet_service_unavailable", "The firm has not implemented the timesheet service.");
+  if (response.status === 422 && path === "/api/back-office/timesheet")
+    return new ApiError(422, "intake_invalid_request", message || "The timesheet request was rejected.");
   // Checked before the status switch: the plan gate is the one 403 the app
   // renders differently (an upsell rather than "you can't do that").
   if (code === "not_entitled") {
     return new ApiError(403, "intake_not_entitled", message || INTAKE_NOT_ENTITLED_MESSAGE);
   }
+  // The firm's data moved to its own data service: the next sign-in refresh names it.
+  if (response.status === 409 && code === "data_service_required") {
+    accessOutdated?.();
+    return new ApiError(409, "data_service_required", "Your firm's data moved to its own server. LegalWork is switching over.");
+  }
+  if (response.status === 401) accessOutdated?.();
   switch (response.status) {
     case 400:
       return new ApiError(400, "intake_invalid_request", message || "The intake request was rejected.");
@@ -343,6 +407,9 @@ async function intakeFailure(response: Response): Promise<ApiError> {
     case 429:
       return new ApiError(429, "intake_rate_limited", message || "Too many intake requests. Please try again shortly.");
     default:
+      if (path === "/api/back-office" || path.startsWith("/api/back-office/")) {
+        return new ApiError(502, "back_office_sync_failed", `Back Office could not sync with the firm (HTTP ${response.status}).`, response.status);
+      }
       return new ApiError(502, "intake_request_failed", message || `The intake request failed (HTTP ${response.status}).`);
   }
 }
@@ -470,6 +537,7 @@ function parseIntakeMember(value: unknown): IntakeMember | null {
     name: toNullableText(value.name),
     email: toNullableText(value.email),
     role: toText(value.role),
+    ...(value.canRecordTimeFor === true ? { canRecordTimeFor: true } : {}),
   };
 }
 

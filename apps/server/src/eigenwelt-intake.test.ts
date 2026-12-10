@@ -1,4 +1,4 @@
-import { describe, expect, test, afterEach } from "bun:test";
+import { describe, expect, test, afterEach, spyOn } from "bun:test";
 
 import {
   intakeCreateTask,
@@ -7,6 +7,7 @@ import {
   intakeListMembers,
   intakeListTasks,
   intakePatchTask,
+  intakeRequest,
   intakeUploadAttachments,
   requireIntakeClient,
   EIGENWELT_INTAKE_MAX_UPLOAD_FILES,
@@ -80,15 +81,11 @@ const TASK = {
 };
 
 describe("requireIntakeClient", () => {
-  test("returns a client for an entitled connection and pins the configured platform", () => {
+  test("rejects a stored URL outside the trusted deployment allowlist", () => {
     process.env.EIGENWELT_PLATFORM_URL = "https://platform.test";
-    expect(
-      requireIntakeClient({
-        // A stored (display-only) URL never becomes the fetch destination.
-        platformURL: "https://evil.example",
-        platformToken: "tok_secret",
-      }),
-    ).toEqual({ platformURL: "https://platform.test", platformToken: "tok_secret" });
+    expect(() => requireIntakeClient({ platformURL: "https://evil.example", platformToken: "tok_secret" })).toThrow();
+    expect(requireIntakeClient({ platformURL: "https://platform.test", platformToken: "tok_secret" }))
+      .toEqual({ platformURL: "https://platform.test", platformToken: "tok_secret" });
   });
 
   test("does not gate on the plan: a signed-in firm without intake still syncs its own tasks", () => {
@@ -167,6 +164,27 @@ describe("intakeListTasks", () => {
 });
 
 describe("platform answers that are not intake answers", () => {
+  test("logs a timesheet request ID without logging the error body", async () => {
+    const requestId = "54b80509-d718-4ac7-9fe0-319324c039f6";
+    stubFetch(() => Response.json({ code: "timesheet_internal_error", message: "Private data" }, {
+      status: 500, headers: { "X-Request-Id": requestId },
+    }));
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(intakeRequest(client, "GET", "/api/back-office/timesheet")).rejects.toMatchObject({
+        status: 502,
+        code: "back_office_sync_failed",
+      });
+      const outboundId = headerOf(calls[0], "X-Request-Id");
+      expect(outboundId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(warn.mock.calls).toEqual([["[back-office] Model API timesheet request failed", {
+        requestId: outboundId, status: 500, upstreamRequestId: requestId,
+      }]]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("refuses a redirect instead of following it to the sign-in page", async () => {
     stubFetch(() => new Response(null, { status: 307, headers: { Location: "/sign-in" } }));
     await expect(intakeListTasks(client)).rejects.toMatchObject({

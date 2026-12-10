@@ -8,14 +8,16 @@ import type { LegalworkSessionSnapshot } from "../../../../app/lib/legalwork-ser
 import { safeStringify } from "../../../../app/utils";
 import { SYNTHETIC_SESSION_ERROR_MESSAGE_PREFIX } from "../../../../app/types";
 import { appLoadedAt, interruptedBeforeLoad } from "../../../../lawoss/chat/interrupted-run";
-import { eigenweltProviderRecoveryMessage } from "./eigenwelt-provider-error";
+import { eigenweltProviderRecoveryMessage, eigenweltSignInExpiredMessage } from "./eigenwelt-provider-error";
 import {
   parseDynamicToolUIParts,
+  visibleToolAttachments,
   parseStructuredOutputUIPart,
   STRUCTURED_OUTPUT_TOOL,
 } from "./parse-tool-parts";
 import { t } from "@/i18n";
 import { subscriptionModelErrorKey } from "@/lawoss/providers/subscription-models";
+import { classifyChatError, EIGENWELT_SIGN_IN_EXPIRED, type ChatErrorInfo } from "./chat-error";
 import { eigenweltUsageLimitFromError, isAnthropicUsageLimitError, providerUsageLimitErrorText } from "@/app/lib/provider-usage-limit";
 import { commentaryIsAnswer, commentaryTag, isModelCommentary } from "@/lawoss/chat/commentary";
 import { providerErrorKind, providerErrorTitle, type ProviderErrorNotice } from "@/lawoss/chat/provider-error";
@@ -78,16 +80,32 @@ export function describeOpencodeSessionError(error: unknown, fallback = "Session
   return describeSessionFailure(error, fallback, providerId).text;
 }
 
+/** Of the dedicated recovery messages, only an expired Eigenwelt sign-in gets a card with an action. */
+function recoveryInfo(text: string) {
+  return text === eigenweltSignInExpiredMessage() ? EIGENWELT_SIGN_IN_EXPIRED : undefined;
+}
+
+/** The text plus, when no dedicated recovery message applies, its plain-language category. */
+function describedText(raw: string, provider: string | null): { text: string; info?: ChatErrorInfo } {
+  const text = describeErrorText(raw, provider);
+  return { text, info: text === raw ? classifyChatError({ message: raw }) : recoveryInfo(text) };
+}
+
+/** Upstream name of the shared failure description; LAWOSS adds the provider-error notice (#502). */
+export function describeChatError(error: unknown, fallback = "Session failed", providerId?: string) {
+  return describeSessionFailure(error, fallback, providerId);
+}
+
 /** 🟡 LAWOSS #502: a provider error the user fixes in Settings carries a translated text and the raw detail. */
-export function describeSessionFailure(error: unknown, fallback = "Session failed", providerId?: string): { text: string; providerError?: ProviderErrorNotice } {
+export function describeSessionFailure(error: unknown, fallback = "Session failed", providerId?: string): { text: string; info?: ChatErrorInfo; providerError?: ProviderErrorNotice } {
   const lawossKey = subscriptionModelErrorKey(error); // LAWOSS: model the ChatGPT subscription rejects
   if (lawossKey) return { text: t(lawossKey) };
   if (isSessionAbortError(error)) return { text: t("chat.stopped") };
   const limit = providerId === "eigenwelt" ? eigenweltUsageLimitFromError(error) : null;
   if (limit) return { text: providerUsageLimitErrorText("eigenwelt", limit) };
   if (isAnthropicUsageLimitError(error)) return { text: providerUsageLimitErrorText(providerId ?? "anthropic") };
-  if (error instanceof Error) return { text: describeErrorText(error.message || fallback, providerId ?? null) };
-  if (typeof error === "string") return { text: describeErrorText(error.trim() || fallback, providerId ?? null) };
+  if (error instanceof Error) return describedText(error.message || fallback, providerId ?? null);
+  if (typeof error === "string") return describedText(error.trim() || fallback, providerId ?? null);
   if (!error || typeof error !== "object") return { text: fallback };
 
   const data = recordValue(error, "data");
@@ -107,7 +125,8 @@ export function describeSessionFailure(error: unknown, fallback = "Session faile
   }
 
   const recovery = eigenweltProviderRecoveryMessage({ status, provider, texts: [message, responseBody, code] });
-  if (recovery) return { text: recovery };
+  if (recovery) return { text: recovery, info: recoveryInfo(recovery) };
+  const info = classifyChatError({ type: name, status, message });
   const lines = [message ?? defaultErrorMessage(name, fallback)];
   if (status && !lines[0]?.includes(String(status))) lines.push(`Status: ${status}`);
   if (provider && !lines[0]?.includes(provider)) lines.push(`Provider: ${provider}`);
@@ -115,10 +134,11 @@ export function describeSessionFailure(error: unknown, fallback = "Session faile
   if (retries !== null) lines.push(`Retries: ${retries}`);
   if (responseBody && responseBody !== message) lines.push(`Response: ${responseBody}`);
   const serialized = safeStringify(error);
-  const detail = lines.some((line) => line !== fallback) ? withAttachmentRecoveryHint(lines.join("\n"))
-    : serialized && serialized !== "{}" ? serialized : fallback;
+  const raw = lines.some((line) => line !== fallback) ? lines.join("\n") : undefined;
+  const hinted = raw === undefined ? undefined : withAttachmentRecoveryHint(raw);
+  const detail = hinted ?? (serialized && serialized !== "{}" ? serialized : fallback);
   const kind = providerErrorKind(name); // 🟡 LAWOSS #502
-  return kind ? { text: providerErrorTitle(kind), providerError: { kind, detail } } : { text: detail };
+  return kind ? { text: providerErrorTitle(kind), providerError: { kind, detail } } : { text: detail, info: hinted === raw ? info : undefined };
 }
 
 function sessionErrorMessageId(turnKey: string) {
@@ -134,13 +154,13 @@ function sessionErrorMessageId(turnKey: string) {
  * message instead of duplicating — while a brand new error on a later turn
  * still produces its own message instead of overwriting the previous one.
  */
-export function createSessionErrorUIMessage(turnKey: string, text: string, options?: { created?: number; stopped?: boolean; providerError?: ProviderErrorNotice }): UIMessage {
+export function createSessionErrorUIMessage(turnKey: string, text: string, options?: { created?: number; stopped?: boolean; providerError?: ProviderErrorNotice; error?: ChatErrorInfo }): UIMessage {
   const id = sessionErrorMessageId(turnKey);
   const created = options?.created;
   return {
     id,
     role: "assistant",
-    metadata: { opencode: { ...(typeof created === "number" ? { created } : {}), stopped: options?.stopped ?? false, ...(options?.providerError ? { providerError: options.providerError } : {}) } },
+    metadata: { opencode: { ...(typeof created === "number" ? { created } : {}), stopped: options?.stopped ?? false, ...(options?.providerError ? { providerError: options.providerError } : {}), ...(options?.error ? { chatError: options.error } : {}) } },
     parts: [{
       type: "text",
       text,
@@ -213,7 +233,7 @@ function mapSnapshotToolParts(part: ToolPart): UIMessage["parts"] {
   const mapped = parseDynamicToolUIParts(part);
 
   if (part.state.status === "completed" && part.state.attachments) {
-    return [...mapped, ...part.state.attachments.flatMap(mapFileParts)];
+    return [...mapped, ...visibleToolAttachments(part).flatMap(mapFileParts)];
   }
 
   return mapped;
@@ -327,7 +347,7 @@ export function snapshotToUIMessages(snapshot: LegalworkSessionSnapshot): UIMess
 
     const providerId = message.info.role === "assistant" ? message.info.providerID : undefined;
     const failure = recoveryStops.has(message.info.id) ? { text: t("chat.stopped_invalid_tool_calls") } : describeSessionFailure(error, "Session failed", providerId);
-    const errorMessage = createSessionErrorUIMessage(message.info.id, failure.text, { created, stopped: recoveryStops.has(message.info.id) || isSessionAbortError(error), providerError: failure.providerError });
+    const errorMessage = createSessionErrorUIMessage(message.info.id, failure.text, { created, stopped: recoveryStops.has(message.info.id) || isSessionAbortError(error), providerError: failure.providerError, error: failure.info });
     return uiMessage.parts.length > 0 ? [uiMessage, errorMessage] : [errorMessage];
   });
 }

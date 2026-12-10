@@ -100,7 +100,7 @@ describe("editor writes ask with the native edit card first", () => {
     const actions = await withBridge(surface("docx", CONTRACT));
     const plugin = await LegalWorkExtensionsPreview();
     const { cards, context } = approver();
-    await plugin.tool.inapp_docx_suggest_change.execute({ paraId: "p1", search: "30 dní", replaceWith: "15 dní" }, context);
+    await plugin.tool.inapp_docx_suggest_change.execute({ documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "30 dní", replaceWith: "15 dní" }, context);
     expect(cards.map((card) => [card.permission, card.patterns, card.metadata])).toEqual([["edit", [CONTRACT], { filepath: CONTRACT, diff: "- 30 dní\n+ 15 dní" }]]);
     expect(actions).toEqual([{ actionId: "document.agent_tool", args: expect.objectContaining({ path: CONTRACT, toolName: "suggest_change" }) , editorWrite: true }]);
   });
@@ -146,7 +146,7 @@ describe("a rejected or impossible card changes nothing", () => {
   test("after a rejection no editor write is sent", async () => {
     for (const [active, run] of [
       [surface("md", PROFILE), (plugin, context) => plugin.tool.inapp_md_replace_text.execute({ path: PROFILE, search: "a", replacement: "b" }, context)],
-      [surface("docx", CONTRACT), (plugin, context) => plugin.tool.inapp_docx_suggest_change.execute({ paraId: "p1", search: "a", replaceWith: "b" }, context)],
+      [surface("docx", CONTRACT), (plugin, context) => plugin.tool.inapp_docx_suggest_change.execute({ documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "a", replaceWith: "b" }, context)],
       [surface("xlsx", "Trovy.xlsx"), (plugin, context) => plugin.tool.inapp_xlsx_write.execute({ path: "Trovy.xlsx", sheet: "H", range: "A1", values: [[1]] }, context)],
       [null, (plugin, context) => plugin.tool.inapp_documents_open.execute({ path: "Sablona.docx", copy_to: "Kopia.docx" }, context)],
       [null, (plugin, context) => plugin.tool.inapp_markdown_create.execute({ path: "Nova.md", content: "x", complete: true }, context)],
@@ -168,10 +168,10 @@ describe("a rejected or impossible card changes nothing", () => {
     expect(writesSent(actions)).toHaveLength(1);
     actions = await withBridge(null);
     const { cards, context } = approver();
-    await expect(plugin.tool.inapp_docx_suggest_change.execute({ paraId: "p1", search: "a", replaceWith: "b" }, context)).rejects.toThrow("No Word document is selected");
+    await expect(plugin.tool.inapp_docx_suggest_change.execute({ documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "a", replaceWith: "b" }, context)).rejects.toThrow("No Word document is selected");
     // A selected workbook or an unprepared path is not a Word document: no card that the editor would then refuse.
     actions = await withBridge(surface("xlsx", "Trovy.xlsx"));
-    await expect(plugin.tool.inapp_docx_suggest_change.execute({ paraId: "p1", search: "a", replaceWith: "b" }, context)).rejects.toThrow("No Word document is selected");
+    await expect(plugin.tool.inapp_docx_suggest_change.execute({ documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "a", replaceWith: "b" }, context)).rejects.toThrow("No Word document is selected");
     actions = await withBridge(surface("docx", CONTRACT));
     await expect(plugin.tool.inapp_docx_accept_changes.execute({ path: "Spisy/M004-syn/Iny.docx", changeIds: [1] }, context)).rejects.toThrow("No Word document is selected");
     expect(cards).toEqual([]);
@@ -185,7 +185,7 @@ describe("a rejected or impossible card changes nothing", () => {
     const { context } = approver();
     await plugin.tool.inapp_md_replace_text.execute({ path: PROFILE, search: "a", replacement: "b" }, context);
     const word = await withBridge(surface("docx", CONTRACT));
-    await plugin.tool.inapp_docx_suggest_change.execute({ paraId: "p1", search: "a", replaceWith: "b" }, context);
+    await plugin.tool.inapp_docx_suggest_change.execute({ documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "a", replaceWith: "b" }, context);
     const general = await withBridge(null);
     await plugin.tool.inapp_documents_open.execute({ path: "Sablona.docx", copy_to: "Kopia.docx" }, context);
     await plugin.tool.inapp_markdown_create.execute({ path: "Nova.md", content: "x", complete: true }, context);
@@ -245,7 +245,7 @@ describe("reading never asks", () => {
       "inapp_documents_open", "inapp_markdown_create", "inapp_md_replace_text", "inapp_md_save", "inapp_office_save",
       "inapp_pptx_add_slide", "inapp_pptx_prepare_file_edit", "inapp_pptx_replace_text", "inapp_pptx_update_layout", "inapp_xlsx_write",
       // Only read or select.
-      "inapp_docx_find_text", "inapp_docx_read_changes", "inapp_docx_read_comments", "inapp_docx_read_document", "inapp_docx_read_selection",
+      "inapp_docx_find_text", "inapp_docx_preview", "inapp_docx_read_changes", "inapp_docx_read_comments", "inapp_docx_read_document", "inapp_docx_read_selection",
       "inapp_documents_list", "inapp_documents_navigate", "inapp_documents_select", "inapp_md_read",
       "inapp_pptx_preview", "inapp_pptx_read", "inapp_pptx_read_presentation", "inapp_xlsx_read",
     ].sort());

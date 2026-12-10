@@ -1,3 +1,7 @@
+import { projectPathKey } from "../workspace-path-match.js";
+import { primaryContentFolderRules, projectFilePermissionRules } from "../project-storage.js";
+import { stat } from "node:fs/promises";
+import { managedCoreLibraryRoot } from "../managed-core-library.js";
 import { verifiedWikiSessionOrigin } from "../wiki/agent-access.js";
 import { wikiProjectAccessSignal, validWikiProjectGrants, wikiProjectSandboxMounts } from "../wiki/project-access.js";
 import { within } from "./files.js";
@@ -25,6 +29,7 @@ import { effectiveSandbox, onSandboxSettingsChange, sandboxSettingsWorkspace, wr
 import { runHostCommand } from "./host.js";
 import { brokerRequest, prepareOutboundRequest, type OutboundRequest } from "./network.js";
 import { webRequest, webResult, type WebInput } from "./web.js";
+import { searchProvider, type SearchProvider, type SearchModel } from "./search-provider.js";
 import { WikiStore } from "../wiki/store.js";
 import { WikiSync } from "../wiki/sync.js";
 import { assertWikiWorkspaceAccess, ownsWikis, wikiAgentCanAccess, wikiForDirectory } from "../wiki/access.js";
@@ -104,7 +109,8 @@ export class AgentSandboxService {
   private clearRemembered: Array<() => void>;
   constructor(readonly config: ServerConfig, readonly approvals: ApprovalService,
     readonly backend: Pick<VmSandbox, "run" | "prepare" | "status"> = new VmSandbox(),
-    private readonly rawHttpSend?: RawHttpNetwork["send"]) {
+    private readonly rawHttpSend?: RawHttpNetwork["send"],
+    private readonly readSearchModel: (workspace: WorkspaceInfo, sessionID: string) => Promise<SearchModel | undefined> = async () => undefined) {
     this.clearRemembered = [
       onRuntimeOpencodeConfigWrite((config, id, change) => { if (config === this.config && change?.permissionsChanged) approvals.forgetRemembered(id === GLOBAL_TOOL_PERMISSIONS_ID ? undefined : id); }),
       onSandboxSettingsChange(async (config, id) => { if (config === this.config) approvals.forgetRemembered(sandboxSettingsWorkspace(id)); }),
@@ -140,9 +146,9 @@ export class AgentSandboxService {
       const wikiStore = new WikiStore(this.config);
       const wikis = await wikiStore.list();
       const privateRoots = [wikiStore.baseDir, runtimeStorageDir(this.config)];
-      const wikiPolicy = await buildWikiFilePolicy(wikis, workspace.path, privateRoots);
+      const wikiPolicy = await buildWikiFilePolicy(wikis, workspace.path, privateRoots, this.config.workspaces);
       const wikiAccess = new WikiSync(this.config, wikiStore);
-      const ownWiki = wikiForDirectory(wikis, wikiPolicy.directory);
+      const ownWiki = wikiForDirectory(wikis, wikiPolicy.directory, this.config.workspaces);
       if (ownWiki && !settings.enabled) throw new ApiError(403, "wiki_sandbox_required", "Enable protected execution to run commands in a wiki chat. Approved projects remain available through the read-only project tools.");
       const projectOrigin = ownWiki && command.sessionID ? await verifiedWikiSessionOrigin(this.config, workspace, command.sessionID, actor.scope ?? "owner", signal) : undefined;
       const projectGrants = ownWiki && command.sessionID && projectOrigin ? await validWikiProjectGrants(this.config, command.sessionID, ownWiki.id, projectOrigin.generation, projectOrigin.scope) : [];
@@ -179,12 +185,11 @@ export class AgentSandboxService {
           { permission: "bash", pattern: command.command, override: commandAction("bash") },
           { permission: "read", pattern: "*", override: commandAction("read") },
           { permission: "edit", pattern: "*", override: commandAction("edit") },
-          { permission: "webfetch", pattern: "*", override: commandAction("webfetch") },
           { permission: "external_directory", pattern: "*", override: restrictive([wholeCommandAction(await yoloModeActive(this.config) ? yoloNativeExternalDirectory(folderRules) : folderRules, "external_directory"), wholeAgentAction(agentRules, "external_directory")]) },
           ...(nestedClient ? [{ permission: "external_directory", pattern: nestedClient, override: "ask" as const }] : []),
         ], `Run this command on this computer?\n\n${command.command}\n\nSandboxing is off, so this one approval covers everything the command does: reading and changing files, contacting websites and accessing folders outside the project.`, [workspace.path], { command: command.command, hostWide: true, ...(nestedClient ? { otherClientFolder: nestedClient } : {}) });
         if (command.skills?.length) {
-          const skills = await listSkills(workspace.path, true);
+          const skills = await listSkills(workspace, true, undefined, managedCoreLibraryRoot(this.config));
           for (const reference of command.skills) {
             const name = installedSkillName(reference); // LAWOSS (#438)
             const skill = skills.find(item => item.name === name);
@@ -202,12 +207,12 @@ export class AgentSandboxService {
         `Run this command in the protected environment?\n\n${command.command}`, [workspace.path], { command: command.command, otherClientFolder: nestedClient });
       else await ask("bash", command.command, `Run this command in the protected environment?\n\n${command.command}`, [workspace.path], commandAction("bash"));
       const writeAction = commandAction("edit");
-      const externalRules = runtimeExternalDirectory(runtime);
+      const externalRules = [...primaryContentFolderRules(workspace), ...runtimeExternalDirectory(runtime)];
       const folderPermissions = { ...runtime, permissions, projectPermissionApprovals: [...runtime.projectPermissionApprovals ?? [],
         ...agentRules.filter(rule => rule.session && rule.permission === "external_directory" && rule.action === "allow")
           .map(rule => ({ action: rule.permission, resources: [rule.pattern] }))] };
       const rememberedFolders = rememberedProjectFolderRules(folderPermissions);
-      const sources = [...new Set(await Promise.all([workspace.path, ...await linkableFolders(this.config, workspace, [...authorizedFolders(externalRules), ...authorizedFolders(rememberedFolders)]), ...projectGrants.map(grant => grant.root)].map(source => ownWiki ? realpath(source).catch(() => { throw new ApiError(403, "wiki_project_mount_unavailable", "A shared folder is unavailable. Review this chat's project access."); }) : Promise.resolve(source))))];
+      const sources = [...new Set(await Promise.all([workspace.path, ...(workspace.contentPath && !within(workspace.path, workspace.contentPath) && (await stat(workspace.contentPath).catch(() => undefined))?.isDirectory() ? [workspace.contentPath] : []), ...await linkableFolders(this.config, workspace, [...authorizedFolders(externalRules).filter(folder => !workspace.contentPath || projectPathKey(folder) !== projectPathKey(workspace.contentPath)), ...authorizedFolders(rememberedFolders)]), ...projectGrants.map(grant => grant.root)].map(source => ownWiki ? realpath(source).catch(() => { throw new ApiError(403, "wiki_project_mount_unavailable", "A shared folder is unavailable. Review this chat's project access."); }) : Promise.resolve(source))))];
       if (sources.length > 1 && externalRules.some(rule => rule.resource !== "*" && rule.effect === "deny")) {
         throw new ApiError(403, "sandbox_directory_scope", "A scoped folder denial cannot be enforced by sharing the whole folder. Choose narrower authorized folders.");
       }
@@ -223,7 +228,7 @@ export class AgentSandboxService {
       const mounts: SandboxMount[] = sources.map((source, index) => ({ source,
         target: index === 0 ? "/workspace" : `/authorized/${index - 1}`, writable: command.write }));
       if (command.skills?.length) {
-        const installed = await listSkills(workspace.path, true);
+        const installed = await listSkills(workspace, true, undefined, managedCoreLibraryRoot(this.config));
         for (const [index, reference] of command.skills.entries()) {
           const name = installedSkillName(reference); // LAWOSS (#438)
           const skill = installed.find((item) => item.name === name);
@@ -237,7 +242,9 @@ export class AgentSandboxService {
       if (command.write) await ask("edit", "*", `Allow this command to change files in the listed folders?\n\n${command.command}`, sources, writeAction);
       const wikiMounts = await projectMounts(await wikiSafeSandboxMounts(wikiPolicy, mounts));
       for (const mount of wikiMounts) for (const wiki of wikis) {
-        if (wiki.id === ownWiki?.id || !within(mount.source, wiki.root) && !within(wiki.root, mount.source)) continue;
+        const engineRoot = this.config.workspaces.find(item => item.id === wiki.workspaceId)?.path;
+        const wikiRoots = engineRoot ? [wiki.root, engineRoot] : [wiki.root];
+        if (wiki.id === ownWiki?.id || !wikiRoots.some(root => within(mount.source, root) || within(root, mount.source))) continue;
         assertWikiWorkspaceAccess(actor, wiki);
         if (!await wikiAgentCanAccess(this.config, wikis, wiki, wikiPolicy.directory))
           throw new ApiError(403, "wiki_access_denied", "This wiki is not available to this project. Remove it from the command's authorized folders.");
@@ -252,11 +259,12 @@ export class AgentSandboxService {
       const sharedSkillsRoot = join(await canonicalFolderPath(globalOpencodeConfigDir()), "skills");
       for (const mount of wikiMounts) {
         const sharedSkill = mount.target.startsWith("/skills/") && mount.source !== sharedSkillsRoot && within(sharedSkillsRoot, mount.source);
-        const protectedPaths = wikiContentPath(wikiPolicy, mount.source) ? [] : sharedSkill ? privateRoots : wikiPolicy.runtimeRoots;
+        const ownSupport = workspace.contentPath && within(await canonicalFolderPath(workspace.path), mount.source);
+        const protectedPaths = wikiContentPath(wikiPolicy, mount.source) || ownSupport ? [] : sharedSkill ? privateRoots : wikiPolicy.runtimeRoots;
         const checked = await validateMounts([{ ...mount, target: "/workspace" }], protectedPaths);
         safeMounts.push({ ...checked[0], target: mount.target });
       }
-      const cwd = sandboxPaths(command.workdir || posix.join("/workspace", ...command.folder ?? []), safeMounts);
+      const cwd = sandboxPaths(command.workdir || posix.join("/workspace", ...command.folder ?? []), safeMounts, { directory: true });
       if (!cwd.startsWith("/")) throw new ApiError(400, "sandbox_directory", "Use /workspace or an authorized sandbox folder.");
       const result = await withFileEditorHandoff({ ...command, signal: executionSignal }, () => { executionSignal.throwIfAborted(); return this.backend.run({ command: sandboxPaths(command.command, safeMounts), cwd, mounts: safeMounts,
         timeoutMs: command.timeoutMs, capture: command.capture, signal: executionSignal,
@@ -268,7 +276,7 @@ export class AgentSandboxService {
           if (currentProjectMounts.some((mount, index) => mount.writable !== safeMounts[index].writable))
             throw new ApiError(403, "wiki_project_access_changed", "A shared folder became a read-only project while this command ran. Its file changes were not saved.");
           if (ownWiki && command.write) await wikiAccess.ensureWritable(await wikiStore.get(ownWiki.id), ownsWikis(actor));
-          const current = await buildWikiFilePolicy(await wikiStore.list(), workspace.path, wikiPolicy.runtimeRoots);
+          const current = await buildWikiFilePolicy(await wikiStore.list(), workspace.path, wikiPolicy.runtimeRoots, this.config.workspaces);
           const checked = await wikiSafeSandboxMounts(current, safeMounts);
           if (checked.some((mount, index) => mount.writable !== safeMounts[index].writable))
             throw new ApiError(403, "wiki_sandbox_policy_changed", "A shared folder became a protected wiki while this command ran. Its file changes were not saved. Use approved wiki tools.");
@@ -286,7 +294,9 @@ export class AgentSandboxService {
         // Block before preparing a provider request or doing DNS/network IO.
         if (settings.enabled && settings.networkMode === "block") throw new ApiError(403, "sandbox_network_blocked", "Web access is blocked by this chat's network setting.");
         if (input.kind === "search") await ask("websearch", input.query, description, []);
-        let request = webRequest(input);
+        const provider: SearchProvider = input.kind === "search"
+          ? await searchProvider(this.config, () => this.readSearchModel(workspace, input.sessionID)) : { name: "exa" };
+        let request = webRequest(input, provider);
         const allowPrivate = !settings.enabled || settings.networkMode === "allow";
         for (let redirects = 0; redirects <= 5; redirects++) {
           const prepared = prepareOutboundRequest(request, { allowPrivate });
@@ -307,7 +317,7 @@ export class AgentSandboxService {
             request = { ...request, url: new URL(response.headers.location, prepared.url).href };
             continue;
           }
-          return webResult(input, prepared.url, response, signal);
+          return webResult(input, prepared.url, response, signal, provider);
         }
         throw new Error("Website request did not finish.");
       });
@@ -321,7 +331,7 @@ export class AgentSandboxService {
         { allowPrivate: !settings.enabled || settings.networkMode === "allow", network, send: this.rawHttpSend }));
   }
 
-  private async withPolicy<T>(workspace: WorkspaceInfo, operation: { sessionID?: string; description?: string }, actor: Actor,
+  private async withPolicy<T>(workspace: WorkspaceInfo, operation: { sessionID?: string; description?: string; workdir?: string; skills?: string[]; write?: boolean }, actor: Actor,
     parentSignal: AbortSignal, agentRules: AgentPermissionRule[], lineage: string[], work: (scope: {
       settings: Awaited<ReturnType<typeof effectiveSandbox>>;
       permissions: readonly NativePermissionRule[];
@@ -353,9 +363,10 @@ export class AgentSandboxService {
     });
     try {
       const runtime = await readRuntimeOpencodeConfig(this.config, workspace.id);
-      const nativePermissions = applyGlobalToolPermissions(runtime, await readGlobalToolPermissions(this.config)).permissions ?? [];
+      const nativePermissions = [...primaryContentFolderRules(workspace), ...applyGlobalToolPermissions(runtime, await readGlobalToolPermissions(this.config)).permissions ?? []];
       // LAWOSS: YOLO Mode overlay on the managed shell's own read (lawoss/yolo-mode.ts).
-      const { permission: permissions } = await orgPolicyPermissions(this.config, applyYoloNativeRules(nativePermissions, await yoloModeActive(this.config)));
+      const { permission: configured } = await orgPolicyPermissions(this.config, applyYoloNativeRules(nativePermissions, await yoloModeActive(this.config)));
+      const permissions = projectFilePermissionRules(workspace, configured);
       const settings = await effectiveSandbox(this.config, workspace.id, lineage);
       const root = await realpath(workspace.path);
       dependencies = settings.dependencies;
@@ -372,7 +383,12 @@ export class AgentSandboxService {
           ...(network ? { network } : {}), ...card }, signal, true,
           // LAWOSS: a card that covers this whole computer (folders of other clients too) or names another client is never remembered.
           operation.sessionID && !card.hostWide && !card.otherClientFolder ? JSON.stringify([root, actor, this.config.readOnly, permission, key, paths, network, permissions,
-            agentRules.map(({ session: _, ...rule }) => rule), settings.enabled, settings.networkMode]) : undefined);
+            agentRules.map(({ session: _, ...rule }) => rule), settings.enabled, settings.networkMode]) : undefined,
+          // Upstream v0.3.26: "always" also covers the chat's subtasks (lineage root); agent restrictions were checked
+          // above, so helper rule lists do not change the identity of the approved operation.
+          operation.sessionID && !card.hostWide && !card.otherClientFolder ? { sessionID: lineage.at(-1) ?? operation.sessionID,
+            key: JSON.stringify([root, actor, this.config.readOnly, permission, key, paths, network, permissions,
+              permission === "bash" ? { workdir: operation.workdir, skills: operation.skills, write: operation.write } : undefined, settings.enabled, settings.networkMode]) } : undefined);
         // LAWOSS: a one-time decline is not a rule; the model may show a new card on a later explicit request.
         // No answer (timeout) or a cancelled card is reported as such, not as the user's decision.
         if (!result.allowed && result.reason === "approval_storage_unavailable") throw new ApiError(503, "approval_storage_unavailable", "LegalWork's approval storage is unavailable. No access was granted.");

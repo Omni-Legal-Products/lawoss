@@ -1,23 +1,29 @@
 import { rebindNativeProjectReceipt } from "../engine-project.js";
 import { isProjectTemplateLocale } from "../project-schema.js";
-import { copiesBundledCoreIntoWorkspace } from "../lawoss/bundled-core-placement.js";
 import { rebaseWorkspaceMemoryAuthority } from "../lawoss/workspace-reconnect-memory.js";
 import { rebindWorkspaceSessions } from "../lawoss/workspace-session-rebind.js";
 import { serializeWorkspaceMutation } from "../lawoss/workspace-registry-lock.js";
 import { withClientSettingsState } from "../lawoss/unreadable-client-settings.js"; // 🟡 LAWOSS #554
 import { historicalWorkspaceSessions } from "../lawoss/workspace-history-sessions.js";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { localProjectIdForContent, markLocalProjectPublished, prepareLocalProject, projectHome, recoverLocalProject, workspaceContentPath } from "../project-storage.js";
+import { prepareManagedCoreLibrary } from "../managed-core-library.js";
+import { validateProjectReferences, projectReferenceOptions } from "../back-office/project-references.js";
 import type { registerProjectFolderRoutes } from "./project-folders.js";
-import { readFile, rename, rm, writeFile, lstat } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile, lstat } from "node:fs/promises";
 import { realpath } from "../lawoss/canonical-path.js";
 import { basename, dirname, resolve, isAbsolute, relative, sep } from "node:path";
-import { withFileWriteLock } from "../file-write-lock.js";
+import { canonicalFilePath, withFileWriteLock } from "../file-write-lock.js";
 import { recordAudit } from "../audit.js";
 import { readProjectTemplates, saveProjectTemplates, localizeProjectTemplates, projectFieldsFromTemplate } from "../project-templates.js";
+import { projectRecordReferenceSchema, withProjectMatters } from "../project-schema.js";
 import { ApiError } from "../errors.js";
 import { inheritWorkspaceOpencodeConnection } from "../opencode-connection.js";
 import type { ProjectField } from "@legalwork/types/workspace";
 import type { ServerConfig, TokenScope, WorkspaceInfo } from "../types.js";
 import { commitRegisteredEngineProjects } from "../project-engine-registration.js";
+import { forgetCloudFolderAnswers } from "../cloud-folder.js";
 import { ensureDir, exists, shortId } from "../utils.js";
 import { ensureWorkspaceFiles } from "../workspace-init.js";
 import { workspaceIdForPath } from "../workspaces.js";
@@ -90,6 +96,8 @@ function serializeWorkspaceConfigEntry(workspace: WorkspaceInfo): Record<string,
     id: workspace.id, path: workspace.path, name: workspace.name,
     ...(workspace.appFilesStorageKey ? { appFilesStorageKey: workspace.appFilesStorageKey } : {}),
     ...(workspace.previousPaths?.length ? { previousPaths: workspace.previousPaths, previousSessionIds: workspace.previousSessionIds ?? [] } : {}),
+    ...(workspace.contentPath ? { contentPath: workspace.contentPath } : {}),
+    ...(workspace.previousPath ? { previousPath: workspace.previousPath } : {}),
     preset: workspace.preset, workspaceType: "local",
     ...(workspace.directory ? { directory: workspace.directory } : {}),
     ...(workspace.displayName ? { displayName: workspace.displayName } : {}),
@@ -100,7 +108,7 @@ function serializeWorkspaceConfigEntry(workspace: WorkspaceInfo): Record<string,
   };
 }
 
-async function persistServerWorkspaceState(config: ServerConfig): Promise<boolean> {
+export async function persistServerWorkspaceState(config: ServerConfig, published = config.workspaces): Promise<boolean> {
   const configPath = config.configPath?.trim() ?? "";
   if (!configPath) return false;
 
@@ -120,6 +128,7 @@ async function persistServerWorkspaceState(config: ServerConfig): Promise<boolea
     try {
       await writeFile(tmpPath, `${JSON.stringify(next, null, 2)}\n`, "utf8");
       await rename(tmpPath, configPath);
+      for (const workspace of published) await markLocalProjectPublished(workspace);
       return true;
     } finally {
       try {
@@ -140,6 +149,7 @@ export async function registerLocalProject(
   config: ServerConfig,
   input: {
     folderPath: string;
+    id?: string;
     name: string;
     preset: string;
     projectFields?: ReturnType<typeof parseProjectFields> | null;
@@ -148,13 +158,16 @@ export async function registerLocalProject(
     appFiles?: "inside" | "outside";
   },
 ): Promise<{ workspace: WorkspaceInfo; persisted: boolean }> {
+  if (config.projectStorageMigrating) throw new ApiError(503, "project_storage_migrating", "Project storage is being upgraded. Retry when startup finishes.");
   return serializeWorkspaceMutation(config, async () => {
     const workspacePath = resolve(input.folderPath);
-  await assertProjectFolderIndependent(workspacePath, await new WikiStore(config).list());
+    // A newly chosen or re-added folder may sit under a sync root set up since the last check.
+    forgetCloudFolderAnswers();
+    await assertProjectFolderIndependent(workspacePath, await new WikiStore(config).list({ registrationsOnly: true }));
     const registered = config.workspaces.find((entry) => resolve(entry.path) === workspacePath);
     const pathId = workspaceIdForPath(workspacePath);
     const pathIdTaken = config.workspaces.some(entry => entry.id === pathId);
-    const workspaceId = registered?.id ?? (pathIdTaken ? workspaceIdForPath(`${workspacePath}::${shortId()}`) : pathId);
+    const workspaceId = registered?.id ?? input.id ?? (pathIdTaken ? workspaceIdForPath(`${workspacePath}::${shortId()}`) : pathId);
     const storagePathTaken = config.workspaces.some(entry => entry.path !== workspacePath && resolve(entry.previousPaths?.[0] ?? entry.path) === workspacePath);
     const appFilesStorageKey = registered?.appFilesStorageKey ?? (!registered && (pathIdTaken || storagePathTaken) ? `${workspacePath}::${workspaceId}` : undefined);
     if ((input.appFiles === "outside" || registered?.appFiles === "outside") && !input.registerExisting) {
@@ -170,7 +183,8 @@ export async function registerLocalProject(
       }
     } else {
       await ensureDir(workspacePath);
-      await ensureWorkspaceFiles(workspacePath, input.preset, { bundledCore: copiesBundledCoreIntoWorkspace(config) });
+      await prepareManagedCoreLibrary(config);
+      await ensureWorkspaceFiles(workspacePath, input.preset);
       if (input.projectFields) await initializeProjectFields(workspacePath, input.projectFields);
     }
 
@@ -195,9 +209,20 @@ export async function registerLocalProject(
     if (!config.authorizedRoots.some((root) => resolve(root) === workspacePath)) {
       config.authorizedRoots = [...config.authorizedRoots, workspacePath];
     }
-    const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config));
+    const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config, [workspace]), workspace);
     return { workspace, persisted };
   });
+}
+
+/** Allocate the same local layout for UI, assistant and sync-created projects. */
+export async function createLocalProjectFolder(config: ServerConfig, name: string): Promise<{ folderPath: string; id?: string }> {
+  if (config.projectStorageMigrating) throw new ApiError(503, "project_storage_migrating", "Project storage is being upgraded. Retry when startup finishes.");
+  // 🟡 LAWOSS: without upstream project storage a new client folder goes under the host Documents root.
+  if (!config.projectsDirectory) return { folderPath: await createDefaultProjectFolder(name, defaultProjectRoot(config.lawossProjectsRoot)) };
+  const id = `ws_${randomUUID().replaceAll("-", "")}`;
+  const folderPath = join(projectHome(config, id), "files");
+  await mkdir(folderPath, { recursive: true, mode: 0o700 });
+  return { folderPath, id };
 }
 
 /** Change a workspace's display name and persist the registry; false when there is no such workspace. */
@@ -213,18 +238,21 @@ export async function renameRegisteredWorkspace(config: ServerConfig, id: string
 }
 
 /** Take a workspace out of the registry (its folder stays) and persist it. */
-export async function unregisterWorkspace(config: ServerConfig, workspace: WorkspaceInfo): Promise<{ deleted: boolean; persisted: boolean }> {
+export const unregisterWorkspace = (config: ServerConfig, workspace: WorkspaceInfo) => unregisterWorkspaces(config, [workspace]);
+
+/** Take workspaces out of the registry (their folders stay): one write, one engine update. */
+export async function unregisterWorkspaces(config: ServerConfig, workspaces: WorkspaceInfo[]): Promise<{ deleted: boolean; persisted: boolean }> {
+  // LAWOSS: registry changes are serialized (lawoss/workspace-registry-lock.ts).
   return serializeWorkspaceMutation(config, async () => {
-    const before = config.workspaces.length;
-  revokeWikiProjectEverywhere(config, workspace.id);
-    config.workspaces = config.workspaces.filter((entry) => entry.id !== workspace.id);
-    const deleted = before !== config.workspaces.length;
-    if (deleted && workspace.workspaceType === "local") {
-      // Only remove exact matches; authorizedRoots can contain broader entries.
-      config.authorizedRoots = config.authorizedRoots.filter((root) => resolve(root) !== resolve(workspace.path));
-    }
-    const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config));
-    return { deleted, persisted };
+  const registered = workspaces.filter((workspace) => config.workspaces.some((entry) => entry.id === workspace.id));
+  for (const workspace of workspaces) revokeWikiProjectEverywhere(config, workspace.id);
+  config.workspaces = config.workspaces.filter((entry) => !workspaces.some((workspace) => workspace.id === entry.id));
+  if (registered.length > 0) forgetCloudFolderAnswers();
+  // Only remove exact matches; authorizedRoots can contain broader entries.
+  const roots = registered.filter((workspace) => workspace.workspaceType === "local").map((workspace) => resolve(workspace.path));
+  if (roots.length > 0) config.authorizedRoots = config.authorizedRoots.filter((root) => !roots.includes(resolve(root)));
+  const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config));
+  return { deleted: registered.length > 0, persisted };
   });
 }
 
@@ -350,7 +378,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
   });
 
   addRoute(routes, "GET", "/workspaces/project-defaults", "host", async () => {
-    return jsonResponse({ folderPath: defaultProjectRoot(config.projectsDirectory) });
+    return jsonResponse({ folderPath: defaultProjectRoot(config.projectsDirectory ?? config.lawossProjectsRoot) });
   });
 
   addRoute(routes, "GET", "/workspaces/project-templates", "client", async (ctx) => {
@@ -361,7 +389,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
 
   addRoute(routes, "PUT", "/workspaces/project-templates", "host", async (ctx) => {
     ensureWritable(config);
-    return jsonResponse(await saveProjectTemplates(config, await readJsonBodyLimited(ctx.request, 2 * 1024 * 1024)));
+    return jsonResponse(await saveProjectTemplates(config, await readJsonBodyLimited(ctx.request, 2 * 1024 * 1024), (before, after) => validateProjectReferences(config, before, after)));
   });
 
   addRoute(routes, "GET", "/workspace/:id/project", "client", async (ctx) => {
@@ -375,7 +403,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     const workspace = await resolveWorkspace(config, ctx.params.id);
     requireClientScope(ctx, "collaborator");
     const before = await readProjectDetails(workspace.path);
-    const updated = await updateProjectDetails(workspace.path, await readJsonBodyLimited(ctx.request, 512 * 1024));
+    const updated = await updateProjectDetails(workspace.path, await readJsonBodyLimited(ctx.request, 512 * 1024), (before, after) => validateProjectReferences(config, before, after));
     await onProjectDetailsSaved(workspace.id, before.fields, updated.fields);
     return jsonResponse(updated);
   });
@@ -385,9 +413,18 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     requireClientScope(ctx, "collaborator");
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const before = await readProjectDetails(workspace.path);
-    const updated = await updateProjectFieldValues(workspace.path, await readJsonBodyLimited(ctx.request, 256 * 1024));
+    const updated = await updateProjectFieldValues(workspace.path, await readJsonBodyLimited(ctx.request, 256 * 1024), (before, after) => validateProjectReferences(config, before, after));
     await onProjectDetailsSaved(workspace.id, before.fields, updated.fields);
     return jsonResponse(updated);
+  });
+
+  addRoute(routes, "GET", "/workspace/:id/project/metadata/:fieldId/options", "client", async ctx => {
+    requireClientScope(ctx, "viewer");
+    const workspace = await resolveWorkspace(config, ctx.params.id);
+    const field = (await readProjectDetails(workspace.path)).fields.find(field => field.id === ctx.params.fieldId);
+    if (field?.type !== "backoffice") throw new ApiError(404, "project_reference_field", "Choose an existing Back Office metadata field.");
+    const query = (ctx.url.searchParams.get("query") ?? "").slice(0, 500);
+    return jsonResponse(await projectReferenceOptions(config, field, query));
   });
 
   const createLocalWorkspace = async (ctx: RequestContext, newProjectOnly = false) => {
@@ -407,8 +444,8 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     }
     if (newProjectOnly) {
       requireClientScope(ctx, "collaborator");
-      if (Object.keys(body).some((key) => !["name", "templateId", "templateLanguage", "projectFields"].includes(key)))
-        throw new ApiError(400, "invalid_payload", "This endpoint creates a new project folder. Only name, templateId, templateLanguage and projectFields are supported.");
+      if (Object.keys(body).some((key) => !["name", "templateId", "templateLanguage", "projectFields", "matters"].includes(key)))
+        throw new ApiError(400, "invalid_payload", "This endpoint creates a new project folder. Only name, templateId, templateLanguage, projectFields and matters are supported.");
       body.folderMode = "default";
       body.preset = "starter";
     }
@@ -416,8 +453,14 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     if (body.fromRemoteFolder && !preparedFolders?.length) throw new ApiError(400, "project_folder_required", "Select a remote folder first.");
     if (body.projectFields !== undefined && body.templateId !== undefined)
       throw new ApiError(400, "invalid_project_template", "Choose either a template or explicit fields.");
-    const projectFields = body.projectFields === undefined
+    let projectFields = body.projectFields === undefined
       ? await projectFieldsFromTemplate(config, body) : parseProjectFields(body.projectFields);
+    if (body.matters !== undefined) {
+      const matters = projectRecordReferenceSchema.safeParse(body.matters);
+      if (!matters.success) throw new ApiError(400, "invalid_project_metadata", "Choose available matters for the project.");
+      projectFields = parseProjectFields(withProjectMatters(projectFields, matters.data, body.templateLanguage === "de" ? "de" : "en"));
+    }
+    await validateProjectReferences(config, [], projectFields);
     let folderPath = typeof body.folderPath === "string" ? body.folderPath.trim() : "";
     const initializeFromFolders = body.initializeFromFolders === true || body.fromRemoteFolder === true;
     if (initializeFromFolders && !folderPath && !preparedFolders?.length)
@@ -425,10 +468,17 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : basename(folderPath || "Workspace");
     const preset = typeof body.preset === "string" && body.preset.trim() ? body.preset.trim() : "starter";
 
+    const hasRecordLinks = projectFields.some(field => field.type === "backoffice" && field.value?.recordIds.length);
+    if ((body.matters !== undefined || hasRecordLinks) && folderPath && (await readProjectDetails(folderPath)).revision > 0)
+      throw new ApiError(409, "project_already_initialized", "This folder already has project details. Open its Project Home to change its linked records, or choose a new folder.");
+
+    let newProjectId: string | undefined;
     if (body.folderMode === "default") {
       if (folderPath || !readStringField(body, "name")) throw new ApiError(400, "invalid_payload", "A default-folder project needs a name and no selected path.");
       try {
-        folderPath = await createDefaultProjectFolder(name, defaultProjectRoot(config.projectsDirectory));
+        const created = await createLocalProjectFolder(config, name);
+        newProjectId = created.id;
+        folderPath = created.folderPath;
       } catch (error) {
         if (error instanceof ApiError) throw error;
         throw new ApiError(422, "project_folder_unavailable", "The project folder could not be created. Check folder access or choose your own folder.");
@@ -443,6 +493,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
       name,
       preset,
       projectFields,
+      id: newProjectId,
       registerExisting: body.registerExisting === true,
       appFiles: body.appFiles,
     });
@@ -463,7 +514,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
     if (ctx.actor?.type === "host" && (body.registerExisting === true || body.folderMode === "selected") && preset === "starter") options.onClientFolderAdded?.(workspace);
     if (newProjectOnly) return jsonResponse({
       activeId: workspace.id,
-      project: { id: workspace.id, name: workspace.name, localFolder: workspace.path, ...await readProjectDetails(workspace.path) },
+      project: { id: workspace.id, name: workspace.name, localFolder: workspaceContentPath(workspace), engineFolder: workspace.path, ...await readProjectDetails(workspace.path) },
       persisted,
     }, 201);
     return jsonResponse({
@@ -520,8 +571,7 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
         workspace,
         ...config.workspaces.filter((entry) => entry.id !== workspace.id),
       ];
-      const persisted = persist ? await persistServerWorkspaceState(config) : false;
-      if (persist) onWorkspacesChanged();
+      const persisted = persist ? await persistServerWorkspaceState(config, []) : false;
       await recordAudit(workspace.path, {
         id: shortId(),
         workspaceId: workspace.id,

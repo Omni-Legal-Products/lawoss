@@ -125,6 +125,22 @@ export const ALLOWED = {
     matches: ["platform.eigenweltlabs.com"],
     reason: "Box je skrytý, kým firma nemá vlastný LEGALWORK_STORAGE_BOX_OAUTH_URL (storageOAuthProviderAllowed).",
   },
+  "packages/types/src/eigenwelt-deployment.ts": {
+    matches: ["platform.eigenweltlabs.com", "api.eigenweltlabs.com", "eu.platform.eigenweltlabs.com", "eu.api.eigenweltlabs.com", "us.platform.eigenweltlabs.com", "us.api.eigenweltlabs.com"],
+    reason: "Upstream v0.3.26 zhrnul adresy Eigenweltu do jedného súboru (EU/US). Číta ich len eigenwelt-endpoints.ts pre účet Eigenwelt, ktorý LAWOSS bez LAWOSS_EIGENWELT_ACCOUNT=1 nečíta.",
+  },
+  "apps/app/src/react-app/domains/session/sidebar/support-contact-actions.tsx": {
+    matches: ["eigenweltlabs.com"],
+    reason: "Kontakt podpory upstreamu; zobrazí sa len prihlásenému účtu Eigenwelt (supportAccountQueryOptions) a ponuka podpory je skrytá (isCommercialSurfaceHidden(\"support\")).",
+  },
+  "apps/server/src/ris/client/ris-client.ts": {
+    matches: ["eigenweltlabs.com"],
+    reason: "Len reťazec User-Agent pri dopyte do rakúskeho RIS, ktorý spustí používateľ; nejde o spojenie s Eigenweltom. Kandidát na úpravu značky v ďalšom syncu.",
+  },
+  "scripts/dev-electron-regions.mjs": {
+    matches: ["eu.platform.eigenweltlabs.com"],
+    reason: "Vývojový skript upstreamu (pnpm dev:electron:regions), nie je súčasťou appky.",
+  },
   "apps/server/src/systemone.ts": {
     matches: ["api.eigenweltlabs.com"],
     reason: "Popis spravovaného poskytovateľa SystemOne; volá sa len s tokenom účtu, ktorý LAWOSS nečíta.",
@@ -144,6 +160,10 @@ export const ALLOWED = {
       "eigenweltlabs.com",
       "platform.eigenweltlabs.com",
       "api.eigenweltlabs.com",
+      "eu.platform.eigenweltlabs.com",
+      "eu.api.eigenweltlabs.com",
+      "us.platform.eigenweltlabs.com",
+      "us.api.eigenweltlabs.com",
       "models.eigenweltlabs.com",
       "eu.i.posthog.com",
       "phc_mvbq5pbmknzpmln6c6bmzb9yxqetf6bvspzba5vwrjfw",
@@ -434,8 +454,9 @@ STRUCTURE.push(
   },
   {
     file: "apps/server/src/server.ts",
-    must: [/\/\/ LAWOSS: týždenná kontrola vydaní LAWOSS Marketplace[^\n]*\n\s*const stopMarketplaceCheck = startWeeklyMarketplaceCheck\(config\);/],
-    why: "Plánovač kontroly sa spúšťa raz, v startServer, a v stop() sa zastaví.",
+    // v0.3.26: upstream spúšťa plánovače až po štarte servera v jednom zozname producerStops, ktorý stop() zastaví.
+    must: [/\/\/ LAWOSS: týždenná kontrola vydaní LAWOSS Marketplace[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*\(\) => startWeeklyMarketplaceCheck\(config\)\]\) producerStops\.push\(start\(\)\);/],
+    why: "Plánovač kontroly sa spúšťa raz, v startServer, a v stop() sa zastaví (producerStops).",
   },
   {
     file: "apps/server/src/lawoss/marketplace-global.ts",

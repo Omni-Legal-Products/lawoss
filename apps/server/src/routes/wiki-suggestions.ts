@@ -1,3 +1,5 @@
+import { beginFileAction } from "../time-capture/routes.js";
+import { workspaceContentPath } from "../project-storage-paths.js";
 import { lineChanges } from "../wiki/line-diff.js";
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
@@ -28,7 +30,7 @@ export function registerWikiSuggestionRoutes(options: {
     if (!project || (await store.list()).some(wiki => wiki.workspaceId === project.id)) throw new ApiError(404, "project_not_found", "Stage wiki suggestions in a project workspace.");
     if (writing) { options.ensureWritable(config); options.requireClientScope(ctx, "collaborator"); }
     await authenticateWikiAgentRequest(config, ctx.request);
-    return new WikiSuggestions(project.directory || project.path, project.id);
+    return new WikiSuggestions(project.directory || project.path, project.id, workspaceContentPath(project));
   };
   const destination = async (ctx: RequestContext, target: { wikiId: string; path: string; createFolders?: boolean }, writing = false) => {
     wikiPath(target.path);
@@ -56,9 +58,12 @@ export function registerWikiSuggestionRoutes(options: {
     const wiki = await destination(ctx, draft.destination, true);
     const attachments = [];
     for (let index = 0; index < draft.attachments.length; index++) attachments.push(await repo.attachment(draft, index));
+    const capture = !agentPublication ? await beginFileAction(config, ctx, ctx.params.workspaceId, draft.destination.path, "wiki:" + wiki.id, "Saved") : undefined;
     const saved = await store.writeContribution(wiki.id, draft.destination.path, draft.content, draft.destination.baseRevision ?? "", attachments, agentPublication);
     options.onChanged?.(wiki.id);
-    return repo.finish({ ...draft, content: saved.content, attachments: draft.attachments.map((file, index) => ({ ...file, path: saved.attachments[index].path })) }, "saved");
+    const completed = await repo.finish({ ...draft, content: saved.content, attachments: draft.attachments.map((file, index) => ({ ...file, path: saved.attachments[index].path })) }, "saved");
+    await capture?.();
+    return completed;
   };
   const publishIfAllowed = async (ctx: RequestContext, repo: WikiSuggestions, draft: WikiSuggestion) => {
     if (!await authenticateWikiAgentRequest(config, ctx.request) || (await store.get(draft.destination.wikiId)).requireAgentApproval !== false) return draft;
@@ -79,7 +84,7 @@ export function registerWikiSuggestionRoutes(options: {
       try {
         const root = await realpath(project.directory || project.path);
         if (!await wikiAgentCanAccess(config, wikis, wiki, root)) continue;
-        for (const { content, ...item } of await new WikiSuggestions(root, project.id).list()) {
+        for (const { content, ...item } of await new WikiSuggestions(root, project.id, workspaceContentPath(project)).list()) {
           if (item.status !== "pending" || item.destination.wikiId !== wiki.id) continue;
           let current = "";
           try { current = (await store.read(wiki.id, item.destination.path)).content; }

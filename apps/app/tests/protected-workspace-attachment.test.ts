@@ -9,8 +9,10 @@ const make = (reference: string) => composer.buildComposerDraft(`@${encodeCompos
 test("the actual upload draft keeps ordinary JSON unchanged while protected sending carries a typed copy under the registered workspace root", async () => {
   let uploaded = "";
   const reference = await uploadWorkspaceAttachment({writeWorkspaceBinaryFile: async (workspaceId, input) => {
-    expect(workspaceId).toBe("owner"); expect(new TextDecoder().decode(input.data)).toBe("SYNTHETIC selected original");
-    uploaded = input.path; return {ok: true, path: input.path, bytes: input.data.byteLength, updatedAt: 1};
+    // v0.3.26: the upload streams the File itself instead of its bytes.
+    const bytes = input.data instanceof Blob ? new Uint8Array(await input.data.arrayBuffer()) : input.data;
+    expect(workspaceId).toBe("owner"); expect(new TextDecoder().decode(bytes)).toBe("SYNTHETIC selected original");
+    uploaded = input.path; return {ok: true, path: input.path, bytes: bytes.byteLength, updatedAt: 1};
   }}, "owner", new File(["SYNTHETIC selected original"], "Příloha #1.pdf"));
   const draft = make(reference), before = JSON.stringify(draft);
   expect(draft.parts[0]).toEqual({type: "text", text: workspaceAttachmentDisplayText(reference)});

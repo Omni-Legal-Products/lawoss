@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin";
+import { Error as ToolError } from "@opencode/plugin/promise/tool";
 import { z } from "zod";
 import { webFetchArgs, webSearchArgs } from "../agent-sandbox/web.js";
 import { resolveWorkspaceId, serverUrl, workspaceToolHeaders } from "./office-plugin-shared.js";
@@ -10,6 +11,7 @@ import { registerAppStateReminders } from "./native-app-state-reminders.js";
 import { registerPrimaryContext } from "./native-review-worker.js";
 import { nativeHostExecutionActions } from "../agent-sandbox/engine-policy.js";
 import { rawHttpInputSchema, rawHttpOutputSchema, rawHttpToolName } from "../agent-sandbox/raw-http-schema.js";
+import { usageLimitDetailsSchema } from "../provider-usage-limit.js";
 
 const args = z.object({
   command: z.string().min(1).max(128000).describe("Command to execute using the shell and paths in the latest sandbox-settings reminder."),
@@ -45,8 +47,8 @@ export const LegalWorkSandbox = Plugin.define({
             headers: await workspaceToolHeaders(context), signal: AbortSignal.timeout(10000),
           });
           if (!response.ok) return null;
-          const state = z.object({ enabled: z.boolean(), networkMode: z.string(), shell: z.string(), platform: z.string(), cwd: z.string() }).parse(await response.json());
-          return `Sandboxing is ${state.enabled ? "on" : "off"}. Shell: ${state.shell}. Platform: ${state.platform}. Project working directory: ${state.cwd}. ` +
+          const state = z.object({ enabled: z.boolean(), networkMode: z.string(), shell: z.string(), platform: z.string(), cwd: z.string(), contentPath: z.string().optional(), enginePath: z.string().optional() }).parse(await response.json());
+          return `Sandboxing is ${state.enabled ? "on" : "off"}. Shell: ${state.shell}. Platform: ${state.platform}. Local engine/support directory on the host: ${state.enginePath || directory}. Command default directory: ${state.cwd}. Document directory on the host: ${state.contentPath || directory}. Use the document directory as workdir for document commands. Keep .legalwork scratch files and attachments under the local engine directory. Native file tools use standard OpenCode path resolution: relative paths start at the local engine/project directory. Use explicit absolute host paths for connected documents and document searches. Read the document directory’s AGENTS.md if present before changing project files. ` +
             (state.enabled ? `Network mode: ${state.networkMode}. Browser tools are ${state.networkMode === "allow" ? "available" : "disabled; use the managed web tools for policy-controlled requests"}. Only shared folders are accessible. Python 3 and Node.js are installed. Authorized folders: /authorized/N. Skills: /skills/N.` : "In project chats, commands run directly on this computer with its installed tools and OS permissions. Sandbox network controls do not apply. Wiki chats cannot run commands while sandboxing is off; use wiki tools, read and glob instead.");
         } catch { return null; }
       },
@@ -84,9 +86,9 @@ export const LegalWorkSandbox = Plugin.define({
         },
       }));
       for (const kind of webKinds) {
-        editor.add(directTool(nativeTool(ctx, {
+        const webTool = directTool(nativeTool(ctx, {
           name: kind === "fetch" ? "legalwork_webfetch" : "legalwork_websearch",
-          description: kind === "fetch" ? "Read a web page using this chat's network setting and web permissions. Approval appears in the chat before contacting the website. Redirects require separate approval." : "Search the web using Exa, following this chat's network setting and web permissions. The query is sent only after any required approval.",
+          description: kind === "fetch" ? "Read a web page using this chat's network setting and web permissions. Approval appears in the chat before contacting the website. Redirects require separate approval." : "Search the web using regional AWS search for paid LegalWork accounts or Exa for free accounts, following this chat's network setting and web permissions. The firm's Model API region policy controls search location. If both EU and US are enabled, the hosted chat model supplies a preference; BYOK or unknown models default to EU. The query is sent only after any required approval. Paid queries must be at most 200 characters; use the default type and livecrawl. Use legalwork_webfetch to read complete source pages.",
           schema: kind === "fetch" ? webFetchArgs : webSearchArgs,
           outputSchema: webResult,
           permission: "domain",
@@ -97,12 +99,24 @@ export const LegalWorkSandbox = Plugin.define({
               method: "POST", headers: { ...await workspaceToolHeaders(context), "Content-Type": "application/json" },
               body: JSON.stringify({ ...input, kind, sessionID: context.sessionID, agent: context.agent }), signal: nativeToolSignal(900000, context),
             });
-            if (!response.ok) throw new Error(`Web access failed (${response.status}): ${await response.text()}`);
+            if (!response.ok) {
+              const body = await response.text();
+              if (kind === "search" && response.status === 429) {
+                let payload: unknown;
+                try { payload = JSON.parse(body); } catch { /* Preserve the normal web error. */ }
+                const error = z.object({ code: z.literal("web_search_usage_limit"), message: z.string(), details: usageLimitDetailsSchema }).safeParse(payload);
+                if (error.success) throw new ToolError({ message: error.data.message,
+                  metadata: { legalworkWebSearchUsageLimit: error.data.details } });
+              }
+              throw new Error(`Web access failed (${response.status}): ${body}`);
+            }
             const result = webResult.parse(await response.json());
             return { output: result, metadata: { ...result.metadata, title: result.title },
               content: [{ type: "text", text: result.output }, ...(result.attachments ?? []).map(file => ({ type: file.type, mime: file.mime, uri: file.url }))] };
           },
-        })));
+        }));
+        // Reuse Settings → Tool Permissions → Web Search for both web tools.
+        editor.add({ ...webTool, options: { ...webTool.options, permission: "legalwork_webfetch" } });
       }
       editor.add(directTool(nativeTool(ctx, {
         name: "legalwork_shell",

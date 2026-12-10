@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
+import type { JobOrigin } from "../background-work/scheduler.js";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { extname } from "node:path";
 import { unzipSync } from "fflate";
-import PostalMime from "postal-mime";
 import { within } from "../reviews/storage.js";
 import { docxEvidence, prepareReviewEvidence } from "../reviews/evidence.js";
 import { inspectPdfText, type PdfPageCoverage } from "../document-preparation/render.js";
 import type { EvidencePage } from "../reviews/chunks.js";
 import type { DocumentPreparation } from "../document-preparation/service.js";
+import { resolveWorkspaceFile, type WorkspaceRoots } from "../project-storage-paths.js";
 
 const TEXT = new Set(["", ".rtf", ".js", ".ts", ".tsx", ".jsx", ".py", ".css", ".sql", ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".yaml", ".yml", ".html", ".htm", ".log"]);
 export const CORPUS_EXTENSIONS = new Set([...TEXT, ".eml", ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".png", ".jpg", ".jpeg", ".webp"]);
@@ -21,6 +22,8 @@ function xmlText(value: string) {
 export type CorpusAttachment = { name: string; bytes: Uint8Array; extension?: string };
 async function emailEvidence(bytes: Uint8Array, signal: AbortSignal) {
   signal.throwIfAborted();
+  // LAWOSS v0.3.26: loaded with the first e-mail, not with the server import (startup-import.test.ts).
+  const { default: PostalMime } = await import("postal-mime");
   const message = await PostalMime.parse(bytes, { attachmentEncoding: "arraybuffer", maxNestingDepth: 32, maxHeadersSize: 256 * 1024, forceRfc822Attachments: true, maxRfc822NestingDepth: 0 });
   signal.throwIfAborted();
   // Plain alternative is authoritative. HTML is converted to inert text only;
@@ -59,9 +62,13 @@ export function officeText(bytes: Uint8Array, extension: string) {
   }).join("\n\n");
 }
 export type CorpusText = { text: string; pages: EvidencePage[]; complete: boolean; extraction: "native" | "ocr"; hash: string; preparationPath?: string; issue?: string; attachments?: CorpusAttachment[]; pdfCoverage?: PdfPageCoverage[] };
-export async function extractCorpusText(workspace: string, path: string, preparation: DocumentPreparation, signal: AbortSignal, options: { retry?: boolean; attachments?: boolean; scans?: "prepare" | "native-only" } = {}): Promise<CorpusText> {
+/** `origin`: who waits for OCR this read may start. Agent tools wait inside a chat turn ("interactive", the
+ * default); content search prepares documents the user asked for ("user"). */
+export async function extractCorpusText(workspace: string | WorkspaceRoots, path: string, preparation: DocumentPreparation, signal: AbortSignal, options: { retry?: boolean; attachments?: boolean; scans?: "prepare" | "native-only"; origin?: JobOrigin } = {}): Promise<CorpusText> {
   signal.throwIfAborted();
-  const root = await realpath(workspace), absolute = await realpath(resolve(root, path));
+  const roots = typeof workspace === "string" ? { path: workspace } : workspace;
+  const location = resolveWorkspaceFile(roots, path);
+  const root = await realpath(location.root), absolute = await realpath(location.path);
   if (!within(root, absolute)) throw new Error("The file is outside this project.");
   const size = await stat(absolute);
   if (!size.isFile() || size.size > 64 * 1024 * 1024) throw new Error("Files must be at most 64 MiB.");
@@ -105,7 +112,7 @@ export async function extractCorpusText(workspace: string, path: string, prepara
   // dokument (vykreslenie strán blokovalo server); inak ostane neúplný s natívnym textom.
   if (needsOcr) {
     try {
-      const evidence = await prepareReviewEvidence({ workspace, path, preparation, signal, force: options.retry ?? false, cachedOnly: nativeOnly, onProgress: async () => {} });
+      const evidence = await prepareReviewEvidence({ workspace: roots.path, contentPath: location.root, path: location.relativePath, preparation, signal, force: options.retry ?? false, cachedOnly: nativeOnly, origin: options.origin ?? "interactive", onProgress: async () => {} });
       pages = evidence.pages; preparationPath = evidence.preparationPath; complete = evidence.complete;
       extraction = pages.some(page => page.source === "ocr" && page.text.trim()) ? "ocr" : "native";
       // Text-only preparation can keep long native passages, but it cannot cover

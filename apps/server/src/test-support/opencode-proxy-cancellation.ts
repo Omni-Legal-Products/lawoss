@@ -117,19 +117,20 @@ export async function verifyProxyCancellation(start: typeof startServer, scenari
       return { controller, reader };
     };
     if (scenario === "idle disconnect") {
+      // Since v0.3.26 every window stream shares one engine subscription (engine-events.ts), so the
+      // engine sees one connection however many windows are open. A window that leaves releases
+      // only its own downstream; the shared upstream keeps serving the others.
       const first = await open("first"), survivor = await open("survivor");
       assert.deepEqual(protocolErrors, []);
+      assert.deepEqual([...streams.keys()], ["first"], "windows must share one upstream engine subscription");
       first.controller.abort();
       await first.reader.read().catch(() => undefined);
-      const firstClosed = await observed(() => closed.has("first"));
-      console.info(JSON.stringify({ scenario, upstreamOpened: streams.size, cancelledUpstreamClosed: firstClosed, survivorClosed: closed.has("survivor") }));
-      assert.equal(firstClosed, true, "downstream abort must close its idle upstream SSE connection");
-      assert.equal(closed.has("survivor"), false, "independent upstream stream must survive");
+      const sharedClosed = await observed(() => closed.has("first"));
+      console.info(JSON.stringify({ scenario, upstreamOpened: streams.size, sharedUpstreamClosed: sharedClosed }));
+      assert.equal(sharedClosed, false, "one window leaving must not close the shared upstream stream");
       // Engine v2: the server relays only events its project may see; unscoped server events are public.
-      streams.get("survivor")!.write('data: {"type":"server.heartbeat"}\n\n');
+      streams.get("first")!.write('data: {"type":"server.heartbeat"}\n\n');
       assert.equal(new TextDecoder().decode((await survivor.reader.read()).value), 'data: {"type":"server.heartbeat"}\n\n');
-      streams.get("survivor")!.end();
-      assert.equal((await survivor.reader.read()).done, true);
     } else if (scenario === "before headers" || scenario === "before metadata headers") {
       const controller = new AbortController(); controllers.push(controller);
       nextStream = "before";
@@ -139,7 +140,13 @@ export async function verifyProxyCancellation(start: typeof startServer, scenari
       assert.deepEqual(protocolErrors, []);
       controller.abort();
       assert.equal(await outcome, "aborted");
-      assert.equal(await observed(() => closed.has(scenario === "before headers" ? "before" : "metadata")), true, "client abort before engine headers must close the upstream request");
+      if (scenario === "before headers") {
+        // The event stream is the shared engine subscription (v0.3.26): the client's abort settles
+        // its own request at once, and the subscription stays for the server and other windows.
+        assert.equal(await observed(() => closed.has("before")), false, "client abort must not close the shared engine subscription");
+      } else {
+        assert.equal(await observed(() => closed.has("metadata")), true, "client abort before engine headers must close the upstream request");
+      }
     } else {
       const stream = await open("success");
       streams.get("success")!.end('data: {"type":"server.heartbeat"}\n\n');

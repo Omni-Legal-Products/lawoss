@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { LAWOSS_GUIDE_LANGUAGES, LAWOSS_HIDDEN_GUIDE, lawossRouteGuides, lawossSettingGuides } from "../lawoss/user-guide/screens.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(join(repoRoot, "apps/app/package.json"));
-const ts = require("typescript");
+// Help generation also runs after a server-only or app-only frozen install.
+const require = createRequire(import.meta.url);
+const ts = require(require.resolve("typescript", { paths: [join(repoRoot, "apps/server"), join(repoRoot, "apps/app")] }));
 const localeDirectory = "apps/app/src/i18n/locales";
 
 // Git may check text out with CRLF on Windows. Bundled text and source hashes
@@ -26,6 +27,7 @@ function parse(path, root = repoRoot) {
 const routeGuides = {
   "/welcome": "getting-started.md",
   "/home": "workspaces-chats.md",
+  "/requests": "tasks-intake.md",
   "/tasks": "tasks-intake.md",
   "/evals": "evaluations.md",
   "/workspace/:workspaceId/evals": "evaluations.md",
@@ -41,6 +43,8 @@ const routeGuides = {
   "/scheduled": "scheduled-tasks.md",
   "/calendar": "calendar.md",
   "/workspace/:workspaceId/calendar": "calendar.md",
+  "/time/*": "time-tracking.md",
+  "/back-office/*": "back-office.md",
   "/projects": "projects-sharing.md",
   "/workflows": "skills-workflows.md",
   "/recorder": "audio.md",
@@ -63,6 +67,7 @@ const settingGuides = {
   safety: "settings-privacy.md", shell: "settings-privacy.md",
   environment: "settings-privacy.md", preferences: "settings-privacy.md",
   updates: "troubleshooting.md", "office-addins": "office-addins.md",
+  "time-tracking": "time-tracking.md", billing: "time-tracking.md",
   recorder: "recorder-settings.md", debug: "troubleshooting.md",
   // 🟡 LAWOSS settings tabs: no upstream guide page; the general settings guide applies.
   appearance: "settings-privacy.md",

@@ -20,7 +20,7 @@ export function developmentCacheKey(identity, helpers) {
   return `opencode-development-v2-${digest}`;
 }
 
-export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef, readFileAt, artifacts, limit = 5 }) {
+export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef, readFileAt, artifacts, lockedSha = '', limit = 5 }) {
   assert.equal(identity.mode, 'development', 'Production engines cannot reuse a base artifact');
   const inputs = { ...Object.fromEntries(Object.entries(identity.files)
     .filter(([name]) => name !== 'derivative.mjs').map(([name, hash]) => [`packages/opencode-release/${name}`, hash])),
@@ -37,13 +37,16 @@ export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef
   // Only same-repository runs of the trusted base branch can seed a new/evicted cache.
   // Another PR's cache or artifact cannot supply this fallback.
   const trusted = artifacts.filter(artifact => !artifact.expired && artifact.name === 'opencode-derivative-ci'
-    && artifact.workflow_run?.head_branch === baseRef && typeof artifact.workflow_run.head_sha === 'string'
+    // 🟡 LAWOSS: a locked isolated-Mac branch also trusts the same repository's PR run of its exact
+    // commit; that run built (or cache-restored) the engine from the very source being tested.
+    && (artifact.workflow_run?.head_branch === baseRef || (lockedSha && artifact.workflow_run?.head_sha === lockedSha))
+    && typeof artifact.workflow_run.head_sha === 'string'
     && Number.isSafeInteger(artifact.workflow_run.repository_id)
     && artifact.workflow_run.head_repository_id === artifact.workflow_run.repository_id)
     .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
   // 🟡 LAWOSS: prefer the PR's exact base commit, then the newest base-branch run whose engine
   // inputs are byte-identical (e.g. the dev warm-cache build). Manual dev releases have no PR base.
-  const exact = trusted.filter(artifact => baseSha && artifact.workflow_run.head_sha === baseSha);
+  const exact = trusted.filter(artifact => [lockedSha, baseSha].includes(artifact.workflow_run.head_sha) && artifact.workflow_run.head_sha);
   const candidates = [...exact, ...trusted.filter(artifact => !exact.includes(artifact))].slice(0, limit);
   for (const artifact of candidates) if (await unchanged(artifact.workflow_run.head_sha)) return artifact.workflow_run.id;
   return undefined;
@@ -52,6 +55,10 @@ export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef
 // 🟡 LAWOSS: a manual or push run on dev, and the push run of a locked isolated-Mac branch
 // ci/local-macos/pr-N/SHA (no pull_request base), reuse a dev producer with identical engine
 // inputs. Otherwise that push run compiles on hosted macos-15 and waits for a runner.
+export function lockedMacSha({ GITHUB_REF_NAME = '' } = {}) {
+  return /^ci\/local-macos\/pr-\d+\/([a-f0-9]{40})$/.exec(GITHUB_REF_NAME)?.[1] ?? '';
+}
+
 export function defaultBaseRef({ BASE_REF = '', GITHUB_REF_NAME = '' } = {}) {
   if (BASE_REF) return BASE_REF;
   return GITHUB_REF_NAME === 'dev' || /^ci\/local-macos\/pr-\d+\/[a-f0-9]{40}$/.test(GITHUB_REF_NAME) ? 'dev' : '';
@@ -101,7 +108,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const response = await fetch(`https://api.github.com/repos/${repository}/actions/artifacts?name=opencode-derivative-ci&per_page=100`,
           { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
         if (!response.ok) throw new Error(`Cannot look up the base engine producer (${response.status}).`);
-        producer = await reusableBaseProducer({ identity, helpers, baseSha, baseRef, readFileAt, artifacts: (await response.json()).artifacts });
+        producer = await reusableBaseProducer({ identity, helpers, baseSha, baseRef, readFileAt, artifacts: (await response.json()).artifacts,
+          lockedSha: lockedMacSha(process.env) });
       }
       output = `run-id=${producer ?? ''}\n`;
     }

@@ -20,7 +20,7 @@ re-signed under this project. The workflow verifies the returned signature,
 timestamp, and updater metadata before publication.
 
 See the [LegalWork privacy notice](https://eigenweltlabs.com/legalwork/privacy)
-and [TERMS.md](TERMS.md) for local processing, model-provider and connector
+and [Terms & Conditions](https://eigenweltlabs.com/legalwork/terms) for local processing, model-provider and connector
 transmissions, and optional analytics. Connected providers' privacy terms
 apply to content sent to those services.
 

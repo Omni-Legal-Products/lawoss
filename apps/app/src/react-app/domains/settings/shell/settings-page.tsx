@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import type * as React from "react";
+import type { AssistantIcon } from "@legalwork/types/main-assistant";
 import {
   Bell,
   Bug,
@@ -15,6 +16,8 @@ import {
   Languages,
   Layout,
   Mic,
+  Timer,
+  ReceiptText,
   Puzzle,
   RefreshCcw,
   ShieldCheck,
@@ -62,9 +65,9 @@ import {
 } from "./panel";
 import { WorkspaceIcon } from "../../../design-system/workspace-icon";
 import { OrgPolicyBanner } from "../../connections/org-policy-ui";
-import { AssistantFlowerIcon } from "../../session/sidebar/assistant-appearance";
+import { AssistantAvatar } from "../../session/sidebar/assistant-appearance";
 
-export function getSettingsTabIcon(tab: SettingsTab) {
+function getSettingsTabIcon(tab: SettingsTab) {
   switch (tab) {
     case "ai":
       return Zap;
@@ -72,8 +75,6 @@ export function getSettingsTabIcon(tab: SettingsTab) {
       return TableProperties;
     case "account":
       return UserCircle;
-    case "assistant":
-      return AssistantFlowerIcon;
     case "personalisation":
       return Sparkles;
     case "notifications":
@@ -112,6 +113,10 @@ export function getSettingsTabIcon(tab: SettingsTab) {
       return ShieldCheck;
     case "office-addins":
       return FileStack;
+    case "billing":
+      return ReceiptText;
+    case "time-tracking":
+      return Timer;
     case "recorder":
       return Mic;
     case "debug":
@@ -119,6 +124,16 @@ export function getSettingsTabIcon(tab: SettingsTab) {
     default:
       return Cog;
   }
+}
+
+export function SettingsTabIcon({ tab, assistantIcon, className }: {
+  tab: SettingsTab;
+  assistantIcon?: AssistantIcon;
+  className?: string;
+}) {
+  if (tab === "assistant") return <AssistantAvatar icon={assistantIcon} className={className ?? "size-4"} />;
+  const Icon = getSettingsTabIcon(tab);
+  return <Icon className={className} />;
 }
 
 export function getSettingsTabLabel(tab: SettingsTab) {
@@ -169,6 +184,10 @@ export function getSettingsTabLabel(tab: SettingsTab) {
       return t("settings.tab_recovery");
     case "office-addins":
       return t("office_addins.tab_label");
+    case "billing":
+      return t("timesheets.settings");
+    case "time-tracking":
+      return t("timesheets.workspace_title");
     case "recorder":
       return t("recorder.settings_tab_label");
     case "debug":
@@ -228,6 +247,10 @@ export function getSettingsTabDescription(tab: SettingsTab) {
       return t("settings.tab_description_recovery");
     case "office-addins":
       return t("office_addins.tab_description");
+    case "billing":
+      return t("timesheets.review_rules");
+    case "time-tracking":
+      return t("timeWorkspace.settingsDescription");
     case "recorder":
       return t("recorder.settings_tab_description");
     case "debug":
@@ -253,7 +276,7 @@ export function getGlobalSettingsTabs(developerMode: boolean): SettingsTab[] {
   // "benchmark" is not listed here: it lives on the Evals page in the main
   // app shell (embedded singleView surface), not in the settings sidebar.
   // Account leads: it is the firm's sign-in, plan and billing home.
-  const tabs: SettingsTab[] = ["account", "ai", "assistant", "notifications", "tabular-review", "extensions", "skills", "personalisation", "appearance", "safety", "shell", "environment", "preferences", "updates"];
+  const tabs: SettingsTab[] = ["account", "ai", "assistant", "notifications", "tabular-review", "time-tracking", "billing", "extensions", "skills", "personalisation", "appearance", "safety", "shell", "environment", "preferences", "updates"];
   // Office add-ins install into local desktop apps, so the tab is desktop-only.
   // Keep Account, AI Providers and Assistant first.
   if (isDesktopRuntime()) tabs.splice(3, 0, "office-addins");
@@ -281,6 +304,7 @@ type SettingsPageProps = {
 };
 
 type SettingsSidebarProps = Pick<SettingsPageProps, "activeTab" | "onSelectTab" | "developerMode"> & {
+  assistantIcon?: AssistantIcon;
   selectedWorkspaceId: string;
   selectedWorkspaceName: string;
   selectedWorkspaceColor: string;
@@ -377,22 +401,19 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           <SidebarGroupLabel>{t("settings.group_global")}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {globalTabs.map((tab) => {
-                const Icon = getSettingsTabIcon(tab);
-                return (
-                  <SidebarMenuItem key={tab}>
-                    <SidebarMenuButton
-                      type="button"
-                      isActive={props.activeTab === tab}
-                      aria-current={props.activeTab === tab ? "page" : undefined}
-                      onClick={() => props.onSelectTab(tab)}
-                    >
-                      <Icon />
-                      <span>{getSettingsTabLabel(tab)}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
+              {globalTabs.map((tab) => (
+                <SidebarMenuItem key={tab}>
+                  <SidebarMenuButton
+                    type="button"
+                    isActive={props.activeTab === tab}
+                    aria-current={props.activeTab === tab ? "page" : undefined}
+                    onClick={() => props.onSelectTab(tab)}
+                  >
+                    <SettingsTabIcon tab={tab} assistantIcon={props.assistantIcon} />
+                    <span>{getSettingsTabLabel(tab)}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

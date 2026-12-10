@@ -89,7 +89,6 @@ export function getToolHistoryLabel(part: ToolPart): string {
   const innerTools = codeModeToolLabel(part);
   if (innerTools) return innerTools;
   if (isToolPermissionDenied(part)) return t("tool_run.permission_denied");
-  if (part.state === "output-error") return t("tool_run.action_failed");
   const lawossLabel = lawossToolHistoryLabel(nameOf(part), part.input);
   if (lawossLabel) return lawossLabel;
   if (isAppCapabilitiesToolPart(part)) return t("tool_run.checked_app_capabilities");

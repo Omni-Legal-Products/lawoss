@@ -12,6 +12,7 @@ import { resolve } from "node:path";
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import { findProjectForDirectory } from "../workspace-path-match.js";
+import { sharedEventRead } from "../shared-engine-cache.js";
 import { ENGINE_CONNECTION_REFUSED, WIKI_AGENT_LOCATION_HEADER } from "../lawoss/engine-agent-contract.js";
 import { acquireWikiAgentSecret, wikiAgentSecret, wikiAgentSecretFailed } from "./wiki-agent-secret.js";
 
@@ -87,12 +88,29 @@ function refusalMessage(text: string): string {
   } catch { return ""; }
 }
 
-const workspaceListSchema = z.object({ items: z.array(z.object({ id: z.string(), path: z.string() })) });
+const fileWorkspaceSchema = z.object({
+  workspaceId: z.string().min(1).nullable(),
+  wiki: z.object({ root: z.string().min(1), engineDirectory: z.string().min(1) }).nullable(),
+});
+
+export async function sessionFileWorkspace(context: OpenCodeContext) {
+  // LAWOSS: the engine holds no runtime token in its environment; the redeemed secret stands in.
+  if (!wikiAgentSecret()) return undefined;
+  const timeout = AbortSignal.timeout(30_000);
+  const response = await fetch(`${serverUrl()}/agent/file-workspace`, {
+    headers: await workspaceToolHeaders(context),
+    signal: context.abort ? AbortSignal.any([context.abort, timeout]) : timeout,
+  });
+  if (!response.ok) throw new Error(`Workspace lookup failed: HTTP ${response.status}`);
+  return fileWorkspaceSchema.parse(await response.json());
+}
 
 // Not cached: the server lists only the chat's own workspace and applies a revoked
 // or downgraded chat at once.
+const workspaceListSchema = z.object({ items: z.array(z.object({ id: z.string(), path: z.string(), contentPath: z.string().nullable().optional(), previousPath: z.string().nullable().optional() })) });
+type ToolWorkspace = z.infer<typeof workspaceListSchema>["items"][number];
 
-export async function listWorkspaces(context?: OpenCodeContext, options: { location?: boolean } = {}): Promise<Array<{ id: string; path: string }>> {
+export async function listWorkspaces(context?: OpenCodeContext, options: { location?: boolean } = {}): Promise<ToolWorkspace[]> {
   const url = serverUrl();
   // LAWOSS: `location` = the location-level credential for `context.directory`, without a chat.
   const headers = options.location && context?.directory ? await locationToolHeaders(context.directory) : await workspaceToolHeaders(context);
@@ -106,21 +124,33 @@ export async function listWorkspaces(context?: OpenCodeContext, options: { locat
   return items;
 }
 
-export async function resolveWorkspaceId(context: OpenCodeContext, options: { requireDirectory?: boolean; location?: boolean } = {}): Promise<string> {
+/**
+ * The project of a working directory. LAWOSS: the list is never cached (the
+ * server answers with the chat's own workspace), so one fresh read decides.
+ */
+export async function findWorkspaceForDirectory(directory: string, context?: OpenCodeContext, options: { location?: boolean } = {}): Promise<ToolWorkspace | undefined> {
+  return await findProjectForDirectory(await listWorkspaces(context, options), directory) ?? undefined;
+}
+
+export async function resolveWorkspaceInfo(context: OpenCodeContext, options: { requireDirectory?: boolean; location?: boolean } = {}): Promise<ToolWorkspace> {
   const directory = context.directory?.trim() ?? "";
   const items = await listWorkspaces(context, { location: options.location });
   if (directory) {
     // Mapped drives (P:\…) and their UNC form (\\server\share\…) are the same
     // project; a lexical relative() check treats them as unrelated folders.
     const match = await findProjectForDirectory(items, directory);
-    if (match) return match.id;
+    if (match) return match;
   }
-  if (!options.requireDirectory && items.length === 1) return items[0]!.id;
+  if (!options.requireDirectory && items.length === 1) return items[0]!;
   throw new Error(
     directory
       ? `No LegalWork workspace matches the working directory ${directory}.`
       : "Cannot determine the LegalWork workspace for this session.",
   );
+}
+
+export async function resolveWorkspaceId(context: OpenCodeContext, options: { requireDirectory?: boolean; location?: boolean } = {}): Promise<string> {
+  return (await resolveWorkspaceInfo(context, options)).id;
 }
 
 export async function callOfficeTool(
@@ -179,9 +209,16 @@ const paneStatusCache = new Map<string, { at: number; status: OfficePaneStatus }
  * and tool result (with a short cache) so a reminder switches the agent to
  * document-first behavior as soon as the user opens a pane in an Office host.
  */
-export async function officePaneStatus(context: OpenCodeContext = {}): Promise<OfficePaneStatus> {
+export async function officePaneStatus(context: OpenCodeContext = {}, step?: object): Promise<OfficePaneStatus> {
   const normalizedDirectory = context.directory?.trim() ?? "";
   const cacheKey = `${serverUrl()}\0${context.sessionID ?? ""}\0${normalizedDirectory}`;
+  // Word, Excel and PowerPoint ask the same question for the same prompt or
+  // tool result (`step` is that hook event): one answer serves all three bundles.
+  if (step) return sharedEventRead(step, `office-pane:${cacheKey}`, () => readOfficePaneStatus(cacheKey, normalizedDirectory, context));
+  return readOfficePaneStatus(cacheKey, normalizedDirectory, context);
+}
+
+async function readOfficePaneStatus(cacheKey: string, normalizedDirectory: string, context: OpenCodeContext): Promise<OfficePaneStatus> {
   const cached = paneStatusCache.get(cacheKey);
   // A disconnected result can become stale as soon as an Office pane starts
   // polling. Cache only positive detection so a just-opened pane is visible to
@@ -240,8 +277,8 @@ export async function officePaneForHost(host: string, context?: OpenCodeContext)
 }
 
 /** The connected pane for a host, null without one, undefined when the server could not be asked. */
-export async function officePaneIfKnown(host: string, context?: OpenCodeContext): Promise<OfficePaneInfo | null | undefined> {
-  const status = await officePaneStatus(context);
+export async function officePaneIfKnown(host: string, context?: OpenCodeContext, step?: object): Promise<OfficePaneInfo | null | undefined> {
+  const status = await officePaneStatus(context, step);
   return status.failed ? undefined : status.hosts.find((entry) => entry.host === host) ?? null;
 }
 

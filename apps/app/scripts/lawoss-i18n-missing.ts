@@ -25,6 +25,17 @@ export type MissingKey = {
 
 const LOCALES: Record<TranslatedLocale, Record<string, string>> = { sk, cs };
 
+/**
+ * Menné priestory upstream plôch, ktoré LAWOSS skrýva (`src/lawoss/feature-flags.ts`): Back Office,
+ * evidencia času a fakturácia, žiadosti, podpora a plány AI (sync v0.3.26). Ich reťazce sa zatiaľ
+ * neprekladajú; `t()` pre ne vráti angličtinu. Pred odkrytím plochy jej priestor odtiaľto vyraďte a preložte.
+ */
+export const HIDDEN_UNTRANSLATED_NAMESPACES: readonly string[] = [
+  "back_office", "timesheets", "timeWorkspace", "timeChat", "invoiceReview", "requests", "support", "ai_plans",
+];
+
+export const isHiddenUntranslated = (key: string) => HIDDEN_UNTRANSLATED_NAMESPACES.includes(key.split(".")[0] ?? "");
+
 /** Kategórie množného čísla, ktoré čeština a slovenčina majú navyše oproti angličtine. */
 const EXTRA_PLURAL_SUFFIX = /_(few|many)$/;
 
@@ -41,6 +52,7 @@ export function missingKeys(locale: TranslatedLocale, prefixes?: readonly string
     .filter(([key]) => wanted(key))
     .filter(([key]) => {
       const value = dictionary[key];
+      if (value === undefined && isHiddenUntranslated(key)) return false;
       return typeof value !== "string" || value.trim().length === 0;
     })
     .map(([key, value]) => ({ key, en: String(value) }));

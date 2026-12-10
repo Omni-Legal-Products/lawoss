@@ -1,5 +1,4 @@
-import { listWorkspaces, serverConnected, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
-import { findProjectForDirectory } from "../workspace-path-match.js";
+import { findWorkspaceForDirectory, serverConnected, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
 
 /**
  * Read on every turn so edits apply to existing chats without disposing the
@@ -12,7 +11,7 @@ export async function projectPersonalizationPrompt(context: OpenCodeContext): Pr
 
   try {
     // Closest project root, including nested projects; never another project's prompt for an unrecognised directory.
-    const workspace = await findProjectForDirectory(await listWorkspaces(context), directory);
+    const workspace = await findWorkspaceForDirectory(directory, context);
     if (!workspace) return "";
 
     const response = await fetch(`${url}/workspace/${encodeURIComponent(workspace.id)}/personalization`, {
