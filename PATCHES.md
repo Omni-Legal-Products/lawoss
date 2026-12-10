@@ -484,7 +484,7 @@ Od 12. 11. MSYS2 inštaluje namiesto `SDL2` balík `sdl2-compat` + `sdl3` (pinov
 
 | Súbor | Zmena |
 |---|---|
-| `scripts/sandbox/package-runtime.mjs` | Na Windows sa k pribalenej `SDL2.dll`, ktorá odkazuje na `SDL3.dll` (sdl2-compat), pribalí aj `SDL3.dll` s jej importmi (cez existujúce `bundle`); keď chýba, balenie zlyhá. Po pribalení sa `qemu-system-*.exe --version` spustí z výsledného priečinka s `PATH` len na systémové priečinky Windows a limitom 60 s, aby chýbajúca knižnica načítaná za behu zlyhala pri balení, nie ako zaseknutie testov. |
+| `scripts/sandbox/package-runtime.mjs` | Na Windows sa k pribalenej `SDL2.dll`, ktorá odkazuje na `SDL3.dll` (sdl2-compat), pribalí aj `SDL3.dll` s jej importmi (cez existujúce `bundle`); keď chýba, balenie zlyhá. Po pribalení sa `qemu-system-*.exe --version` spustí z výsledného priečinka s `PATH` len na systémové priečinky Windows a limitom 60 s, aby chýbajúca knižnica načítaná za behu zlyhala pri balení, nie ako zaseknutie testov. Chyba spustenia QEMU uvádza argumenty, návratový kód a signál; `sandbox-runtime.yml` pred balením na Windows vypíše chýbajúce DLL cez `ldd` (alfa 48523333328: `qemu-system-*.exe` padal s prázdnym stderr po zmene závislostí v MSYS2 medzi 10:34 a 11:21 10. 12. 2026). Príčina: `libncursesw6.dll` (status 0xC0000135); `scripts/sandbox/install-windows-qemu.sh` preto inštaluje `ncurses` výslovne, pripnutý balík QEMU ho nedeklaruje. |
 
 ## Katalóg registrov: pribalené runtime z LAWOSS Marketplace (#420, #421) (2026-11-16)
 
