@@ -3,7 +3,7 @@
   "name": "LAWOSS Marketplace",
   "repository": "Omni-Legal-Products/lawoss-marketplace",
   "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
-  "metadataRef": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
+  "metadataRef": "49a2ea3dd38c2669a77bf29f435741e98ac56708",
   "categories": [
     {
       "id": "sk",
@@ -56,6 +56,7 @@
       "ref": "ba5b608b30588e35a072d1ed8d46daa7afa53d09",
       "kind": "skill-only",
       "category": "sk",
+      "featured": true,
       "jurisdictions": [
         "SK"
       ],
