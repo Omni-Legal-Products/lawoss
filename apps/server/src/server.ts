@@ -2784,6 +2784,21 @@ function createRoutes(
     const workspace = await resolveWorkspace(config, ctx.params.id);
     return jsonResponse({ items: await discoverPluginImports(provider, workspace.path) });
   });
+  const refreshPluginImportTargets = async (reloadEvents: ReloadEventStore, affected: WorkspaceInfo[]) => {
+    for (const target of affected) {
+      for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(reloadEvents, target, reason);
+      if (deferDormantReload(config, target)) continue;
+      // Projects not yet published read the new definitions on first use.
+      if (!activeEngineProjects(config).includes(target)) continue;
+      try {
+        if (!(await workspaceEngineBusy(config, target))) {
+          await reloadOpencodeEngine(config, target);
+          continue;
+        }
+        await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
+      } catch { /* Best-effort: stopped or unreachable engine reads fresh config on next start. */ }
+    }
+  };
   for (const action of ["preview", "install"]) addRoute(routes, "POST", `/workspace/:id/plugin-imports/${action}`, "client", async ctx => {
     const request = parsePluginImportRequest(await readJsonBodyLimited(ctx.request, 91 * 1024 * 1024));
     if ("path" in request.source || request.scope === "global") ctx.actor = await requireHostToken(ctx.request, config);
@@ -2814,15 +2829,15 @@ function createRoutes(
     const imported = await withPluginImportLock(async () => {
       const checked = reviewedPluginImport(plans[0], await importTarget(plans[0]), request.validationId);
       assertImportable(checked, request.acknowledgePartial);
-      return installPluginImport(config, workspace.id, workspace.path, checked, global);
+      return publishRuntimeConfigChanges(
+        config,
+        workspace.id,
+        () => installPluginImport(config, workspace.id, workspace.path, checked, global),
+        global ? undefined : workspace,
+      );
     });
     await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "cloud_plugins.install", target: global ? globalOpencodeConfigDir() : join(workspace.path, ".opencode"), summary: `Imported ${plan.preview.name} (${request.source.provider}, ${request.scope})`, timestamp: Date.now() });
-    const affected = global ? config.workspaces : [workspace];
-    for (const target of affected) {
-      for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, target, reason);
-      // Projects not yet published read the new definitions on first use.
-      if (activeEngineProjects(config).includes(target)) await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
-    }
+    await refreshPluginImportTargets(ctx.reloadEvents, global ? config.workspaces : [workspace]);
     return jsonResponse({ item: imported, preview: plan.preview });
   });
 
@@ -2870,12 +2885,15 @@ function createRoutes(
     if (plugin.files.some(file => file.objectType === "skill")) await requireOrgPolicyAllows(config, "skills.allowCustom");
     if (plugin.files.some(file => file.objectType === "mcp")) await requireOrgPolicyAllows(config, "connectors.allowCustom");
     await requireApproval(ctx, { workspaceId: workspace.id, action: "cloud_plugins.install", summary: `Restore the previous version of ${plugin.name}`, paths: [plugin.scope === "global" ? globalOpencodeConfigDir() : join(workspace.path, ".opencode")] });
-    const item = await withPluginImportLock(() => rollbackPluginImport(config, workspace.id, workspace.path, plugin.pluginId, plugin.scope === "global"));
+    const isGlobal = plugin.scope === "global";
+    const item = await withPluginImportLock(() => publishRuntimeConfigChanges(
+      config,
+      workspace.id,
+      () => rollbackPluginImport(config, workspace.id, workspace.path, plugin.pluginId, isGlobal),
+      isGlobal ? undefined : workspace,
+    ));
     await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor || { type: "remote" }, action: "cloud_plugins.rollback", target: plugin.pluginId, summary: `Restored ${plugin.name}`, timestamp: Date.now() });
-    for (const target of plugin.scope === "global" ? config.workspaces : [workspace]) {
-      for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, target, reason);
-      await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
-    }
+    await refreshPluginImportTargets(ctx.reloadEvents, isGlobal ? config.workspaces : [workspace]);
     return jsonResponse({ item });
   });
 
@@ -6331,7 +6349,7 @@ async function refreshManagedEngineLocation(config: ServerConfig, workspace: Wor
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     try {
       await client.rpc.call({ rpcID: "legalwork.managed-settings", method: "refresh", input: {}, location });
-      return;
+      break;
     } catch (error) {
       if (delay === 600) throw error;
       if (nativeHandlerMissing(error)) {

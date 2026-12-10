@@ -1,6 +1,6 @@
 import type { NativeMcpDefinition } from "./native-mcp-config.js";
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
@@ -10,6 +10,8 @@ import { pluginNamespace, readInstalledCloudPlugins, removeCloudPlugin, resolveW
 import { GLOBAL_MCP_ID, readRuntimeOpencodeConfig, writeRuntimeOpencodeConfig } from "./runtime-opencode-config-store.js";
 import { createdPluginId, parsePluginCreateRequest, planPluginCreation, pluginCreateOptions } from "./plugin-create.js";
 import { globalSkillsDir } from "./workspace-files.js";
+import { managedEngineSettingsFilePath } from "./legalwork-runtime-config.js";
+import { readManagedEngineSettings } from "./managed-engine-settings.js";
 import { startServer } from "./server.js";
 import { runtimeMcpMapForWorkspace } from "./mcp.js";
 import type { PluginImportRequest } from "@legalwork/types/plugin-import";
@@ -36,7 +38,7 @@ type FixtureFiles = Record<string, string | Uint8Array>;
 function archive(files: FixtureFiles, prefix = ""): string { return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([path, value]) => [`${prefix}${path}`, typeof value === "string" ? strToU8(value) : value])))).toString("base64"); }
 function request(files: FixtureFiles = fixtures): PluginImportRequest { return { source: { provider: "claude", zipBase64: archive(files, "export/patent/") }, scope: "project" }; }
 async function temp(fn: (root: string, config: ServerConfig) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), "legalwork-plugin-import-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-plugin-import-")));
   const previous = { db: process.env.LEGALWORK_RUNTIME_DB, xdg: process.env.XDG_CONFIG_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
   process.env.LEGALWORK_RUNTIME_DB = join(root, "runtime.sqlite");
   process.env.XDG_CONFIG_HOME = join(root, "global");
@@ -506,3 +508,84 @@ test("new MCP definitions reject invalid transport, credentials in URLs and malf
     { type: "local", command: ["node"], environment: { "BAD=KEY": "value" } },
   ]) expect(() => parsePluginCreateRequest({ name: "Invalid", skills: [], connectors: [], newConnector })).toThrow();
 });
+
+test("global skill-only plugin import publishes runtime skills and refreshes active idle engines", async () => temp(async (root, config) => {
+  const refreshed: string[] = [];
+  const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/session/active") return Response.json({ data: {} });
+    if (url.pathname === "/api/skill") return Response.json([]);
+    if (url.pathname === "/api/rpc/legalwork.managed-settings/refresh") {
+      refreshed.push(url.searchParams.get("location[directory]") ?? "");
+      return Response.json({ refreshed: true });
+    }
+    return Response.json({});
+  } });
+  config.workspaces[0]!.baseUrl = engine.url.href;
+  const secondPath = join(root, "second"); await mkdir(secondPath, { recursive: true });
+  config.workspaces.push({ ...config.workspaces[0]!, id: "second", name: "Second", path: secondPath });
+  config.authorizedRoots.push(secondPath);
+  const server = await startServer(config);
+  const source = join(root, "skill-only-source");
+  await writeFixture(source, { ".claude-plugin/plugin.json": '{"name":"isir-skill"}', "skills/cz-isir/SKILL.md": skill });
+  const base = `http://127.0.0.1:${server.port}/workspace/test`;
+  const ownerHeaders = { Authorization: "Bearer test", "X-LegalWork-Host-Token": "host", "Content-Type": "application/json" };
+  const payload = { source: { provider: "claude", path: source }, scope: "global" };
+  try {
+    // Activate the primary workspace engine (as happens when a workspace is opened in the UI).
+    expect((await fetch(`${base}/opencode/api/skill`, { headers: { Authorization: "Bearer test" } })).status).toBe(200);
+    const previewRes = await fetch(`${base}/plugin-imports/preview`, { method: "POST", headers: ownerHeaders, body: JSON.stringify(payload) });
+    expect(previewRes.status).toBe(200);
+    const preview = (await previewRes.json()).items[0];
+    const installRes = await fetch(`${base}/plugin-imports/install`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ ...payload, root: preview.root, digest: preview.digest, validationId: preview.validationId }) });
+    expect(installRes.status).toBe(200);
+    const installed = (await installRes.json()).item;
+    const expectedSkillDir = dirname(resolveWorkspaceInstallPath(config.workspaces[0]!.path, installed.files[0]!.path, true));
+    for (const workspace of config.workspaces) {
+      const settings = await readManagedEngineSettings(managedEngineSettingsFilePath(config), workspace.path);
+      expect(settings.configuration.skills).toContain(expectedSkillDir);
+    }
+    expect(refreshed).toContain(config.workspaces[0]!.path);
+  } finally {
+    await server.stop();
+    engine.stop(true);
+  }
+}), 30_000);
+
+test("global skill-only plugin import also refreshes lawoss.outside-config on outside workspaces", async () => temp(async (root, config) => {
+  const outsideRefreshed: string[] = [];
+  const managedRefreshed: string[] = [];
+  const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/session/active") return Response.json({ data: {} });
+    if (url.pathname === "/api/skill") return Response.json([]);
+    if (url.pathname === "/api/plugin") return Response.json({ data: [{ id: "lawoss.outside-config", state: { status: "active" } }] });
+    if (url.pathname === "/api/rpc/legalwork.managed-settings/refresh") {
+      managedRefreshed.push(url.searchParams.get("location[directory]") ?? "");
+      return Response.json({ refreshed: true });
+    }
+    if (url.pathname === "/api/rpc/lawoss.outside-config/refresh") {
+      outsideRefreshed.push(url.searchParams.get("location[directory]") ?? "");
+      return Response.json({ refreshed: true });
+    }
+    return Response.json({});
+  } });
+  config.workspaces[0] = { ...config.workspaces[0]!, appFiles: "outside", baseUrl: engine.url.href };
+  const server = await startServer(config);
+  const source = join(root, "outside-skill-source");
+  await writeFixture(source, { ".claude-plugin/plugin.json": '{"name":"isir-outside"}', "skills/cz-isir/SKILL.md": skill });
+  const base = `http://127.0.0.1:${server.port}/workspace/test`;
+  const ownerHeaders = { Authorization: "Bearer test", "X-LegalWork-Host-Token": "host", "Content-Type": "application/json" };
+  const payload = { source: { provider: "claude", path: source }, scope: "global" };
+  try {
+    expect((await fetch(`${base}/opencode/api/skill`, { headers: { Authorization: "Bearer test" } })).status).toBe(200);
+    const preview = (await (await fetch(`${base}/plugin-imports/preview`, { method: "POST", headers: ownerHeaders, body: JSON.stringify(payload) })).json()).items[0];
+    const installRes = await fetch(`${base}/plugin-imports/install`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ ...payload, root: preview.root, digest: preview.digest, validationId: preview.validationId }) });
+    expect(installRes.status).toBe(200);
+    expect(managedRefreshed).toContain(config.workspaces[0]!.path);
+    expect(outsideRefreshed).toContain(config.workspaces[0]!.path);
+  } finally {
+    await server.stop();
+    engine.stop(true);
+  }
+}), 30_000);
