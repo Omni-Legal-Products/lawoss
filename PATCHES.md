@@ -2918,3 +2918,5 @@ Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred regis
 | `.github/workflows/ci-tests.yml` | Nový job `macos-gate` (povinná kontrola `macOS gate`) a výstup `macos` jobu `changes`. Meno `macOS gate` nesie job len na PR z LAWOSS s `macos=false` alebo na pushi zamknutej vetvy `ci/local-macos/pr-N/SHA`, kde vyžaduje úspech `legalwork-tests (macos-15)`. `ci-result` ho má v `needs`. Overiť `node --test scripts/ci/workflow-selection.test.mjs scripts/ci/change-scope.test.mjs`. |
 | `.github/actions/ci-scope/action.yml` | Výstup `macos` z `scripts/ci/change-scope.mjs` (`needsMacos`). |
 | `.github/workflows/ci-pr-verification.yml` | Súhrn PR spomína `macOS gate` a `serve-pr.py --fast`. |
+
+Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,nightly.sh}`. Vetva `ci/local-macos/pr-0/<SHA>` je nočná kontrola commitu, ktorý už je v `dev` (`check_on_dev`); workflowy sa nemenia, ich vzor `pr-[0-9]+` ju už pokrýva. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.

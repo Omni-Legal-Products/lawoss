@@ -235,7 +235,7 @@ test('every PR runs its hosted checks and only explains where macOS comes from',
         PR: '636', HEAD_SHA: sha, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
       assert.equal(readFileSync(output, 'utf8').trim(), `mac=${decision}`);
       const text = readFileSync(summary, 'utf8');
-      assert.equal(text.includes(`serve-pr.py 636 ${sha}`), decision === 'local');
+      assert.equal(text.includes(`serve-pr.py --fast 636 ${sha}`), decision === 'local');
       assert.equal(text.includes('forku'), decision === 'fork');
     }
   } finally { rmSync(files, { recursive: true, force: true }); }
