@@ -204,7 +204,7 @@ import { getFusionSelectedModels, isFusionEnabled } from "@/react-app/domains/se
 import { useModelPicker } from "@/react-app/domains/session/modals/use-model-picker";
 import { appMentionInstruction } from "@/react-app/domains/session/surface/composer/app-mentions";
 import { NovySpisPanel } from "@/lawoss/domains/novy-spis/novy-spis-page";
-import { isExperimentHidden } from "@/lawoss/feature-flags";
+import { isExperimentHidden, isWikiHidden } from "@/lawoss/feature-flags";
 import { useProjectTemplateCatalog } from "@/react-app/domains/workspace/project-template-catalog";
 import { CreateProjectModal, type CreateProjectInput } from "@/react-app/domains/workspace/create-project-modal";
 import { NewChatDialog } from "@/react-app/domains/session/sidebar/new-chat-dialog";
@@ -610,7 +610,7 @@ export function SessionRoute() {
     enabled: Boolean(client),
   });
   const activeWiki = showWikis ? wikis.data?.items.find(wiki => wiki.workspaceId === routeWorkspaceId) : undefined;
-  useResearchWiki(client, Boolean(hostToken), refreshRouteState, local.prefs.researchCountry || undefined);
+  useResearchWiki(client, Boolean(hostToken) && !isWikiHidden(), refreshRouteState, local.prefs.researchCountry || undefined);
   const rememberedWikiWorkspaceId = readLastWikiWorkspaceId(baseUrl);
   const preferredWiki = wikis.data?.items.find(wiki => wiki.workspaceId === rememberedWikiWorkspaceId) ?? wikis.data?.items[0];
   // The manager is a destination, not a placeholder while restoring a wiki.

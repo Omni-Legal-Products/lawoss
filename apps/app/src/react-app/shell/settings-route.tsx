@@ -184,6 +184,7 @@ import {
 } from "@/react-app/domains/settings/openai-image-extension";
 import { OLLAMA_PROVIDER_CONFIG, type LocalProviderInstallInput } from "@/react-app/domains/settings/openai-image-extension";
 import { conversationWorkspaceId, isLawossHomeWorkspace, preferRealWorkspace } from "@/lawoss/home-workspace";
+import { withoutHiddenSystemWorkspaces } from "@/lawoss/hidden-workspaces";
 import { localProviderTimeouts } from "@/lawoss/providers/local-timeouts";
 import { patchProviderConfirmingOverwrite } from "@/lawoss/providers/overwrite-confirm";
 import { lawossProviderRow } from "@/lawoss/providers/provider-row";
@@ -1236,7 +1237,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         const listWarnings = announceServerConfigWarnings(list.warnings); // 🟡 LAWOSS #553
         if (listWarnings.length) notifyAlert({ kind: "system", title: "Remote agent workspaces retired", body: listWarnings.join("\n"), dedupeKey: "retired-remote-workspaces" });
         const serverWorkspaceIds = new Set(list.items.map((workspace) => workspace.id));
-        const nextWorkspaces = retainRemovingProjects(normalizedBaseUrl, mergeRouteWorkspaces(list.items, desktopWorkspaces), workspacesRef.current);
+        const nextWorkspaces = retainRemovingProjects(normalizedBaseUrl, withoutHiddenSystemWorkspaces(mergeRouteWorkspaces(list.items, desktopWorkspaces)), workspacesRef.current); // LAWOSS: skrytá wiki/Asistent
         // Account/settings navigation needs the registry, not every engine's
         // cold session index. Publish the connection before starting that work.
         setLegalworkClient(client);
