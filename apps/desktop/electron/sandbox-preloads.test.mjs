@@ -6,6 +6,7 @@ import test from "node:test";
 
 function loadPreload(file, bridgeName, platform = "darwin", argv) {
   const messages = [];
+  const nativeFilePaths = new WeakMap();
   const ipc = Object.assign(new EventEmitter(), {
     send: (...args) => messages.push(args),
     invoke: async (...args) => { messages.push(args); return "ok"; },
@@ -26,7 +27,7 @@ function loadPreload(file, bridgeName, platform = "darwin", argv) {
   vm.runInNewContext(readFileSync(new URL(file, import.meta.url), "utf8"), {
     require: (name) => {
       assert.equal(name, "electron");
-      return { ipcRenderer: ipc, contextBridge: { exposeInMainWorld: (name, value) => {
+      return { ipcRenderer: ipc, webUtils: { getPathForFile: (selected) => nativeFilePaths.get(selected) ?? "" }, contextBridge: { exposeInMainWorld: (name, value) => {
         assert.equal(name, bridgeName);
         exposed.set(name, value);
       } } };
@@ -36,7 +37,7 @@ function loadPreload(file, bridgeName, platform = "darwin", argv) {
     window: { addEventListener() {}, dispatchEvent() {} },
     document: { documentElement, addEventListener() {} },
   }, { filename: file });
-  return { bridge: exposed.get(bridgeName), ipc, messages, documentElement, classes, overlay };
+  return { bridge: exposed.get(bridgeName), ipc, messages, documentElement, classes, overlay, nativeFilePaths };
 }
 
 test("Windows fullscreen geometry releases the caption area and restores it on exit", () => {
@@ -78,6 +79,22 @@ test("main preload runs with sandbox APIs and preserves native invocation and ev
   stopWatching();
   ipc.emit("legalwork:server-process:status", {}, { stopped: false });
   assert.deepEqual(statuses, [{ stopped: true }]);
+});
+
+test("project copies exchange native picker paths for an opaque main-process capability", async () => {
+  const { bridge, messages, nativeFilePaths } = loadPreload("./preload.cjs", "__LEGALWORK_ELECTRON__");
+  const selected = {};
+  nativeFilePaths.set(selected, "/selected/Agreement.txt");
+  assert.equal(await bridge.files.copyIntoProject("workspace-1", [selected], "Documents"), "ok");
+  assert.deepEqual(messages, [
+    ["legalwork:files:authorize-copy", { workspaceId: "workspace-1", paths: ["/selected/Agreement.txt"], folder: "Documents" }],
+    ["legalwork:desktop", "workspaceCopyFiles", { capability: "ok" }],
+  ]);
+  await assert.rejects(bridge.files.copyIntoProject("workspace-1", [{}], "Documents"), /Native files are required/);
+  const forged = [{}];
+  forged.map = () => ["/unselected/Secrets.txt"];
+  await assert.rejects(bridge.files.copyIntoProject("workspace-1", forged, "Documents"), /Native files are required/);
+  assert.equal(messages.length, 2);
 });
 
 test("menu and call preloads preserve their sandboxed IPC bridges", () => {

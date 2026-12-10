@@ -421,7 +421,7 @@ export type DesktopCommandMap = {
   workspaceSetRuntimeActive: { args: [workspaceId: string | null]; result: WorkspaceList };
   workspaceCreate: { args: [input: WorkspaceCreateInput]; result: WorkspaceList };
   workspaceCopyFiles: {
-    args: [input: { workspaceId: string; paths: string[]; folder?: string }];
+    args: [input: { capability: string }];
     result: WorkspaceCopyFilesResult;
   };
   workspaceUpdateDisplayName: {

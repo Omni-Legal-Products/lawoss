@@ -90,7 +90,7 @@ import { createWorkspaceStore } from "./workspace-store.mjs";
 import { ensureLawossHomeWorkspace } from "./lawoss-home-workspace.mjs";
 import { pickBootFallbackWorkspace } from "./lawoss-boot-fallback.mjs";
 import { createRuntimeBootstrapGate } from "./runtime-bootstrap-gate.mjs";
-import { copyFilesIntoProject, resolveProjectFolder, dashboardFileImporter } from "./project-file-copy.mjs";
+import { copyFilesIntoProject, createFileCopyCapabilities, resolveProjectFolder, dashboardFileImporter } from "./project-file-copy.mjs";
 import { exportSkillFolder, readSkillArchive } from "./workspace-archive.mjs";
 import { describeBlockedUrl, guardNavigation } from "./window-allowlist.mjs";
 import { extractDescription } from "./skill-description.mjs";
@@ -174,6 +174,7 @@ const APP_ROOT = app.isPackaged ? path.join(process.resourcesPath, "app-dist") :
 const isAppUrl = createAppUrlMatcher({ devServerUrl: APP_START_URL, appRoot: APP_ROOT });
 const uiLocales = createNativeLocaleState(() => preferredSystemLocale(systemLanguageList(app)));
 const chevron7Signing = createChevron7Signing({ platform: process.platform, roots: ["/Applications", path.join(os.homedir(), "Applications")] });
+const fileCopyCapabilities = createFileCopyCapabilities();
 app.on("will-quit", () => chevron7Signing.dispose());
 
 // Browser preload events are validated by the owning panel; other desktop
@@ -2007,12 +2008,13 @@ const desktopCommandHandlers = {
       const result = await response.json();
       return workspaceStore.setSelectedWorkspace(result.workspace.id);
   },
-  "workspaceCopyFiles": async (event, ...args) => {
-      const input = args[0];
+  "workspaceCopyFiles": async (event, input) => {
+      requireFileCopyMainFrame(event);
+      const authorized = await fileCopyCapabilities.consume(event.sender, input?.capability);
       const state = await workspaceStore.readWorkspaceState();
       const server = await runtimeManager.legalworkServerInfo();
-      const root = await resolveProjectFolder(input.workspaceId, state.workspaces, server);
-      return copyFilesIntoProject(root, input.paths, undefined, input.folder, dashboardFileImporter(server, input.workspaceId));
+      const root = await resolveProjectFolder(authorized.workspaceId, state.workspaces, server);
+      return copyFilesIntoProject(root, authorized.paths, undefined, authorized.folder, dashboardFileImporter(server, authorized.workspaceId));
   },
   "workspaceUpdateDisplayName": async (event, ...args) => {
       return workspaceStore.updateWorkspaceDisplayName(args[0] ?? {});
@@ -3115,6 +3117,18 @@ const desktopCommandHandlers = {
 // desktop commands wait for it so they see the same state as before.
 const mainInitialized = createStartupGate();
 
+function requireFileCopyMainFrame(event) {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isAppUrl(event.senderFrame.url)) {
+    throw new Error("Native file selection is available only in the LegalWork window");
+  }
+}
+
+async function handleFileCopyAuthorization(event, input) {
+  await mainInitialized.opened;
+  requireFileCopyMainFrame(event);
+  return fileCopyCapabilities.issue(event.sender, input);
+}
+
 async function handleDesktopInvoke(event, command, ...args) {
   await mainInitialized.opened;
   const handler = desktopCommandHandlers[command];
@@ -3276,6 +3290,7 @@ async function createMainWindow(options = {}) {
   return mainWindow;
 }
 
+ipcMain.handle("legalwork:files:authorize-copy", handleFileCopyAuthorization);
 ipcMain.handle("legalwork:desktop", handleDesktopInvoke);
 ipcMain.handle("legalwork:shell:openSupportPhone", async (event, phone) => {
   if (event.senderFrame !== event.sender.mainFrame || typeof phone !== "string" || !/^\+[1-9]\d{6,14}$/.test(phone))
