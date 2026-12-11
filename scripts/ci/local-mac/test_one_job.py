@@ -153,6 +153,24 @@ class LockedPushTest(unittest.TestCase):
             with self.subTest(keys=keys), patch.object(worker, "api", side_effect={**self.refs, f"repos/{worker.REPO}/pulls/636": pr}.__getitem__), self.assertRaises(RuntimeError):
                 worker.admit(self.job, self.run, SHA)
 
+    def test_nightly_branch_serves_only_a_commit_already_on_dev(self):
+        branch = f"ci/local-macos/pr-0/{SHA}"
+        root = f"repos/{worker.REPO}"
+        refs = {**self.refs, f"{root}/branches/{quote(branch, safe='')}/protection": self.refs[self.protection],
+                f"{root}/git/ref/heads/{branch}": {"ref": f"refs/heads/{branch}", "object": {"type": "commit", "sha": SHA}},
+                f"{root}/compare/dev...{SHA}": {"behind_by": 3, "ahead_by": 0}}
+        del refs[f"{root}/pulls/636"]
+        run = {**self.run, "head_branch": branch}
+        with patch.object(worker, "api", side_effect=refs.__getitem__):
+            self.assertEqual(worker.admit(self.job, run, SHA), f"lawoss-{SHA}-10-2-tests")
+        for compare in [{"behind_by": 0, "ahead_by": 1}, {}]:
+            with self.subTest(compare=compare), patch.object(worker, "api", side_effect={**refs, f"{root}/compare/dev...{SHA}": compare}.__getitem__), \
+                    self.assertRaises(RuntimeError):
+                worker.admit(self.job, run, SHA)
+        with patch.object(worker, "api", side_effect={**refs, f"{root}/branches/{quote(branch, safe='')}/protection": {}}.__getitem__), \
+                self.assertRaises(RuntimeError):
+            worker.admit(self.job, run, SHA)
+
     def test_group_revalidates_current_lock_and_requires_the_job_definition(self):
         with patch.object(worker, "api", side_effect=self.refs.__getitem__):
             self.assertEqual(worker.group_for_job(self.run, SHA, "tests"), 3)

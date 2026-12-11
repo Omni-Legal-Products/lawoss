@@ -38,11 +38,11 @@ jobs:
           echo "mac=$MAC" >> "$GITHUB_OUTPUT"
           if [[ "$MAC" == local ]]; then
             {
-              echo "Povinná kontrola \`legalwork-tests (macos-15)\` čaká na izolovaný Mac. Kým ju operátor nespustí, GitHub ju ukazuje ako očakávanú."
+              echo "Ak PR mení časť, ktorá ovplyvňuje macOS, povinná kontrola \`macOS gate\` čaká na izolovaný Mac (inak ju splní tento beh, pozri job macOS gate). Kým ju operátor nespustí, GitHub ju ukazuje ako očakávanú."
               echo
               echo "Operátor po kontrole hlavy spustí zo skontrolovanej kópie:"
               echo
-              echo "\`python3 scripts/ci/local-mac/serve-pr.py $PR $HEAD_SHA\`"
+              echo "\`python3 scripts/ci/local-mac/serve-pr.py --fast $PR $HEAD_SHA\`"
               echo
               echo "Výsledok vznikne na vetve \`ci/local-macos/pr-$PR/$HEAD_SHA\`. Na hostovaný macOS runner sa nečaká."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -50,6 +50,6 @@ jobs:
             {
               echo "Tento PR nie je z repozitára LAWOSS do \`dev\`. Kód z forku sa na lokálnom Macu nespúšťa."
               echo
-              echo "Povinná kontrola \`legalwork-tests (macos-15)\` preto ostane chýbať. Po kontrole kódu môže správca preniesť commity do vetvy v LAWOSS a otvoriť z nej nový PR."
+              echo "Povinná kontrola \`macOS gate\` preto ostane chýbať. Po kontrole kódu môže správca preniesť commity do vetvy v LAWOSS a otvoriť z nej nový PR."
             } >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -4,16 +4,30 @@ import { pathToFileURL } from 'node:url';
 import { changedPaths, needsSandboxRuntime } from './sandbox-changes.mjs';
 
 export const scopeNames = ['app', 'server', 'desktop', 'tooling', 'docs', 'engine', 'sandbox',
-  'windows_meetings', 'windows_drafts', 'docx', 'i18n', 'ui_mcp', 'alpha', 'units'];
+  'windows_meetings', 'windows_drafts', 'docx', 'i18n', 'ui_mcp', 'alpha', 'units', 'macos'];
+
+// LAWOSS: zmeny, pri ktorých PR čaká na izolovaný Mac (povinná kontrola `macOS gate`). Ostatné
+// zmeny overí na macOS nočný beh nad dev. Neznáme cesty sa správajú ako macOS zmena.
+const MAC_TEXT = /^(?:docs\/|\.vscode\/|\.githooks\/)|\.(?:md|txt|png|jpe?g|svg|webp)$|^(?:LICENSE|NOTICE|\.gitignore|\.gitattributes|CODEOWNERS)$/;
+const MAC_PLATFORM = /^(?:\.github\/(?:actions\/|workflows\/(?:ci-tests|ci-desktop-packaging|sandbox-runtime|ci-opencode-[^/]+|mac-engine-signing-acceptance)\.yml$)|patches\/|apps\/desktop\/|packages\/opencode-release\/|scripts\/(?:sandbox|release|memory-budget|ci\/local-mac)\/|lawoss\/(?:build|engine-dependencies)\/)|^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|constants\.json|\.npmrc)$|^[^/]+\/[^/]+\/package\.json$|^scripts\/ci\/(?:build-opencode|reuse-opencode|cache-opencode|mac-engine|sandbox)/;
+const MAC_WORDS = /darwin|macos|(?:^|[/-])mac[-./]|keychain|electron|desktop|ipc|bridge|native|qemu|hvf|codesign|notar|spawn|child-process|process-tree|watcher|sqlite|fs-|filesystem|path/i;
+const MAC_KNOWN = /^(?:apps\/(?:app|server)|lawoss\/(?:okf|okf-handoff|okf-pamat|deadlines|testing|tests|user-guide|skills|providers|provider-diagnostics|models-catalog|theme|brand|scripts)|\.github|packages\/(?:legalwork-ui-mcp|types|ui|openui|actaport-mcp)|scripts)\//;
+
+export function needsMacos(paths) {
+  if (paths === null || needsSandboxRuntime(paths)) return true;
+  return paths.some(file => !MAC_TEXT.test(file)
+    && (MAC_PLATFORM.test(file) || MAC_WORDS.test(file) || !MAC_KNOWN.test(file)));
+}
 
 export function changeScope(paths) {
   const scope = Object.fromEntries(scopeNames.map(name => [name, false]));
   const enable = (...names) => names.forEach(name => { scope[name] = true; });
   if (paths === null) return Object.fromEntries(scopeNames.map(name => [name, true]));
+  const macos = needsMacos(paths);
   for (const file of paths) {
     if (/^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|constants\.json|\.npmrc)$/.test(file)
       || /^(patches\/|packages\/(?!legalwork-ui-mcp\/|opencode-release\/))/.test(file)) {
-      return changeScope(null);
+      return { ...changeScope(null), macos };
     }
     if (file.startsWith('apps/app/')) {
       enable('app', 'docs', 'alpha');
@@ -67,11 +81,12 @@ export function changeScope(paths) {
     }
     if (/^(docs\/|\.vscode\/|\.githooks\/)|\.(md|txt)$|^(LICENSE|NOTICE|\.gitignore|\.gitattributes|CODEOWNERS)$/.test(file)) continue;
     // New app/package roots and build configuration need coverage until mapped.
-    return changeScope(null);
+    return { ...changeScope(null), macos };
   }
   if (needsSandboxRuntime(paths)) enable('sandbox');
   if (scope.server || scope.desktop || scope.sandbox) enable('engine');
   scope.units = scope.app || scope.server || scope.desktop || scope.tooling || scope.engine;
+  scope.macos = macos;
   return scope;
 }
 

@@ -47,6 +47,42 @@ Na PR sa macOS z matice vynecháva, nie preskakuje. Preskočený maticový job b
 
 Job „macOS kontroly spustí operátor na izolovanom Macu“ v PR behu nič nespúšťa. V súhrne uvádza presný príkaz pre aktuálnu hlavu. Kým operátor kontroly nespustí, GitHub ukazuje `legalwork-tests (macos-15)` ako očakávanú kontrolu. Na GitHube nečaká žiadny job, takže nič nevyprší ani sa samo nezruší.
 
+### macOS gate a rýchly pruh (od 10. 12. 2026)
+
+Povinná macOS kontrola PR je `macOS gate` (ruleset na `dev` ju má namiesto `legalwork-tests (macos-15)`; kým ho správca neprepne, platí predchádzajúce meno). Rozhodol o tom MČ 10. 12. 2026: Mac Studio sa cez pracovný deň používa len výnimočne.
+
+- PR z repozitára LAWOSS, ktorého zmeny macOS neovplyvňujú (`macos=false` v `scripts/ci/change-scope.mjs`), dostane `macOS gate` hneď z behu PR. Na Mac nečaká. Takéto zmeny overí na macOS nočný beh nad `dev`.
+- PR s macOS zmenou (desktop, balenie, sandbox, engine, závislosti, macOS workflowy, cesty s macOS, procesmi či súborovým systémom v názve, neznáme korene) dostane `macOS gate` až z behu zamknutej vetvy po úspešnom `legalwork-tests (macos-15)`. Job v behu PR sa vtedy volá „macOS gate čaká na izolovaný Mac“ a povinnú kontrolu nesplní.
+- PR z forku `macOS gate` nedostane nikdy.
+
+Cez deň spúšťaj rýchly pruh `serve-pr.py --fast`: obslúži len runtime a tests (spolu okolo 20 minút) a beh balenia s nepovinnými macOS jobmi `Package and launch (macos-15)` a `RAM budget 2 GB (macos-15)` zruší. Tie overí nočný beh. Bez `--fast` obslúži skript všetky štyri joby ako doteraz.
+
+### Nočný beh nad dev
+
+Plnú macOS kontrolu hlavy `dev` a čakajúcu macOS alfu obslúži `scripts/ci/local-mac/nightly.sh`. Skript:
+
+1. posunie skontrolovanú kópiu `dev` rýchlym posunom na `origin/dev` (iná vetva alebo lokálne zmeny ho zastavia),
+2. ak hlava `dev` ešte nebola v noci overená, spustí `serve-pr.py --nightly 0 <SHA>`: vetva `ci/local-macos/pr-0/<SHA>`, všetky štyri macOS joby; hostiteľ namiesto PR overí, že commit už je v `dev`,
+3. obslúži každý dispatch `alpha-macos-aarch64.yml` s `isolated_macos=true`, ktorý operátor spustil z tej istej hlavy `dev` a ešte čaká na runner (`serve-alpha.py`).
+
+Výsledok je v behoch vetvy `ci/local-macos/pr-0/<SHA>` a v rannom CI súhrne o 8:00. Neúspešná noc sa neopakuje pre tú istú SHA. Opravu rieš bežným PR.
+
+Plánovanie cez launchd (cesty uprav pre svoj účet, nič z toho nepatrí do gitu):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>sk.lawoss.ci.nightly</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>/Users/OPERATOR/lawoss-dev/scripts/ci/local-mac/nightly.sh</string></array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/OPERATOR/Library/Logs/lawoss-nightly.log</string>
+  <key>StandardErrorPath</key><string>/Users/OPERATOR/Library/Logs/lawoss-nightly.log</string>
+</dict></plist>
+```
+
+Ulož ho ako `~/Library/LaunchAgents/sk.lawoss.ci.nightly.plist` a načítaj `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/sk.lawoss.ci.nightly.plist`. Agent beží len pri prihlásenom používateľovi; zmeškaný čas spánku launchd dobehne po prebudení. Ak cez deň beží `serve-pr.py`, nočný beh na zámku skončí a skúsi to ďalšiu noc.
+
 ### Bežný postup
 
 1. Skontroluj hlavu PR vrátane zmien workflow. PR musí byť z repozitára LAWOSS do `dev` a jeho vetva musí obsahovať aktuálny `dev` (inak najprv zlúč `dev` a skontroluj novú hlavu).

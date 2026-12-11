@@ -235,7 +235,7 @@ test('every PR runs its hosted checks and only explains where macOS comes from',
         PR: '636', HEAD_SHA: sha, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
       assert.equal(readFileSync(output, 'utf8').trim(), `mac=${decision}`);
       const text = readFileSync(summary, 'utf8');
-      assert.equal(text.includes(`serve-pr.py 636 ${sha}`), decision === 'local');
+      assert.equal(text.includes(`serve-pr.py --fast 636 ${sha}`), decision === 'local');
       assert.equal(text.includes('forku'), decision === 'fork');
     }
   } finally { rmSync(files, { recursive: true, force: true }); }
@@ -319,4 +319,34 @@ test('packaging requires its selected producers and a failed planner fails the a
   assert.ok(passes(real.if, fail));
   assert.equal(real.steps[0].if, "needs.plan.result == 'failure'");
   assert.throws(() => execFileSync('bash', ['-e', '-c', real.steps[0].run], { stdio: 'pipe' }));
+});
+
+// LAWOSS: `macOS gate` nesie toto meno len tam, kde je výsledok platný; preskočený job ho nikdy nesplní.
+test('macOS gate passes only for an unaffected LAWOSS PR or after the isolated Mac tests', () => {
+  const gate = main.jobs['macos-gate'];
+  const evaluate = (expression, github, needs) => Function('github', 'needs', 'startsWith', 'endsWith', 'format', `return (${expression.trim().slice(3, -2).replace(/needs\.([\w-]+)/g, 'needs["$1"]')});`)(
+    { repository: 'Omni-Legal-Products/lawoss', event: { created: true }, sha: 'a'.repeat(40), ...github }, needs,
+    (s, p) => s.startsWith(p), (s, p) => s.endsWith(p), (t, ...v) => t.replace(/\{(\d+)\}/g, (_, i) => v[i]));
+  const needs = (mac, macos, changes = 'success') => ({ 'pr-verification': { outputs: { mac } }, changes: { result: changes, outputs: { macos } } });
+  const pr = { event_name: 'pull_request', ref: 'refs/pull/1/merge' };
+  const locked = { event_name: 'push', ref: `refs/heads/ci/local-macos/pr-1/${'a'.repeat(40)}` };
+  const name = (github, n) => evaluate(gate.name, github, n);
+  assert.equal(name(pr, needs('local', 'false')), 'macOS gate');
+  assert.notEqual(name(pr, needs('local', 'true')), 'macOS gate');
+  assert.notEqual(name(pr, needs('fork', 'false')), 'macOS gate');
+  assert.notEqual(name(pr, needs('local', 'false', 'failure')), 'macOS gate');
+  assert.notEqual(name(pr, needs('local', '')), 'macOS gate');
+  assert.equal(name(locked, needs('', '')), 'macOS gate');
+  assert.notEqual(name({ ...locked, ref: 'refs/heads/ci/local-macos/pr-1/other' }, needs('', '')), 'macOS gate');
+  assert.notEqual(name({ event_name: 'push', ref: 'refs/heads/dev' }, needs('', 'false')), 'macOS gate');
+  const passes = (github, n) => evaluate(gate.steps[0].env.PASSES, github, n);
+  assert.equal(passes(pr, needs('local', 'false')), 'scope');
+  assert.equal(passes(pr, needs('local', 'true')), 'none');
+  assert.equal(passes(locked, needs('', '')), 'mac');
+  assert.deepEqual(gate.needs, ['pr-verification', 'changes', 'legalwork-tests']);
+  assert.equal(gate.if, 'always() && !github.event.deleted');
+  const script = gate.steps[0].run;
+  const run = env => execFileSync('bash', ['-c', script], { env: { ...process.env, GITHUB_STEP_SUMMARY: '/dev/null', ...env }, stdio: 'pipe' });
+  assert.doesNotThrow(() => run({ PASSES: 'mac', MAC_RESULT: 'success' }));
+  for (const result of ['failure', 'cancelled', 'skipped']) assert.throws(() => run({ PASSES: 'mac', MAC_RESULT: result }));
 });

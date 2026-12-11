@@ -23,7 +23,9 @@ BASE = "dev"
 PACKAGING = ".github/workflows/ci-desktop-packaging.yml"
 LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": PACKAGING, "package": PACKAGING,
          "ram": PACKAGING, "isir": PACKAGING}
-PUSH_BRANCH = re.compile(r"ci/local-macos/pr-([1-9][0-9]*)/([0-9a-f]{40})")
+PUSH_BRANCH = re.compile(r"ci/local-macos/pr-(0|[1-9][0-9]*)/([0-9a-f]{40})")
+# Vetva pr-0 je nočný beh nad commitom, ktorý už je v dev (serve-pr.py --nightly, nightly.sh).
+NIGHTLY = 0
 PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and launch (macos-15)",
                   "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)",
                   "ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
@@ -108,13 +110,16 @@ def check_locked_push(branch, sha):
     require(match and match[2] == sha, "Expected the dedicated branch for the reviewed SHA")
     root = f"repos/{REPO}"
     number = int(match[1])
-    pr = api(f"{root}/pulls/{number}")
-    require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
-            and pr["base"]["repo"]["full_name"] == REPO and pr["head"]["repo"]["full_name"] == REPO
-            and pr["head"]["sha"] == sha and pr["head"]["ref"] != branch,
-            "Expected an open same-repository PR into dev with this exact head")
-    require(api(f"{root}/compare/{BASE}...{sha}")["behind_by"] == 0,
-            "PR branch does not contain the current base branch")
+    if number == NIGHTLY:
+        check_on_dev(sha)
+    else:
+        pr = api(f"{root}/pulls/{number}")
+        require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
+                and pr["base"]["repo"]["full_name"] == REPO and pr["head"]["repo"]["full_name"] == REPO
+                and pr["head"]["sha"] == sha and pr["head"]["ref"] != branch,
+                "Expected an open same-repository PR into dev with this exact head")
+        require(api(f"{root}/compare/{BASE}...{sha}")["behind_by"] == 0,
+                "PR branch does not contain the current base branch")
     protection = api(f"{root}/branches/{quote(branch, safe='')}/protection")
     require(all(protection.get(key, {}).get("enabled") is True for key in ("lock_branch", "enforce_admins"))
             and not any(protection.get(key, {}).get("enabled") for key in ("allow_force_pushes", "allow_deletions")),
@@ -123,6 +128,12 @@ def check_locked_push(branch, sha):
     ref = api(f"{root}/git/ref/heads/{branch}")
     require(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
             "Locked branch does not point at the reviewed commit")
+
+
+def check_on_dev(sha):
+    """Nočný beh smie obslúžiť len commit, ktorý už prešiel review a je v histórii dev."""
+    require(api(f"repos/{REPO}/compare/{BASE}...{sha}").get("ahead_by") == 0,
+            "The nightly check serves only a commit that is already on dev")
 
 
 def check_dev_tip(sha):

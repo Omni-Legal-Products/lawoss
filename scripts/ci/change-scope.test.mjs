@@ -36,9 +36,12 @@ test('real consumer and platform dependencies retain their checks', () => {
 });
 
 test('unknown/shared inputs run all checks; manual and tag invocations cannot be path-filtered', () => {
-  for (const paths of [null, ['pnpm-lock.yaml'], ['packages/types/src/index.ts'], ['apps/new-component/main.ts'], ['patches/dep.patch']]) {
+  for (const paths of [null, ['pnpm-lock.yaml'], ['apps/new-component/main.ts'], ['patches/dep.patch']]) {
     assert.ok(Object.values(changeScope(paths)).every(Boolean));
   }
+  // Zdieľaný balík spustí všetky hostované kontroly; na izolovaný Mac čaká len pri macOS zmene.
+  const { macos, ...hosted } = changeScope(['packages/types/src/index.ts']);
+  assert.ok(Object.values(hosted).every(Boolean)); assert.equal(macos, false);
   for (const env of [{ EVENT_NAME: 'workflow_dispatch' }, { EVENT_NAME: 'push', GIT_REF: 'refs/tags/v1.0.0' }, { EVENT_NAME: 'pull_request', BASE_SHA: 'bad' }]) {
     assert.ok(Object.values(eventScope(env)).every(Boolean));
   }
@@ -79,4 +82,27 @@ test('selection covers the whole PR/push and includes deleted and renamed depend
     assert.deepEqual(Object.keys(inspect(base, head)).sort(), [...scopeNames].sort());
     assert.ok(Object.values(inspect('a'.repeat(40), head)).every(value => value === 'true'));
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+// LAWOSS: PR čaká na izolovaný Mac (povinná kontrola `macOS gate`) len pri zmene, ktorá macOS ovplyvní.
+test('macOS gate waits for the isolated Mac only when a change can affect macOS', () => {
+  for (const paths of [
+    ['apps/app/src/react-app/domains/session/send.ts'], ['apps/app/src/components/ui/button.tsx'],
+    ['apps/server/src/lawoss/okf/service.ts'], ['lawoss/okf/src/cli.ts'], ['packages/ui/src/button.tsx'],
+    ['docs/testing/macos-local-runner.md'], ['PATCHES.md'], ['README.md'],
+    ['.github/workflows/alpha-windows-x64.yml'], ['.github/workflows/ci-digest.yml'], ['.github/scripts/ci_digest.py'],
+  ]) assert.equal(changeScope(paths).macos, false, paths[0]);
+  for (const paths of [
+    null, ['pnpm-lock.yaml'], ['package.json'], ['apps/server/package.json'], ['constants.json'], ['patches/dep.patch'],
+    ['apps/desktop/electron/runtime.mjs'], ['apps/desktop/scripts/shutdown-regression.mjs'],
+    ['packages/opencode-release/index.ts'], ['scripts/sandbox/build-macos.sh'], ['scripts/release/sign.mjs'],
+    ['scripts/ci/local-mac/serve-pr.py'], ['scripts/memory-budget/measure.mjs'], ['lawoss/build/bundle.mjs'],
+    ['.github/workflows/ci-tests.yml'], ['.github/workflows/sandbox-runtime.yml'], ['.github/actions/setup-opencode/action.yml'],
+    ['apps/server/src/agent-sandbox/engine.ts'], ['apps/server/src/keychain-store.ts'], ['apps/app/src/desktop/bridge.ts'],
+    ['apps/server/src/workspace-files.ts'], ['apps/orchestrator/src/main.ts'], ['data-service/core/index.ts'], ['new-root/x.ts'],
+    ['README.md', 'apps/desktop/electron/main.mjs'],
+  ]) assert.equal(changeScope(paths).macos, true, String(paths));
+  for (const env of [{ EVENT_NAME: 'workflow_dispatch' }, { EVENT_NAME: 'pull_request', BASE_SHA: 'bad' }]) {
+    assert.equal(eventScope(env).macos, true);
+  }
 });

@@ -25,6 +25,9 @@ ROOT = f"repos/{REPO}"
 WORKFLOW_FILES = ("ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml")
 RUN_PATHS = {".github/workflows/ci-tests.yml", ".github/workflows/ci-desktop-packaging.yml"}
 LANE_ORDER = ("runtime", "tests", "package", "ram", "isir")
+FULL_LANES = frozenset({"runtime", "tests", "package", "ram"})
+# Rýchly pruh cez deň: povinný `macOS gate` potrebuje len testy; balenie a RAM overí nočný beh nad dev.
+FAST_LANES = frozenset({"runtime", "tests"})
 # Files whose PR version defines what runs in the guest or how the host admits it.
 SENSITIVE = (".github/", "scripts/ci/local-mac/")
 POLL = 20
@@ -238,11 +241,15 @@ def serve(number, sha, wanted, notify):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("pr", type=int)
+    p.add_argument("pr", type=int, help="PR number, or 0 with --nightly")
     p.add_argument("approved_sha")
     p.add_argument("--isir", action="store_true", help="Also serve the optional Native ISIR macOS job")
+    p.add_argument("--fast", action="store_true",
+                   help="Serve only runtime and tests (~20 min); package and RAM run in the nightly dev check")
     p.add_argument("--workflows-reviewed", action="store_true", help="The head changes CI definitions and you reviewed them")
     p.add_argument("--no-comment", action="store_true", help="Do not comment on the PR")
+    p.add_argument("--nightly", action="store_true",
+                   help="Full macOS check of a commit already on dev (PR number 0, branch ci/local-macos/pr-0/SHA)")
     p.add_argument("--cleanup", action="store_true", help="Only cancel runs, remove group entries and delete the branch")
     args = p.parse_args()
     require(len(args.approved_sha) == 40 and all(c in "0123456789abcdef" for c in args.approved_sha), "A full SHA is required")
@@ -254,9 +261,14 @@ if __name__ == "__main__":
         try:
             if args.cleanup:
                 cleanup(branch_for(args.pr, args.approved_sha), args.approved_sha)
+            elif args.nightly:
+                require(args.pr == worker.NIGHTLY and not args.fast, "--nightly takes PR number 0 and serves every lane")
+                worker.check_on_dev(args.approved_sha)
+                serve(worker.NIGHTLY, args.approved_sha, set(FULL_LANES) | ({"isir"} if args.isir else set()), False)
             else:
+                require(args.pr != worker.NIGHTLY, "PR number 0 is reserved for --nightly")
                 check_pr(args.pr, args.approved_sha, args.workflows_reviewed)
-                lanes = {"runtime", "tests", "package", "ram"} | ({"isir"} if args.isir else set())
+                lanes = set(FAST_LANES if args.fast else FULL_LANES) | ({"isir"} if args.isir else set())
                 serve(args.pr, args.approved_sha, lanes, not args.no_comment)
         except RuntimeError as error:
             sys.exit(str(error))
