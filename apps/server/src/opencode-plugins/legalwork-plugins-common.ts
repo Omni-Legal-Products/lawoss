@@ -13,7 +13,6 @@ import plugin10 from "./legalwork-skill-tools.js";
 import plugin11 from "./legalwork-storage-tools.js";
 import plugin12 from "./legalwork-task-tools.js";
 import plugin13 from "./legalwork-calendar-tools.js";
-import plugin14 from "./legalwork-support-tools.js";
 import plugin15 from "./legalwork-draft-tools.js";
 import plugin16 from "./legalwork-scheduled-task-tools.js";
 import plugin17 from "./legalwork-assistant-tools.js";
@@ -22,7 +21,14 @@ import plugin19 from "./legalwork-tool-output.js";
 import plugin20 from "./legalwork-tool-recovery.js";
 import plugin21 from "./legalwork-review-tools.js";
 import plugin22 from "./legalwork-wiki-tools.js";
+// 🟡 LAWOSS: own plugins of the shared document; wiki or the dataset views (spec 0017 S1); no support tools (PATCHES.md).
+import { LAWOSS_LOAD_WIKI_TOOLS } from "../lawoss/hidden-upstream-tools.js";
+import okfHandoff from "./lawoss-okf-handoff.js";
+import fileOperations from "./lawoss-file-operations.js";
+import memoryTools from "./lawoss-memory-tools.js";
+import viewTools from "./lawoss-view-tools.js";
 import plugin23 from "./legalwork-org-policy-guard.js";
 
 /** The plugins of the shared configuration document (an authored project document can remove them). See combined-plugins.ts. */
-export default combinedPlugin("legalwork.plugins.common", [plugin0, plugin1, plugin2, plugin3, plugin4, plugin5, plugin6, plugin7, plugin8, plugin9, plugin10, plugin11, plugin12, plugin13, plugin14, plugin15, plugin16, plugin17, plugin18, plugin19, plugin20, plugin21, plugin22, plugin23]);
+export default combinedPlugin("legalwork.plugins.common", [plugin0, plugin1, plugin2, plugin3, plugin4, plugin5, plugin6, plugin7, plugin8, plugin9, plugin10, plugin11, plugin12, plugin13, plugin15, plugin16, plugin17, plugin18, plugin19, plugin20, plugin21,
+  okfHandoff, fileOperations, memoryTools, LAWOSS_LOAD_WIKI_TOOLS ? plugin22 : viewTools, plugin23]);

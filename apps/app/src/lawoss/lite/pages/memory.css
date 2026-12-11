@@ -1,0 +1,217 @@
+/*
+ * Stránka „Pamäť“: tri sklenené vrstvy, rytmus zápisov, prstenec overenia, os zápisov, pamäť kancelárie a klientov.
+ * Rovnaký jazyk ako Dnes (okf-glass.css): tmavé sklo, kovové zlato. Pohyb riadi motion; CSS animuje len bunky a body.
+ */
+.lw-memory {
+  --mem-office: var(--td-gold);
+  --mem-client: color-mix(in srgb, var(--td-gold) 45%, var(--lw-text-secondary, #a7a196));
+  --mem-matter: var(--lw-text-tertiary, #75808c);
+  --mem-human: var(--lw-success, #8dbb8f);
+  --mem-machine: color-mix(in srgb, var(--lw-success, #8dbb8f) 45%, var(--lw-text-tertiary, #75808c));
+  --mem-proposal: var(--lw-warning, #d89a4e);
+  --mem-none: color-mix(in srgb, var(--lw-text-primary) 32%, transparent);
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  gap: 20px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 8px 0 40px;
+  color: var(--lw-text-primary);
+  font-family: var(--lw-font-sans);
+  min-width: 0;
+}
+.lw-memory :is(h1, h2, h3, p, ol, ul, dl, dd, figure) { margin: 0; }
+.lw-memory :is(ol, ul) { list-style: none; padding: 0; }
+.lw-memory code { font: 11px/1.4 var(--lw-font-mono); color: var(--lw-text-tertiary); }
+.lw-memory :is(a, button):focus-visible { outline: 2px solid var(--td-gold); outline-offset: 3px; }
+
+/* Úvod: text s počítadlami vľavo, vrstvy vpravo */
+.lw-mem-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 28px;
+  align-items: center;
+  padding: 30px 32px;
+  border-radius: calc(var(--td-radius) + 6px);
+  background:
+    radial-gradient(120% 90% at 85% 10%, color-mix(in srgb, var(--td-gold) 14%, transparent), transparent 60%),
+    radial-gradient(80% 70% at 0% 100%, color-mix(in srgb, var(--td-gold) 6%, transparent), transparent 70%),
+    var(--td-glass);
+  box-shadow: inset 0 0 0 1px var(--td-line), inset 0 1px 0 color-mix(in srgb, var(--lw-text-primary) 8%, transparent);
+  overflow: hidden;
+}
+.lw-mem-eyebrow { font: 600 12px/1 var(--lw-font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--td-gold); }
+.lw-memory .lw-mem-hero h1 { margin-top: 12px; font-size: clamp(28px, 4.2cqi, 42px); line-height: 1.08; font-weight: 600; letter-spacing: -.02em;
+  background: linear-gradient(180deg, var(--lw-text-primary) 30%, color-mix(in srgb, var(--lw-text-primary) 62%, var(--td-gold))); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lw-memory .lw-mem-lead { margin-top: 12px; max-width: 46ch; color: var(--lw-text-secondary); font-size: 15px; line-height: 1.55; }
+.lw-memory .lw-mem-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 22px; }
+.lw-mem-kpi { padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--lw-text-primary) 3.5%, transparent); box-shadow: inset 0 0 0 1px var(--td-line); }
+.lw-mem-kpi dt { font-size: 12px; color: var(--lw-text-secondary); }
+.lw-mem-kpi dd { margin-top: 2px; font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lw-mem-kpi[data-gold] dd { color: var(--td-gold-hi); }
+
+/* Tri vrstvy ako sklenené tabule v perspektíve; pri prechode myšou sa rozostúpia */
+.lw-mem-layers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 18px; align-items: center; min-width: 0; }
+.lw-mem-stage { height: 300px; perspective: 1100px; perspective-origin: 50% 20%; display: grid; place-items: center; }
+.lw-mem-stack { position: relative; width: 210px; height: 210px; transform-style: preserve-3d; transform: rotateX(58deg) rotateZ(-42deg) translateZ(-40px); }
+.lw-mem-pane {
+  position: absolute; inset: 0; border-radius: 18px; transform-style: preserve-3d;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pane) 26%, transparent), color-mix(in srgb, var(--pane) 6%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pane) 55%, transparent), 0 30px 50px -20px rgba(0, 0, 0, .55);
+  backdrop-filter: blur(6px);
+}
+.lw-mem-pane[data-layer="office"] { --pane: var(--mem-office); }
+.lw-mem-pane[data-layer="client"] { --pane: var(--mem-client); }
+.lw-mem-pane[data-layer="matter"] { --pane: var(--mem-matter); }
+.lw-mem-pane-name { position: absolute; left: 14px; bottom: 12px; font: 600 11px/1 var(--lw-font-mono); letter-spacing: .1em; text-transform: uppercase; color: color-mix(in srgb, var(--pane) 80%, var(--lw-text-primary)); }
+.lw-mem-dots { position: absolute; inset: 18px 18px 34px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; align-content: start; }
+.lw-mem-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--pane); box-shadow: 0 0 10px color-mix(in srgb, var(--pane) 70%, transparent);
+  animation: lw-mem-dot 520ms var(--td-ease) both; animation-delay: calc(900ms + var(--d) * 22ms); }
+@keyframes lw-mem-dot { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: none; } }
+.lw-mem-layers figcaption { display: grid; gap: 12px; min-width: 0; }
+.lw-mem-layers-title { font-size: 13px; font-weight: 600; color: var(--lw-text-secondary); }
+.lw-mem-layers ol { display: grid; gap: 12px; }
+.lw-mem-layers li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
+.lw-mem-layer-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--layer); background: color-mix(in srgb, var(--layer) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--layer) 40%, transparent); }
+.lw-mem-layer-icon svg { width: 18px; height: 18px; }
+.lw-mem-layers li[data-layer="office"], .lw-mem-layer-chip[data-layer="office"], .lw-mem-timeline li[data-layer="office"] { --layer: var(--mem-office); }
+.lw-mem-layers li[data-layer="client"], .lw-mem-layer-chip[data-layer="client"], .lw-mem-timeline li[data-layer="client"] { --layer: var(--mem-client); }
+.lw-mem-layers li[data-layer="matter"], .lw-mem-layer-chip[data-layer="matter"], .lw-mem-timeline li[data-layer="matter"] { --layer: var(--mem-matter); }
+.lw-mem-layer-text { display: grid; gap: 2px; min-width: 0; }
+.lw-mem-layer-text b { font-size: 15px; font-weight: 600; }
+.lw-mem-layer-text em { font-style: normal; margin-left: 6px; color: var(--layer); font-variant-numeric: tabular-nums; }
+.lw-mem-layer-text span { font-size: 13px; color: var(--lw-text-secondary); }
+.lw-mem-layer-text small { font-size: 11px; color: var(--lw-text-tertiary); }
+
+/* Panely */
+.lw-mem-panel { padding: 22px 24px; border-radius: var(--td-radius); background: var(--td-glass); box-shadow: inset 0 0 0 1px var(--td-line); min-width: 0; }
+.lw-memory .lw-mem-panel > h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; margin-bottom: 14px; }
+.lw-memory .lw-mem-panel > .lw-mem-note { margin: -8px 0 16px; }
+.lw-mem-note { font-size: 13px; color: var(--lw-text-secondary); }
+.lw-mem-empty { color: var(--lw-text-tertiary); font-size: 14px; }
+.lw-mem-duo { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 20px; }
+.lw-mem-count { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--td-gold) 14%, transparent); color: var(--td-gold-hi); font: 600 11px/1.6 var(--lw-font-mono); }
+
+/* Rytmus: kalendárová heatmapa, vlna zľava */
+.lw-mem-rhythm-scroll { overflow-x: auto; padding-bottom: 4px; }
+.lw-mem-rhythm-grid { display: grid; grid-template-columns: 28px repeat(var(--weeks), minmax(11px, 1fr)); grid-auto-rows: auto; gap: 4px; min-width: max-content; width: 100%; }
+.lw-mem-rhythm-m { grid-row: 1; font-size: 10px; color: var(--lw-text-tertiary); white-space: nowrap; }
+.lw-mem-rhythm-d { grid-column: 1; align-self: center; font-size: 10px; color: var(--lw-text-tertiary); }
+.lw-mem-rhythm-grid i { aspect-ratio: 1; border-radius: 4px; }
+.lw-mem-rhythm-grid i, .lw-mem-legend i { display: block; border-radius: 4px; background: color-mix(in srgb, var(--lw-text-primary) 6%, transparent); }
+.lw-mem-rhythm-grid i { animation: lw-mem-cell 480ms var(--td-ease) both; animation-delay: calc(var(--wave) * 18ms); }
+:is(.lw-mem-rhythm-grid, .lw-mem-legend) i[data-on] { background: color-mix(in srgb, var(--td-gold) calc(var(--v) * 100%), color-mix(in srgb, var(--lw-text-primary) 6%, transparent)); box-shadow: 0 0 calc(var(--v) * 10px) color-mix(in srgb, var(--td-gold) calc(var(--v) * 45%), transparent); }
+.lw-mem-rhythm-grid i[data-future] { opacity: .35; }
+.lw-mem-rhythm-grid i[data-today] { outline: 1.5px solid var(--td-gold-hi); outline-offset: 1px; }
+@keyframes lw-mem-cell { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.lw-mem-rhythm figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-top: 12px; font-size: 12px; color: var(--lw-text-secondary); }
+.lw-mem-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--lw-text-tertiary); }
+.lw-mem-legend i { width: 11px; height: 11px; border-radius: 3px; }
+
+/* Kto za tým stojí: prstenec */
+.lw-mem-trust { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; }
+.lw-mem-trust svg { width: 150px; height: 150px; }
+.lw-mem-trust-track { fill: none; stroke: color-mix(in srgb, var(--lw-text-primary) 6%, transparent); stroke-width: 14; }
+.lw-mem-trust-seg { fill: none; stroke-width: 14; stroke-linecap: round; stroke: var(--trust); }
+:is(.lw-mem-trust-seg, .lw-mem-trust li, .lw-mem-seal, .lw-mem-badge)[data-trust="human"] { --trust: var(--mem-human); }
+:is(.lw-mem-trust-seg, .lw-mem-trust li)[data-trust="machine"] { --trust: var(--mem-machine); }
+:is(.lw-mem-trust-seg, .lw-mem-trust li, .lw-mem-seal, .lw-mem-badge)[data-trust="proposal"] { --trust: var(--mem-proposal); }
+:is(.lw-mem-trust-seg, .lw-mem-trust li)[data-trust="none"] { --trust: var(--mem-none); }
+.lw-mem-trust-n { fill: var(--lw-text-primary); font: 600 30px var(--lw-font-sans); }
+.lw-mem-trust-l { fill: var(--lw-text-tertiary); font: 11px var(--lw-font-sans); }
+.lw-mem-trust ul { display: grid; gap: 8px; font-size: 13px; }
+.lw-mem-trust li { display: flex; align-items: center; gap: 8px; color: var(--lw-text-secondary); }
+.lw-mem-trust li i { width: 10px; height: 10px; border-radius: 50%; background: var(--trust); flex: none; }
+.lw-mem-trust li b { margin-left: auto; color: var(--lw-text-primary); font-variant-numeric: tabular-nums; }
+
+/* Os zápisov: kalendárové lístky na zlatej niti */
+.lw-mem-timeline { position: relative; columns: 2; column-gap: 28px; }
+@container (max-width: 860px) { .lw-mem-timeline { columns: 1; } }
+.lw-mem-timeline li { position: relative; display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 14px; align-items: start; break-inside: avoid; padding-bottom: 12px; }
+/* Zlatá niť: úsek od lístka k ďalšiemu zápisu v tom istom stĺpci. */
+.lw-mem-timeline li::before { content: ""; position: absolute; left: 29px; top: 8px; bottom: -4px; width: 2px; border-radius: 2px; background: linear-gradient(180deg, var(--td-gold), color-mix(in srgb, var(--td-gold) 25%, transparent)); }
+.lw-mem-timeline li:last-child::before { display: none; }
+.lw-mem-leaf { position: relative; z-index: 1; display: grid; justify-items: center; width: 60px; border-radius: 10px; overflow: hidden; background: var(--lw-surface, #10171f); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--layer) 45%, transparent), 0 8px 18px -10px rgba(0, 0, 0, .6); }
+.lw-mem-leaf span { width: 100%; text-align: center; padding: 3px 0; font: 600 10px/1.2 var(--lw-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--lw-on-gold, #1a1408); background: var(--layer); }
+.lw-mem-leaf b { padding-top: 4px; font-size: 22px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.lw-mem-leaf small { padding: 2px 0 6px; font-size: 10px; color: var(--lw-text-tertiary); }
+.lw-mem-leaf[data-today] { box-shadow: inset 0 0 0 1.5px var(--td-gold-hi), 0 0 18px -4px color-mix(in srgb, var(--td-gold) 60%, transparent); }
+.lw-mem-entry { display: grid; gap: 3px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--lw-text-primary) 3%, transparent); box-shadow: inset 0 0 0 1px var(--td-line); min-width: 0; transition: background 160ms var(--td-ease); }
+.lw-mem-entry:hover { background: color-mix(in srgb, var(--lw-text-primary) 5.5%, transparent); }
+.lw-mem-entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lw-mem-entry b { font-size: 14px; font-weight: 600; }
+.lw-mem-entry > span { font-size: 13px; color: var(--lw-text-secondary); }
+.lw-mem-layer-chip { padding: 1px 8px; border-radius: 999px; font: 600 10px/1.6 var(--lw-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--layer); background: color-mix(in srgb, var(--layer) 12%, transparent); }
+.lw-mem-owner { font-size: 12px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+.lw-mem-seal { font-size: 11px; color: var(--trust, var(--mem-human)); }
+.lw-mem-seal::before { content: "✓ "; }
+.lw-mem-seal[data-trust="proposal"]::before { content: "◇ "; }
+
+/* Pamäť kancelárie: skupiny a karty, ktoré sa rozbalia */
+.lw-mem-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+.lw-memory .lw-mem-groups h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--lw-text-secondary); margin-bottom: 10px; }
+.lw-mem-groups h3 svg { width: 16px; height: 16px; color: var(--td-gold); }
+.lw-mem-groups section[data-group="banned"] h3 svg { color: var(--td-hot); }
+.lw-mem-groups ul { display: grid; gap: 8px; }
+.lw-mem-card { border-radius: 12px; background: color-mix(in srgb, var(--lw-text-primary) 3%, transparent); box-shadow: inset 0 0 0 1px var(--td-line); overflow: hidden; transition: box-shadow 200ms var(--td-ease), transform 200ms var(--td-ease); }
+.lw-mem-card:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-gold) 35%, transparent), 0 10px 24px -16px color-mix(in srgb, var(--td-gold) 60%, transparent); }
+.lw-mem-groups section[data-group="banned"] .lw-mem-card b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--td-hot) 70%, transparent); }
+.lw-mem-card > button { position: relative; display: grid; gap: 4px; width: 100%; padding: 12px 36px 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lw-mem-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lw-mem-card b { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.lw-mem-card-sub { font-size: 12.5px; color: var(--lw-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lw-mem-card-chev { position: absolute; right: 12px; top: 14px; width: 16px; height: 16px; color: var(--lw-text-tertiary); transition: transform 240ms var(--td-ease); }
+.lw-mem-card[data-open] .lw-mem-card-chev { transform: rotate(180deg); }
+.lw-mem-card-body { overflow: hidden; padding: 0 14px; }
+.lw-mem-card-body > :first-child { margin-top: 0; }
+.lw-mem-card-body > :last-child { margin-bottom: 14px; }
+.lw-mem-truth { font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.lw-mem-card-label { margin-top: 12px; font: 600 10px/1 var(--lw-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--lw-text-tertiary); }
+.lw-mem-hist { position: relative; display: grid; gap: 8px; margin-top: 10px; padding-left: 14px; }
+.lw-mem-hist::before { content: ""; position: absolute; left: 3px; top: 4px; bottom: 4px; width: 1px; background: color-mix(in srgb, var(--td-gold) 40%, transparent); }
+.lw-mem-hist li { position: relative; display: grid; gap: 1px; font-size: 12.5px; }
+.lw-mem-hist li::before { content: ""; position: absolute; left: -14px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--td-gold); }
+.lw-mem-hist time { font-size: 11px; color: var(--lw-text-tertiary); }
+.lw-mem-card-body .lw-mem-seal { margin-top: 10px; }
+.lw-mem-file { margin-top: 6px; font: 11px/1.4 var(--lw-font-mono); color: var(--lw-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-mem-badge { padding: 1px 8px; border-radius: 999px; font-size: 10.5px; color: var(--trust); background: color-mix(in srgb, var(--trust) 12%, transparent); }
+
+/* Klienti: pruhy */
+.lw-mem-clients-legend { margin-bottom: 12px; gap: 6px; }
+.lw-mem-clients-legend i[data-kind="cases"], .lw-mem-bar i[data-kind="cases"] { background: color-mix(in srgb, var(--lw-text-primary) 22%, transparent); }
+.lw-mem-clients-legend i + * { margin-right: 10px; }
+.lw-mem-clients { display: grid; gap: 10px; }
+.lw-mem-clients li { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 36px 56px; gap: 14px; align-items: center; }
+.lw-mem-client-name { font-size: 14px; font-weight: 500; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-mem-client-name:hover { color: var(--td-gold-hi); }
+.lw-mem-bar { display: flex; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--lw-text-primary) 5%, transparent); overflow: hidden; }
+.lw-mem-bar i { display: block; height: 100%; }
+.lw-mem-bar i[data-kind="own"] { background: linear-gradient(90deg, var(--td-gold), var(--td-gold-hi)); }
+.lw-mem-client-n { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.lw-mem-clients small { font-size: 11px; color: var(--lw-text-tertiary); }
+
+.lw-mem-footer { font-size: 12px; color: var(--lw-text-tertiary); text-align: center; }
+
+/* Úzke okno */
+@container (max-width: 980px) {
+  .lw-mem-hero { grid-template-columns: minmax(0, 1fr); }
+  .lw-mem-duo { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 620px) {
+  .lw-mem-hero { padding: 22px 18px; }
+  .lw-mem-layers { grid-template-columns: minmax(0, 1fr); }
+  .lw-mem-stage { height: 240px; }
+  .lw-mem-stack { width: 170px; height: 170px; }
+  .lw-mem-panel { padding: 18px 16px; }
+  .lw-mem-trust { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .lw-mem-trust figcaption { width: 100%; }
+  .lw-mem-clients li { grid-template-columns: minmax(0, 1fr) 36px; }
+  .lw-mem-clients .lw-mem-bar { grid-column: 1 / -1; grid-row: 2; }
+  .lw-mem-clients small { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lw-mem-dots i, .lw-mem-rhythm-grid i { animation: none; }
+  .lw-mem-card, .lw-mem-card-chev, .lw-mem-entry { transition: none; }
+}
