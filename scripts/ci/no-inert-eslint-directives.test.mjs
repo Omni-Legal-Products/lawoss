@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const NOT_OURS = /(?:^|\/)(?:vendor|bundle|dist|third-party)\//;
-const DIRECTIVE = /eslint-disable/g;
+// Built in pieces so this file never contains the literal text it searches for.
+const DIRECTIVE_TEXT = 'eslint' + '-disable';
 
 // Upstream files that already carry directives. Counts may only go down; a lower count must be
 // written back here so the ratchet tightens. Never add a file: LAWOSS code carries none.
@@ -33,7 +34,7 @@ export function directiveCounts(files, read) {
   const counts = {};
   for (const file of files) {
     if (!SOURCE.test(file) || NOT_OURS.test(file)) continue;
-    const n = (read(file).match(DIRECTIVE) ?? []).length;
+    const n = read(file).split(DIRECTIVE_TEXT).length - 1;
     if (n) counts[file] = n;
   }
   return counts;
@@ -43,7 +44,7 @@ export function violations(counts, baseline) {
   const out = [];
   for (const [file, n] of Object.entries(counts)) {
     const allowed = baseline[file] ?? 0;
-    if (n > allowed) out.push(`${file}: ${n} eslint-disable directive(s), ${allowed} allowed. ESLint is not installed in this repo, so the directive suppresses nothing. Delete it; if the reason matters, keep it as a plain comment.`);
+    if (n > allowed) out.push(`${file}: ${n} ${DIRECTIVE_TEXT} directive(s), ${allowed} allowed. ESLint is not installed in this repo, so the directive suppresses nothing. Delete it; if the reason matters, keep it as a plain comment.`);
   }
   for (const [file, allowed] of Object.entries(baseline)) {
     const n = counts[file] ?? 0;
@@ -54,7 +55,7 @@ export function violations(counts, baseline) {
 
 const tracked = () => execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean);
 
-test('eslint-disable directives only exist where they already did, because no ESLint runs here', () => {
+test(`${DIRECTIVE_TEXT} directives only exist where they already did, because no ESLint runs here`, () => {
   const lock = readFileSync(new URL('../../pnpm-lock.yaml', import.meta.url), 'utf8');
   assert.ok(!/(?:^|['\s/])eslint@/m.test(lock),
     'ESLint is now installed. Delete scripts/ci/no-inert-eslint-directives.test.mjs and run ESLint instead.');
@@ -70,6 +71,6 @@ test('violations names the file and the fix, and ratchets baseline entries downw
 });
 
 test('directiveCounts ignores vendored and generated sources and non-source files', () => {
-  const read = () => '// eslint-disable-next-line x\n';
+  const read = () => `// ${DIRECTIVE_TEXT}-next-line x\n`;
   assert.deepEqual(directiveCounts(['a/vendor/x.mjs', 'b/bundle/x.js', 'c/README.md', 'd.ts'], read), { 'd.ts': 1 });
 });
