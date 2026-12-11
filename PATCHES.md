@@ -2933,3 +2933,15 @@ Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred regis
 | `.github/workflows/ci-pr-verification.yml` | Súhrn PR spomína `macOS gate` a `serve-pr.py --fast`. |
 
 Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,nightly.sh}`. Vetva `ci/local-macos/pr-0/<SHA>` je nočná kontrola commitu, ktorý už je v `dev` (`check_on_dev`); workflowy sa nemenia, ich vzor `pr-[0-9]+` ju už pokrýva. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
+
+## Prehľad pamäte spisu v OpenUI (11. 12. 2026)
+
+Doplnok MČ k [nápadu #68](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/31bf0f1/planning/napady.md) z testu alfy `2ca0534`: appka nemala miesto, kde si advokát prezrie pamäť spisu. Agent ju na požiadanie ukáže ako pohľad v chate.
+
+| Súbor | Odchýlka a overenie pri synce |
+| --- | --- |
+| `packages/openui/src/catalog.ts`, `runtime.tsx`, `styles.css`, `catalog.test.tsx` | Registrácia druhého read-only doménového komponentu `MatterMemoryOverview` a šablóny `templates.matterMemory` vedľa `LegalComparisonReport`. Implementácia, schéma, štýl a fixture sú v `src/lawoss/matter-memory*`. Overiť `bun test packages/openui/src`. |
+| `apps/server/src/lawoss/matter-memory.ts`, `apps/server/src/opencode-plugins/lawoss-memory-tools.ts` (LAWOSS súbory) | `lawoss_memory` má akciu `overview`: tá istá hranica klienta ako `read`, výstup je ohraničený JSON z `lawoss/okf-pamat/src/overview.ts` (max. jedna stránka čítania). Zápis ostáva len cez `lawoss_memory_write` s kartou. |
+
+Pamäť klienta a kancelárie je v pohľade oddelená a označená, nikdy nie je záznamom spisu. Pohľad nič neukladá a nevykonáva modelový kód; dátumy sú dátumy zapísané v pamäti, nie právne overenie. Pamäť s profilom (`.lawoss/memory-profile.json`) prehľad zatiaľ nepodporuje a vráti výslovnú správu.

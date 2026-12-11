@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { runCli } from "../okf-pamat/src/cli.ts";
 import { findClientDir, findOfficeDir, findSubjectDir } from "../okf-pamat/src/store.ts";
+import { buildMatterMemoryOverview } from "../okf-pamat/src/overview.ts";
 import { readWorkspaceMemory, renderWorkspaceMemory } from "../okf-pamat/src/workspace-memory.ts";
 import { workspaceProfilePresent } from "./workspace-checkpoint.mjs";
 
@@ -28,11 +29,17 @@ export function matterMemoryScope(directory) {
 }
 
 /**
- * `preamble` alebo `read` ako CLI; pamäť s profilom číta `read` s koreňmi od hostiteľa.
+ * `preamble` alebo `read` ako CLI, `overview` ako ohraničený JSON pre OpenUI; pamäť s profilom číta `read` s koreňmi od hostiteľa.
  * `office: false`: hostiteľ kanceláriu nad spisom nepotvrdil; jej pamäť sa nečíta a čítanie je neúplné.
  * `excludedRoots`: priečinky iných klientov pre pamäť s profilom (`.lawoss/memory-profile.json`).
  */
 export function readMatterMemory(action, directory, { allowedRoots = [], office = true, excludedRoots = [] } = {}) {
+  // Prehľad pamäte pre OpenUI (nápad #68, 11. 12. 2026): ohraničený JSON z tej istej typovanej pamäte ako `read`.
+  if (action === "overview") {
+    if (workspaceProfilePresent(directory)) return { code: 1, out: "Prehľad pamäte zatiaľ nepodporuje pamäť s profilom (.lawoss/memory-profile.json). Použi action read." };
+    const overview = buildMatterMemoryOverview(directory, { office });
+    return { code: overview.complete ? 0 : 1, out: JSON.stringify(overview) };
+  }
   if (action === "read" && workspaceProfilePresent(directory)) {
     // `excludedRoots`: iní registrovaní klienti (aj vnorení); koreň ani zdroj profilu v nich sa nečíta.
     const report = readWorkspaceMemory(directory, { allowedRoots, excludedRoots });

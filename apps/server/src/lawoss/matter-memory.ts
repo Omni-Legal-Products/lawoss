@@ -45,13 +45,13 @@ const PAGE_SNAPSHOTS = 2, PAGE_SNAPSHOT_MS = 120_000;
 const pages = new Map<string, { code: number; out: string; at: number }>();
 
 const inputSchema = z.object({
-  action: z.enum(["preamble", "read"]),
+  action: z.enum(["preamble", "read", "overview"]),
   matter: z.string().min(1).max(4096),
   offset: z.number().int().min(0).optional(),
 });
 
 export type MatterMemoryResult = {
-  action: "preamble" | "read";
+  action: "preamble" | "read" | "overview";
   matter: string;
   /** false: some memory files could not be read; the text names them. Partial text is not "nothing else exists". */
   complete: boolean;
@@ -112,7 +112,7 @@ async function officeReadable(logical: string, own: { root: string; linked: read
 export async function readMatterMemoryForChat(config: ServerConfig, workspace: WorkspaceInfo, body: unknown,
   linkedFolders: (config: ServerConfig, workspace: WorkspaceInfo) => Promise<readonly string[]> = documentLinkedFolders): Promise<MatterMemoryResult> {
   const parsed = inputSchema.safeParse(body);
-  if (!parsed.success) throw new ApiError(400, "memory_arguments", "Use action preamble or read and the absolute path of this client's case folder.");
+  if (!parsed.success) throw new ApiError(400, "memory_arguments", "Use action preamble, read or overview and the absolute path of this client's case folder.");
   const { action, matter, offset = 0 } = parsed.data;
   if (!isAbsolute(matter) || matter.includes("\0")) throw new ApiError(400, "memory_arguments", "Use the absolute path of this client's case folder.");
   const own = await ownFolders(config, workspace, linkedFolders);
