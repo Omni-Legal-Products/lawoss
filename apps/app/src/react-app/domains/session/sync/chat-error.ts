@@ -9,6 +9,7 @@
  */
 import type { UIMessage } from "ai";
 import { SYNTHETIC_SESSION_ERROR_MESSAGE_PREFIX } from "../../../../app/types";
+import { isQuotaLimitText } from "../../../../app/lib/provider-usage-limit";
 
 export type ChatErrorKind =
   | "connection"
@@ -81,7 +82,11 @@ function fromText(status: number | null, message: string): ChatErrorInfo | undef
   return undefined;
 }
 
-export function classifyChatError(input: { type?: string | null; status?: number | null; message?: string | null }): ChatErrorInfo | undefined {
+export function classifyChatError(input: { type?: string | null; status?: number | null; message?: string | null; detail?: string | null }): ChatErrorInfo | undefined {
+  // 🟡 LAWOSS: a used-up plan arrives under other provider types too (ChatGPT `subscription_sharing_usage_limit_exceeded`
+  // as `provider.invalid-request`, alfa 2ca0534); the lawyer must not be told to rephrase. Never for tool or other v2 types.
+  const providerFailure = !input.type || input.type.startsWith("provider.") || !/^[a-z]/.test(input.type);
+  if (providerFailure && (isQuotaLimitText(input.message) || isQuotaLimitText(input.detail))) return BY_TYPE["provider.quota"];
   const known = input.type ? BY_TYPE[input.type] : undefined;
   if (known) return known;
   // Other OpenCode v2 types ("tool.execution", "unknown", ...) are not provider

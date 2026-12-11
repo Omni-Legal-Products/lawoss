@@ -1,5 +1,23 @@
 # LAWOSS downstream patches
 
+## Tri nálezy izolovaného testu alfy 2ca0534 (2026-12-11)
+
+1. Vyčerpaný limit predplatného ChatGPT (`subscription_sharing_usage_limit_exceeded`) prišiel z enginu ako `provider.invalid-request`, takže karta písala „Model požiadavku odmietol. Preformulujte požiadavku…“. Text chyby (správa, telo odpovede, kód) sa teraz najprv porovná so vzorom limitov (`QUOTA_PATTERN`, ten istý ako pri opakovaní) a ukáže sa karta „Dosiahnutý limit spotreby“ s tlačidlom Poskytovatelia AI. Len pri chybách poskytovateľa, nie pri `tool.*`.
+2. Veľký výsledok nástroja (Slov-Lex MCP) engine uloží do `<engine-home>/data/opencode/tool-output`, mimo priečinka klienta (patch `opencode-2.1.4-project-tool-output` nie je vo vydanom engine), a `external_directory * ask` sa pri každom prehľadaní pýtal na „externý priečinok“. Tento priečinok enginu sa povolí ako v upstream OpenCode, hneď za predvolené `ask`, takže pravidlá advokáta a firmy vyhrávajú.
+3. Prípad zo sprievodcu nemal `BRAIN.md` ani `memory/` (vznikali až `okf-memory init`), hoci pokyny spisu ich prikazujú čítať; v chate potom 9× „Zlyhalo“. `planEntity` pri spise pridá `BRAIN.md` (text `okf-pamat`, jazyk karty) a `memory/.keep`; existujúci súbor sa nemení.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/sync/chat-error.ts` | `classifyChatError` prijme `detail`; text limitu pri chybe poskytovateľa → `quota` (+1 import, 4 riadky). |
+| `apps/app/src/react-app/domains/session/sync/usechat-adapter.ts` | `detail` z tela odpovede a kódu (1 zmenený riadok). |
+| `apps/app/src/app/lib/provider-usage-limit.ts` | Export `isQuotaLimitText` nad existujúcim `QUOTA_PATTERN`. |
+| `apps/app/src/i18n/locales/{en,de}.ts` (a `sk`, `cs`) | `chat.error_kind_quota_body`: požiadavka je v poriadku, počkať na obnovenie, iný model, iný účet alebo API kľúč. |
+| `apps/server/src/legalwork-runtime-config.ts` | `...engineToolOutputRules(config)` za `external_directory * ask` (+1 import, 2 riadky). |
+| nový `apps/server/src/lawoss/engine-tool-output.ts` (LAWOSS) | Cesta `tool-output` enginu z `engine-home` a pravidlo `allow`. |
+| `lawoss/okf/src/core.ts`, nový `lawoss/okf-pamat/src/brain.ts`, `lawoss/okf-pamat/src/store.ts`, bundly `okf.js` a `okf-memory.js` (LAWOSS) | Text `BRAIN.md` ako čistá funkcia `brainText`; `ensureBrain` aj `planEntity` ju používajú. `validateMarkdown` preskočí koreňový `BRAIN.md` (ako validácia priečinka). |
+
+Testy: `apps/app/tests/chat-error.test.ts`, `apps/server/src/legalwork-runtime-config.test.ts`, `lawoss/okf/test/okf.test.ts`.
+
 ## Skrytá wiki Legal Research v Nastaveniach (alfa z dev 9d3b008, 2026-12-10)
 
 Na čistej inštalácii alfy z `9d3b008` sprievodca založil wiki „Legal Research“ (`useResearchWiki`) a Nastavenia ju vybrali ako jediný priestor. Od syncu v0.3.26 `wikiForDirectory` páruje aj priečinok priestoru wiki, takže požiadavky Nastavení (token klienta, nie vlastník) dostali 404 `workspace_not_found` a Poskytovatelia AI sa nenačítali („Pridať poskytovateľa“ nereagoval). Wiki je v LAWOSS skrytá (`isWikiHidden`), preto sa nezakladá ani neponúka; server a pravidlá prístupu k wiki sa nemenia.

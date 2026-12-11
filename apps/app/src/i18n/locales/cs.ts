@@ -7810,7 +7810,7 @@ export default {
   "chat.error_kind_auth_title": "Přihlášení u poskytovatele AI selhalo",
   "chat.error_kind_auth_body": "Zkontrolujte připojení v Nastavení > Poskytovatelé AI.",
   "chat.error_kind_quota_title": "Dosažen limit spotřeby",
-  "chat.error_kind_quota_body": "Limit spotřeby u tohoto poskytovatele AI je vyčerpán. Zkontrolujte plán v Nastavení > Poskytovatelé AI nebo vyberte jiný model.",
+  "chat.error_kind_quota_body": "Limit předplatného nebo spotřeby u tohoto poskytovatele AI je vyčerpán, váš požadavek je v pořádku. Počkejte, až se limit obnoví, vyberte jiný model nebo v Nastavení > Poskytovatelé AI připojte jiný účet či API klíč.",
   "chat.error_kind_model_title": "Tento model není dostupný",
   "chat.error_kind_model_body": "Vyberte jiný model a odešlete požadavek znovu.",
   "chat.error_kind_request_title": "Model požadavek odmítl",

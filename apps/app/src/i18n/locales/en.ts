@@ -7405,7 +7405,7 @@ export default {
   "chat.error_kind_auth_title": "Sign-in with the AI provider failed",
   "chat.error_kind_auth_body": "Check the connection under Settings > AI Providers.",
   "chat.error_kind_quota_title": "Usage limit reached",
-  "chat.error_kind_quota_body": "The usage limit for this AI provider is used up. Check your plan under Settings > AI Providers or choose another model.",
+  "chat.error_kind_quota_body": "The subscription or usage limit for this AI provider is used up; your request is fine. Wait until the limit resets, choose another model, or connect another account or an API key under Settings > AI Providers.",
   "chat.error_kind_model_title": "This model is not available",
   "chat.error_kind_model_body": "Choose another model and send your request again.",
   "chat.error_kind_request_title": "The model rejected the request",
