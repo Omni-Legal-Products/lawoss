@@ -19,6 +19,15 @@ test('documentation, isolated UI MCP and presentation changes avoid unrelated bu
   assert.equal(help.docs, true); assert.equal(help.alpha, true); assert.equal(help.engine, false);
 });
 
+test('root agent instructions run the mirror check and nothing else', () => {
+  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
+    const scope = changeScope([file]);
+    assert.equal(scope.tooling, true); assert.equal(scope.units, true);
+    for (const key of ['app', 'server', 'desktop', 'engine', 'sandbox', 'docx', 'i18n']) assert.equal(scope[key], false, `${file}: ${key}`);
+  }
+  assert.equal(changeScope(['docs/AGENTS.md']).tooling, false);
+});
+
 test('real consumer and platform dependencies retain their checks', () => {
   assert.equal(changeScope(['apps/app/src/react-app/domains/session/send.ts']).engine, true);
   assert.equal(changeScope(['apps/app/scripts/_util.mjs']).engine, true);
