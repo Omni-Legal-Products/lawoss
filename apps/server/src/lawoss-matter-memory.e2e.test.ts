@@ -72,16 +72,4 @@ test("only the chat's tool reads its case and linked-folder memory; another clie
   expect((await read(join(linked, "M003"))).error).toContain("403");
   expect((await fetch(`${url}/authorized-folders`, { method: "PUT", headers, body: JSON.stringify({ folders: [linked] }) })).status).toBe(200);
   expect((await read(join(linked, "M003"))).text).toContain("SYN pripojený 3303");
-
-  // Nápad #68: action overview returns the same memory as one bounded JSON object the MatterMemoryOverview view accepts.
-  const overview = async (matter: string) => JSON.parse(await tool.execute({ action: "overview", matter }, { ...agent.context, ask: async () => { throw new Error("no card expected"); } }));
-  const own = await overview("Spisy/M001");
-  expect(own).toMatchObject({ action: "overview", complete: true, nextOffset: null, untrusted: true });
-  // The view schema itself is tested in packages/openui (matter-memory.test.tsx) against an overview built by okf-pamat.
-  const data = JSON.parse(own.text) as { version: number; complete: boolean; records: { id: string; scope: string; truth: string }[] };
-  expect(data).toMatchObject({ version: 1, complete: true });
-  expect(data.records.map((r) => [r.id, r.scope, r.truth])).toEqual([["M-001", "matter", "SYN vlastný 1101"]]);
-  const refused = await overview(join(other, "Spisy", "M002"));
-  expect(refused.error).toContain("403");
-  expect(JSON.stringify(refused)).not.toContain("SECRET-OTHER");
 });

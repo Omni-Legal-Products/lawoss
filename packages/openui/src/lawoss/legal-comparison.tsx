@@ -25,7 +25,7 @@ function Citation({ label, href, openLink, streaming }: { label: string; href?: 
 }
 
 /** Geometry from lawoss/brand/lawoss-mark.svg, guarded by the asset parity test. */
-export function LawossSeal() {
+function LawossSeal() {
   const gradient = `lw-legal-gold-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return <svg viewBox="154 102 172 188" aria-hidden="true" focusable="false">
     <defs><linearGradient id={gradient} x1="0.12" y1="1" x2="0.82" y2="0">

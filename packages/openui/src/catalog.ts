@@ -1,5 +1,4 @@
 import { LEGAL_COMPARISON_CATALOG } from "./lawoss/legal-comparison-schema.js";
-import { MATTER_MEMORY_CATALOG } from "./lawoss/matter-memory-schema.js";
 import { z } from "zod";
 
 const text = z.string();
@@ -15,7 +14,6 @@ export type SourceOwner = z.infer<typeof SourceOwnerSchema>;
 // Order is the OpenUI positional argument contract. Keep this module React-free.
 export const schemas = {
   LegalComparisonReport: z.object({ rows }),
-  MatterMemoryOverview: z.object({ rows }),
   Stack: z.object({ children: z.array(z.unknown()), columns: z.union([z.number(), z.object({ columns: z.number() })]).optional() }),
   Card: z.object({ title: text, children: z.array(z.unknown()), subtitle: text.optional() }),
   Heading: z.object({ text, level: z.number().optional() }),
@@ -37,7 +35,6 @@ export const OPENUI_CATALOG = {
   id: "legalwork-1",
   components: {
     LegalComparisonReport: "LegalComparisonReport(rows): LAWOSS legal comparison with branded header, paired provisions, citations, timeline and review. Exactly one report object in rows; see templates.legalComparison for the versioned schema. Use for the OZ 2027 skill instead of composing stock cards.",
-    MatterMemoryOverview: "MatterMemoryOverview(rows): LAWOSS read-only overview of one case memory: records by type with Truth, history of changes and source file, deadlines, _STATUS.md, pending VSTUPY.md inputs, BRAIN.md, and client and office memory labelled separately. Exactly one row from lawoss_memory action overview; see templates.matterMemory.",
     Stack: "Stack(children, columns?): responsive layout; columns is a number 1 to 4, default 1",
     Card: "Card(title, children, subtitle?): stock OpenUI card",
     Heading: "Heading(text, level?): level 1 or 2, default 2",
@@ -65,8 +62,8 @@ export const OPENUI_CATALOG = {
     "Choose the chart for the comparison. Horizontal bars suit ranked names, lines show change over dates, and stacked bars show how a total breaks down across categories. A pie or donut works for a few mutually exclusive shares of a whole. Use different chart forms when they answer different questions. Keep the same encoding and units when readers are comparing like with like.",
     "Lead with the comparison the reader asked for. Label measures with their period and units, keep methodology near the relevant figure, and put detailed records below the summary when they help explain it. Give each chart one descriptive title.",
   ],
-  // 🟡 LAWOSS: doménové šablóny OZ 2027 (#692) a prehľad pamäte spisu (nápad #68, 11. 12. 2026); upstream v0.3.26 hotové šablóny dashboardov a briefingu odstránil.
-  templates: { legalComparison: LEGAL_COMPARISON_CATALOG, matterMemory: MATTER_MEMORY_CATALOG },
+  // 🟡 LAWOSS: doménová šablóna OZ 2027 (#692); upstream v0.3.26 hotové šablóny dashboardov a briefingu odstránil.
+  templates: { legalComparison: LEGAL_COMPARISON_CATALOG },
   rules: [
     "Return bare OpenUI Lang, never JavaScript, JSX, HTML, cloud bundles or fenced program text.",
     "Assign root = Stack([...]). Assignments use '=' and references use their variable name; no return statement.",

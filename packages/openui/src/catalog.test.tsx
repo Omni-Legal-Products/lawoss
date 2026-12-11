@@ -6,8 +6,8 @@ import { OPENUI_CATALOG } from "./catalog";
 import { OpenUIView, openUILibrary } from "./runtime";
 
 test("the agent catalog offers content guidance without a ready-made dashboard or briefing", () => {
-  // LAWOSS: šablóny sú len doménové komponenty (OZ 2027 #692, pamäť spisu #68), nie hotový dashboard ani briefing.
-  expect(Object.keys(OPENUI_CATALOG.templates)).toEqual(["legalComparison", "matterMemory"]);
+  // LAWOSS (#692): jediná šablóna je doménový report OZ 2027, nie hotový dashboard ani briefing.
+  expect(Object.keys(OPENUI_CATALOG.templates)).toEqual(["legalComparison"]);
   expect(OPENUI_CATALOG).not.toHaveProperty("example");
   expect(OPENUI_CATALOG.contentGuidance.length).toBeGreaterThan(0);
   for (const suggestion of OPENUI_CATALOG.contentGuidance) {
