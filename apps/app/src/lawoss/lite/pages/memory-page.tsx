@@ -220,7 +220,6 @@ const LAYER_LABEL: Record<MemoryLayer, string> = { office: "layer_office", clien
 function Timeline({ events, locale, text, still, todayIso }: { events: readonly MemoryEvent[]; locale: Language; text: Text; still: boolean; todayIso: string }) {
   if (!events.length) return <p className="lw-mem-empty">{text("timeline_empty")}</p>;
   return <ol className="lw-mem-timeline">
-    <motion.span className="lw-mem-thread" aria-hidden="true" initial={still ? false : { scaleY: 0 }} whileInView={{ scaleY: 1 }} viewport={{ once: true }} transition={{ duration: 1.2, ease: EASE }} />
     {events.map((event, i) => <motion.li key={`${event.item.key}-${i}`} data-layer={event.item.layer}
       initial={still ? false : { opacity: 0, x: -14 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, margin: "-20px" }}
       transition={{ duration: 0.55, ease: EASE, delay: Math.min(i, 8) * 0.06 }}>

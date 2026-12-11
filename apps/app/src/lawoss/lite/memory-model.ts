@@ -50,7 +50,7 @@ export type MemoryModel = {
   total: number;
 };
 
-const EVENTS = 8;
+const EVENTS = 10;
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 const day = (value: string | undefined): string | undefined => DAY.exec(value ?? "")?.[0];
 const base = (path: string): string => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
