@@ -45,33 +45,7 @@ import { commonManagedConfiguration, managedConfigurationDiff } from "./managed-
 import { prepareManagedGlobalLibrary } from "./managed-global-library.js";
 import { managedCoreLibraryRoot, managedCoreConfiguration, prepareManagedCoreLibrary } from "./managed-core-library.js";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  legalworkPluginPath,
-  legalworkExtensionsPreviewPluginPath,
-  legalworkSandboxPluginPath,
-  legalworkCapabilitiesKnowledgePluginPath,
-  legalworkLegalMemoryKnowledgePluginPath,
-  legalworkAnthropicAdaptiveThinkingPluginPath,
-  legalworkAnthropicToolSchemaPluginPath,
-  legalworkOpenAIToolCallIdsPluginPath,
-  legalworkWordToolsPluginPath,
-  legalworkSkillToolsPluginPath,
-  legalworkStorageToolsPluginPath,
-  legalworkTaskToolsPluginPath,
-  legalworkCalendarToolsPluginPath,
-  legalworkDraftToolsPluginPath,
-  legalworkScheduledTaskToolsPluginPath,
-  legalworkProjectToolsPluginPath,
-  legalworkToolOutputPluginPath,
-  legalworkToolRecoveryPluginPath,
-  legalworkReviewToolsPluginPath,
-  legalworkWikiToolsPluginPath,
-  lawossViewToolsPluginPath,
-  legalworkExcelToolsPluginPath,
-  legalworkPowerPointToolsPluginPath,
-  legalworkBenchmarkToolsPluginPath,
-  legalworkOrgPolicyGuardPluginPath,
-} from "./legalwork-extensions-plugin-path.js";
+import { legalworkPluginPath } from "./legalwork-extensions-plugin-path.js";
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 import {
   applyGlobalToolPermissions,
@@ -116,7 +90,7 @@ import { withOwnWorkspaceWrite } from "./lawoss/own-workspace-writes.js";
 import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, withOutsideAgentSkeletons } from "./lawoss/outside-engine-config.js";
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
-import { lawossToolDenialRules, LAWOSS_LOAD_WIKI_TOOLS } from "./lawoss/hidden-upstream-tools.js";
+import { lawossToolDenialRules } from "./lawoss/hidden-upstream-tools.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
 // 🟡 LAWOSS #542: poškodený riadok jedného klienta nezastaví engine ostatným.
@@ -318,6 +292,7 @@ export async function buildLegalworkRuntimeSettings(
   systemOneSettings?: Awaited<ReturnType<typeof readSystemOneSettings>> | null,
 ) {
   const runtimeConfig = await memberRuntimeConfig(config, workspaceId);
+  const combined = await combinedPluginSpecs(config);
   const workspace = config && workspaceId
     ? config.workspaces.find((entry) => entry.id === workspaceId)
     : undefined;
@@ -468,40 +443,12 @@ export async function buildLegalworkRuntimeSettings(
     },
     commands: { ...core.commands, ...runtimeConfig.commands },
     plugins: (await Promise.all([
-      bundledPluginSpec(legalworkExtensionsPreviewPluginPath(), config),
-      bundledPluginSpec(legalworkCapabilitiesKnowledgePluginPath(), config),
-      bundledPluginSpec(legalworkLegalMemoryKnowledgePluginPath(), config),
-      bundledPluginSpec(legalworkAnthropicAdaptiveThinkingPluginPath(), config),
-      bundledPluginSpec(legalworkAnthropicToolSchemaPluginPath(), config),
-      bundledPluginSpec(legalworkOpenAIToolCallIdsPluginPath(), config),
-      bundledPluginSpec(legalworkWordToolsPluginPath(), config),
-      bundledPluginSpec(legalworkExcelToolsPluginPath(), config),
-      bundledPluginSpec(legalworkPowerPointToolsPluginPath(), config),
-      bundledPluginSpec(legalworkBenchmarkToolsPluginPath(), config),
-      bundledPluginSpec(legalworkSkillToolsPluginPath(), config),
-      bundledPluginSpec(legalworkStorageToolsPluginPath(), config),
-      bundledPluginSpec(legalworkTaskToolsPluginPath(), config),
-      bundledPluginSpec(legalworkCalendarToolsPluginPath(), config),
-      bundledPluginSpec(legalworkDraftToolsPluginPath(), config),
-      bundledPluginSpec(legalworkScheduledTaskToolsPluginPath(), config),
-      bundledPluginSpec(legalworkAssistantToolsPluginPath(), config),
-      bundledPluginSpec(legalworkProjectToolsPluginPath(), config),
-      bundledPluginSpec(legalworkToolOutputPluginPath(), config),
-      bundledPluginSpec(legalworkToolRecoveryPluginPath(), config),
-      bundledPluginSpec(legalworkReviewToolsPluginPath(), config),
-      bundledPluginSpec(legalworkPluginPath("lawoss-okf-handoff"), config),
-      // LAWOSS: lawoss-linked-folders loads after legalwork-managed-config (mandatory plugins below).
-      // LAWOSS: premenovanie/presun/zmazanie s jednou kartou (lawoss/file-operations.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-file-operations"), config),
-      // LAWOSS: čítanie pamäte spisu bez shellu a bez karty (lawoss/matter-memory.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-memory-tools"), config),
-      // LAWOSS: wiki sa v alfe nenačíta (spec 0017 S1, lawoss/hidden-upstream-tools.ts).
-      ...(LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(legalworkWikiToolsPluginPath(), config)] : []),
-      ...(!LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(lawossViewToolsPluginPath(), config)] : []),
-      bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
+      // The shared LegalWork plugins as one engine plugin (combined-plugins.ts).
+      // 🟡 LAWOSS (#706): with the LAWOSS plugins and wiki or the dataset views (legalwork-plugins-common.ts).
+      combined["legalwork-plugins-common"],
       // The member's own plugins, unless the firm allows none.
       ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig).map(plugin => !workspace ? plugin : typeof plugin === "string" ? relocatedSupportReference(workspace, plugin) : { ...plugin, package: relocatedSupportReference(workspace, plugin.package) })),
-      ...(config?.agentSandboxEnabled ? [bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
+      ...(config?.agentSandboxEnabled ? [combined["legalwork-plugins-sandbox"]] : []),
     ])).filter((item, index, list) => list.indexOf(item) === index),
     policies,
     mcp: { ...runtimeConfig.mcp, servers },
@@ -705,7 +652,8 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
       // Only application bundles belong in the common engine bootstrap.
       // User-owned project plugins are still discovered by the released host.
       for (const plugin of settings.configuration.plugins ?? []) {
-        if (typeof plugin === "string" && dirname(plugin) === join(runtimeStorageDir(config), "bundled-plugins")) commonPlugins.add(plugin);
+        // 🟡 LAWOSS (#706): a combined plugin is one level deeper (bundled-plugins/<hash>/legalwork-plugins-*).
+        if (typeof plugin === "string" && [dirname(plugin), dirname(dirname(plugin))].includes(join(runtimeStorageDir(config), "bundled-plugins"))) commonPlugins.add(plugin);
       }
     }
     const settingsPath = managedEngineSettingsFilePath(config);
@@ -717,27 +665,35 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
     const sharedConfiguration = config.workspaces.some(workspace => usesExternalWorkspaceAppFiles(workspace))
       ? Schema.decodeUnknownSync(Config.Info)(withOutsideAgentSkeletons(commonConfiguration, configurations), { onExcessProperty: "error" }) : commonConfiguration;
     await writeGeneratedConfigFile(settingsPath, JSON.stringify({ version: 2, workspaces, sharedConfiguration }));
+    // Process-owned plugins as combined engine plugins, in the order they had as
+    // separate plugins; the Effect-based image capture plugin stays separate.
+    // Guards repeated from the shared document start once (combined-plugins.ts).
+    const combined = await combinedPluginSpecs(config);
     const mandatoryPlugins = [
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-project-admission"), config), options: { registryPath: nativeEngineProjectRegistryPath(config), protectedHostExecution: config.agentSandboxEnabled === true } },
-      await bundledPluginSpec(legalworkPluginPath("legalwork-product-scope"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-digest-tools"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-history-image-tools"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-tool-image-original-capture"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-tool-image-originals"), config),
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-managed-config"), config), options: { settingsPath } },
-      // LAWOSS: hooks run in setup order; the linked-folders decision must follow the managed folder permissions,
-      // which otherwise raise its `allow` of a client's linked folder back to `ask` (lawoss-linked-folders.ts).
-      await bundledPluginSpec(legalworkPluginPath("lawoss-linked-folders"), config),
-      // LAWOSS: settings of an outside client reach only its locations (no project file in its folder).
-      { package: await bundledPluginSpec(legalworkPluginPath("lawoss-outside-config"), config), options: { settingsPath,
-        outsidePath: join(engineStorageDir(config), OUTSIDE_CLIENTS_FILE), registryPath: nativeEngineProjectRegistryPath(config) } },
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-model-catalog"), config), options: { connectionProviders: await orgChatProviderTemplates(config), azureCatalogPath: modelCatalogFor(config).engineFilePath } },
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-commands"), config), options: { settingsPath } },
-      await bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
-      ...(config.agentSandboxEnabled ? [await bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
-      // Observe the final permission effect so a denied native MCP call has
-      // an accurate human-facing status without changing its authorization.
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-legalmemory"), config), options: { settingsPath } },
+      { package: combined["legalwork-plugins-mandatory"], options: { plugins: [
+        { id: "legalwork.project-admission", options: { registryPath: nativeEngineProjectRegistryPath(config), protectedHostExecution: config.agentSandboxEnabled === true } },
+        { id: "legalwork.product-scope" },
+        { id: "legalwork.content-digest" },
+        { id: "legalwork.history-images" },
+      ] } },
+      combined["legalwork-plugins-original-capture"],
+      { package: combined["legalwork-plugins-mandatory-tail"], options: { plugins: [
+        { id: "legalwork.tool-image-originals" },
+        { id: "legalwork.managed-config", options: { settingsPath } },
+        // LAWOSS: hooks run in setup order; the linked-folders decision must follow the managed folder permissions,
+        // which otherwise raise its `allow` of a client's linked folder back to `ask` (lawoss-linked-folders.ts).
+        { id: "lawoss.linked-folders" },
+        // LAWOSS: settings of an outside client reach only its locations (no project file in its folder).
+        { id: "lawoss.outside-config", options: { settingsPath,
+          outsidePath: join(engineStorageDir(config), OUTSIDE_CLIENTS_FILE), registryPath: nativeEngineProjectRegistryPath(config) } },
+        { id: "legalwork.model-catalog", options: { connectionProviders: await orgChatProviderTemplates(config), azureCatalogPath: modelCatalogFor(config).engineFilePath } },
+        { id: "legalwork.commands", options: { settingsPath } },
+        { id: "legalwork.org-policy-guard" },
+        ...(config.agentSandboxEnabled ? [{ id: "legalwork.sandbox" }] : []),
+        // Observe the final permission effect so a denied native MCP call has
+        // an accurate human-facing status without changing its authorization.
+        { id: "legalwork.legalmemory-access", options: { settingsPath } },
+      ] } },
     ];
     for (const workspace of config.workspaces) {
       const settings = workspaces[workspace.id];
