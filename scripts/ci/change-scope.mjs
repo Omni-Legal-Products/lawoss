@@ -79,6 +79,8 @@ export function changeScope(paths) {
       if (/ci-tests\.yml$/.test(file)) enable('windows_meetings', 'windows_drafts', 'docs');
       continue;
     }
+    // LAWOSS: root AGENTS.md and CLAUDE.md must stay byte-identical (scripts/ci/agent-instructions-mirror.test.mjs).
+    if (/^(AGENTS|CLAUDE)\.md$/.test(file)) { enable('tooling'); continue; }
     if (/^(docs\/|\.vscode\/|\.githooks\/)|\.(md|txt)$|^(LICENSE|NOTICE|\.gitignore|\.gitattributes|CODEOWNERS)$/.test(file)) continue;
     // New app/package roots and build configuration need coverage until mapped.
     return { ...changeScope(null), macos };
