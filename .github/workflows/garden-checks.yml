@@ -1,0 +1,41 @@
+# LAWOSS garden checks: repo rules that need only Node and git, no pnpm install.
+# They also run in ci-tests.yml ("Run release tooling tests"), but only when the
+# change scope is tooling, so a PR that touches only app files skipped them.
+# This workflow runs them on every pull request. Each check is skipped while its
+# file is not on the branch yet (the garden PRs #707, #708 and #709 add them).
+name: Garden checks
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: garden-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  garden-checks:
+    name: garden-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run garden checks that exist on this branch
+        run: |
+          checks=()
+          for f in \
+            scripts/ci/no-inert-eslint-directives.test.mjs \
+            scripts/ci/agent-instructions-mirror.test.mjs \
+            scripts/ci/no-agent-work-logs.test.mjs
+          do
+            if [ -f "$f" ]; then checks+=("$f"); else echo "skip: $f is not on this branch"; fi
+          done
+          if [ ${#checks[@]} -eq 0 ]; then echo "no garden checks present yet"; exit 0; fi
+          node --test "${checks[@]}"
