@@ -77,7 +77,7 @@ function TodayLive({ data, meta, scope, locale, name }: { data: OkfReadResult; m
     const workspaces = connection?.workspaces ?? [];
     const belongs = scope ? inPractice(workspaces, scope) : () => true;
     return appTodayTasks(rawAppTasks.filter(belongs), appTaskClient(workspaces, scope, data.clients ?? []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- workspacesKey nesie obsah connection.workspaces.
+    // workspacesKey nesie obsah connection.workspaces.
   }, [rawAppTasks, workspacesKey, scope, data.clients]);
   const model = useMemo(() => buildToday(data, now, undefined, appTasks), [data, now, appTasks]);
   const events = useMemo(() => agendaEvents(data, appTasks), [data, appTasks]);
