@@ -310,7 +310,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
     if (!focused) return;
     const frame = showInRegister(focused);
     return () => window.cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `showInRegister` číta len refy a stabilné settery.
+    // `showInRegister` číta len refy a stabilné settery.
   }, [focused]);
   const copyRef = () => {
     const ref = matter.matterRef;
