@@ -74,6 +74,20 @@ test('Linux Node SQLite gate requires the engine-gated server build', () => {
   assert.equal(step.if, "runner.os == 'Linux' && needs.changes.outputs.engine == 'true'");
 });
 
+test('Linux unit-tests always build the server before embedded-auth', () => {
+  const steps = main.jobs['unit-tests'].steps;
+  const build = steps.find(item => item.name === 'Build server and native plugins');
+  const auth = steps.find(item => item.name === 'Verify private desktop engine authentication after server build');
+  assert.equal(build.if, "needs.changes.outputs.engine == 'true' || runner.os == 'Linux'");
+  assert.equal(auth.if, undefined);
+  const tooling = changeScope(['.github/workflows/release-macos-aarch64.yml']);
+  assert.equal(condition(main.jobs['unit-tests'].if, tooling), true);
+  assert.equal(tooling.engine, false);
+  assert.equal(condition(build.if, tooling, { os: 'Linux' }), true);
+  assert.equal(condition(build.if, tooling, { os: 'macOS' }), false);
+  assert.ok(steps.findIndex(item => item === build) < steps.findIndex(item => item === auth));
+});
+
 test('unit steps that read apps/server/dist run only after a server build', () => {
   const steps = main.jobs['unit-tests'].steps;
   const step = name => steps.find(item => item.name === name);
@@ -92,15 +106,11 @@ test('unit steps that read apps/server/dist run only after a server build', () =
       }
     }
   }
-  // Engine and desktop changes keep the postbuild authentication and ISIR gates on both systems.
-  for (const paths of [['apps/desktop/electron/main.ts'], ['apps/server/src/server.ts'], ['apps/app/src/react-app/domains/session/send.ts']]) {
-    for (const os of ['Linux', 'macOS']) {
-      assert.equal(condition(step(readers[0]).if, changeScope(paths), { os }), true);
-      assert.equal(condition(step(readers[1]).if, changeScope(paths), { os }), true);
-    }
-  }
-  // A workflow-only push skips the Linux reader instead of failing on a missing bundle.
-  assert.equal(condition(step(readers[0]).if, changeScope(['.github/workflows/alpha-windows-x64.yml'])), false);
+  // Tooling-only Linux still builds, so embedded-auth and packaged-import run with dist.
+  const tooling = changeScope(['.github/workflows/alpha-windows-x64.yml']);
+  assert.equal(condition(step('Build server and native plugins').if, tooling, { os: 'Linux' }), true);
+  assert.equal(condition(step(readers[0]).if ?? 'true', tooling, { os: 'Linux' }), true);
+  assert.equal(condition(step('Verify packaged server modules load').if, tooling, { os: 'Linux' }), true);
 });
 
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
