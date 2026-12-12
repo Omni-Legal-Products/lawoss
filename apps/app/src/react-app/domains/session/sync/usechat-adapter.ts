@@ -126,7 +126,7 @@ export function describeSessionFailure(error: unknown, fallback = "Session faile
 
   const recovery = eigenweltProviderRecoveryMessage({ status, provider, texts: [message, responseBody, code] });
   if (recovery) return { text: recovery, info: recoveryInfo(recovery) };
-  const info = classifyChatError({ type: name, status, message });
+  const info = classifyChatError({ type: name, status, message, detail: [responseBody, code].filter(Boolean).join("\n") }); // 🟡 LAWOSS: limit predplatného
   const lines = [message ?? defaultErrorMessage(name, fallback)];
   if (status && !lines[0]?.includes(String(status))) lines.push(`Status: ${status}`);
   if (provider && !lines[0]?.includes(provider)) lines.push(`Provider: ${provider}`);

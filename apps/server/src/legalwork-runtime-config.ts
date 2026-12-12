@@ -92,6 +92,7 @@ import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
 import { lawossToolDenialRules } from "./lawoss/hidden-upstream-tools.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
+import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
 // 🟡 LAWOSS #542: poškodený riadok jedného klienta nezastaví engine ostatným.
 import { clientSettingsReadable, warnUnreadableClientSettings } from "./lawoss/unreadable-client-settings.js";
@@ -362,6 +363,8 @@ export async function buildLegalworkRuntimeSettings(
   const memberPermission = [...configuredPermission, ...lawossToolDenialRules()];
   const permission = [
     { action: "external_directory", resource: "*", effect: "ask" },
+    // 🟡 LAWOSS: uložené výsledky nástrojov enginu bez karty „externý priečinok“ (lawoss/engine-tool-output.ts).
+    ...engineToolOutputRules(config),
     { action: "legalwork_jev_corpus_question", resource: "*", effect: jevSearchEnabled ? "allow" : "deny" },
     // LAWOSS: reading case memory needs no card (lawoss/matter-memory.ts); the lawyer's and firm's rules follow and win.
     { action: LAWOSS_MEMORY_TOOL, resource: "*", effect: "allow" },

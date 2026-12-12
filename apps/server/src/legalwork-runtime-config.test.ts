@@ -38,6 +38,8 @@ import {
   writeRuntimeOpencodeConfig,
 } from "./runtime-opencode-config-store.js";
 import type { ServerConfig } from "./types.js";
+import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
+import { engineStorageDir } from "./engine-storage.js";
 
 const roots: string[] = [];
 const cleanups: Array<() => unknown> = [];
@@ -220,7 +222,22 @@ test.each(["managed", "native-project"] satisfies Array<NonNullable<ServerConfig
   // card for another client's folder), never the engine settings (PATCHES.md, linked folders).
   expect((await readSettings(config)).configuration.permissions?.filter(rule => rule.action === "external_directory")).toEqual([
     { action: "external_directory", resource: "*", effect: "ask" },
+    // LAWOSS: the engine's own saved tool results need no external-folder card (alfa 2ca0534).
+    ...engineToolOutputRules(config),
   ]);
+});
+
+test("the engine's saved tool results are readable without a card, after the default ask and before the lawyer's rules", async () => {
+  const { config } = await setup();
+  const [rule] = engineToolOutputRules(config);
+  expect(rule).toEqual({ action: "external_directory", resource: `${join(engineStorageDir(config), "engine-home", "data", "opencode", "tool-output").replaceAll("\\", "/")}/*`, effect: "allow" });
+  await writeRuntimeOpencodeConfig(config, "ws_1", () => ({ permissions: [{ action: "external_directory", resource: "*", effect: "deny" }] }));
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const rules = (await readSettings(config)).configuration.permissions ?? [];
+  const index = (wanted: { resource: string; effect: string }) => rules.findIndex(item => item.action === "external_directory" && item.resource === wanted.resource && item.effect === wanted.effect);
+  expect(index({ resource: "*", effect: "ask" })).toBeLessThan(index(rule!));
+  // A lawyer's or firm's own external-folder rule still wins (last match).
+  expect(index(rule!)).toBeLessThan(index({ resource: "*", effect: "deny" }));
 });
 
 async function bundledSources(plugins: NativeConfig["plugins"]) {

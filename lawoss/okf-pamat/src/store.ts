@@ -18,6 +18,7 @@ import { validateStore } from "./validate.ts";
 import { authorize, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
 import { readClientPath, matchesClientPath, readNameLeakSeverity, ConfigReadError, CONFIG_FILE } from "./config.ts";
 import { decodeText } from "./text-decode.ts";
+import { BRAIN_FILE, brainText } from "./brain.ts";
 import { FILE_BYTE_LIMIT, readRegularFile, readTextFile, STORE_BYTE_LIMIT, STORE_FILE_LIMIT } from "./safe-read.ts";
 import { truthDigest, OKF_VERSION, type Jurisdiction } from "./schema.ts";
 import { documentTypeLabel, documentValueLabel, isDocumentLanguage, renderLanguage, type DocumentLanguage, type RenderLanguage } from "./document-language.ts";
@@ -31,7 +32,6 @@ const INDEX_FILE = "index.md";
 const LOG_FILE = "log.md";
 /** Predchodca `index.md`. Číta sa ako rezervovaný, pri zápise sa odstráni. */
 const LEGACY_INDEX_FILE = "INDEX.md";
-const BRAIN_FILE = "BRAIN.md";
 export const STATUS_FILE = "_STATUS.md";
 
 /**
@@ -634,112 +634,7 @@ export function writeLog(dir: string): void {
 export function ensureBrain(dir: string, j: Jurisdiction): void {
   const path = join(dir, BRAIN_FILE);
   if (existsSync(path)) return;
-  const language = renderLanguage(documentLanguageFromCard(dir), j);
-  const mem = MEMORY_DIR;
-  const cz = [
-    "# BRAIN.md — protokol paměti spisu",
-    "",
-    "Vstupní bod pro agenty. Načti úplný kontext paměti, pak originály podle úkolu.",
-    "",
-    "1. `matter.md` (dříve `spis.md`) — karta věci",
-    `2. \`${STATUS_FILE}\` — **Fáze** a **Další krok** nahoře; tabulky mezi markery generuje paměť`,
-    "3. `okf-memory read <spis>` — celý obsah všech typů záznamů věci, klienta a kanceláře včetně revizí",
-    "4. `VSTUPY.md` — nezpracované vstupy pending; chyby čtení a neúplnost předej dál",
-    "5. `memory/index.md` — pomocná mapa, nenahrazuje úplný kontext",
-    "",
-    "## Zápisová disciplína",
-    "",
-    "- Každý záznam má sekci **Truth** (aktuální stav) a **History** (append-only).",
-    "- Změna Truth i věcných metadat musí přidat řádek do History a aktualizovat updated.",
-    "- Před úpravou uchovej Revision ID: sha256 z read; write vyžaduje --if-revision. Při konfliktu načti nový stav a slaď změny, nevyměňuj jen token.",
-    "- Neúplné čtení vrací chybu; sync nesmí přepsat projekce. Chybějící generated ani strojové verified nepotvrzuje lhůtu člověkem.",
-    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidla, poučení) a **L3** (právní prameny)",
-    "  a při **mazání** jen člověk — nástroj bez schválení zápis odmítne.",
-    `- \`${STATUS_FILE}\` mimo markery patří advokátovi. Needituj to.`,
-    "",
-    "## Tři úrovně paměti",
-    "",
-    `- \`${mem}/\` zde ve spisu — obsah věci (L2)`,
-    "- `memory/` u nalezeného klienta — společné subjekty a prověření",
-    `- \`${OFFICE_DIR}/memory/\` — pravidla a poučení (L1) a právní prameny (L3)`,
-    "",
-    "Pramen patří kanceláři, ne spisu: jinak se týž judikát zkopíruje do deseti",
-    "spisů a kontrola úniku běží desetkrát nad týmž textem.",
-    "",
-    "## Jediná paměť věci",
-    "",
-    `Tento adresář (\`${mem}/\`) je **jediné** místo, kam se paměť zapisuje.`,
-    "Najdeš-li ve spisu `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
-    "nebo adresáře `facts/`, `research/`, `strategy/` ze starších nástrojů —",
-    "**staré záznamy paměti čti jako archiv.** Originály a aktuální rešerše zůstávají pracovními podklady. Dvě paměti v jednom spisu",
-    "znamenají dvě pravdy a jedna z nich bude tiše zastaralá.",
-    "",
-  ];
-  const sk = [
-    "# BRAIN.md — protokol pamäte spisu",
-    "",
-    "Vstupný bod pre agentov. Načítaj úplný kontext pamäte, potom originály podľa úlohy.",
-    "",
-    "1. `matter.md` (predtým `spis.md`) — karta veci",
-    `2. \`${STATUS_FILE}\` — **Fáza** a **Ďalší krok** hore; tabuľky medzi markermi generuje pamäť`,
-    "3. `okf-memory read <spis>` — celý obsah všetkých typov záznamov veci, klienta a kancelárie vrátane revízií",
-    "4. `VSTUPY.md` — nespracované vstupy pending; chyby čítania a neúplnosť odovzdaj ďalej",
-    "5. `memory/index.md` — pomocná mapa, nenahrádza úplný kontext",
-    "",
-    "## Zápisová disciplína",
-    "",
-    "- Každý záznam má sekciu **Truth** (aktuálny stav) a **History** (append-only).",
-    "- Zmena Truth aj vecných metadát musí pridať riadok do History a aktualizovať updated.",
-    "- Pred úpravou uchovaj Revision ID: sha256 z read; write vyžaduje --if-revision. Pri konflikte načítaj nový stav a zosúlaď zmeny, nevymieňaj iba token.",
-    "- Neúplné čítanie vracia chybu; sync nesmie prepísať projekcie. Chýbajúce generated ani strojové verified nepotvrdzuje lehotu človekom.",
-    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidlá, poučenia) a **L3** (právne pramene)",
-    "  a pri **mazaní** iba človek — nástroj bez schválenia zápis odmietne.",
-    `- \`${STATUS_FILE}\` mimo markerov patrí advokátovi. Needituj to.`,
-    "",
-    "## Tri úrovne pamäte",
-    "",
-    `- \`${mem}/\` tu v spise — obsah veci (L2)`,
-    "- `memory/` u nájdeného klienta — spoločné subjekty a preverenia",
-    `- \`${OFFICE_DIR}/memory/\` — pravidlá a poučenia (L1) a právne pramene (L3)`,
-    "",
-    "Prameň patrí kancelárii, nie spisu: inak sa ten istý judikát skopíruje do",
-    "desiatich spisov a kontrola úniku beží desaťkrát nad tým istým textom.",
-    "",
-    "## Jediná pamäť veci",
-    "",
-    `Tento adresár (\`${mem}/\`) je **jediné** miesto, kam sa pamäť zapisuje.`,
-    "Ak nájdeš v spise `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
-    "alebo adresáre `facts/`, `research/`, `strategy/` zo starších nástrojov —",
-    "**staré záznamy pamäte čítaj ako archív.** Originály a aktuálne rešerše zostávajú pracovnými podkladmi. Dve pamäte v jednom spise",
-    "znamenajú dve pravdy a jedna z nich bude ticho zastaraná.",
-    "",
-  ];
-  const en = [
-    "# BRAIN.md — matter memory protocol", "",
-    "Entry point for agents. Read the complete memory context, then original sources relevant to the task.", "",
-    "1. `matter.md` (formerly `spis.md`) — matter card",
-    `2. \`${STATUS_FILE}\` — **Phase** and **Next step** at the top; memory generates tables between markers`,
-    "3. `okf-memory read <matter>` — full records for the matter, client and office, including revision tokens",
-    "4. `VSTUPY.md` — pending inputs; report incomplete reads and errors",
-    "5. `memory/index.md` — navigation only, never a substitute for complete context", "",
-    "## Write discipline", "",
-    "- Each record has **Truth** (current state) and **History** (append-only).",
-    "- Changes to Truth or substantive metadata must append History and update updated.",
-    "- Before editing, retain the Revision ID: sha256 from read; write requires --if-revision. On conflict, read again and reconcile the content, not just the token.",
-    "- Incomplete reads fail; sync must not overwrite projections. Missing generated or machine verified metadata does not establish human confirmation of a deadline.",
-    "- Agents may write L2 (matter). **L1** (rules and lessons), **L3** (legal authorities), and **deletions** require human approval; the tool rejects unapproved writes.",
-    `- Content outside markers in \`${STATUS_FILE}\` belongs to the lawyer. Do not edit it.`, "",
-    "## Three memory layers", "",
-    `- \`${mem}/\` in this matter — matter content (L2)`,
-    "- `memory/` in the identified client directory — shared subjects and screening",
-    `- \`${OFFICE_DIR}/memory/\` — rules and lessons (L1), legal authorities (L3)`, "",
-    "Legal authorities belong to the office, not individual matters; copying them across matters creates duplicates and repeated leak checks.", "",
-    "## One matter memory", "",
-    `This directory (\`${mem}/\`) is the **only** destination for memory writes.`,
-    "Treat legacy `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`, or `facts/`, `research/`, `strategy/` memory records as an archive.",
-    "Original documents and current research remain working sources. Two memory stores create two competing versions of the matter.", "",
-  ];
-  writeFileSync(path, (language === "en" ? en : language === "cz" ? cz : sk).join("\n"), "utf8");
+  writeFileSync(path, brainText(renderLanguage(documentLanguageFromCard(dir), j)), "utf8");
 }
 
 /** Premietne pamäť do blokov _STATUS.md. Mimo markerov nemení nič. */

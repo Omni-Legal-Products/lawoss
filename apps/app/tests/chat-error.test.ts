@@ -86,3 +86,13 @@ test("every failed card offers Retry after the button that fixes the cause", () 
   expect(chatErrorActions(EIGENWELT_SIGN_IN_EXPIRED)).toEqual(["account", "retry"]);
   expect(chatErrorActions({ kind: "timeout" })).toEqual(["retry"]);
 });
+
+test("LAWOSS: a used-up ChatGPT subscription is a quota card, not a request to rephrase (alfa 2ca0534)", () => {
+  const limit = describeChatError({ type: "provider.invalid-request", status: 400, message: "Bad Request", responseBody: '{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"Usage limit exceeded"}}' }, "Session failed", "openai");
+  expect(limit.info).toEqual({ kind: "quota", action: "settings" });
+  expect(classifyChatError({ type: "provider.invalid-request", message: "subscription_sharing_usage_limit_exceeded" })?.kind).toBe("quota");
+  expect(classifyChatError({ message: "You have reached your usage limit. Usage limit reached." })?.kind).toBe("quota");
+  // An ordinary rejected request stays a request; a tool's own text is never read as the provider's limit.
+  expect(classifyChatError({ type: "provider.invalid-request", message: "Invalid schema for function" })?.kind).toBe("request");
+  expect(classifyChatError({ type: "tool.execution", message: "usage limit reached" })).toBeUndefined();
+});
