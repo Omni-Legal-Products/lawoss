@@ -165,7 +165,12 @@ Token behu má v hosťovi právo `contents: write`, rovnako ako na hostovanom ru
 ### Bezpečnosť
 
 - Hostiteľský skript spúšťaj len zo skontrolovanej kópie `dev`. Kód kandidáta beží iba v hosťovi.
-- Spúšťa ho MČ alebo operátor s jeho súhlasom, vždy pre konkrétnu skontrolovanú SHA. Nepúšťaj ho automaticky ani v slučke.
+- Spúšťa ho MČ alebo operátor s jeho súhlasom, vždy pre konkrétnu skontrolovanú SHA. Nepúšťaj ho v slučke ani démonom, ktorý by obsluhoval každý PR sám. Výnimkou je nočný beh nad `dev`.
+- Stojace povolenie MČ (koordinačný ADR 0027, návrh): agent smie bez napísanej vety v relácii spustiť obsluhu len cez obalové skripty operátora na Macu:
+  - `lawoss-serve-pr <PR> <SHA> [--fast] [--isir] [--no-comment]`,
+  - `lawoss-serve-alpha <ID behu> <SHA>`,
+  - `lawoss-ci-cleanup pr <PR> <SHA>` a `lawoss-ci-cleanup vms` (zastavené VM `lawoss-ci-*`).
+  Skripty pracujú len v čistej skontrolovanej kópii `dev`, odmietnu PR z forku, starú SHA, súbežný beh, hlavu meniacu `.github/` alebo `scripts/ci/local-mac/` a prepínač `--workflows-reviewed`, a zapíšu začiatok a koniec do `~/Library/Logs/lawoss-agent-audit.log`. Vypína ich súbor `~/.config/lawoss/standing-authorization-off`. `--workflows-reviewed`, publikovanie konceptu vydania a zlúčenie do `dev` počas behu ostávajú na MČ.
 - Vetvu `ci/local-macos/...` môže vytvoriť ktokoľvek s právom zápisu. Bez operátora však jej macOS joby nedostanú runner, lebo skupina nemá jej položky a `one-job.py` vyžaduje zamknutú vetvu, otvorený PR s rovnakou hlavou a účet, ktorý vetvu vytvoril.
 - Klientske priečinky, hostiteľské prihlasovacie údaje a podpisové identity do VM nepatria. Nikdy nespúšťaj runner v hostiteľskom profile.
 
