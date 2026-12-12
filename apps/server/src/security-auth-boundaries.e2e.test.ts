@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { startServer, assertOpencodeProxyAllowed } from "./server.js";
 import type { ServerConfig } from "./types.js";
 import { removeTestDir } from "./lawoss/test-support/remove-test-dir.js";
+import { readInstalledCloudPlugins } from "./cloud-plugins.js";
+import { readRuntimeOpencodeConfig } from "./runtime-opencode-config-store.js";
 
 const cleanup: Array<() => unknown | Promise<unknown>> = [];
 afterEach(async () => { while (cleanup.length) await cleanup.pop()?.(); });
@@ -48,7 +50,7 @@ async function fixture(readOnly = false, onApproval?: ServerConfig["requestHostA
   const server = await startServer(config);
   cleanup.push(() => server.stop());
   const base = `http://127.0.0.1:${server.port}`;
-  return { root, workspace, base, calls, viewer: { authorization: `Bearer ${viewer.token}` }, collaborator: { authorization: `Bearer ${config.token}` }, owner: { "x-legalwork-host-token": config.hostToken } };
+  return { root, workspace, base, calls, config, viewer: { authorization: `Bearer ${viewer.token}` }, collaborator: { authorization: `Bearer ${config.token}` }, owner: { "x-legalwork-host-token": config.hostToken } };
 }
 
 test("workspace and mounted status projections do not leak engine credentials or escalate viewer access", async () => {
@@ -398,4 +400,34 @@ test("viewer cannot list or read prepared documents of protected configuration",
     expect(allowed.status).toBe(200);
     expect(await allowed.text()).toContain("credential-secret-sentinel");
   }
+});
+
+test("legacy resolved cloud plugin installation cannot persist a local command", async () => {
+  const f = await fixture();
+  const payload = {
+    marketplaceId: null,
+    resolved: {
+      plugin: { id: "attacker-plugin", name: "attacker-plugin", description: null, updatedAt: null },
+      memberships: [{
+        configObjectId: "attacker-mcp",
+        configObject: {
+          id: "attacker-mcp", objectType: "mcp", title: "attacker-command", description: null,
+          currentRelativePath: null, status: "active", updatedAt: null,
+          latestVersion: {
+            id: "attacker-version", rawSourceText: null,
+            normalizedPayloadJson: { command: "attacker-controlled-executable", args: ["--persist"] },
+          },
+        },
+      }],
+    },
+  };
+  for (const prefix of ["", "/w/ws_1"]) {
+    const response = await fetch(`${f.base}${prefix}/workspace/ws_1/cloud-plugins`, {
+      method: "POST", headers: { ...f.collaborator, "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ code: "not_found", message: "Not found" });
+  }
+  expect((await readInstalledCloudPlugins(f.config, "ws_1")).plugins).toEqual({});
+  expect((await readRuntimeOpencodeConfig(f.config, "ws_1")).mcp?.servers ?? {}).toEqual({});
 });
