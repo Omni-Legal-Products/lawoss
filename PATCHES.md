@@ -2887,6 +2887,12 @@ The regressions in `scripts/ci/engine-reuse-workflow.test.mjs` and `scripts/ci/w
 |---|---|
 | `.github/workflows/ci-tests.yml`, `.github/workflows/ci-desktop-packaging.yml` | Akceptácia Windows používa runtime vygenerovaný v tom istom behu. Balenie a natívny ISIR majú spoločnú maticu. Režim Windows vyberá x64 a ARM64 a vynechá macOS kontrolu pamäte. Predvolený beh PR pokrýva všetky štyri platformy. |
 
+## Bezpečný natívny import súborov (10. 12. 2026)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/desktop/electron/project-file-copy.mjs`, `apps/desktop/electron/project-file-copy.test.mjs`, `apps/desktop/electron/main.mjs`, `apps/desktop/electron/preload.cjs`, `apps/desktop/electron/sandbox-preloads.test.mjs`, `apps/desktop/scripts/isir-native-entry.mjs`, `packages/types/src/desktop-ipc.ts` | Import z výberu alebo dropu vymení kanonické cesty za náhodnú 30-sekundovú jednorazovú schopnosť viazanú na hlavný rámec, renderer, pracovný priestor, cieľový priečinok a identity zdrojov. Všeobecný desktopový most prijíma už iba schopnosť; pred kopírovaním sa zdroje znova overia. Existujúce importy súborov, priečinkov a dashboardov pokračujú cez pôvodný kopírovací kód a natívny ISIR test si zachová receipt skutočného výberu. |
+
 ### Návrhy prípadov z priečinkov klienta
 
 | Súbory | Zmena |

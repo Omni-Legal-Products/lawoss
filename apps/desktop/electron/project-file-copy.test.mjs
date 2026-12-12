@@ -1,10 +1,10 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
-import { copyFilesIntoProject, resolveProjectFolder } from "./project-file-copy.mjs";
+import { copyFilesIntoProject, createFileCopyCapabilities, resolveProjectFolder } from "./project-file-copy.mjs";
 
 const roots = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -41,6 +41,47 @@ test("resolves newly server-created projects without requiring a desktop registr
     await assert.rejects(resolveProjectFolder("remote-project", [], info), /Local project not found/);
     await assert.rejects(resolveProjectFolder("new-project", [{ id: "new-project", workspaceType: "remote", path: project }], info), /Local project not found/);
   } finally { await new Promise((resolve) => server.close(resolve)); }
+});
+
+test("file-copy capabilities preserve selected files, folders and their bound destination exactly once", async () => {
+  const { root, source } = await fixture();
+  const folderSource = path.join(root, "Selected folder");
+  await mkdir(folderSource);
+  const owner = {};
+  const capabilities = createFileCopyCapabilities();
+  const capability = await capabilities.issue(owner, { workspaceId: "workspace-1", paths: [source, folderSource], folder: "Documents" });
+  assert.match(capability, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(await capabilities.consume(owner, capability), {
+    workspaceId: "workspace-1",
+    folder: "Documents",
+    paths: [await realpath(source), await realpath(folderSource)],
+  });
+  await assert.rejects(capabilities.consume(owner, capability), /invalid or has expired/);
+});
+
+test("file-copy capabilities reject other renderers, expired grants, changed sources and symlinks", async () => {
+  const { root, source } = await fixture();
+  const owner = {};
+  let now = 10;
+  const capabilities = createFileCopyCapabilities({ now: () => now, ttlMs: 20 });
+  const wrongOwnerCapability = await capabilities.issue(owner, { workspaceId: "workspace-1", paths: [source] });
+  await assert.rejects(capabilities.consume({}, wrongOwnerCapability), /invalid or has expired/);
+  await assert.rejects(capabilities.consume(owner, wrongOwnerCapability), /invalid or has expired/);
+
+  const expiredCapability = await capabilities.issue(owner, { workspaceId: "workspace-1", paths: [source] });
+  now = 31;
+  await assert.rejects(capabilities.consume(owner, expiredCapability), /invalid or has expired/);
+
+  now = 40;
+  const changedCapability = await capabilities.issue(owner, { workspaceId: "workspace-1", paths: [source] });
+  await rename(source, `${source}.old`);
+  await writeFile(source, "Replacement bytes");
+  await assert.rejects(capabilities.consume(owner, changedCapability), /invalid or has expired/);
+
+  const alias = path.join(root, "selected-alias.txt");
+  await symlink(source, alias);
+  await assert.rejects(capabilities.issue(owner, { workspaceId: "workspace-1", paths: [alias] }), /invalid or has expired/);
+  await assert.rejects(capabilities.issue(owner, { workspaceId: "workspace-1", paths: ["relative.txt"] }), /invalid or has expired/);
 });
 
 test("copies original bytes without replacing collisions and deduplicates a drop", async () => {

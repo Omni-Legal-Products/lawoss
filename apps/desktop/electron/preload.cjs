@@ -75,10 +75,21 @@ contextBridge.exposeInMainWorld("__LEGALWORK_ELECTRON__", {
     return ipcRenderer.invoke("legalwork:desktop", command, ...args);
   },
   files: {
-    copyIntoProject(workspaceId, files, folder) {
-      const paths = files.map((file) => webUtils.getPathForFile(file));
-      if (paths.some((filePath) => !filePath)) return Promise.reject(new Error("Native files are required"));
-      return ipcRenderer.invoke("legalwork:desktop", "workspaceCopyFiles", { workspaceId, paths, folder });
+    async copyIntoProject(workspaceId, files, folder) {
+      const count = Array.isArray(files) ? files.length : 0;
+      if (!count || count > 256) throw new Error("Native files are required");
+      const paths = [];
+      try {
+        for (let index = 0; index < count; index += 1) {
+          const filePath = webUtils.getPathForFile(files[index]);
+          if (!filePath) throw new Error("Native files are required");
+          paths.push(filePath);
+        }
+      } catch {
+        throw new Error("Native files are required");
+      }
+      const capability = await ipcRenderer.invoke("legalwork:files:authorize-copy", { workspaceId, paths, folder });
+      return ipcRenderer.invoke("legalwork:desktop", "workspaceCopyFiles", { capability });
     },
   },
   /** Subscribe to content-free error signals relayed from the main process. */
