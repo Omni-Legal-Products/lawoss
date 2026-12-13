@@ -508,8 +508,11 @@ describe("first settings invocation failure observation", () => {
 // Function: immutable dev48846426 + existing PR157 lifetime wrapper (independently printed).
 // Selected fixture: 6ccc1bd258cc9632c2b92068bff50f67484b1619. No snapshot refresh at runtime.
 // Updated at the upstream v0.2.11 sync (cloud-folder refusal added by upstream #309).
-const frozenFunctionHash = "fa41d0bf556609eba3971e67cd31dca8bbe299db93c4a420c1b6357f9043b34d";
-const frozenSelectedTestHash = "69d34d0fab87a5d332945bc948cce4a6279a580a6d9dc2b53666eaea3f172277";
+// Updated at the upstream v0.3.26 sync: the function is upstream v0.3.26 inside the LAWOSS withRuntimeDb
+// lifetime wrapper (verified by printing both); the selected fixture differs from dev e82e3078e only by
+// test.skip (NA POSÚDENIE in project-sync.test.ts).
+const frozenFunctionHash = "5c1cfec19522b30ee3954c841df99bc955d4ee409f0a570f620c72a62dfb14ad";
+const frozenSelectedTestHash = "7fd9ba2ef7f8bf9383da14d41b224c32ac34337ebf15e17c45df8c345c7801d3";
 const printer = ts.createPrinter({ removeComments: true });
 function sourceFile(relative: string) {
   return ts.createSourceFile(relative, readFileSync(new URL(relative, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);

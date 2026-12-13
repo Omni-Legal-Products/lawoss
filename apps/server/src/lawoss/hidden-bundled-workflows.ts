@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { BUNDLED_WORKFLOW_NAMES, ensureBundledWorkflows } from "../bundled-workflows.js";
-import { BUNDLED_WORKFLOW_FILES } from "../core-skills.js";
+import { coreSkillContents } from "../core-skills-lazy.js";
 import { exists } from "../utils.js";
 import { globalSkillsDir } from "../workspace-files.js";
 
@@ -32,7 +32,8 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 
 /** Je nainštalovaný workflow presne pribalená kópia (rovnaké súbory, rovnaké bajty, nič navyše)? */
 async function isUnmodifiedBundledCopy(dir: string, name: string): Promise<boolean> {
-  const shipped = BUNDLED_WORKFLOW_FILES.filter(file => file.path.startsWith(`${name}/`));
+  // Loaded on first use, not with the server import (startup-import.test.ts).
+  const shipped = (await coreSkillContents()).BUNDLED_WORKFLOW_FILES.filter(file => file.path.startsWith(`${name}/`));
   const present = await filesUnder(dir);
   const expected = shipped.map(file => file.path.slice(name.length + 1)).sort();
   if (present.length !== expected.length || present.some((path, index) => path !== expected[index])) return false;

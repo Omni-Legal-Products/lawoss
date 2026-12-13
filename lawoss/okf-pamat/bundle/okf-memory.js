@@ -938,7 +938,27 @@ function emitLines(key, v) {
   }
   return [`${key}: ${emitScalar(v)}`];
 }
+var LINE_BREAK = /[\r\n\u0085\u2028\u2029\u000b\u000c]/;
+function assertSingleLine(where, v) {
+  if (typeof v === "string") {
+    if (LINE_BREAK.test(v))
+      throw new Error(`${where} obsahuje zalomenie riadku; zapíš ho do jedného riadku. Záznam sa nezapísal.`);
+  } else if (Array.isArray(v))
+    v.forEach((x) => assertSingleLine(where, x));
+  else if (typeof v === "object" && v !== null)
+    for (const [k, x] of Object.entries(v))
+      assertSingleLine(`${where}.${k}`, x);
+}
 function serializeRecord(r) {
+  const fm = r;
+  for (const f of FIELDS)
+    assertSingleLine(`Pole ${f.canonical}`, fm[f.canonical]);
+  for (const [k, v] of Object.entries(r.extra ?? {}))
+    assertSingleLine(`Pole ${k}`, v);
+  for (const e of r.timeline)
+    assertSingleLine("Riadok Histórie", e.text);
+  for (const sec of r.sections ?? [])
+    assertSingleLine("Nadpis sekcie", sec.heading);
   const lines = [FM_DELIM];
   const src = r;
   for (const f of FIELDS) {
@@ -1061,7 +1081,7 @@ function renderDeadlines(records, j, href) {
   const rows = [];
   for (const r of records) {
     for (const d of r.deadlines ?? [])
-      rows.push(`| ${d} | ${r.title} | ${odkaz(r.id, href)} |`);
+      rows.push(`| ${cell(d)} | ${cell(r.title)} | ${odkaz(r.id, href)} |`);
   }
   if (rows.length === 0)
     return EMPTY[j];
@@ -1076,7 +1096,7 @@ function renderTimeline(records, j, href) {
     for (const e of r.timeline) {
       rows.push({
         date: e.date,
-        line: `| ${e.date} | ${e.kind ? documentValueLabel("event_kind", e.kind, j) : ""} | ${e.text} | ${odkaz(r.id, href)} |`
+        line: `| ${cell(e.date)} | ${e.kind ? cell(documentValueLabel("event_kind", e.kind, j)) : ""} | ${cell(e.text)} | ${odkaz(r.id, href)} |`
       });
     }
   }
@@ -1091,7 +1111,7 @@ function renderRecords(records, j, href) {
   if (records.length === 0)
     return EMPTY[j];
   const head = j === "en" ? "| Record | Type | Description |" : "| Záznam | Typ | Popis |";
-  const rows = [...records].sort((a, b) => a.id < b.id ? -1 : 1).map((r) => `| ${odkaz(r.id, href)} | ${documentTypeLabel(r.type, j)} | ${r.description} |`);
+  const rows = [...records].sort((a, b) => a.id < b.id ? -1 : 1).map((r) => `| ${odkaz(r.id, href)} | ${cell(documentTypeLabel(r.type, j))} | ${cell(r.description)} |`);
   return [head, "|---|---|---|", ...rows].join(`
 `);
 }
@@ -1138,16 +1158,16 @@ function renderEvidenceMatrix(records, j, _href) {
     return EMPTY[j];
   const evidence = records.filter((r) => r.type === "evidence").sort((a, b) => a.id < b.id ? -1 : 1);
   const L = MATRIX_LABELS[j];
-  const head = [L.claim, ...evidence.map((e) => e.id), L.state];
+  const head = [L.claim, ...evidence.map((e) => cell(e.id)), L.state];
   const rows = claims.map((c) => [
-    c.id,
+    cell(c.id),
     ...evidence.map((e) => cellMark(c, e)),
-    documentValueLabel("proof_status", c.proof_status ?? "—", j)
+    cell(documentValueLabel("proof_status", c.proof_status ?? "—", j))
   ]);
   const bremeno = [
     `| ${L.claim} | ${L.burden} | ${L.state} | ${L.credibility} |`,
     "|---|---|---|---|",
-    ...claims.map((c) => `| ${c.id} | ${c.burden_of_proof ?? "—"} | ` + `${documentValueLabel("proof_status", c.proof_status ?? "—", j)} | ` + `${documentValueLabel("credibility", c.credibility ?? "—", j)} |`)
+    ...claims.map((c) => `| ${cell(c.id)} | ${cell(c.burden_of_proof ?? "—")} | ` + `${cell(documentValueLabel("proof_status", c.proof_status ?? "—", j))} | ` + `${cell(documentValueLabel("credibility", c.credibility ?? "—", j))} |`)
   ];
   return [
     `| ${head.join(" | ")} |`,
@@ -1167,19 +1187,28 @@ function renderTasks(records, j, href) {
   if (open.length === 0)
     return EMPTY[j];
   const head = j === "en" ? "| Task | Matter | Assignee | State | Due date |" : j === "cz" ? "| Úkol | Věc | Řeší | Stav | Termín |" : "| Úloha | Vec | Rieši | Stav | Termín |";
-  const rows = open.map((t) => `| ${odkaz(t.id, href)} | ${t.title} | ${t.assignee ?? "—"} | ` + `${documentValueLabel("state", t.state ?? "—", j)} | ${t.due ?? "—"} |`);
+  const rows = open.map((t) => `| ${odkaz(t.id, href)} | ${cell(t.title)} | ${cell(t.assignee ?? "—")} | ` + `${cell(documentValueLabel("state", t.state ?? "—", j))} | ${cell(t.due ?? "—")} |`);
   return [head, "|---|---|---|---|---|", ...rows].join(`
 `);
 }
 function cell(s) {
-  return s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").trim();
+  return String(s).replace(/[\r\n\u0085\u2028\u2029\u000b\u000c]+/g, " ").replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g, "").replace(/[\\|[\]<>`]/g, (c) => `\\${c}`).replace(/\s+/g, " ").trim();
+}
+function linkDestination(resource) {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(resource)?.[1]?.toLowerCase();
+  if (scheme !== undefined && scheme !== "http" && scheme !== "https")
+    return;
+  if (scheme === undefined && /^[\\/]{2}/.test(resource))
+    return;
+  return resource.replace(/[\s()<>[\]\\|`"'\u0000-\u001f\u007f]/gu, (c) => Array.from(new TextEncoder().encode(c), (b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`).join(""));
 }
 function sourceLink(s) {
   const label = s.title ?? s.id ?? s.resource ?? "?";
   if (!s.resource)
     return cell(label);
-  const name = /^https?:\/\//.test(s.resource) ? label : s.resource.split("/").pop() ?? label;
-  return `[${cell(name)}](${s.resource})`;
+  const name = /^https?:\/\//i.test(s.resource) ? label : s.resource.split(/[\\/]/).pop() ?? label;
+  const dest = linkDestination(s.resource);
+  return dest ? `[${cell(name)}](${dest})` : cell(name);
 }
 var ROLE_ORDER = ["client", "counterparty", "representative", "ubo"];
 function renderParticipants(records, j, href) {
@@ -1198,7 +1227,7 @@ function renderParties(records, j, href) {
   const head = j === "en" ? "| Role | Subject | Registry / personal ID | Record |" : j === "cz" ? "| Role | Subjekt | IČO / RČ | Záznam |" : "| Rola | Subjekt | IČO / RČ | Záznam |";
   const rows = subjects.map((s) => {
     const ident = s.registry_id ?? (s.birth_number ? maskValue("birth_number", s.birth_number) : "—");
-    return `| ${documentValueLabel("role", s.role ?? "—", j)} | ${cell(s.title)} | ${ident} | ${odkaz(s.id, href)} |`;
+    return `| ${cell(documentValueLabel("role", s.role ?? "—", j))} | ${cell(s.title)} | ${cell(ident)} | ${odkaz(s.id, href)} |`;
   });
   const table = subjects.length ? [head, "|---|---|---|---|", ...rows] : [];
   return [...table, ...table.length && participants.length ? [""] : [], ...participants].join(`
@@ -1219,15 +1248,15 @@ function renderFacts(records, j, href) {
       const text = line.replace(/\[\^[^\]]+\]/g, "").replace(/\*\*/g, "").trim();
       const zdroj = refs.map((id) => {
         const s = src.get(id);
-        return s ? sourceLink(s) : `[^${id}]`;
+        return s ? sourceLink(s) : cell(`[^${id}]`);
       }).join(", ") || "—";
       const kedy = refs.map((id) => src.get(id)?.last_modified).find(Boolean) ?? r.updated;
-      rows.push(`| ${++n} | ${cell(text)} | ${zdroj} | ${kedy} | ${odkaz(r.id, href)} |`);
+      rows.push(`| ${++n} | ${cell(text)} | ${zdroj} | ${cell(kedy)} | ${odkaz(r.id, href)} |`);
     }
   }
   for (const c of records.filter((x) => x.type === "claim").sort(byId)) {
     const kto = c.claimed_by ? j === "en" ? `claimed by ${c.claimed_by}` : `tvrdí ${c.claimed_by}` : "—";
-    rows.push(`| ${++n} | ${cell(c.title)} | ${cell(kto)} | ${c.claimed_at ?? c.updated} | ${odkaz(c.id, href)} |`);
+    rows.push(`| ${++n} | ${cell(c.title)} | ${cell(kto)} | ${cell(c.claimed_at ?? c.updated)} | ${odkaz(c.id, href)} |`);
   }
   if (rows.length === 0)
     return EMPTY[j];
@@ -1242,7 +1271,7 @@ function renderDocuments(records, j, href) {
   const head = j === "en" ? "| Document | Kind | Date | Location | Record |" : j === "cz" ? "| Dokument | Druh | Datum | Umístění | Záznam |" : "| Dokument | Druh | Dátum | Umiestnenie | Záznam |";
   const rows = docs.map((e) => {
     const kde = (e.sources ?? []).filter((s) => s.resource).map(sourceLink).join(", ") || "—";
-    return `| ${cell(e.title)} | ${documentValueLabel("evidence_kind", e.evidence_kind ?? "—", j)} | ${e.origin_date ?? "—"} | ${kde} | ${odkaz(e.id, href)} |`;
+    return `| ${cell(e.title)} | ${cell(documentValueLabel("evidence_kind", e.evidence_kind ?? "—", j))} | ${cell(e.origin_date ?? "—")} | ${kde} | ${odkaz(e.id, href)} |`;
   });
   return [head, "|---|---|---|---|---|", ...rows].join(`
 `);
@@ -1418,15 +1447,54 @@ import { existsSync as existsSync3, lstatSync as lstatSync5, mkdirSync as mkdirS
 import { isAbsolute as isAbsolute3, join as join6, resolve as resolve4 } from "node:path";
 
 // src/store.ts
-import { existsSync as existsSync2, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync as existsSync2, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { basename, dirname, join as join2, relative, resolve, sep as sep2 } from "node:path";
 
 // src/validate.ts
 var MIN_NAME_LENGTH = 4;
 var STRONG_SINGLE_TOKEN_LENGTH = 8;
+var CONFUSABLES = {
+  "а": "a",
+  "в": "b",
+  "е": "e",
+  "ё": "e",
+  "к": "k",
+  "м": "m",
+  "н": "h",
+  "о": "o",
+  "р": "p",
+  "с": "c",
+  "т": "t",
+  "у": "y",
+  "х": "x",
+  "і": "i",
+  "ї": "i",
+  "ј": "j",
+  "ѕ": "s",
+  "ԁ": "d",
+  "ӏ": "l",
+  "ԛ": "q",
+  "ԝ": "w",
+  "α": "a",
+  "β": "b",
+  "ε": "e",
+  "η": "n",
+  "ι": "i",
+  "κ": "k",
+  "ν": "v",
+  "ο": "o",
+  "ρ": "p",
+  "τ": "t",
+  "υ": "u",
+  "χ": "x",
+  "ω": "w",
+  "ı": "i"
+};
+var CONFUSABLE_PATTERN = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
 function normalize(s) {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  return s.normalize("NFKC").replace(/\p{Cf}/gu, "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(CONFUSABLE_PATTERN, (c) => CONFUSABLES[c] ?? c).replace(/\s+/g, " ").trim();
 }
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1436,7 +1504,7 @@ function atWordBoundary(body) {
 }
 var LEGAL_FORM = /[\s,]*(spol\.?\s*s\s*r\.?\s*o\.?|s\.?\s*r\.?\s*o\.?|a\.\s*s\.?|v\.\s*o\.\s*s\.?|o\.\s*p\.\s*s\.?|z\.\s*s\.?|z\.\s*u\.?|k\.\s*s\.?)\s*$/;
 function exactNeedle(value, source, label) {
-  const chars = value.replace(/[^0-9a-zA-Z]/g, "");
+  const chars = normalize(value).replace(/[^0-9a-z]/g, "");
   if (chars.length < 3)
     return;
   const body = chars.split("").map(escapeRegex).join("[ \\u00a0/.\\-]?");
@@ -1466,10 +1534,14 @@ function phraseNeedle(value, source) {
   const body = tokens.map(escapeRegex).join("\\s+");
   return { pattern: atWordBoundary(body), label: value, source, strength: "strong" };
 }
-function nameNeedle(title, source) {
-  const stripped = normalize(title).replace(LEGAL_FORM, "").trim();
+function nameTokens(title) {
+  const n = normalize(title);
+  const stripped = n.replace(LEGAL_FORM, "").trim();
   const all = stripped.split(" ").filter((t) => t.length > 0);
-  const tokens = all.filter((t) => t.length >= 2);
+  return { all, tokens: all.filter((t) => t.length >= 2), legalForm: stripped !== n };
+}
+function nameNeedle(title, source) {
+  const { all, tokens } = nameTokens(title);
   if (tokens.length === 0)
     return;
   let strength;
@@ -1484,6 +1556,30 @@ function nameNeedle(title, source) {
   const body = all.map(escapeRegex).join("\\s+");
   return { pattern: atWordBoundary(body), label: title, source, strength };
 }
+function initialsNeedle(title, source) {
+  const { all, tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2 || tokens.length > 4 || all.length !== tokens.length)
+    return;
+  const surname = tokens.at(-1) ?? "";
+  if (surname.length < MIN_NAME_LENGTH)
+    return;
+  const initials = tokens.slice(0, -1).map((t) => `${escapeRegex(t[0] ?? "")}\\.?`).join("\\s*");
+  return { pattern: atWordBoundary(`${initials}\\s*${escapeRegex(surname)}`), label: title, source, strength: "strong" };
+}
+function surnameNeedle(title, source) {
+  const { tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2)
+    return;
+  const surname = tokens.at(-1) ?? "";
+  if (surname.length < MIN_NAME_LENGTH)
+    return;
+  return { pattern: atWordBoundary(escapeRegex(surname)), label: surname, source, strength: "weak" };
+}
+function personNeedles(name, source) {
+  const clean = name.split(/[,;(]/)[0] ?? name;
+  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source)].filter((n) => n !== undefined);
+}
+var PEP_FLAG = /^(?:ano|nie|ne|yes|no|true|false|nie je|neni|je|n\/a|-|—)$/;
 function needleForField(f, value, source) {
   if (f.canonical === "birth_date")
     return birthDateNeedle(value, source);
@@ -1505,15 +1601,28 @@ function clientNeedles(records) {
       if (n)
         out.push(n);
     }
-    if (r.type === "subject" && r.title) {
-      const n = nameNeedle(r.title, r.id);
+    if (r.type === "subject" && r.title)
+      out.push(...personNeedles(r.title, r.id));
+    for (const key of ["ubo", "representatives"]) {
+      const v = raw[key];
+      const list = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+      for (const name of list)
+        if (typeof name === "string" && name.trim())
+          out.push(...personNeedles(name, r.id));
+    }
+    if (typeof raw.birth_place === "string" && raw.birth_place.trim()) {
+      const n = phraseNeedle(raw.birth_place, r.id);
       if (n)
-        out.push(n);
+        out.push({ ...n, strength: "weak" });
+    }
+    if (typeof raw.pep === "string" && !PEP_FLAG.test(normalize(raw.pep))) {
+      const n = phraseNeedle(raw.pep, r.id);
+      if (n)
+        out.push(normalize(raw.pep).split(" ").length >= 2 ? n : { ...n, strength: "weak" });
     }
     for (const p of r.participants ?? []) {
-      const n = p.name && !PUBLIC_BODY.test(normalize(p.name)) ? nameNeedle(p.name, r.id) : undefined;
-      if (n)
-        out.push(n);
+      if (p.name && !PUBLIC_BODY.test(normalize(p.name)))
+        out.push(...personNeedles(p.name, r.id));
     }
     for (const m of bodyText(r).matchAll(BIRTH_NUMBER_PATTERN_G)) {
       const n = exactNeedle(m[0], r.id, "rodné číslo v texte záznamu");
@@ -1595,6 +1704,27 @@ function leakFinding(r, n, nameSeverity = "error") {
     recordId: r.id,
     message: `Právny prameň ${r.id} obsahuje identifikátor klienta „${n.label}" ` + `zo záznamu ${n.source}. Vrstva L3 je zdieľateľná — klientske údaje do nej nesmú.`
   };
+}
+function escalateCombined(r, hits) {
+  const bySource = new Map;
+  for (const n of hits) {
+    if (n.strength !== "weak")
+      continue;
+    const labels = bySource.get(n.source) ?? new Set;
+    labels.add(normalize(n.label));
+    bySource.set(n.source, labels);
+  }
+  for (const [source, labels] of bySource) {
+    if (labels.size < 2)
+      continue;
+    return {
+      severity: "error",
+      code: "L3_LEAK",
+      recordId: r.id,
+      message: `Právny prameň ${r.id} spája viac častí identifikácie osoby zo záznamu ${source} ` + `(${[...labels].join(", ")}). Spolu identifikujú klienta — vrstva L3 je zdieľateľná.`
+    };
+  }
+  return;
 }
 var IDENTIFIED_ROLES = ["client", "representative", "ubo"];
 var BIRTH_NUMBER_PATTERN = /\b\d{6}\s?\/\s?\d{3,4}\b/;
@@ -1713,10 +1843,16 @@ function validateStore(records, opts = {}) {
     if (r.layer !== "L3")
       continue;
     const haystack = normalize(leakText(r));
-    for (const n of needles) {
-      if (n.pattern.test(haystack))
-        findings.push(leakFinding(r, n, opts.nameLeakSeverity));
+    const hits = needles.filter((n) => n.pattern.test(haystack));
+    const decided = new Set(hits.filter((n) => n.strength !== "weak").map((n) => n.source));
+    for (const n of hits) {
+      if (n.strength === "weak" && decided.has(n.source))
+        continue;
+      findings.push(leakFinding(r, n, opts.nameLeakSeverity));
     }
+    const combined = escalateCombined(r, hits);
+    if (combined)
+      findings.push(combined);
   }
   for (const r of records) {
     for (const target of linkTargets(r)) {
@@ -2316,15 +2452,140 @@ function readNameLeakSeverity(officeDir) {
   return sev === "warning" && reason !== "" ? "warning" : "error";
 }
 
+// src/brain.ts
+var BRAIN_FILE = "BRAIN.md";
+var STATUS_FILE = "_STATUS.md";
+var OFFICE_DIR = "Office";
+var mem = "memory";
+function brainText(language) {
+  const cz = [
+    "# BRAIN.md — protokol paměti spisu",
+    "",
+    "Vstupní bod pro agenty. Načti úplný kontext paměti, pak originály podle úkolu.",
+    "",
+    "1. `matter.md` (dříve `spis.md`) — karta věci",
+    `2. \`${STATUS_FILE}\` — **Fáze** a **Další krok** nahoře; tabulky mezi markery generuje paměť`,
+    "3. `okf-memory read <spis>` — celý obsah všech typů záznamů věci, klienta a kanceláře včetně revizí",
+    "4. `VSTUPY.md` — nezpracované vstupy pending; chyby čtení a neúplnost předej dál",
+    "5. `memory/index.md` — pomocná mapa, nenahrazuje úplný kontext",
+    "",
+    "## Zápisová disciplína",
+    "",
+    "- Každý záznam má sekci **Truth** (aktuální stav) a **History** (append-only).",
+    "- Změna Truth i věcných metadat musí přidat řádek do History a aktualizovat updated.",
+    "- Před úpravou uchovej Revision ID: sha256 z read; write vyžaduje --if-revision. Při konfliktu načti nový stav a slaď změny, nevyměňuj jen token.",
+    "- Neúplné čtení vrací chybu; sync nesmí přepsat projekce. Chybějící generated ani strojové verified nepotvrzuje lhůtu člověkem.",
+    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidla, poučení) a **L3** (právní prameny)",
+    "  a při **mazání** jen člověk — nástroj bez schválení zápis odmítne.",
+    `- \`${STATUS_FILE}\` mimo markery patří advokátovi. Needituj to.`,
+    "",
+    "## Tři úrovně paměti",
+    "",
+    `- \`${mem}/\` zde ve spisu — obsah věci (L2)`,
+    "- `memory/` u nalezeného klienta — společné subjekty a prověření",
+    `- \`${OFFICE_DIR}/memory/\` — pravidla a poučení (L1) a právní prameny (L3)`,
+    "",
+    "Pramen patří kanceláři, ne spisu: jinak se týž judikát zkopíruje do deseti",
+    "spisů a kontrola úniku běží desetkrát nad týmž textem.",
+    "",
+    "## Jediná paměť věci",
+    "",
+    `Tento adresář (\`${mem}/\`) je **jediné** místo, kam se paměť zapisuje.`,
+    "Najdeš-li ve spisu `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
+    "nebo adresáře `facts/`, `research/`, `strategy/` ze starších nástrojů —",
+    "**staré záznamy paměti čti jako archiv.** Originály a aktuální rešerše zůstávají pracovními podklady. Dvě paměti v jednom spisu",
+    "znamenají dvě pravdy a jedna z nich bude tiše zastaralá.",
+    ""
+  ];
+  const sk = [
+    "# BRAIN.md — protokol pamäte spisu",
+    "",
+    "Vstupný bod pre agentov. Načítaj úplný kontext pamäte, potom originály podľa úlohy.",
+    "",
+    "1. `matter.md` (predtým `spis.md`) — karta veci",
+    `2. \`${STATUS_FILE}\` — **Fáza** a **Ďalší krok** hore; tabuľky medzi markermi generuje pamäť`,
+    "3. `okf-memory read <spis>` — celý obsah všetkých typov záznamov veci, klienta a kancelárie vrátane revízií",
+    "4. `VSTUPY.md` — nespracované vstupy pending; chyby čítania a neúplnosť odovzdaj ďalej",
+    "5. `memory/index.md` — pomocná mapa, nenahrádza úplný kontext",
+    "",
+    "## Zápisová disciplína",
+    "",
+    "- Každý záznam má sekciu **Truth** (aktuálny stav) a **History** (append-only).",
+    "- Zmena Truth aj vecných metadát musí pridať riadok do History a aktualizovať updated.",
+    "- Pred úpravou uchovaj Revision ID: sha256 z read; write vyžaduje --if-revision. Pri konflikte načítaj nový stav a zosúlaď zmeny, nevymieňaj iba token.",
+    "- Neúplné čítanie vracia chybu; sync nesmie prepísať projekcie. Chýbajúce generated ani strojové verified nepotvrdzuje lehotu človekom.",
+    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidlá, poučenia) a **L3** (právne pramene)",
+    "  a pri **mazaní** iba človek — nástroj bez schválenia zápis odmietne.",
+    `- \`${STATUS_FILE}\` mimo markerov patrí advokátovi. Needituj to.`,
+    "",
+    "## Tri úrovne pamäte",
+    "",
+    `- \`${mem}/\` tu v spise — obsah veci (L2)`,
+    "- `memory/` u nájdeného klienta — spoločné subjekty a preverenia",
+    `- \`${OFFICE_DIR}/memory/\` — pravidlá a poučenia (L1) a právne pramene (L3)`,
+    "",
+    "Prameň patrí kancelárii, nie spisu: inak sa ten istý judikát skopíruje do",
+    "desiatich spisov a kontrola úniku beží desaťkrát nad tým istým textom.",
+    "",
+    "## Jediná pamäť veci",
+    "",
+    `Tento adresár (\`${mem}/\`) je **jediné** miesto, kam sa pamäť zapisuje.`,
+    "Ak nájdeš v spise `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
+    "alebo adresáre `facts/`, `research/`, `strategy/` zo starších nástrojov —",
+    "**staré záznamy pamäte čítaj ako archív.** Originály a aktuálne rešerše zostávajú pracovnými podkladmi. Dve pamäte v jednom spise",
+    "znamenajú dve pravdy a jedna z nich bude ticho zastaraná.",
+    ""
+  ];
+  const en = [
+    "# BRAIN.md — matter memory protocol",
+    "",
+    "Entry point for agents. Read the complete memory context, then original sources relevant to the task.",
+    "",
+    "1. `matter.md` (formerly `spis.md`) — matter card",
+    `2. \`${STATUS_FILE}\` — **Phase** and **Next step** at the top; memory generates tables between markers`,
+    "3. `okf-memory read <matter>` — full records for the matter, client and office, including revision tokens",
+    "4. `VSTUPY.md` — pending inputs; report incomplete reads and errors",
+    "5. `memory/index.md` — navigation only, never a substitute for complete context",
+    "",
+    "## Write discipline",
+    "",
+    "- Each record has **Truth** (current state) and **History** (append-only).",
+    "- Changes to Truth or substantive metadata must append History and update updated.",
+    "- Before editing, retain the Revision ID: sha256 from read; write requires --if-revision. On conflict, read again and reconcile the content, not just the token.",
+    "- Incomplete reads fail; sync must not overwrite projections. Missing generated or machine verified metadata does not establish human confirmation of a deadline.",
+    "- Agents may write L2 (matter). **L1** (rules and lessons), **L3** (legal authorities), and **deletions** require human approval; the tool rejects unapproved writes.",
+    `- Content outside markers in \`${STATUS_FILE}\` belongs to the lawyer. Do not edit it.`,
+    "",
+    "## Three memory layers",
+    "",
+    `- \`${mem}/\` in this matter — matter content (L2)`,
+    "- `memory/` in the identified client directory — shared subjects and screening",
+    `- \`${OFFICE_DIR}/memory/\` — rules and lessons (L1), legal authorities (L3)`,
+    "",
+    "Legal authorities belong to the office, not individual matters; copying them across matters creates duplicates and repeated leak checks.",
+    "",
+    "## One matter memory",
+    "",
+    `This directory (\`${mem}/\`) is the **only** destination for memory writes.`,
+    "Treat legacy `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`, or `facts/`, `research/`, `strategy/` memory records as an archive.",
+    "Original documents and current research remain working sources. Two memory stores create two competing versions of the matter.",
+    ""
+  ];
+  return (language === "en" ? en : language === "cz" ? cz : sk).join(`
+`);
+}
+
 // src/store.ts
 var INDEX_FILE = "index.md";
 var LOG_FILE = "log.md";
 var LEGACY_INDEX_FILE = "INDEX.md";
-var BRAIN_FILE = "BRAIN.md";
-var STATUS_FILE = "_STATUS.md";
+var STATUS_FILE2 = "_STATUS.md";
 var MEMORY_DIR = "memory";
 var MATTER_CARDS = ["matter.md", "spis.md", "project.md", "projekt.md"];
 var CLIENT_CARDS = ["client.md", "klient.md"];
+function hasMatterCard(dir) {
+  return MATTER_CARDS.some((name) => lstatSync2(join2(dir, name), { throwIfNoEntry: false })?.isFile() === true);
+}
 function assertNoLink(path, what) {
   if (lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`${what} je symbolický odkaz; zápis bol odmietnutý.`);
@@ -2332,10 +2593,10 @@ function assertNoLink(path, what) {
 }
 function jurisdictionFromCard(dir) {
   for (const name of MATTER_CARDS) {
-    const path = join2(dir, name);
-    if (!existsSync2(path))
+    const header = cardHeader(join2(dir, name));
+    if (header === undefined)
       continue;
-    const m = /^jurisdiction:\s*(cz|sk)\s*$/m.exec(readTextFile(path));
+    const m = /^jurisdiction:[ \t]*["']?(cz|sk)["']?[ \t]*$/m.exec(header);
     if (m?.[1] === "cz" || m?.[1] === "sk")
       return m[1];
   }
@@ -2701,7 +2962,7 @@ function syncProjections(dir) {
   if (clientDir)
     documentLanguageFromCard(clientDir);
   assertProjectionDirectory(dir, clientDir ?? dir);
-  assertProjectionFile(join2(dir, STATUS_FILE), dir);
+  assertProjectionFile(join2(dir, STATUS_FILE2), dir);
   preflightBundleProjections(dir);
   if (clientDir)
     preflightBundleProjections(clientDir);
@@ -2743,7 +3004,7 @@ function writeIndex(dir) {
     for (const r of vo) {
       const cesta = href(r.id);
       const odkaz = cesta ? `[${r.id}](${cesta})` : r.id;
-      lines.push(`* ${odkaz} — ${documentTypeLabel(r.type, j)} — ${r.description}`);
+      lines.push(`* ${odkaz} — ${documentTypeLabel(r.type, j)} — ${cell(r.description)}`);
     }
   }
   if (readdirSync(store.memoryDir).includes(LEGACY_INDEX_FILE)) {
@@ -2768,7 +3029,7 @@ function writeLog(dir) {
       const odkaz = cesta ? `[${r.id}](${cesta})` : r.id;
       const druh = e.kind ? `**${documentValueLabel("event_kind", e.kind, j)}**: ` : "";
       const zoznam = podlaDatumu.get(e.date) ?? [];
-      zoznam.push(`* ${druh}${e.text} — ${odkaz}`);
+      zoznam.push(`* ${druh}${cell(e.text)} — ${odkaz}`);
       podlaDatumu.set(e.date, zoznam);
     }
   }
@@ -2783,129 +3044,13 @@ function ensureBrain(dir, j) {
   const path = join2(dir, BRAIN_FILE);
   if (existsSync2(path))
     return;
-  const language = renderLanguage(documentLanguageFromCard(dir), j);
-  const mem = MEMORY_DIR;
-  const cz = [
-    "# BRAIN.md — protokol paměti spisu",
-    "",
-    "Vstupní bod pro agenty. Načti úplný kontext paměti, pak originály podle úkolu.",
-    "",
-    "1. `matter.md` (dříve `spis.md`) — karta věci",
-    `2. \`${STATUS_FILE}\` — **Fáze** a **Další krok** nahoře; tabulky mezi markery generuje paměť`,
-    "3. `okf-memory read <spis>` — celý obsah všech typů záznamů věci, klienta a kanceláře včetně revizí",
-    "4. `VSTUPY.md` — nezpracované vstupy pending; chyby čtení a neúplnost předej dál",
-    "5. `memory/index.md` — pomocná mapa, nenahrazuje úplný kontext",
-    "",
-    "## Zápisová disciplína",
-    "",
-    "- Každý záznam má sekci **Truth** (aktuální stav) a **History** (append-only).",
-    "- Změna Truth i věcných metadat musí přidat řádek do History a aktualizovat updated.",
-    "- Před úpravou uchovej Revision ID: sha256 z read; write vyžaduje --if-revision. Při konfliktu načti nový stav a slaď změny, nevyměňuj jen token.",
-    "- Neúplné čtení vrací chybu; sync nesmí přepsat projekce. Chybějící generated ani strojové verified nepotvrzuje lhůtu člověkem.",
-    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidla, poučení) a **L3** (právní prameny)",
-    "  a při **mazání** jen člověk — nástroj bez schválení zápis odmítne.",
-    `- \`${STATUS_FILE}\` mimo markery patří advokátovi. Needituj to.`,
-    "",
-    "## Tři úrovně paměti",
-    "",
-    `- \`${mem}/\` zde ve spisu — obsah věci (L2)`,
-    "- `memory/` u nalezeného klienta — společné subjekty a prověření",
-    `- \`${OFFICE_DIR}/memory/\` — pravidla a poučení (L1) a právní prameny (L3)`,
-    "",
-    "Pramen patří kanceláři, ne spisu: jinak se týž judikát zkopíruje do deseti",
-    "spisů a kontrola úniku běží desetkrát nad týmž textem.",
-    "",
-    "## Jediná paměť věci",
-    "",
-    `Tento adresář (\`${mem}/\`) je **jediné** místo, kam se paměť zapisuje.`,
-    "Najdeš-li ve spisu `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
-    "nebo adresáře `facts/`, `research/`, `strategy/` ze starších nástrojů —",
-    "**staré záznamy paměti čti jako archiv.** Originály a aktuální rešerše zůstávají pracovními podklady. Dvě paměti v jednom spisu",
-    "znamenají dvě pravdy a jedna z nich bude tiše zastaralá.",
-    ""
-  ];
-  const sk = [
-    "# BRAIN.md — protokol pamäte spisu",
-    "",
-    "Vstupný bod pre agentov. Načítaj úplný kontext pamäte, potom originály podľa úlohy.",
-    "",
-    "1. `matter.md` (predtým `spis.md`) — karta veci",
-    `2. \`${STATUS_FILE}\` — **Fáza** a **Ďalší krok** hore; tabuľky medzi markermi generuje pamäť`,
-    "3. `okf-memory read <spis>` — celý obsah všetkých typov záznamov veci, klienta a kancelárie vrátane revízií",
-    "4. `VSTUPY.md` — nespracované vstupy pending; chyby čítania a neúplnosť odovzdaj ďalej",
-    "5. `memory/index.md` — pomocná mapa, nenahrádza úplný kontext",
-    "",
-    "## Zápisová disciplína",
-    "",
-    "- Každý záznam má sekciu **Truth** (aktuálny stav) a **History** (append-only).",
-    "- Zmena Truth aj vecných metadát musí pridať riadok do History a aktualizovať updated.",
-    "- Pred úpravou uchovaj Revision ID: sha256 z read; write vyžaduje --if-revision. Pri konflikte načítaj nový stav a zosúlaď zmeny, nevymieňaj iba token.",
-    "- Neúplné čítanie vracia chybu; sync nesmie prepísať projekcie. Chýbajúce generated ani strojové verified nepotvrdzuje lehotu človekom.",
-    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidlá, poučenia) a **L3** (právne pramene)",
-    "  a pri **mazaní** iba človek — nástroj bez schválenia zápis odmietne.",
-    `- \`${STATUS_FILE}\` mimo markerov patrí advokátovi. Needituj to.`,
-    "",
-    "## Tri úrovne pamäte",
-    "",
-    `- \`${mem}/\` tu v spise — obsah veci (L2)`,
-    "- `memory/` u nájdeného klienta — spoločné subjekty a preverenia",
-    `- \`${OFFICE_DIR}/memory/\` — pravidlá a poučenia (L1) a právne pramene (L3)`,
-    "",
-    "Prameň patrí kancelárii, nie spisu: inak sa ten istý judikát skopíruje do",
-    "desiatich spisov a kontrola úniku beží desaťkrát nad tým istým textom.",
-    "",
-    "## Jediná pamäť veci",
-    "",
-    `Tento adresár (\`${mem}/\`) je **jediné** miesto, kam sa pamäť zapisuje.`,
-    "Ak nájdeš v spise `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
-    "alebo adresáre `facts/`, `research/`, `strategy/` zo starších nástrojov —",
-    "**staré záznamy pamäte čítaj ako archív.** Originály a aktuálne rešerše zostávajú pracovnými podkladmi. Dve pamäte v jednom spise",
-    "znamenajú dve pravdy a jedna z nich bude ticho zastaraná.",
-    ""
-  ];
-  const en = [
-    "# BRAIN.md — matter memory protocol",
-    "",
-    "Entry point for agents. Read the complete memory context, then original sources relevant to the task.",
-    "",
-    "1. `matter.md` (formerly `spis.md`) — matter card",
-    `2. \`${STATUS_FILE}\` — **Phase** and **Next step** at the top; memory generates tables between markers`,
-    "3. `okf-memory read <matter>` — full records for the matter, client and office, including revision tokens",
-    "4. `VSTUPY.md` — pending inputs; report incomplete reads and errors",
-    "5. `memory/index.md` — navigation only, never a substitute for complete context",
-    "",
-    "## Write discipline",
-    "",
-    "- Each record has **Truth** (current state) and **History** (append-only).",
-    "- Changes to Truth or substantive metadata must append History and update updated.",
-    "- Before editing, retain the Revision ID: sha256 from read; write requires --if-revision. On conflict, read again and reconcile the content, not just the token.",
-    "- Incomplete reads fail; sync must not overwrite projections. Missing generated or machine verified metadata does not establish human confirmation of a deadline.",
-    "- Agents may write L2 (matter). **L1** (rules and lessons), **L3** (legal authorities), and **deletions** require human approval; the tool rejects unapproved writes.",
-    `- Content outside markers in \`${STATUS_FILE}\` belongs to the lawyer. Do not edit it.`,
-    "",
-    "## Three memory layers",
-    "",
-    `- \`${mem}/\` in this matter — matter content (L2)`,
-    "- `memory/` in the identified client directory — shared subjects and screening",
-    `- \`${OFFICE_DIR}/memory/\` — rules and lessons (L1), legal authorities (L3)`,
-    "",
-    "Legal authorities belong to the office, not individual matters; copying them across matters creates duplicates and repeated leak checks.",
-    "",
-    "## One matter memory",
-    "",
-    `This directory (\`${mem}/\`) is the **only** destination for memory writes.`,
-    "Treat legacy `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`, or `facts/`, `research/`, `strategy/` memory records as an archive.",
-    "Original documents and current research remain working sources. Two memory stores create two competing versions of the matter.",
-    ""
-  ];
-  writeFileSync(path, (language === "en" ? en : language === "cz" ? cz : sk).join(`
-`), "utf8");
+  writeFileSync(path, brainText(renderLanguage(documentLanguageFromCard(dir), j)), "utf8");
 }
 function syncStatus(dir) {
-  assertProjectionFile(join2(dir, STATUS_FILE), dir);
+  assertProjectionFile(join2(dir, STATUS_FILE2), dir);
   const scope = completeScope(dir);
   const store = scope.matter;
-  const path = join2(dir, STATUS_FILE);
+  const path = join2(dir, STATUS_FILE2);
   const existing = existsSync2(path) ? decodeText(readFileSync(path)) : "";
   const next = renderStatus(existing, scope.records, store.jurisdiction, statusLinkResolver(dir), documentLanguageFromCard(dir));
   if (next !== existing)
@@ -2913,9 +3058,9 @@ function syncStatus(dir) {
 }
 function retrofitStatusFile(dir, apply) {
   if (apply)
-    assertProjectionFile(join2(dir, STATUS_FILE), dir);
+    assertProjectionFile(join2(dir, STATUS_FILE2), dir);
   const store = readStore(dir);
-  const path = join2(dir, STATUS_FILE);
+  const path = join2(dir, STATUS_FILE2);
   if (!existsSync2(path))
     return [];
   const existing = decodeText(readFileSync(path));
@@ -2942,23 +3087,31 @@ function findSubjectDir(matterDir) {
     dir = parent;
   }
 }
-var OFFICE_DIR = "Office";
+var OFFICE_DIR2 = "Office";
 var LEGACY_OFFICE_DIR = "_kancelaria";
-var OFFICE_DIRS = [OFFICE_DIR, LEGACY_OFFICE_DIR];
+var OFFICE_DIRS = [OFFICE_DIR2, LEGACY_OFFICE_DIR];
 function findOfficeDir(startDir, maxUp = 8) {
   let dir = resolve(startDir);
   if (OFFICE_DIRS.some((n) => basename(dir) === n))
     return dir;
+  const home = resolve(homedir());
   for (let i = 0;i < maxUp; i++) {
-    const candidate = OFFICE_DIRS.map((n) => join2(dir, n)).find((c) => existsSync2(c));
+    const candidate = OFFICE_DIRS.map((n) => join2(dir, n)).find(isOkfOffice);
     if (candidate)
       return candidate;
+    if (dir === home || lstatSync2(join2(dir, ".obsidian"), { throwIfNoEntry: false })?.isDirectory())
+      return;
     const parent = dirname(dir);
     if (parent === dir)
       return;
     dir = parent;
   }
   return;
+}
+function isOkfOffice(candidate) {
+  if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() !== true)
+    return false;
+  return lstatSync2(join2(candidate, CONFIG_FILE), { throwIfNoEntry: false }) !== undefined || lstatSync2(join2(candidate, MEMORY_DIR), { throwIfNoEntry: false })?.isDirectory() === true;
 }
 function findClientDir(matterDir, maxUp = Number.POSITIVE_INFINITY) {
   let dir = resolve(matterDir);
@@ -3835,7 +3988,7 @@ function workspaceArguments(rest, save) {
     file: values.get("--file")
   };
 }
-function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
+function writeRecord(dir, text, { reason, approval, expectedRevision, apply, refresh = false }) {
   let after;
   try {
     after = parseRecord(text);
@@ -3852,7 +4005,7 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
     const volne = `${prefix}${String(max + 1).padStart(3, "0")}`;
     return {
       code: 1,
-      out: `ODMIETNUTÉ: identifikátor ${after.id} už v ${cielovy === dir ? "spise" : OFFICE_DIR + "/"} ` + `patrí inému záznamu („${before.title}", založený ${before.created}). ` + `Voľné je ${volne} — prečísluj návrh aj odkazy naň.`
+      out: `ODMIETNUTÉ: identifikátor ${after.id} už v ${cielovy === dir ? "spise" : OFFICE_DIR2 + "/"} ` + `patrí inému záznamu („${before.title}", založený ${before.created}). ` + `Voľné je ${volne} — prečísluj návrh aj odkazy naň.`
     };
   }
   if (before && expectedRevision === undefined) {
@@ -3870,7 +4023,7 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
   }
   let plan;
   try {
-    plan = { diff, targetDir: cielovy, file: fileFor(store, after) };
+    plan = { diff, targetDir: cielovy, file: fileFor(store, after), projections: refresh ? projectionTargets(dir, cielovy === dir) : [] };
   } catch (e) {
     return { code: 1, out: `ODMIETNUTÉ: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -3882,16 +4035,16 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
     ""
   ];
   if (cielovy !== dir)
-    out.push(`Cieľ: ${OFFICE_DIR}/ — vrstva ${diff.layer} patrí kancelárii, nie spisu.`, "");
+    out.push(`Cieľ: ${OFFICE_DIR2}/ — vrstva ${diff.layer} patrí kancelárii, nie spisu.`, "");
   if (after.layer !== "L2" && !office)
-    out.push(`Upozornenie: nad spisom sa nenašla kancelária (${OFFICE_DIR}/) — vrstva ${after.layer} ostáva v spise.`, "");
+    out.push(`Upozornenie: nad spisom sa nenašla kancelária (${OFFICE_DIR2}/) — vrstva ${after.layer} ostáva v spise.`, "");
   if (!apply) {
     out.push(!diff.requiresApproval || approval !== undefined ? "dry-run: nič sa nezapísalo. Zapíš s --apply." : `dry-run: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta. ` + `Agent ho cez okf-memory nezapíše. Ukáž návrh advokátovi.`);
     return { ...ok(out.join(`
 `)), plan };
   }
   if (diff.requiresApproval && approval === undefined) {
-    out.push(`ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta a okf-memory ho nevykoná. ` + `Schválenie sa nedá odovzdať argumentom ani súborom ${OFFICE_DIR}/${CONFIG_FILE}. ` + `Ukáž návrh advokátovi, nezapisuj ho iným spôsobom a nepokúšaj sa o to znova.`);
+    out.push(`ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta a okf-memory ho nevykoná. ` + `Schválenie sa nedá odovzdať argumentom ani súborom ${OFFICE_DIR2}/${CONFIG_FILE}. ` + `Ukáž návrh advokátovi, nezapisuj ho iným spôsobom a nepokúšaj sa o to znova.`);
     return { code: 1, out: out.join(`
 `) };
   }
@@ -3916,9 +4069,42 @@ function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
   } catch (e) {
     return { code: 1, out: `ODMIETNUTÉ: ${e instanceof Error ? e.message : String(e)}` };
   }
-  out.push(`Zapísané: ${diff.id}${cielovy !== dir ? ` do ${OFFICE_DIR}/` : ""}${approval ? ` (schválil ${approval.by})` : ""}.`);
+  out.push(`Zapísané: ${diff.id}${cielovy !== dir ? ` do ${OFFICE_DIR2}/` : ""}${approval ? ` (schválil ${approval.by})` : ""}.`);
+  const projekcia = refresh ? refreshProjections(dir) : undefined;
+  if (projekcia) {
+    out.push(`UPOZORNENIE: záznam je zapísaný, ale projekcie (index.md, log.md, _STATUS.md) sa neobnovili celé — ${projekcia} ` + `Kým sa neobnovia, ďalší agent v nich záznam neuvidí. Oprav príčinu a spusti \`sync --apply\`.`);
+  }
   return { ...ok(out.join(`
 `)), plan };
+}
+function projectionTargets(dir, recordHere) {
+  const memory = (base, here) => here || existsSync3(join6(base, MEMORY_DIR)) ? [join6(base, MEMORY_DIR, "index.md"), join6(base, MEMORY_DIR, "log.md")] : [];
+  if (hasMatterCard(dir) && existsSync3(join6(dir, STATUS_FILE2))) {
+    const client = findClientDir(dir);
+    return [join6(dir, STATUS_FILE2), ...memory(dir, recordHere), ...client && resolve4(client) !== resolve4(dir) ? memory(client, false) : []];
+  }
+  return memory(dir, recordHere);
+}
+function refreshProjections(dir) {
+  const problems = [];
+  const attempt = (step) => {
+    try {
+      step();
+    } catch (e) {
+      problems.push(e instanceof Error ? e.message : String(e));
+    }
+  };
+  if (hasMatterCard(dir) && existsSync3(join6(dir, STATUS_FILE2))) {
+    attempt(() => syncProjections(dir));
+    if (problems.length) {
+      attempt(() => writeIndex(dir));
+      attempt(() => writeLog(dir));
+    }
+  } else {
+    attempt(() => writeIndex(dir));
+    attempt(() => writeLog(dir));
+  }
+  return problems.length ? problems.join(" ") : undefined;
 }
 function runCli(argv, options = {}) {
   const [cmd, dir, ...rest] = argv;
@@ -3971,12 +4157,12 @@ ${USAGE}` };
       const problems = [...scope.problems];
       const inputs = [];
       try {
-        const status = readManualStatus(readTextFile(join6(dir, STATUS_FILE)), scope.records);
+        const status = readManualStatus(readTextFile(join6(dir, STATUS_FILE2)), scope.records);
         if (status.content)
-          inputs.push(`## Ručný stav — ${join6(dir, STATUS_FILE)}`, status.message, status.content);
+          inputs.push(`## Ručný stav — ${join6(dir, STATUS_FILE2)}`, status.message, status.content);
       } catch (error) {
         if (!(error instanceof Error && ("code" in error) && error.code === "ENOENT")) {
-          problems.push({ file: join6(dir, STATUS_FILE), message: error instanceof Error ? error.message : String(error) });
+          problems.push({ file: join6(dir, STATUS_FILE2), message: error instanceof Error ? error.message : String(error) });
         }
       }
       const contextFiles = [
@@ -4030,9 +4216,9 @@ ${serializeRecord(maskRecord(r))}`),
       const poverenie = [];
       const nepouziva = "Trvalé poverenie sa nepoužíva a zápisy do L1/L3 nekryje (koord. #115).";
       if (kontrola.problem) {
-        poverenie.push(`WARNING STANDING_AUTH_INVALID ${OFFICE_DIR}/${CONFIG_FILE}: ${kontrola.problem}. ${nepouziva}`);
+        poverenie.push(`WARNING STANDING_AUTH_INVALID ${OFFICE_DIR2}/${CONFIG_FILE}: ${kontrola.problem}. ${nepouziva}`);
       } else if (kontrola.auth) {
-        poverenie.push(`WARNING STANDING_AUTH_DISABLED ${OFFICE_DIR}/${CONFIG_FILE}: ${nepouziva} ` + `Schválenie advokáta sa nedá odovzdať súborom, ktorý vie zapísať aj agent.`);
+        poverenie.push(`WARNING STANDING_AUTH_DISABLED ${OFFICE_DIR2}/${CONFIG_FILE}: ${nepouziva} ` + `Schválenie advokáta sa nedá odovzdať súborom, ktorý vie zapísať aj agent.`);
       }
       if (findings.length === 0 && problems.length === 0 && poverenie.length === 0) {
         return ok("OK — pamäť je konzistentná.");
@@ -4143,7 +4329,7 @@ ${USAGE}` };
       }
       if (!existsSync3(file))
         return { code: 2, out: `Súbor návrhu neexistuje: ${file}` };
-      return writeRecord(dir, decodeText(readFileSync2(file)), { reason, expectedRevision, apply });
+      return writeRecord(dir, decodeText(readFileSync2(file)), { reason, expectedRevision, apply, refresh: true });
     }
     case "init": {
       const zKarty = jurisdictionFromCard(dir);
@@ -4169,11 +4355,11 @@ ${USAGE}` };
       }
       mkdirSync3(join6(dir, MEMORY_DIR), { recursive: true });
       ensureBrain(dir, jurisdiction);
-      const status = join6(dir, STATUS_FILE);
+      const status = join6(dir, STATUS_FILE2);
       const kostra = !existsSync3(status);
       if (kostra)
         writeFileSync3(status, statusSkeleton(jurisdiction, language), "utf8");
-      return ok(`Založené: ${MEMORY_DIR}/, BRAIN.md${kostra ? ` a ${STATUS_FILE} so všetkými blokmi` : ""} ` + `(jurisdikcia ${jurisdiction}, zdroj: ${zdroj}).`);
+      return ok(`Založené: ${MEMORY_DIR}/, BRAIN.md${kostra ? ` a ${STATUS_FILE2} so všetkými blokmi` : ""} ` + `(jurisdikcia ${jurisdiction}, zdroj: ${zdroj}).`);
     }
     default:
       return { code: 2, out: `Neznámy príkaz: ${cmd}

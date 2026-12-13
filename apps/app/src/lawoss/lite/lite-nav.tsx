@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { CalendarClock, CalendarDays, Search, UserPlus } from "lucide-react";
+import { BrainCircuit, CalendarClock, CalendarDays, Search, UserPlus } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { t } from "@/i18n";
@@ -7,7 +7,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { isMacPlatform } from "@/app/utils";
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { useClientNav } from "./client-nav";
-import { LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, NEW_CLIENT_PATH } from "./links";
+import { LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -32,7 +32,7 @@ type NavProps = {
 
 /**
  * Horné riadky bočného panela.
- * - Bežný režim (alfa 14): Dnes · Lehoty a úlohy (počet po termíne a do 7 dní) · Hľadať. „Pridať klienta“ je „+“
+ * - Bežný režim (alfa 14): Dnes · Lehoty a úlohy (počet po termíne a do 7 dní) · Pamäť (MČ 11. 12. 2026) · Hľadať. „Pridať klienta“ je „+“
  *   v hlavičke Klienti, nový chat pri klientovi, v prípade a cez ⌘N / Ctrl N.
  * - Pokročilý režim bez zmeny (MČ 19. 10. 2026): Dnes · Nový chat (natívny) · Pridať klienta.
  * Klienti a ich prípady sú v natívnej sekcii projektov pod tým (`client-nav.tsx`).
@@ -61,6 +61,12 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
       <span>{t("lawoss.lite.nav_today", locale)}</span>
     </SidebarMenuButton>
   </SidebarMenuItem>;
+  const memoryRow = <SidebarMenuItem>
+    <SidebarMenuButton isActive={!props.activePane && pathname === MEMORY_PATH} className={ROW_CLASS} render={<NavLink to={MEMORY_PATH} end data-lawoss-lite-nav="memory" />}>
+      <BrainCircuit strokeWidth={1.5} />
+      <span>{t("lawoss.lite.nav_memory", locale)}</span>
+    </SidebarMenuButton>
+  </SidebarMenuItem>;
   if (props.mode === "lite") {
     const deadlinesActive = !props.activePane && pathname === LEHOTY_PATH && !new URLSearchParams(search).has("klient");
     const shortcut = isMacPlatform() ? "⌘K" : "Ctrl K";
@@ -76,6 +82,7 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
           </span> : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
+      {memoryRow}
       <SidebarMenuItem>
         <SidebarMenuButton className={ROW_CLASS} aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? "Meta+k" : "Control+k"} data-lawoss-lite-nav="search" onClick={props.onOpenSearch} disabled={!props.onOpenSearch}>
           <Search strokeWidth={1.5} />

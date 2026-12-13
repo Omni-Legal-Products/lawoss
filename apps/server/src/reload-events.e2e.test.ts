@@ -94,6 +94,7 @@ describe("reload event API", () => {
     await expect(readFile(stampPath, "utf8")).rejects.toThrow();
     await mkdir(join(root, ".opencode", "commands"), { recursive: true });
     await writeFile(stampPath, "another-installed-version\n", "utf8");
+    await mkdir(join(root, ".opencode", "commands"), { recursive: true });
     await writeFile(commandPath, "OTHER INSTALLED VERSION\n", "utf8");
 
     const secondResponse = await fetch(`${base}/workspace/ws_1/config`, { headers: auth(token) });

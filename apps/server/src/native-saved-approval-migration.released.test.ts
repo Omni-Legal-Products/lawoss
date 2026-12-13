@@ -1,5 +1,7 @@
+import { waitForNativeLocation } from "./native-mcp.test-support.js";
+import { nativeFixtureDirectory, removeNativeFixtureDirectory } from "./native-fixture-directory.test-support.js";
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OpenCode } from "@opencode/client";
@@ -16,7 +18,7 @@ import { issueWikiAgentTicket } from "./wiki/agent-access.js";
 
 const binary = process.env.LEGALWORK_TEST_OPENCODE_BIN;
 test.skipIf(!binary)("managed startup stops its actual service before preserving identifiable Saved grants and reconfirming unknown origins", async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-saved-startup-"))), previous = { ...process.env };
+  const root = await realpath(await nativeFixtureDirectory(join(tmpdir(), "legalwork-saved-startup-"))), previous = { ...process.env };
   const folders = ["known", "foreign", "unregistered"].map(name => join(root, name)), home = join(root, "home");
   for (const folder of [...folders, home]) await mkdir(folder);
   process.env.LEGALWORK_RUNTIME_DB = join(root, "private", "runtime.sqlite"); process.env.XDG_CONFIG_HOME = join(root, "library");
@@ -24,7 +26,7 @@ test.skipIf(!binary)("managed startup stops its actual service before preserving
     managedEngineStorageDirectory: join(root, "private"), engineConfigurationMode: "native-project", engineProjectTrustRequired: true,
     workspaces: folders.map((path, index) => ({ id: String(index), path, name: "Matter", preset: "starter", workspaceType: "local" })),
     authorizedRoots: folders, approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: [], readOnly: false, startedAt: Date.now(), tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false };
-  const database = join(root, "private", "engine.db"), service = { configDirectory: orgPolicyEngineDir(config), stateDirectory: join(root, "state"), executablePath: binary };
+  const database = join(root, "private", "engine.db"), service = { configDirectory: orgPolicyEngineDir(config), stateDirectory: join(root, "state") };
   let original: Awaited<ReturnType<typeof createConfiguredManagedEngine>> | undefined, lifecycle: Awaited<ReturnType<typeof startManagedEngineLifecycle>> | undefined;
   let server: Awaited<ReturnType<typeof startServer>> | undefined;
   const connect = async (engine: Awaited<ReturnType<typeof createConfiguredManagedEngine>>) => {
@@ -34,7 +36,7 @@ test.skipIf(!binary)("managed startup stops its actual service before preserving
     for (const workspace of config.workspaces) {
       const location = { directory: workspace.path };
       await client.location.get({ location });
-      await client.model.list({ location });
+      await waitForNativeLocation(client, location);
     }
     return client;
   };
@@ -99,6 +101,6 @@ test.skipIf(!binary)("managed startup stops its actual service before preserving
   } finally {
     await lifecycle?.close(); await original?.close(); await server?.stop(); await closeRuntimeOpencodeConfig(config);
     for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key]; Object.assign(process.env, previous);
-    await rm(root, { recursive: true, force: true });
+    await removeNativeFixtureDirectory(root);
   }
 }, 60_000);

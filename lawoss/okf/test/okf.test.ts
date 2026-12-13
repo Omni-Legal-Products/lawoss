@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { parseFrontmatter, planEntity, renderTemplate, validateMarkdown } from "../src/core.ts";
 import { apply, detect, officeFactsJurisdiction, plan, render, validate } from "../src/fs.ts";
-import { TEMPLATES } from "../src/templates.ts";
+import { LOCALIZED_TEMPLATES, TEMPLATES } from "../src/templates.ts";
 import { run } from "../src/cli.ts";
 import { buildMatterOperations, newMatterFolder } from "../src/onboarding/entities.ts";
 import { readStandingAuthorization } from "../../okf-pamat/src/config.ts";
@@ -556,6 +556,19 @@ describe("YAML frontmatter preserves user text without injecting structure", () 
     expect(validate(root)).toEqual([]);
   });
 
+  test("a new matter gets BRAIN.md and memory/ right away, in the card's language", async () => {
+    const { brainText } = await import("../../okf-pamat/src/brain.ts");
+    for (const [language, render] of [["sk", "sk"], ["cs", "cz"], ["en", "en"]] as const) {
+      const generated = planEntity({ type: "spis", dir: "/synthetic", title: "Vec", language, jurisdiction: "sk", date: "2026-12-11" }, LOCALIZED_TEMPLATES, () => false);
+      expect(generated.entries.find((entry) => entry.path === "BRAIN.md")).toEqual({ path: "BRAIN.md", action: "create", content: brainText(render) });
+      expect(generated.entries.find((entry) => entry.path === "memory/.keep")?.action).toBe("create");
+    }
+    const existing = planEntity({ type: "spis", dir: "/synthetic", title: "Vec", jurisdiction: "sk" }, LOCALIZED_TEMPLATES, (path) => path === "BRAIN.md");
+    expect(existing.entries.find((entry) => entry.path === "BRAIN.md")).toEqual({ path: "BRAIN.md", action: "skip", reason: "exists" });
+    for (const type of ["klient", "projekt"] as const)
+      expect(planEntity({ type, dir: "/synthetic", title: "X", jurisdiction: "sk" }, LOCALIZED_TEMPLATES, () => false).entries.some((entry) => entry.path === "BRAIN.md")).toBe(false);
+  });
+
   for (const type of ["klient", "spis", "projekt"] as const) for (const eol of ["\n", "\r\n"]) {
     test(`${type}: every generated header is valid YAML and bodies retain readable text (${eol === "\n" ? "LF" : "CRLF"})`, () => {
       const templates = { ...TEMPLATES, [type]: Object.fromEntries(Object.entries(TEMPLATES[type]).map(([path, content]) => [path, content.replace(/\r?\n/g, eol)])) };
@@ -563,7 +576,7 @@ describe("YAML frontmatter preserves user text without injecting structure", () 
         ico: text, identifier: text, identifierType: text, protistrana: text, protistranaIco: text,
         oblast: text, spzn: text, sud: text, advokat: text, jurisdiction: "sk", date: "2026-09-20" }, templates, () => false);
       for (const entry of generated.entries.filter((entry) => entry.path.endsWith(".md"))) {
-        expect(() => yaml(entry.content ?? "")).not.toThrow();
+        if (entry.path !== "BRAIN.md") expect(() => yaml(entry.content ?? "")).not.toThrow();
         expect(validateMarkdown(entry.path, entry.content ?? "", true)).toBeNull();
       }
       const card = generated.entries.find((entry) => entry.path === ({ klient: "client.md", spis: "matter.md", projekt: "project.md" })[type])?.content ?? "";

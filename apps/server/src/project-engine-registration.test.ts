@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerConfig } from "./types.js";
@@ -23,6 +23,7 @@ test.each(engineModes)("%s new local projects and wikis publish native settings 
   try {
     const project = await registerLocalProject(run.config, { folderPath: join(run.root, "matter"), name: "Matter", preset: "starter" });
     expect(project.persisted).toBe(true);
+    for (const name of ["skills", "agents", "commands"]) expect(await stat(join(project.workspace.path, ".opencode", name)).catch(() => null)).toBeNull();
     const registry = nativeEngineProjectRegistryPath(run.config);
     expect(await nativeEngineLocationApproved(registry, project.workspace.path)).toBe(true);
     expect(JSON.parse(await readFile(managedEngineSettingsFilePath(run.config), "utf8")).workspaces[project.workspace.id].directory).toBe(project.workspace.path);
@@ -35,7 +36,7 @@ test.each(engineModes)("%s new local projects and wikis publish native settings 
   } finally { await wiki.close(); await run.close(); }
 });
 
-test.each(engineModes)("%s first execution waits for persistence; failed publication blocks until an explicit retry", async mode => {
+test.each(engineModes)("%s first execution waits for persistence; a failed publication is retried by the next admission", async mode => {
   const run = await fixture(mode);
   let release = () => {}, started = false, admitted = false;
   const wait = new Promise<void>(resolve => { release = resolve; });
@@ -47,9 +48,11 @@ test.each(engineModes)("%s first execution waits for persistence; failed publica
     const storage = join(run.root, "broken"); await mkdir(storage); run.config.managedEngineStorageDirectory = join(storage, "not-a-directory");
     const { writeFile } = await import("node:fs/promises"); await writeFile(run.config.managedEngineStorageDirectory, "block publication");
     await expect(commitRegisteredEngineProjects(run.config, async () => true)).rejects.toMatchObject({ code: "project_engine_setup_failed" });
+    // Still broken: the retry fails again and admission is refused.
     await expect(awaitRegisteredEngineProjects(run.config)).rejects.toMatchObject({ code: "project_engine_setup_failed" });
+    // Fixed: the next admission publishes again by itself; no project save is needed.
     run.config.managedEngineStorageDirectory = join(run.root, "fixed");
-    await commitRegisteredEngineProjects(run.config, async () => true);
+    await expect(awaitRegisteredEngineProjects(run.config)).resolves.toBeUndefined();
     await expect(awaitRegisteredEngineProjects(run.config)).resolves.toBeUndefined();
   } finally { release(); await run.close(); }
 });

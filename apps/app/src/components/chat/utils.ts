@@ -8,7 +8,6 @@ import { isScheduledTaskTool } from "./scheduled-task-card";
 import { isCalculationTool } from "./calculation/calculation-card";
 import { shouldRenderJevSearchCard, jevSearchIdentity, withLatestJevSearchProgress } from "./review/jev-search-card";
 import { isReviewCardTool, reviewCardIdentity } from "./review/review-tool";
-import { isProjectListTool, suppressProjectCard } from "./project/project-tool";
 import { isSubagentTool } from "./subagent-tool";
 import { isReasoningUIPart, isToolUIPart, type DynamicToolUIPart, type FileUIPart, type ReasoningUIPart, type ToolUIPart, type UIMessage } from "ai"
 import type { ThreadStatus } from "@/lib/messages"
@@ -74,23 +73,27 @@ export function getMessageCreated(message: UIMessage): number | null {
   return typeof created === "number" ? created : null
 }
 
+// Formatters are costly to create; toLocale*String builds a new one per call.
+// 🟡 LAWOSS #479: jazyk rozhrania (24 h v sk/cs/de), nie jazyk systému; cache sa viaže na jazyk.
+let timestampFormats: { locale: string; time: Intl.DateTimeFormat; day: Intl.DateTimeFormat; dayYear: Intl.DateTimeFormat } | null = null
+
 export function formatMessageTimestamp(timestampMs: number): string {
+  const locale = currentLocale()
+  if (timestampFormats?.locale !== locale) timestampFormats = {
+    locale,
+    time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
+    day: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
+    dayYear: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }),
+  }
   const date = new Date(timestampMs)
   const now = new Date()
-  // 🟡 LAWOSS #479: jazyk rozhrania (24 h v sk/cs/de), nie jazyk systému.
-  const locale = currentLocale()
-  const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
+  const time = timestampFormats.time.format(date)
 
   if (date.toDateString() === now.toDateString()) {
     return time
   }
 
-  const sameYear = date.getFullYear() === now.getFullYear()
-  const day = date.toLocaleDateString(locale, {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  })
+  const day = (date.getFullYear() === now.getFullYear() ? timestampFormats.day : timestampFormats.dayYear).format(date)
 
   return `${day}, ${time}`
 }
@@ -147,7 +150,6 @@ type AssistantRenderGroup =
   | { kind: "assistant-name"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "scheduled-task"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "calculation"; part: ToolUIPart | DynamicToolUIPart }
-  | { kind: "project"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "wiki-suggestion"; part: DynamicToolUIPart }
   | { kind: "view"; part: DynamicToolUIPart }
   | { kind: "subagents"; parts: Array<ToolUIPart | DynamicToolUIPart> }
@@ -155,7 +157,6 @@ type AssistantRenderGroup =
 
 /** Combine consecutive activity across engine messages, retaining prose boundaries. */
 export function groupAssistantToolRuns(items: UIMessageWithIndex[], showThinking: boolean): UIMessageWithIndex[] {
-  const reviewSetup = items.some(item => item.message.parts.some(part => isToolUIPart(part) && isReviewCardTool(part)));
   // A create → prose → start sequence still represents one live review card.
   const latestReviewActions = new Map<string, string>();
   const searchCards = new Map<string, ToolUIPart | DynamicToolUIPart>();
@@ -207,8 +208,7 @@ export function groupAssistantToolRuns(items: UIMessageWithIndex[], showThinking
           if (!reviewsPlaced) { activity.message.parts.push(...reviewParts); reviewsPlaced = true; }
           continue;
         }
-        activity.message.parts.push(searchId ? searchCards.get(searchId) ?? part
-          : reviewSetup && isToolUIPart(part) && isProjectListTool(part) ? suppressProjectCard(part) : part)
+        activity.message.parts.push(searchId ? searchCards.get(searchId) ?? part : part)
       } else {
         activity = undefined
         if (!prose) {
@@ -330,7 +330,6 @@ export function getAssistantRenderGroups(
       if (isAssistantNameTool(part)) { groups.push({ kind: "assistant-name", part }); continue; }
       if (isScheduledTaskTool(part)) { groups.push({ kind: "scheduled-task", part }); continue; }
       if (isCalculationTool(part)) { groups.push({ kind: "calculation", part }); continue; }
-      if (isProjectListTool(part)) { groups.push({ kind: "project", part }); continue; }
       const previous = groups.at(-1)
       if (previous?.kind === "tools") previous.parts.push(part)
       else if (previous?.kind === "reasoning") {

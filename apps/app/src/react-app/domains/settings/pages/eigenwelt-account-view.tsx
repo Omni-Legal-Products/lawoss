@@ -1,3 +1,4 @@
+import { EIGENWELT_BOOTSTRAP_PLATFORM_URL } from "@legalwork/types/eigenwelt-deployment";
 /** @jsxImportSource react */
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Sparkles,
   Users,
+  WifiOff,
 } from "lucide-react";
 import { Button, Card } from "@legalwork/ui/react";
 
@@ -37,6 +39,7 @@ import {
   eigenweltBillingUrl,
   eigenweltEntitlementsQueryKey,
   hasEigenweltFeature,
+  reconnectEigenweltIfOffline,
   useEigenweltEntitlements,
 } from "@/react-app/domains/connections/eigenwelt-entitlements";
 
@@ -136,8 +139,8 @@ export function EigenweltAccountView({
   });
   const memberUsage = usageQuery.data?.enabled ? usageQuery.data.me : null;
   const billingUrl = eigenweltBillingUrl(platformURL);
-  const membersUrl = `${(platformURL ?? "https://platform.eigenweltlabs.com").replace(/\/+$/, "")}/members`;
-  const learnMoreUrl = `${(platformURL ?? "https://platform.eigenweltlabs.com").replace(/\/+$/, "")}/pricing`;
+  const membersUrl = `${(platformURL ?? EIGENWELT_BOOTSTRAP_PLATFORM_URL).replace(/\/+$/, "")}/members`;
+  const learnMoreUrl = `${(platformURL ?? EIGENWELT_BOOTSTRAP_PLATFORM_URL).replace(/\/+$/, "")}/pricing`;
 
   const orgManagement = hasEigenweltFeature(entitlements, "org_management");
 
@@ -145,6 +148,8 @@ export function EigenweltAccountView({
   // Bumping this token cancels an in-flight sign-in wait (e.g. on unmount).
   const waitTokenRef = useRef(0);
   useEffect(() => () => void ++waitTokenRef.current, []);
+  // Opening the account while offline is a good moment to look again at once.
+  useEffect(() => reconnectEigenweltIfOffline(), []);
 
   const signIn = async () => {
     if (!serverConnected) {
@@ -331,7 +336,23 @@ export function EigenweltAccountView({
             {account?.userName && account.userEmail ? (
               <LayoutSectionItemDescription>{account.userEmail}</LayoutSectionItemDescription>
             ) : null}
-            {entitlementsQuery.data?.reconnecting ? (
+            {entitlementsQuery.data?.offline ? (
+              <LayoutSectionItemDescription>
+                <span role="status" className="flex items-center gap-2">
+                  <WifiOff className="size-3" aria-hidden="true" />
+                  {t("account.offline")} {t("account.offline_description")}
+                </span>
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0"
+                  disabled={entitlementsQuery.isFetching}
+                  onClick={() => reconnectEigenweltIfOffline()}
+                >
+                  {t("account.offline_try_again")}
+                </Button>
+              </LayoutSectionItemDescription>
+            ) : entitlementsQuery.data?.reconnecting ? (
               <LayoutSectionItemDescription>
                 <span role="status" className="flex items-center gap-2">
                   <Loader2 className="size-3 animate-spin" aria-hidden="true" />

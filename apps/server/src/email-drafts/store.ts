@@ -8,7 +8,8 @@ import { canonicalFilePath, withFileWriteLocks } from "../file-write-lock.js";
 import { renderEml, type EmailAttachment } from "./eml.js";
 import { EmailDraftSchema } from "./schema.js";
 import { z } from "zod";
-import PostalMime, { type Address } from "postal-mime";
+import { workspaceFileRoot } from "../project-storage-paths.js";
+import type { Address } from "postal-mime";
 import { connectorMailDraftTargetSchema, connectorCalendarDraftTargetSchema, connectorDraftDeliverySchema } from "../connectors/schema.js";
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -35,11 +36,11 @@ async function containedPath(root: string, path: string): Promise<string> {
   return target;
 }
 
-async function attachmentData(root: string, input: EmailDraftInput): Promise<EmailAttachment[]> {
+async function attachmentData(root: string, input: EmailDraftInput, contentPath = root): Promise<EmailAttachment[]> {
   let total = 0;
   const attachments: EmailAttachment[] = [];
   for (const item of input.attachments) {
-    const target = await containedPath(root, item.path);
+    const target = await containedPath(workspaceFileRoot({ path: root, contentPath }, item.path), item.path);
     // Open the validated target without following a replaced leaf symlink.
     const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
@@ -70,9 +71,9 @@ export async function readDraft(root: string, id: string, kind: "email" | "calen
   }
 }
 
-export async function saveEmailDraft(root: string, workspaceId: string, input: EmailDraftInput, previous?: { id: string; revision: string }, connectorTarget?: z.infer<typeof connectorMailDraftTargetSchema>): Promise<EmailDraft> {
+export async function saveEmailDraft(root: string, workspaceId: string, input: EmailDraftInput, previous?: { id: string; revision: string }, connectorTarget?: z.infer<typeof connectorMailDraftTargetSchema>, contentPath = root): Promise<EmailDraft> {
   return EmailDraftSchema.parse(await saveDraftFiles(root, workspaceId, "email", async (_id, current) => {
-    const content = renderEml(input, await attachmentData(root, input));
+    const content = renderEml(input, await attachmentData(root, input, contentPath));
     return { input: { ...input, ...editableDraftMetadata(current), ...(connectorTarget ? { connectorTarget } : {}), artifactHash: createHash("sha256").update(content).digest("hex") }, content };
   }, previous));
 }
@@ -104,6 +105,8 @@ export function editableDraftMetadata(current: unknown) {
 /** Called inside the draft write lock; retain the provider MIME exactly, including inline parts. */
 export async function prepareEmailDraftReload(root: string, draft: EmailDraft, content: Buffer) {
   if (content.length > 25 * 1024 * 1024) throw new ApiError(413, "connector_email_size", "This mailbox draft is too large to reload.");
+  // The MIME parser loads with the first reload, not with the server.
+  const { default: PostalMime } = await import("postal-mime");
   const message = await PostalMime.parse(content, { attachmentEncoding: "base64", maxNestingDepth: 32, maxHeadersSize: 256 * 1024, forceRfc822Attachments: true, maxRfc822NestingDepth: 0 })
     .catch(() => { throw new ApiError(502, "connector_api_invalid", "The mailbox draft could not be read. Open it in the mail app to review it."); });
   const addresses = (items: Address[]) => items.flatMap(item => item.group ?? [item]).map(item => item.name ? `${JSON.stringify(item.name)} <${item.address}>` : item.address).join(", ");

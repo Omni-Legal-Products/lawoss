@@ -1,0 +1,54 @@
+name: CI digest
+
+# Summary of failed workflow runs instead of one Telegram message per failure.
+# Telegram at 8:00 and 18:00, e-mail at 8:00, both Europe/Bratislava.
+# Winter (UTC+1) and summer (UTC+2) crons both fire; the script keeps the one
+# matching the current offset. Details: docs/telegram-notifications.md.
+on:
+  schedule:
+    - cron: "5 7,17 * * *"
+    - cron: "5 6,16 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print the digest to the log"
+        type: boolean
+        default: true
+      send_email:
+        description: "Also build the 24-hour e-mail digest"
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+
+concurrency:
+  group: ci-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Send digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          SEND_EMAIL: ${{ inputs.send_email || 'false' }}
+          TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TG_CHAT: ${{ vars.TELEGRAM_CHAT_ID }}
+          TG_TOPIC: ${{ vars.TELEGRAM_TOPIC_ID }}
+          SMTP_HOST: ${{ secrets.DIGEST_SMTP_HOST }}
+          SMTP_PORT: ${{ vars.DIGEST_SMTP_PORT }}
+          SMTP_USER: ${{ secrets.DIGEST_SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.DIGEST_SMTP_PASSWORD }}
+          DIGEST_EMAIL_FROM: ${{ vars.DIGEST_EMAIL_FROM }}
+          DIGEST_EMAIL_TO: ${{ secrets.DIGEST_EMAIL_TO }}
+        run: python3 .github/scripts/ci_digest.py

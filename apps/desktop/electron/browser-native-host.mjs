@@ -8,19 +8,14 @@ export function createNativeBrowserHost(options) {
   const entries = new Map();
   const pageOwners = new WeakMap();
   if (typeof options.capture !== "function" || typeof options.capture.close !== "function") throw new Error("The native browser requires a shared screenshot queue.");
-  const capturePage = createOwnedBrowserCapture(options.capture, pageOwners, authorize);
+  const capturePage = createOwnedBrowserCapture(options.capture, pageOwners, authorize, options.prepareCapture, options.captured);
   const endpoints = new Map();
   const connections = new Map();
   const extensionChannels = new Map();
   let loading;
   let disposed = false;
-  const timer = setInterval(() => {
-    for (const entry of entries.values()) {
-      if (entry.checking || entry.closed) continue;
-      entry.checking = true;
-      void authorize(entry.context).catch(() => close(entry)).finally(() => { entry.checking = false; });
-    }
-  }, 1000);
+  // Commands and captures authorize themselves; this loop only revokes a running task's browser promptly.
+  const timer = setInterval(() => reauthorizeActiveEntries(entries.values(), authorize, close), 1000);
   timer.unref();
 
   const key = (owner, context) => `${owner.id}:${context.connectionId || "local"}:${context.workspaceId}:${context.sessionId}`;
@@ -59,12 +54,20 @@ export function createNativeBrowserHost(options) {
         if (!entry) throw new Error("The browser session no longer has a desktop owner.");
         await authorize(entry.context);
       },
+      activity: binding => {
+        const entry = ownerEntry(binding);
+        return entry && options.activity?.(entry.owner, entry.context);
+      },
       downloadDirectory: binding => ownerEntry(binding)?.downloadDirectory,
-      page: (binding, page) => {
+      fileRoots: binding => {
+        const entry = ownerEntry(binding);
+        return entry && !entry.context.remote ? [entry.engineDirectory, entry.downloadDirectory].filter(Boolean) : [];
+      },
+      page: (binding, page, popup) => {
         const entry = ownerEntry(binding);
         if (!entry) throw new Error("The browser page has no owning chat.");
         pageOwners.set(page.contents, entry);
-        options.adoptPage(entry.owner, page, entry.context, entry.downloadDirectory);
+        options.adoptPage(entry.owner, page, entry.context, entry.downloadDirectory, popup);
       },
       capture: capturePage,
       windows: { get: id => [...entries.values()].find(entry => entry.owner.id === id)?.owner },
@@ -73,8 +76,14 @@ export function createNativeBrowserHost(options) {
       embeds: { create(view, owner) {
         const id = randomUUID(), listeners = new Set();
         views.set(id, view);
-        return { id, show(visible) { view.setVisible(visible && owner.contentView.children.includes(view)); }, on(_event, handler) { listeners.add(handler); return () => listeners.delete(handler); },
-          capture: () => capturePage(view.webContents, undefined, () => view.webContents.capturePage()), dispose() { capturePage.close(view.webContents); views.delete(id); listeners.clear(); } };
+        return { id, show(visible) {
+          if (!options.captureActive?.(owner, view.webContents)) view.setVisible(visible && owner.contentView.children.includes(view));
+        }, on(_event, handler) { listeners.add(handler); return () => listeners.delete(handler); },
+          capture: () => capturePage(view.webContents, undefined, async () => {
+            const image = await view.webContents.capturePage();
+            capturePage.record(view.webContents, image);
+            return image;
+          }), dispose() { capturePage.close(view.webContents); views.delete(id); listeners.clear(); } };
       } },
       emit(windowID, { binding, event }) {
         const entry = [...entries.values()].find(entry => entry.binding === binding && entry.owner.id === windowID);
@@ -97,7 +106,10 @@ export function createNativeBrowserHost(options) {
     if (context.connectionId && connections.get(context.connectionId)?.owner !== owner) throw new Error("This server connection belongs to another app window.");
     const entryKey = key(owner, context), previous = entries.get(entryKey);
     if (previous?.replaced && !context.takeControl) throw new Error("This chat's browser is controlled by another app window. Reopen the chat to take control explicitly.");
-    if (previous && !previous.closed) { await previous.ready; return previous; }
+    if (previous && !previous.closed) {
+      if (typeof context.taskActive === "boolean") previous.active = context.taskActive;
+      await previous.ready; return previous;
+    }
     if (context.connectionId && !connections.get(context.connectionId)?.local) {
       const connection = connections.get(context.connectionId);
       if (!connection || connection.owner !== owner) throw new Error("This server connection belongs to another app window.");
@@ -107,7 +119,7 @@ export function createNativeBrowserHost(options) {
       mkdirSync(downloadDirectory, { recursive: true, mode: 0o700 });
       const server = `legalwork-server-${createHash("sha256").update(JSON.stringify([connection.baseUrl, context.workspaceId, context.sessionId])).digest("hex")}`;
       endpoints.set(server, { id: server, url: endpoint, headers: { Authorization: `Bearer ${connection.token}` }, local: false });
-      const entry = { owner, context: { ...context, directory: session.location.directory, remote: true }, downloadDirectory, binding: randomUUID(), closed: false, replaced: false, checking: false, ready: Promise.resolve() };
+      const entry = { owner, context: { ...context, directory: session.location.directory, remote: true }, downloadDirectory, binding: randomUUID(), closed: false, replaced: false, checking: false, active: context.taskActive === true, ready: Promise.resolve() };
       entries.set(entryKey, entry);
       entry.ready = getPane().then(pane => pane.register(owner.id, entry.binding, { server, session: context.sessionId }));
       try { await entry.ready; return entry; }
@@ -124,12 +136,13 @@ export function createNativeBrowserHost(options) {
     if (session.agent === "document-extractor" || session.metadata?.legalworkReviewWorker === true) throw new Error("An internal review worker cannot own a browser.");
     const directory = await realpath(session.location.directory);
     const verified = { ...context, directory };
-    const downloadDirectory = await options.resolveDownloadDirectory(verified, owner.webContents.getURL());
-    const relative = path.relative(await realpath(downloadDirectory), directory);
+    const engineDirectory = options.resolveEngineDirectory ? await options.resolveEngineDirectory(verified, owner.webContents.getURL()) : await options.resolveDownloadDirectory(verified, owner.webContents.getURL());
+    const relative = path.relative(await realpath(engineDirectory), directory);
     if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) throw new Error("The browser chat does not belong to its project.");
+    const downloadDirectory = await options.resolveDownloadDirectory(verified, owner.webContents.getURL());
     const server = "legalwork-local-engine";
     endpoints.set(server, { id: server, url: engine.baseUrl, headers, local: true });
-    const entry = { owner, context: verified, downloadDirectory, binding: randomUUID(), closed: false, replaced: false, checking: false, ready: Promise.resolve() };
+    const entry = { owner, context: verified, engineDirectory, downloadDirectory, binding: randomUUID(), closed: false, replaced: false, checking: false, active: context.taskActive === true, ready: Promise.resolve() };
     entries.set(entryKey, entry);
     entry.ready = getPane().then(pane => pane.register(owner.id, entry.binding, { server, session: context.sessionId }));
     try { await entry.ready; return entry; }
@@ -156,6 +169,10 @@ export function createNativeBrowserHost(options) {
   }
   return {
     attach, authorize,
+    /** The chat's task ended: keep the browser attached for follow-ups, but stop re-checking it. */
+    release(owner, sessionId) {
+      for (const entry of entries.values()) if (entry.owner === owner && entry.context.sessionId === sessionId) entry.active = false;
+    },
     releaseExtension(owner, context, tabID) {
       const entry = entries.get(key(owner, context));
       const channel = entry && extensionChannels.get(`${entry.binding}:${tabID}`); channel?.abort.abort();
@@ -207,7 +224,7 @@ export function createNativeBrowserHost(options) {
             else throw new Error("Invalid browser extension request.");
           }
         } catch { abort.abort(); }
-        finally { extensionChannels.delete(id); await fetch(endpoint, { method: "DELETE", headers, redirect: "error" }).catch(() => undefined); }
+        finally { if (extensionChannels.get(id) === channel) extensionChannels.delete(id); await fetch(endpoint, { method: "DELETE", headers, redirect: "error" }).catch(() => undefined); }
       })();
       return channel.url;
     },
@@ -221,13 +238,35 @@ export function createNativeBrowserHost(options) {
       if (!entry || entry.closed) throw new Error("The browser is not attached to this chat.");
       return (await getPane()).command(owner.id, entry.binding, command);
     },
+    async suspend(owner, context, tabID, valid) {
+      const entry = entries.get(key(owner, context)), pane = await getPane();
+      if (!entry || entry.closed || !valid()) return;
+      const channel = extensionChannels.get(`${entry.binding}:${tabID}`);
+      channel?.abort.abort();
+      await pane.suspendPage(owner.id, entry.binding, tabID);
+    },
+    preview(contents, signal) {
+      return capturePage(contents, signal, async () => {
+        const image = await contents.debugger.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+        return Buffer.from(image.data, "base64");
+      });
+    },
     async destroy(owner) { for (const entry of [...entries.values()]) if (!owner || entry.owner === owner) await close(entry); for (const [id, connection] of connections) if (!owner || connection.owner === owner) connections.delete(id); },
     async dispose() { disposed = true; clearInterval(timer); await Promise.all([...entries.values()].map(close)); connections.clear(); endpoints.clear(); if (loading) await (await loading).dispose(); },
   };
 }
 
+/** Re-check only chats whose task is running; idle attachments are authorized again when a command or capture uses them. */
+export function reauthorizeActiveEntries(entries, authorize, close) {
+  for (const entry of entries) {
+    if (!entry.active || entry.checking || entry.closed) continue;
+    entry.checking = true;
+    void authorize(entry.context).catch(() => close(entry)).finally(() => { entry.checking = false; });
+  }
+}
+
 /** Recheck the exact owner and queue lifetime after asynchronous permission checks. */
-export function createOwnedBrowserCapture(capture, pageOwners, authorize) {
+export function createOwnedBrowserCapture(capture, pageOwners, authorize, prepare, captured) {
   const run = (contents, signal, operation) => capture(contents, signal, async active => {
     active.throwIfAborted();
     const entry = pageOwners.get(contents);
@@ -235,8 +274,13 @@ export function createOwnedBrowserCapture(capture, pageOwners, authorize) {
     await authorize(entry.context);
     active.throwIfAborted();
     if (pageOwners.get(contents) !== entry || entry.closed || contents.isDestroyed() || entry.owner.isDestroyed()) throw new Error("The browser page is closed.");
-    return operation(active);
+    const restore = prepare?.(entry.owner, contents);
+    try { return await operation(active); }
+    finally { restore?.(); }
   });
+  run.record = (contents, image) => {
+    if (pageOwners.has(contents)) captured?.(contents, image);
+  };
   run.close = contents => {
     if (!pageOwners.has(contents)) return;
     capture.close(contents);

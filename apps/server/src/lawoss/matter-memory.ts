@@ -180,6 +180,8 @@ export type MatterMemoryWritePreview = {
   deadline?: MatterMemoryDeadline;
   /** A new task of a case (#417): the case by name, the input register row `inputId` written with it and that row's sentence. */
   task?: MatterMemoryTask;
+  /** Koord. #121: the overviews (index.md, log.md, _STATUS.md) the write refreshes in the same step, relative to the client. */
+  projections: string[];
 };
 /** `register`: the case's input register that gets the instruction's row `inputId`; `basis`: not verified from a document. */
 export type MatterMemoryDeadline = { case: string; date: string; what: string; basis: string; register: string; inputId: string };
@@ -188,6 +190,16 @@ export type MatterMemoryWriteResult = { status: "written"; target: string; id: s
 
 /** A path for the lawyer, relative to the client's folder. */
 const shownPath = (file: string, root: string): string => relative(root, file).split(sep).join("/");
+
+/**
+ * Koord. #121: the overviews the write refreshes with the record, by their real paths. They are written with it, so the
+ * same boundary holds: each under this client's own root and in no other registered client.
+ */
+async function projectionsOf(plan: { projections: readonly string[] }, own: OwnFolders): Promise<string[]> {
+  const paths = await Promise.all(plan.projections.map((path) => canonicalPath(path)));
+  if (paths.some((path) => !writable(path, own))) throw notOwn("written");
+  return paths;
+}
 
 /** Written memory stays with this client: under its own root, in no other registered client. */
 function writable(path: string, own: OwnFolders): boolean {
@@ -282,6 +294,7 @@ export async function writeMatterMemoryForChat(config: ServerConfig, workspace: 
   if (client && !CLIENT_RECORD_TYPES.includes(plan.type)) throw refused(`A client-level record is only ${CLIENT_RECORD_TYPES.join(", ")}.`);
   const file = await canonicalPath(plan.file);
   if (!writable(file, own)) throw notOwn("written");
+  const projections = await projectionsOf(plan, own);
   // #417: a new task the lawyer asked for in chat (with the lawyer's sentence in `instruction`) is the lawyer's
   // instruction like a deadline: its row in the case's input register. Without it (a task derived from a document,
   // which cites the document itself) or with `deadlines` (those go through `lawoss_memory_deadline`) there is no row.
@@ -290,12 +303,13 @@ export async function writeMatterMemoryForChat(config: ServerConfig, workspace: 
   const instructed = said !== undefined && !client && plan.kind === "create" && plan.type === "task" && !plan.fields.some((field) => field.startsWith("deadlines:"));
   const task = instructed ? await taskRegister(target, own) : null;
   // Bound to the file, the preview and the exact bytes of the record that will be written (and the register as shown).
-  const token = createHash("sha256").update(`${file}\0${plan.recordHash}\0${preview.out}${task ? `\0${task.register}\0${registerHash(task.before)}\0${task.inputId}\0${said}` : ""}`).digest("hex");
+  const token = createHash("sha256").update(`${file}\0${plan.recordHash}\0${preview.out}\0${projections.join("\0")}${task ? `\0${task.register}\0${registerHash(task.before)}\0${task.inputId}\0${said}` : ""}`).digest("hex");
   const shown = shownPath(file, own.root);
   if (!apply) {
     return { status: "preview", target: shown, kind: plan.kind, title: plan.title, type: plan.type, truth: plan.truth,
       ...(plan.previousTruth === undefined ? {} : { previousTruth: plan.previousTruth }),
       history: plan.history, fields: plan.fields, reason, approved: token, ...(client ? { scope: "client" as const } : {}),
+      projections: projections.map((path) => shownPath(path, own.root)),
       ...(task ? { task: { case: await caseName(target), register: shownPath(task.register, own.root), inputId: task.inputId, instruction: said ?? "" } } : {}) };
   }
   const changed = () => new ApiError(409, "memory_write_changed", "The case memory or the record changed after the card was shown. Nothing was written. Read the memory again and prepare a new proposal.");
@@ -340,6 +354,8 @@ export type OfficeMemoryWritePreview = {
   approver: string;
   /** Binds the approval to this exact preview and approver. */
   approved: string;
+  /** Koord. #121: the case's overviews the write refreshes in the same step, relative to the client. */
+  projections: string[];
 };
 
 /**
@@ -376,12 +392,13 @@ export async function writeOfficeMemoryForChat(config: ServerConfig, workspace: 
   if (await memoryFolderIsLink(office)) throw new ApiError(422, "office_memory_link", "The office memory folder is a link. Nothing was written. Tell the user.");
   const file = await canonicalPath(plan.file);
   if (!isPathWithin(join(office, "memory"), file)) throw new ApiError(422, "office_memory_link", "The record file lies outside the office memory folder. Nothing was written. Tell the user.");
-  const token = createHash("sha256").update(`office\0${file}\0${plan.recordHash}\0${preview.out}\0${approver}`).digest("hex");
+  const projections = await projectionsOf(plan, own);
+  const token = createHash("sha256").update(`office\0${file}\0${plan.recordHash}\0${preview.out}\0${approver}\0${projections.join("\0")}`).digest("hex");
   const shown = shownPath(file, practice);
   if (!apply) {
     return { status: "preview", target: shown, layer: plan.layer, kind: plan.kind, title: plan.title, type: plan.type, truth: plan.truth,
       ...(plan.previousTruth === undefined ? {} : { previousTruth: plan.previousTruth }),
-      history: plan.history, fields: plan.fields, reason, approver, approved: token };
+      history: plan.history, fields: plan.fields, reason, approver, approved: token, projections: projections.map((path) => shownPath(path, own.root)) };
   }
   if (approved !== token) throw new ApiError(409, "memory_write_changed", "The office memory, the record or the lawyer's name changed after the card was shown. Nothing was written. Read the memory again and prepare a new proposal.");
   const result = writeOfficeMemory(target, record, { ...options, apply: true, approval: { by: approver, at: now.toISOString() } });
@@ -476,12 +493,14 @@ async function writeInstructionDeadline(config: ServerConfig, workspace: Workspa
   if (plan.kind !== "create" || plan.requiresApproval || plan.layer !== "L2" || await canonicalPath(plan.targetDir) !== target) throw refused("The deadline record cannot be written to this case.");
   const file = await canonicalPath(plan.file);
   if (!writable(file, own)) throw notOwn("written");
+  const projections = await projectionsOf(plan, own);
   // Bound to both files: the record's bytes and the register as it was when the card was shown.
-  const token = createHash("sha256").update(`${file}\0${plan.recordHash}\0${preview.out}\0${register}\0${registerHash(before)}\0${inputId}`).digest("hex");
+  const token = createHash("sha256").update(`${file}\0${plan.recordHash}\0${preview.out}\0${register}\0${registerHash(before)}\0${inputId}\0${projections.join("\0")}`).digest("hex");
   const shown = shownPath(file, own.root), shownRegister = shownPath(register, own.root);
   if (!apply) {
     return { status: "preview", target: shown, kind: "create", title: plan.title, type: plan.type, truth: plan.truth, history: plan.history, fields: plan.fields, reason, approved: token,
-      deadline: { case: await caseName(target), date, what: plan.title, basis: INSTRUCTION_DEADLINE_BASIS, register: shownRegister, inputId } };
+      deadline: { case: await caseName(target), date, what: plan.title, basis: INSTRUCTION_DEADLINE_BASIS, register: shownRegister, inputId },
+      projections: projections.map((path) => shownPath(path, own.root)) };
   }
   const changed = () => new ApiError(409, "memory_write_changed", "The case memory or its input register changed after the card was shown. Nothing was written. Prepare the deadline again.");
   if (approved !== token) throw changed();

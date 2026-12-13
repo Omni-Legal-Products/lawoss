@@ -1,4 +1,11 @@
 import { acquireRuntimeDbLifetime } from "./runtime-db-lifecycle.js";
+import { completeProjectMigrationProgress, localProjectReferenceRoots, localProjectsDirectory, prepareLocalProjects } from "./project-storage.js";
+import { updateMigrationProgress } from "./migration-progress.js";
+import { projectSessionMovesPending } from "./project-storage-sessions.js";
+import { persistServerWorkspaceState } from "./routes/workspaces.js";
+import { stopManagedOpencodeService } from "./managed-opencode-service.js";
+// 🟡 LAWOSS: upstream lokálne úložisko projektov je vypnuté (lawoss/project-storage-policy.ts).
+import { LAWOSS_LOCAL_PROJECT_STORAGE } from "./lawoss/project-storage-policy.js";
 /**
  * Single entry point for embedding the LegalWork server in-process.
  *
@@ -17,6 +24,7 @@ import { resolveEngineExecutable, type ManagedOpencodeServer, type OpencodeExecu
 import { startServer } from "./server.js";
 import { ensureWorkspaceFiles, ensureWorkspaceFilesForBootstrap } from "./workspace-init.js";
 import { workspaceAppFilesRoot, usesExternalWorkspaceAppFiles } from "./lawoss/workspace-app-files.js";
+import { keepProjectStateDownloaded } from "./project-availability.js";
 import { globalSkillsDir } from "./workspace-files.js";
 // 🟡 LAWOSS: anglické pribalené workflowy sa neinštalujú (MČ 10. 11. 2026, #255 A2).
 import { ensureLawossBundledWorkflows } from "./lawoss/hidden-bundled-workflows.js";
@@ -25,22 +33,27 @@ import {
   keepLegalworkRuntimeConfigFileFresh,
   legalworkRuntimeConfigFilePath,
   writeLegalworkRuntimeConfigFile,
+  systemOneCorpusSearchEnabled,
   legalworkMandatoryRuntimeConfigContent,
 } from "./legalwork-runtime-config.js";
 import { globalOpenCodeConfigPath } from "./mcp.js";
-import { importConnectorsIntoSharedRow } from "./mcp-shared-store.js";
+import { importConnectorsAtStart } from "./mcp-shared-store.js";
 import { repairAllWorkspaceRuntimeProviders } from "./runtime-provider-repair.js";
 import { prepareManagedOpencodeDependencies } from "./managed-opencode-dependencies.js";
 import { prepareManagedOpencodeEngineDb } from "./managed-opencode-db.js";
 import { refreshEigenweltPaidManifest } from "./eigenwelt-paid-manifest.js";
-import { ensureFreshPlatformToken } from "./eigenwelt-refresh.js";
+import { ensureFreshPlatformToken, reconnectWaitingProfiles } from "./eigenwelt-refresh.js";
 import type { ServeResult } from "./serve-node.js";
-import type { ServerConfig } from "./types.js";
+import type { ServerConfig, WordAddinConfig } from "./types.js";
 import { orgPolicyEngineDir } from "./org-policy-engine.js";
 import { createConfiguredManagedEngine, startManagedEngineLifecycle } from "./managed-engine-lifecycle.js";
+import { readSystemOneSettings } from "./systemone.js";
+import pkg from "../package.json" with { type: "json" };
 import { legacyMcpAuthPath } from "./legacy-mcp-credentials.js";
 import { prepareIsolatedEngineHome } from "./lawoss/engine-home.js";
-import { expectedOpencodeVersion } from "@legalwork/opencode-release/candidate";
+import { opencodeEngineIdentity } from "@legalwork/opencode-release/candidate";
+import { WikiStore } from "./wiki/store.js";
+import { canonicalProjectPath, projectPathKey } from "./workspace-path-match.js";
 import { issueWikiAgentTicket } from "./wiki/agent-access.js";
 import { createEngineTicketSettler } from "./lawoss/engine-agent-ticket.js";
 import { WIKI_AGENT_TICKET_ENV } from "./lawoss/engine-agent-contract.js";
@@ -70,6 +83,7 @@ export type EmbeddedServerOptions = CliArgs & {
   defaultApprovalMode?: ServerConfig["approval"]["mode"];
   /** Host-owned approval presentation for manual mode. */
   requestHostApproval?: ServerConfig["requestHostApproval"];
+  desktopSupport?: ServerConfig["desktopSupport"];
   /** When true, spawn a managed OpenCode child process. */
   manageOpencode?: boolean;
   /** Host-only existing execution boundary; desktop defaults to protected. */
@@ -80,10 +94,11 @@ export type EmbeddedServerOptions = CliArgs & {
   opencodeCandidateBuild?: import("@legalwork/opencode-release/candidate").VerifiedOpencodeCandidate;
   /** Working directory for the managed OpenCode process. */
   opencodeCwd?: string;
-  /** OS-resolved Documents project root provided by the desktop host. */
+  /** OS-resolved Documents project root provided by the desktop host (LAWOSS: default for new client folders). */
   projectsDirectory?: string;
   /** Native folder-picker hook, forwarded to ServerConfig.pickDirectory. */
   pickDirectory?: ServerConfig["pickDirectory"];
+  renderHtmlPdf?: ServerConfig["renderHtmlPdf"];
   /** LAWOSS: OS Trash hook, forwarded to ServerConfig.trashItem (lawoss/file-operations.ts). */
   trashItem?: ServerConfig["trashItem"];
   /** Desktop recorder hook, forwarded to Office add-in API routes. */
@@ -113,10 +128,16 @@ function applyHostWorkspaceAppFilesPolicy(
 export type EmbeddedServerHandle = {
   /** Bound port the HTTP server is listening on. */
   port: number;
+  /** Bound port of the Office add-in HTTPS listener, or null when it is off. */
+  wordAddinPort: number | null;
+  /** Start, move or stop the Office add-in listener without restarting server and engine; resolves to its bound port. */
+  setWordAddin: (wordAddin: WordAddinConfig) => Promise<number | null>;
   /** Full base URL, e.g. http://127.0.0.1:48123 */
   url: string;
   /** The resolved server config (with OpenCode URLs populated). */
   config: ServerConfig;
+  /** Host-only selection captured before project roots change during migration. */
+  selectedWorkspaceId: string | null;
   /** Redacted details for the managed OpenCode child process, when spawned. */
   managedOpencodeExecution: OpencodeExecutionSnapshot | null;
   /** Completion of the current managed engine ticket probe, including its server-side cleanup. */
@@ -126,7 +147,35 @@ export type EmbeddedServerHandle = {
   stop: () => Promise<void>;
   /** Host-only notification after a successful explicit OS trust change. */
   invalidateRawHttpTrust: () => void;
+  /** Host-only: the operating system reports a network connection again (or the computer woke up). */
+  networkMayBeBack: () => void;
 };
+
+async function selectedEmbeddedWorkspaceId(config: ServerConfig, directory: string | undefined): Promise<string | null> {
+  if (!directory?.trim()) return null;
+  const roots = config.workspaces.flatMap(workspace => [workspace.path, workspace.contentPath, workspace.previousPath]
+    .flatMap(path => path ? [{ id: workspace.id, path }] : []));
+  const key = projectPathKey(directory);
+  const exact = () => [...new Set(roots.filter(root => projectPathKey(root.path) === key).map(root => root.id))];
+  let ids = exact();
+  if (ids.length) return ids.length === 1 ? ids[0] : null;
+  // Receipts are local. An old mapped-drive selection must not require its
+  // document drive merely to identify an already-relocated engine home.
+  for (const workspace of config.workspaces.filter(workspace => workspace.previousPath)) {
+    try {
+      const local = await localProjectReferenceRoots(workspace);
+      roots.push(...(local.previousPaths ?? []).map(path => ({ id: workspace.id, path })));
+    } catch { /* An unrelated damaged receipt must not block other projects. */ }
+  }
+  ids = exact();
+  if (ids.length) return ids.length === 1 ? ids[0] : null;
+  // One startup-boundary canonical lookup handles pre-migration Windows and
+  // symlink aliases. Connection snapshots never repeat filesystem matching.
+  const canonical = projectPathKey(await canonicalProjectPath(directory));
+  const resolved = await Promise.all(roots.map(async root => ({ id: root.id, key: projectPathKey(await canonicalProjectPath(root.path)) })));
+  ids = [...new Set(resolved.filter(root => root.key === canonical).map(root => root.id))];
+  return ids.length === 1 ? ids[0] : null;
+}
 
 export async function startEmbeddedServer(options: EmbeddedServerOptions): Promise<EmbeddedServerHandle> {
   const config = await resolveServerConfig(options, { approvalMode: options.defaultApprovalMode });
@@ -140,16 +189,26 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
   applyHostWorkspaceAppFilesPolicy(config, options.hostWorkspaceAppFiles);
   config.decryptLegacyConnectorSecrets = options.decryptLegacyConnectorSecrets;
   const managedEngine = options.manageOpencode === true && !config.opencodeBaseUrl;
-  if (managedEngine) await expectedOpencodeVersion(options.opencodeBin?.trim() || "opencode", options.opencodeCandidateBuild);
+  if (managedEngine) await opencodeEngineIdentity(options.opencodeBin?.trim() || "opencode", options.opencodeCandidateBuild);
   config.agentSandboxEnabled = managedEngine && options.managedEngineSandbox !== false;
   config.engineProjectTrustRequired = managedEngine;
   config.engineConfigurationMode = "native-project";
+  // 🟡 LAWOSS: upstream on-demand project publication is not adopted; every publication is a full rebuild
+  // (legalwork-runtime-config.ts, docs/upstream-sync-v0.3.26.md).
+  config.engineProjectsOnDemand = false;
   config.requestHostApproval = options.requestHostApproval;
+  config.desktopSupport = options.desktopSupport;
   config.getUiLocale = options.getUiLocale;
   config.pickDirectory = options.pickDirectory ?? null;
   config.trashItem = options.trashItem ?? null;
-  config.projectsDirectory = options.projectsDirectory;
+  config.renderHtmlPdf = options.renderHtmlPdf;
+  // 🟡 LAWOSS: Documents root is only the default for new client folders, not an app-owned project home.
+  config.lawossProjectsRoot = options.projectsDirectory;
+  if (managedEngine && LAWOSS_LOCAL_PROJECT_STORAGE) config.projectsDirectory = options.projectsDirectory || localProjectsDirectory();
   config.recorder = options.recorder ?? null;
+  // Ask the storage client to keep established project homes downloaded.
+  const projectStatePinned = config.readOnly ? Promise.resolve() : Promise.all(config.workspaces.filter(workspace => !managedEngine || workspace.contentPath).map(workspace => keepProjectStateDownloaded(workspace.path)));
+  projectStatePinned.catch(() => undefined);
 
   // Spawn managed OpenCode if requested and no explicit base URL was provided.
   const managed: {
@@ -189,8 +248,20 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
 
   // Desktop startup owns this one-time transition, before provider repair or
   // connector imports can observe the current configuration.
+  const startupWikis = new WikiStore(config);
+  try { await startupWikis.list({ publish: false }); } finally { await startupWikis.close(); }
+  const selectedWorkspaceId = await selectedEmbeddedWorkspaceId(config, options.opencodeDirectory);
   await bootstrapRuntimeOpencodeConfig(config);
   await prepareConnectorStorage(config);
+  const storageMigrationPending = LAWOSS_LOCAL_PROJECT_STORAGE && managedEngine && !config.readOnly && config.workspaces.some(workspace => !workspace.contentPath);
+  config.projectStorageMigrating = storageMigrationPending;
+  if (storageMigrationPending || LAWOSS_LOCAL_PROJECT_STORAGE && managedEngine && await projectSessionMovesPending(config)) {
+    updateMigrationProgress(config, { status: "running", phase: "history", deferredProjects: 0 });
+  }
+  if (storageMigrationPending) {
+    // Stop the predecessor before the original OpenCode history upgrade.
+    await stopManagedOpencodeService({ configDirectory: orgPolicyEngineDir(config), stateDirectory: join(engineStorageDir(config), "engine-home", "state") });
+  }
 
   if (!config.readOnly) {
     await retireSharedLegacyReview(globalSkillsDir());
@@ -204,12 +275,12 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
           const appFilesRoot = workspaceAppFilesRoot(config, workspace);
           await mkdir(appFilesRoot, { recursive: true });
           await ensureWorkspaceFiles(appFilesRoot, workspace.preset, {
-            bundledCore: !managedEngine,
+            skipCloudPin: true,
             root: workspace.path,
             name: workspace.displayName ?? workspace.name,
           });
         } else {
-          await ensureWorkspaceFilesForBootstrap(workspace, { bundledCore: !managedEngine });
+          await ensureWorkspaceFilesForBootstrap(workspace, { skipCloudPin: true });
         }
       } catch (error: unknown) {
         console.warn(`[workspace-init] ${workspace.path}: ${error instanceof Error ? error.message : String(error)}`);
@@ -222,7 +293,7 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
   // Desktop connectors are shared by every workspace. Fold what earlier builds
   // stored per workspace or in files into the shared row before the engine
   // config file is built from it, so nothing already connected disappears.
-  const connectorImport = await importConnectorsIntoSharedRow(config, {
+  const connectorImport = await importConnectorsAtStart(config, {
     runtimeConfigFile: legalworkRuntimeConfigFilePath(config),
     globalOpencodeConfigFile: globalOpenCodeConfigPath(),
   }).catch((error: unknown) => {
@@ -233,11 +304,18 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
     console.log(`[embedded] moved connectors into the shared store: ${connectorImport.imported.join(", ")}`);
   }
 
+  // The first model list waits for this instead of failing while the engine starts.
+  let engineStarted = () => {}, engineFailed = () => {};
+  if (!config.opencodeBaseUrl && options.manageOpencode) {
+    config.managedEngineStartup = new Promise<void>((resolve, reject) => { engineStarted = resolve; engineFailed = () => reject(new Error("engine_start_failed")); });
+    config.managedEngineStartup.catch(() => {});
+  }
   server = await startServer(config, { modelDownloadFetch: options.modelDownloadFetch, publicEngineBinary: () => managed.engine?.execution.command,
     ...(options.rawHttpNodeExecutable ? { rawHttpNodeExecutable: options.rawHttpNodeExecutable } : {}),
     ...(options.toolImageRasterRuntime ? { toolImageRasterRuntime: options.toolImageRasterRuntime } : {}), onListening: async (port) => {
     const serverUrl = `http://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${port}`;
     options.onListening?.({ port, url: serverUrl });
+    await projectStatePinned;
     if (!config.opencodeBaseUrl && options.manageOpencode) {
       // LAWOSS: the workspace requested by the embedding host is the one opened
       // first (its location answers the agent ticket probe). The engine's config
@@ -252,7 +330,12 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
         // Server-managed config file: the engine re-reads it from disk on every
         // instance rebuild, and keepLegalworkRuntimeConfigFileFresh rewrites it
         // on every runtime-DB write — so disposes always pick up current state.
-        const runtimeConfigPath = await writeLegalworkRuntimeConfigFile(config, workspace.id);
+        // SystemOne's settings come from the platform (up to a few seconds):
+        // start the engine without them and republish once they allow its tool.
+        const runtimeConfigPath = await writeLegalworkRuntimeConfigFile(config, workspace.id, undefined, { deferSystemOne: true });
+        void readSystemOneSettings(config)
+          .then(settings => systemOneCorpusSearchEnabled(settings) && !stopped ? writeLegalworkRuntimeConfigFile(config, workspace.id) : undefined)
+          .catch(() => undefined);
         unsubscribe = keepLegalworkRuntimeConfigFileFresh(config, workspace.id);
         // Fire-and-forget: refresh the GLOBAL paid manifest's model list around
         // the kept key (no-op when not signed in) with the firm's access token,
@@ -287,14 +370,21 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
         if (!database) throw new Error("A private managed engine database is required for native restart recovery.");
         process.env.OPENCODE_DB = database;
         const executablePath = await resolveEngineExecutable(options.opencodeBin?.trim() || process.env.LEGALWORK_OPENCODE_BIN?.trim() || "opencode", options.opencodeCwd || process.env.LEGALWORK_MANAGED_OPENCODE_CWD?.trim() || engineHome, process.env);
-        await expectedOpencodeVersion(executablePath, options.opencodeCandidateBuild);
-        const service = { configDirectory: orgPolicyEngineDir(config), stateDirectory: join(engineHome, "state"), executablePath };
+        await opencodeEngineIdentity(executablePath, options.opencodeCandidateBuild);
+        const service = { configDirectory: orgPolicyEngineDir(config), stateDirectory: join(engineHome, "state") };
         const dependencies = await prepareManagedOpencodeDependencies(config, options.opencodeSdkDirectory);
         if (dependencies.reason === "bundle-unavailable") console.warn("[legalwork-server] Prepare desktop resources to validate the released engine's bundled runtime declaration.");
-        managed.lifecycle = await startManagedEngineLifecycle({ config, database, service, legacyMcpAuthPath: legacyMcpAuthPath(), onEnginePublished: engine => tickets.settle(engine), create: async (mode, beforeSpawn) => {
+        managed.lifecycle = await startManagedEngineLifecycle({ config, database, service, legacyMcpAuthPath: legacyMcpAuthPath(), onEnginePublished: engine => tickets.settle(engine),
+          ...(storageMigrationPending ? { migrateProjectFolders: async () => {
+            await unsubscribe?.(); unsubscribe = undefined;
+            if (await prepareLocalProjects(config)) await persistServerWorkspaceState(config);
+            await writeLegalworkRuntimeConfigFile(config, workspace.id);
+            unsubscribe = keepLegalworkRuntimeConfigFileFresh(config, workspace.id);
+          } } : {}), create: async (mode, beforeSpawn) => {
           const engine = await createConfiguredManagedEngine(config, {
           bin: executablePath,
           candidateBuild: options.opencodeCandidateBuild,
+          binaryRecord: { path: join(engineStorageDir(config), "engine-binary-check.json"), appVersion: pkg.version },
           cwd: options.opencodeCwd || process.env.LEGALWORK_MANAGED_OPENCODE_CWD?.trim() || engineHome,
           beforeSpawn,
           ...(mode === "service" ? { service } : { parentLease: true }),
@@ -325,7 +415,13 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
 
       }
     }
-  } });
+    engineStarted();
+    await completeProjectMigrationProgress(config);
+  } }).catch((error: unknown) => {
+    engineFailed();
+    if (config.migrationProgress) updateMigrationProgress(config, { status: "error" });
+    throw error;
+  });
 
   // LAWOSS: not awaited, a cold plugin load must not delay startup; no instance serves anything before it.
   // The probe builds the opened client's location (plugins and MCP); admit it into the MCP budget (RAM 2 GB).
@@ -335,9 +431,13 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
   if (!started) throw new Error("Embedded server did not start");
   return {
     port: started.port,
+    wordAddinPort: started.wordAddinPort,
+    setWordAddin: (wordAddin) => started.setWordAddin(wordAddin),
     url: `http://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${started.port}`,
     config,
+    selectedWorkspaceId,
     invalidateRawHttpTrust: () => started.invalidateRawHttpTrust(),
+    networkMayBeBack: () => reconnectWaitingProfiles("network"),
     get managedOpencodeExecution() { return managed.engine?.execution ?? null; },
     get managedEngineTicketSettled() { return tickets.settled; },
     managedOpencodeStatus: () => managed.engine

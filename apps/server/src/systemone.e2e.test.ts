@@ -22,6 +22,7 @@ let available = true;
 let platformStatus = 200;
 let multipleModels = false;
 let usEnabled = false;
+let microsoftDecision = false;
 let catalogStatus = 200;
 let catalogNames = ["jev-latest", "jev-preview"];
 const sent: Array<{ authorization: string | null; model: string }> = [];
@@ -106,8 +107,8 @@ beforeAll(async () => {
           questionTypes: ["noul", "choice", "score"],
           region: "EU",
           ...(multipleModels ? { models: [
-            { model: "EigenJev", name: "Eigenwelt Europe EigenJev", region: "EU", enabled, available, questionTypes: ["noul", "choice", "score"] },
-            { model: "TypeSafeJev", name: "Eigenwelt US Jev", region: "US", enabled: usEnabled, available: true, questionTypes: ["noul", "choice", "score"] },
+            { model: "EigenJev", name: microsoftDecision ? "Microsoft Decision 1.1 (EU)" : "Eigenwelt Europe EigenJev", region: "EU", enabled, available, questionTypes: ["noul", "choice", "score"] },
+            { model: "TypeSafeJev", name: microsoftDecision ? "Microsoft Decision 1.1 (US)" : "Eigenwelt US Jev", region: "US", enabled: usEnabled, available: true, questionTypes: ["noul", "choice", "score"] },
           ] } : {}),
         });
       }
@@ -128,7 +129,7 @@ beforeAll(async () => {
           model: body.model,
         });
         return Response.json({
-          model: "openjev-0.1",
+          model: microsoftDecision ? "Microsoft-Decision-1.1" : "openjev-0.1",
           answers: Object.fromEntries(
             Object.keys(body.questions).map((id) => [
               id,

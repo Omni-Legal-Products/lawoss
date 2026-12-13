@@ -25,6 +25,9 @@ ROOT = f"repos/{REPO}"
 WORKFLOW_FILES = ("ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml")
 RUN_PATHS = {".github/workflows/ci-tests.yml", ".github/workflows/ci-desktop-packaging.yml"}
 LANE_ORDER = ("runtime", "tests", "package", "ram", "isir")
+FULL_LANES = frozenset({"runtime", "tests", "package", "ram"})
+# Rýchly pruh cez deň: povinný `macOS gate` potrebuje len testy; balenie a RAM overí nočný beh nad dev.
+FAST_LANES = frozenset({"runtime", "tests"})
 # Files whose PR version defines what runs in the guest or how the host admits it.
 SENSITIVE = (".github/", "scripts/ci/local-mac/")
 POLL = 20
@@ -121,9 +124,11 @@ def set_group_entries(add=(), remove=()):
     return entries
 
 
-def runs_for(branch, sha):
+def runs_for(branch, sha, earlier=frozenset()):
+    """Runs of this attempt; `earlier` holds run IDs of a previous attempt for the same SHA."""
     runs = api(f"{ROOT}/actions/runs?branch={quote(branch, safe='')}&event=push&head_sha={sha}&per_page=20")
-    return [r for r in runs["workflow_runs"] if r["path"] in RUN_PATHS and r["head_branch"] == branch]
+    return [r for r in runs["workflow_runs"]
+            if r["path"] in RUN_PATHS and r["head_branch"] == branch and r["id"] not in earlier]
 
 
 def jobs_for(run):
@@ -194,6 +199,9 @@ def serve(number, sha, wanted, notify):
     # Never take over or delete a branch this command did not create.
     require(not branch_exists(branch), f"{branch} already exists. Finish or clean it up first (--cleanup)")
     results = []
+    # A repeated attempt for the same SHA reuses the branch name; GitHub still lists the earlier
+    # runs, which would otherwise never let this attempt look finished.
+    earlier = frozenset(r["id"] for r in runs_for(branch, sha))
     try:
         lock(branch, sha)
         set_group_entries(add=entries_for(branch))
@@ -201,7 +209,7 @@ def serve(number, sha, wanted, notify):
         served, started = set(), time.monotonic()
         end = started + DEADLINE
         while time.monotonic() < end:
-            runs = runs_for(branch, sha)
+            runs = runs_for(branch, sha, earlier)
             require(runs or time.monotonic() < started + RUNS_APPEAR, "GitHub started no push run for the locked branch")
             action, item = next_action(runs, {r["id"]: jobs_for(r) for r in runs}, sha, wanted, served)
             if action == "done":
@@ -233,11 +241,15 @@ def serve(number, sha, wanted, notify):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("pr", type=int)
+    p.add_argument("pr", type=int, help="PR number, or 0 with --nightly")
     p.add_argument("approved_sha")
     p.add_argument("--isir", action="store_true", help="Also serve the optional Native ISIR macOS job")
+    p.add_argument("--fast", action="store_true",
+                   help="Serve only runtime and tests (~20 min); package and RAM run in the nightly dev check")
     p.add_argument("--workflows-reviewed", action="store_true", help="The head changes CI definitions and you reviewed them")
     p.add_argument("--no-comment", action="store_true", help="Do not comment on the PR")
+    p.add_argument("--nightly", action="store_true",
+                   help="Full macOS check of a commit already on dev (PR number 0, branch ci/local-macos/pr-0/SHA)")
     p.add_argument("--cleanup", action="store_true", help="Only cancel runs, remove group entries and delete the branch")
     args = p.parse_args()
     require(len(args.approved_sha) == 40 and all(c in "0123456789abcdef" for c in args.approved_sha), "A full SHA is required")
@@ -249,9 +261,14 @@ if __name__ == "__main__":
         try:
             if args.cleanup:
                 cleanup(branch_for(args.pr, args.approved_sha), args.approved_sha)
+            elif args.nightly:
+                require(args.pr == worker.NIGHTLY and not args.fast, "--nightly takes PR number 0 and serves every lane")
+                worker.check_on_dev(args.approved_sha)
+                serve(worker.NIGHTLY, args.approved_sha, set(FULL_LANES) | ({"isir"} if args.isir else set()), False)
             else:
+                require(args.pr != worker.NIGHTLY, "PR number 0 is reserved for --nightly")
                 check_pr(args.pr, args.approved_sha, args.workflows_reviewed)
-                lanes = {"runtime", "tests", "package", "ram"} | ({"isir"} if args.isir else set())
+                lanes = set(FAST_LANES if args.fast else FULL_LANES) | ({"isir"} if args.isir else set())
                 serve(args.pr, args.approved_sha, lanes, not args.no_comment)
         except RuntimeError as error:
             sys.exit(str(error))

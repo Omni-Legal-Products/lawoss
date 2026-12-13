@@ -72,7 +72,7 @@ function endMarker(b: BlockName): string {
 function renderDeadlines(records: readonly OkfRecord[], j: RenderLanguage, href?: LinkResolver): string {
   const rows: string[] = [];
   for (const r of records) {
-    for (const d of r.deadlines ?? []) rows.push(`| ${d} | ${r.title} | ${odkaz(r.id, href)} |`);
+    for (const d of r.deadlines ?? []) rows.push(`| ${cell(d)} | ${cell(r.title)} | ${odkaz(r.id, href)} |`);
   }
   if (rows.length === 0) return EMPTY[j];
   rows.sort();
@@ -87,7 +87,7 @@ function renderTimeline(records: readonly OkfRecord[], j: RenderLanguage, href?:
     for (const e of r.timeline) {
       rows.push({
         date: e.date,
-        line: `| ${e.date} | ${e.kind ? valueLabel("event_kind", e.kind, j) : ""} | ${e.text} | ${odkaz(r.id, href)} |`,
+        line: `| ${cell(e.date)} | ${e.kind ? cell(valueLabel("event_kind", e.kind, j)) : ""} | ${cell(e.text)} | ${odkaz(r.id, href)} |`,
       });
     }
   }
@@ -103,7 +103,7 @@ function renderRecords(records: readonly OkfRecord[], j: RenderLanguage, href?: 
   const head = j === "en" ? "| Record | Type | Description |" : "| Záznam | Typ | Popis |";
   const rows = [...records]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((r) => `| ${odkaz(r.id, href)} | ${typeLabel(r.type, j)} | ${r.description} |`);
+    .map((r) => `| ${odkaz(r.id, href)} | ${cell(typeLabel(r.type, j))} | ${cell(r.description)} |`);
   return [head, "|---|---|---|", ...rows].join("\n");
 }
 
@@ -141,11 +141,11 @@ function renderEvidenceMatrix(records: readonly OkfRecord[], j: RenderLanguage, 
   const evidence = records.filter((r) => r.type === "evidence").sort((a, b) => (a.id < b.id ? -1 : 1));
   const L = MATRIX_LABELS[j];
 
-  const head = [L.claim, ...evidence.map((e) => e.id), L.state];
+  const head = [L.claim, ...evidence.map((e) => cell(e.id)), L.state];
   const rows = claims.map((c) => [
-    c.id,
+    cell(c.id),
     ...evidence.map((e) => cellMark(c, e)),
-    valueLabel("proof_status", c.proof_status ?? "—", j),
+    cell(valueLabel("proof_status", c.proof_status ?? "—", j)),
   ]);
 
   const bremeno = [
@@ -153,9 +153,9 @@ function renderEvidenceMatrix(records: readonly OkfRecord[], j: RenderLanguage, 
     "|---|---|---|---|",
     ...claims.map(
       (c) =>
-        `| ${c.id} | ${c.burden_of_proof ?? "—"} | ` +
-        `${valueLabel("proof_status", c.proof_status ?? "—", j)} | ` +
-        `${valueLabel("credibility", c.credibility ?? "—", j)} |`,
+        `| ${cell(c.id)} | ${cell(c.burden_of_proof ?? "—")} | ` +
+        `${cell(valueLabel("proof_status", c.proof_status ?? "—", j))} | ` +
+        `${cell(valueLabel("credibility", c.credibility ?? "—", j))} |`,
     ),
   ];
 
@@ -185,23 +185,49 @@ function renderTasks(records: readonly OkfRecord[], j: RenderLanguage, href?: Li
     j === "en" ? "| Task | Matter | Assignee | State | Due date |" : j === "cz" ? "| Úkol | Věc | Řeší | Stav | Termín |" : "| Úloha | Vec | Rieši | Stav | Termín |";
   const rows = open.map(
     (t) =>
-      `| ${odkaz(t.id, href)} | ${t.title} | ${t.assignee ?? "—"} | ` +
-      `${valueLabel("state", t.state ?? "—", j)} | ${t.due ?? "—"} |`,
+      `| ${odkaz(t.id, href)} | ${cell(t.title)} | ${cell(t.assignee ?? "—")} | ` +
+      `${cell(valueLabel("state", t.state ?? "—", j))} | ${cell(t.due ?? "—")} |`,
   );
   return [head, "|---|---|---|---|---|", ...rows].join("\n");
 }
 
-/** Bunka tabuľky: zvislá čiara a nový riadok by rozbili markdown. */
-function cell(s: string): string {
-  return s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").trim();
+/**
+ * Bunka tabuľky z textu záznamu (koord. #119). Text pochádza z dokumentov,
+ * e-mailov a od agenta, a `_STATUS.md` číta ďalší agent ako prvý. Preto:
+ * žiadny nový riadok (ani U+2028/U+0085), žiadna zvislá čiara, žiadny HTML
+ * komentár či značka (marker projekcie `<!-- okf:render:… -->` by blok
+ * ukončil), žiadny odkaz ani obrázok. Bunka ostane dátami v tabuľke —
+ * nestane sa nadpisom, citáciou ani pokynom.
+ */
+export function cell(s: string): string {
+  return String(s)
+    .replace(/[\r\n\u0085\u2028\u2029\u000b\u000c]+/g, " ")
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g, "")
+    .replace(/[\\|[\]<>`]/g, (c) => `\\${c}`)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Cieľ odkazu na prameň. Iba http(s) alebo relatívna cesta; medzery, zátvorky,
+ * hranaté a lomené zátvorky sa kódujú, aby cieľ nemohol skončiť skôr a za ním
+ * začať druhý, cudzí odkaz. Iná schéma (javascript:, file:, data:) odkaz nedostane.
+ */
+function linkDestination(resource: string): string | undefined {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(resource)?.[1]?.toLowerCase();
+  if (scheme !== undefined && scheme !== "http" && scheme !== "https") return undefined;
+  if (scheme === undefined && /^[\\/]{2}/.test(resource)) return undefined;
+  return resource.replace(/[\s()<>[\]\\|`"'\u0000-\u001f\u007f]/gu, (c) =>
+    Array.from(new TextEncoder().encode(c), (b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`).join(""));
 }
 
 /** Odkaz na prameň záznamu: URL alebo cesta relatívna k priečinku veci. */
 function sourceLink(s: { id?: string; title?: string; resource?: string }): string {
   const label = s.title ?? s.id ?? s.resource ?? "?";
   if (!s.resource) return cell(label);
-  const name = /^https?:\/\//.test(s.resource) ? label : (s.resource.split("/").pop() ?? label);
-  return `[${cell(name)}](${s.resource})`;
+  const name = /^https?:\/\//i.test(s.resource) ? label : (s.resource.split(/[\\/]/).pop() ?? label);
+  const dest = linkDestination(s.resource);
+  return dest ? `[${cell(name)}](${dest})` : cell(name);
 }
 
 const ROLE_ORDER = ["client", "counterparty", "representative", "ubo"];
@@ -232,7 +258,7 @@ function renderParties(records: readonly OkfRecord[], j: RenderLanguage, href?: 
   const head = j === "en" ? "| Role | Subject | Registry / personal ID | Record |" : j === "cz" ? "| Role | Subjekt | IČO / RČ | Záznam |" : "| Rola | Subjekt | IČO / RČ | Záznam |";
   const rows = subjects.map((s) => {
     const ident = s.registry_id ?? (s.birth_number ? maskValue("birth_number", s.birth_number) : "—");
-    return `| ${valueLabel("role", s.role ?? "—", j)} | ${cell(s.title)} | ${ident} | ${odkaz(s.id, href)} |`;
+    return `| ${cell(valueLabel("role", s.role ?? "—", j))} | ${cell(s.title)} | ${cell(ident)} | ${odkaz(s.id, href)} |`;
   });
   const table = subjects.length ? [head, "|---|---|---|---|", ...rows] : [];
   return [...table, ...(table.length && participants.length ? [""] : []), ...participants].join("\n");
@@ -254,14 +280,14 @@ function renderFacts(records: readonly OkfRecord[], j: RenderLanguage, href?: Li
       if (!line) continue;
       const refs = [...line.matchAll(/\[\^([^\]]+)\]/g)].map((m) => m[1] ?? "");
       const text = line.replace(/\[\^[^\]]+\]/g, "").replace(/\*\*/g, "").trim();
-      const zdroj = refs.map((id) => { const s = src.get(id); return s ? sourceLink(s) : `[^${id}]`; }).join(", ") || "—";
+      const zdroj = refs.map((id) => { const s = src.get(id); return s ? sourceLink(s) : cell(`[^${id}]`); }).join(", ") || "—";
       const kedy = refs.map((id) => src.get(id)?.last_modified).find(Boolean) ?? r.updated;
-      rows.push(`| ${++n} | ${cell(text)} | ${zdroj} | ${kedy} | ${odkaz(r.id, href)} |`);
+      rows.push(`| ${++n} | ${cell(text)} | ${zdroj} | ${cell(kedy)} | ${odkaz(r.id, href)} |`);
     }
   }
   for (const c of records.filter((x) => x.type === "claim").sort(byId)) {
     const kto = c.claimed_by ? (j === "en" ? `claimed by ${c.claimed_by}` : `tvrdí ${c.claimed_by}`) : "—";
-    rows.push(`| ${++n} | ${cell(c.title)} | ${cell(kto)} | ${c.claimed_at ?? c.updated} | ${odkaz(c.id, href)} |`);
+    rows.push(`| ${++n} | ${cell(c.title)} | ${cell(kto)} | ${cell(c.claimed_at ?? c.updated)} | ${odkaz(c.id, href)} |`);
   }
   if (rows.length === 0) return EMPTY[j];
   const head = j === "en" ? "| # | Fact | Source | Recorded | Record |" : j === "cz" ? "| # | Fakt | Zdroj | Zjištěno | Záznam |" : "| # | Fakt | Zdroj | Zistené | Záznam |";
@@ -275,7 +301,7 @@ function renderDocuments(records: readonly OkfRecord[], j: RenderLanguage, href?
   const head = j === "en" ? "| Document | Kind | Date | Location | Record |" : j === "cz" ? "| Dokument | Druh | Datum | Umístění | Záznam |" : "| Dokument | Druh | Dátum | Umiestnenie | Záznam |";
   const rows = docs.map((e) => {
     const kde = (e.sources ?? []).filter((s) => s.resource).map(sourceLink).join(", ") || "—";
-    return `| ${cell(e.title)} | ${valueLabel("evidence_kind", e.evidence_kind ?? "—", j)} | ${e.origin_date ?? "—"} | ${kde} | ${odkaz(e.id, href)} |`;
+    return `| ${cell(e.title)} | ${cell(valueLabel("evidence_kind", e.evidence_kind ?? "—", j))} | ${cell(e.origin_date ?? "—")} | ${kde} | ${odkaz(e.id, href)} |`;
   });
   return [head, "|---|---|---|---|---|", ...rows].join("\n");
 }

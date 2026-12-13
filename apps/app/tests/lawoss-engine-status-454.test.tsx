@@ -95,6 +95,6 @@ describe("#477: stav enginu aj vtedy, keď appka hlási odpojenie", () => {
 
   test("store plánuje kontrolu zdravia podľa stavu enginu", async () => {
     const source = await Bun.file(new URL("../src/react-app/domains/connections/legalwork-server-store.ts", import.meta.url)).text();
-    expect(source).toContain("healthDelayMs = engineHealthPollDelay(healthy, healthDelayMs);");
+    expect(source).toContain("engineHealthPollDelay(healthy, healthDelayMs)"); // v0.3.26: pri živých udalostiach upstream čaká 5 min
   });
 });

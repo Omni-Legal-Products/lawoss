@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { nativeEvents } from "./native-events.js";
 import { expandCommandTemplate } from "./native-command-template.js";
+import { managedSettingsProjectId } from "../managed-engine-settings.js";
 import { locationToolHeaders, resolveWorkspaceId, serverUrl, workspaceToolHeaders } from "./office-plugin-shared.js";
 
 const executionResult = Schema.Struct({ output: Schema.String, exitCode: Schema.Number, truncated: Schema.Boolean });
@@ -26,7 +27,9 @@ export const LegalWorkCommands = Plugin.define({
     const read = async () => {
       // LAWOSS: no chat exists yet; the location-level credential reads only this location's definitions.
       const context = { directory: ctx.location.directory };
-      const workspace = await resolveWorkspaceId(context, { requireDirectory: true, location: true });
+      // The settings file names every project the engine runs; otherwise the location-level list decides.
+      const workspace = await managedSettingsProjectId(ctx.options.settingsPath, context.directory)
+        ?? await resolveWorkspaceId(context, { requireDirectory: true, location: true });
       const url = new URL(serverUrl() + "/workspace/" + encodeURIComponent(workspace) + "/commands/definitions");
       url.searchParams.set("directory", context.directory);
       const response = await fetch(url, { headers: await locationToolHeaders(context.directory) });
