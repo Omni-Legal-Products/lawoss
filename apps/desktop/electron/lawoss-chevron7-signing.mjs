@@ -1,85 +1,12 @@
-// The installed Chevron7 Quick Action owns certificate selection and PIN entry.
-// Only the workspace identity and selected relative file path come from the renderer.
-import { access, realpath, stat, open } from "node:fs/promises";
-import { constants } from "node:fs";
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+// The native window authorizes one project PDF. Chevron7 owns the signing panel.
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { CHEVRON7_BUNDLE_ID, CHEVRON7_REQUIREMENT, findChevron7App } from "./lawoss-chevron7.mjs";
+import { isSigningPdf } from "./lawoss-chevron7.mjs";
 import { resolveProjectFolder } from "./project-file-copy.mjs";
+import { createChevron7Cli, findChevron7Signing } from "./lawoss-chevron7-cli.mjs";
+import { createChevron7PdfJobs, fingerprintPdf } from "./lawoss-chevron7-pdf-jobs.mjs";
 
-const exec = promisify(execFile);
-const pdfHeader = Buffer.from("%PDF-");
-const resources = "Contents/Resources/Chevron7 Finder Quick Action.workflow/Contents/Resources";
-
-export async function findChevron7Signing({ platform, arch = process.arch, roots }) {
-  if (platform !== "darwin") return null;
-  for (const root of roots) {
-    const bundle = path.join(root, "Chevron7.app");
-    try {
-      const plist = path.join(bundle, "Contents/Info.plist");
-      const { stdout: identity } = await exec("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], { timeout: 3000, maxBuffer: 4096 });
-      if (identity.trim() !== CHEVRON7_BUNDLE_ID) continue;
-      const { stdout } = await exec("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", plist], { timeout: 3000, maxBuffer: 4096 });
-      const version = /^\d+(?:\.\d+){1,3}$/.test(stdout.trim()) ? stdout.trim() : undefined;
-      let available = arch === "arm64";
-      const script = path.join(bundle, resources, "chevron7-quick-action.sh");
-      const canonicalBundle = await realpath(bundle);
-      for (const file of [script, path.join(bundle, resources, "chevron7-cli-sign.sh"),
-        path.join(bundle, "Contents/Helpers/AutogramCLI-arm64"), path.join(bundle, "Contents/Helpers/AutogramQuickActionRunner-arm64")]) {
-        try {
-          await access(file, constants.R_OK | constants.X_OK);
-          if (!(await stat(file)).isFile() || !(await realpath(file)).startsWith(`${canonicalBundle}${path.sep}`)) available = false;
-        } catch { available = false; }
-      }
-      return { bundle, script, version, available };
-    } catch { /* Absent or unsupported installed version. */ }
-  }
-  return null;
-}
-
-export async function isSigningPdf(file) {
-  if (typeof file !== "string" || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== ".pdf") return false;
-  const info = await stat(file);
-  if (!info.isFile() || info.size < 5) return false;
-  const handle = await open(file, "r");
-  try {
-    const header = Buffer.alloc(5);
-    await handle.read(header, 0, 5, 0);
-    return header.equals(pdfHeader);
-  } finally { await handle.close(); }
-}
-
-/**
- * @param {string} script
- * @param {string} file
- * @param {{ timeout?: number, signal?: AbortSignal }} options
- */
-export function runChevron7QuickAction(script, file, { timeout = 15 * 60_000, signal } = {}) {
-  return new Promise(resolve => {
-    // argv, not a shell command. Never retain stdout/stderr (may contain identity data).
-    const child = spawn("/bin/bash", [script, file], { stdio: "ignore", detached: true,
-      env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: process.env.HOME, TMPDIR: process.env.TMPDIR } });
-    let stopped = false;
-    let killTimer;
-    const kill = sig => { try { if (child.pid) process.kill(-child.pid, sig); } catch { /* Already gone. */ } };
-    const stop = () => { if (stopped) return; stopped = true; kill("SIGTERM"); killTimer = setTimeout(() => kill("SIGKILL"), 1500); };
-    const timer = setTimeout(stop, timeout);
-    signal?.addEventListener("abort", stop, { once: true });
-    if (signal?.aborted) stop();
-    const finish = result => {
-      clearTimeout(timer);
-      // Stop remaining descendants too after a timed out or cancelled shell.
-      if (stopped) kill("SIGKILL");
-      clearTimeout(killTimer);
-      signal?.removeEventListener("abort", stop);
-      resolve(result);
-    };
-    child.once("error", () => finish({ status: "failed" }));
-    // Quick Action exits zero on both user cancellation and completion. Do not claim a signature.
-    child.once("close", code => finish({ status: stopped ? "interrupted" : code === 0 ? "returned" : "failed" }));
-  });
-}
+export { findChevron7Signing, isSigningPdf };
 
 /** The window route owns the current project. Unscoped session windows use the host selection. */
 export function currentSigningWorkspace(request, windowUrl, state, server) {
@@ -122,37 +49,59 @@ async function selectedPdf(root, relativePath) {
 }
 
 export function createChevron7Signing(options, dependencies = {}) {
-  const find = dependencies.find ?? (() => findChevron7Signing(options));
-  const verify = dependencies.verify ?? (bundle => exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", CHEVRON7_REQUIREMENT, bundle], { timeout: 15_000, maxBuffer: 4096 }));
-  const run = dependencies.run ?? runChevron7QuickAction;
-  let busy = false;
+  const cli = createChevron7Cli(options, dependencies);
+  const jobs = createChevron7PdfJobs(options.journalDirectory, dependencies);
+  const findInstalled = dependencies.findInstalled ?? (() => findChevron7Signing(options));
   let controller;
   let disposed = false;
+
+  async function ready(client, signal) {
+    if (!client || options.arch && options.arch !== "arm64") return false;
+    const { code, envelope } = await client.run(["status", "--json"], { signal });
+    const result = envelope?.ok && envelope.result;
+    return code === 0 && result?.ready === true && result.cardOnlySigning === true &&
+      result.expectedInputHash === true && result.confirmationRequired === true &&
+      Array.isArray(result.formats) && result.formats.includes("pades") &&
+      Array.isArray(result.levels) && result.levels.includes("T");
+  }
+
   return {
     async status() {
-      const installation = await find();
-      return installation ? { installed: true, version: installation.version, signingAvailable: installation.available }
-        : { ...await findChevron7App(options), signingAvailable: false };
+      if (options.platform !== "darwin" || disposed) return { installed: false, signingAvailable: false };
+      const installation = await findInstalled();
+      const client = installation && await cli.connect();
+      const signingAvailable = await ready(client);
+      return { installed: !!installation, version: installation?.version, signingAvailable };
     },
-    async sign({ relativePath, resolveWorkspace, confirmFile }) {
-      if (disposed) return { status: "unavailable" };
-      if (busy) return { status: "busy" };
-      busy = true;
+    async sign({ relativePath, resolveWorkspace, confirmFile, confirmUnknown }) {
+      if (disposed || options.platform !== "darwin") return { status: "unavailable" };
+      if (controller) return { status: "busy" };
       controller = new AbortController();
+      const { signal } = controller;
       try {
-        const installation = await find();
-        if (!installation?.available || disposed) return { status: "unavailable" };
-        const selected = await selectedPdf(await resolveWorkspace(), relativePath);
+        const root = await resolveWorkspace();
+        const selected = await selectedPdf(root, relativePath);
         if (!selected) return { status: "invalid-file" };
-        if (disposed || !await confirmFile(selected.file)) return { status: "cancelled" };
-        await verify(installation.bundle);
-        const current = await selectedPdf(await resolveWorkspace(), relativePath);
-        if (!current || current.file !== selected.file || current.identity !== selected.identity) return { status: "invalid-file" };
-        if (disposed) return { status: "cancelled" };
-        return await run(installation.script, current.file, { signal: controller.signal });
+        const client = await cli.connect();
+        if (!await ready(client, signal) || signal.aborted) return { status: "unavailable" };
+        const approved = await fingerprintPdf(selected.file, root);
+        if (!approved) return { status: "invalid-file" };
+
+        const isCurrent = async () => {
+          const currentRoot = await resolveWorkspace();
+          const current = await selectedPdf(currentRoot, relativePath);
+          const hash = current?.identity === selected.identity && current.file === selected.file
+            ? await fingerprintPdf(current.file, currentRoot) : null;
+          return !signal.aborted && currentRoot === root && hash?.sha256 === approved.sha256;
+        };
+
+        return await jobs.sign({
+          client, root, file: selected.file, approved, signal, isCurrent, confirmUnknown,
+          confirmFile: () => confirmFile(selected.file),
+        });
       } catch { return { status: "failed" }; }
-      finally { busy = false; controller = undefined; }
+      finally { controller = undefined; }
     },
-    dispose() { disposed = true; controller?.abort(); },
+    dispose() { disposed = true; controller?.abort(); cli.dispose(); },
   };
 }

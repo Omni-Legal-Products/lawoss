@@ -78,6 +78,8 @@ Required macOS PR checks run only on the isolated local Mac, never on GitHub-hos
 
 Standing authorization (coordination ADR 0027, proposal): an agent may serve the isolated Mac on MČ's behalf without a typed sentence in the session, but only through the operator wrappers `lawoss-serve-pr`, `lawoss-serve-alpha` and `lawoss-ci-cleanup` on the Mac, which use the clean reviewed `dev` checkout, refuse fork PRs, stale SHAs, concurrent runs, heads that change `.github/` or `scripts/ci/local-mac/`, and `--workflows-reviewed`, and append to `~/Library/Logs/lawoss-agent-audit.log`. `--workflows-reviewed`, publishing a draft release, launching the app over a real profile, `pkill`/`killall` and merging into `dev` during a Mac run remain MČ's decision. The file `~/.config/lawoss/standing-authorization-off` disables the authorization.
 
+- Chevron7 job commands may return a valid terminal JSON envelope with a nonzero exit code. Recover by request key and verify the delivered bytes before reporting success.
+
 ## Pull request expectations
 
 - Link the approved specification or ADR when the change implements a LAWOSS feature.

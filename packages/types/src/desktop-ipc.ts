@@ -368,7 +368,9 @@ export type Chevron7Status = {
   version?: string;
   signingAvailable?: boolean;
 };
-export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
+export type Chevron7SignResult =
+  | { status: "completed"; filename: string; validation: "qualified" | "valid" | "invalid" | "indeterminate"; timestamp: "qualified" | "present" | "unverified" }
+  | { status: "cancelled" | "busy" | "unavailable" | "invalid-file" | "output-exists" | "failed" | "outcome-unknown" };
 
 // ---------------------------------------------------------------------------
 // The command map
