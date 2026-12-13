@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { createWorkspaceStore } from "./workspace-store.mjs";
+import { importWorkspaceConfigToServer } from "./workspace-import-config.mjs";
 import { useOfficialEngineSelection } from "../../../lawoss/testing/official-engine-selection.mjs";
 
 // LAWOSS v2: one test imports runtime.mjs only for its path helper; the engine
@@ -503,4 +504,51 @@ test("concurrent window mutations cannot resurrect a forgotten project or lose a
   const final = await store.readWorkspaceState();
   assert.deepEqual(final.workspaces.map(item => item.id), [second.selectedId]);
   assert.equal(final.workspaces[0].displayName, "Renamed");
+});
+
+test("workspaceImportConfig registers with host token and selects activeId from POST /workspaces/local", async () => {
+  const calls = [];
+  const forgotten = [];
+  const selected = [];
+  const result = await importWorkspaceConfigToServer({
+    input: { archivePath: "/tmp/archive.legalwork", targetDir: "/tmp/imported-client" },
+    workspaceStore: {
+      importConfig: async () => ({
+        selectedId: "ws_local_old",
+        workspaces: [{ id: "ws_local_old", path: "/tmp/imported-client", name: "Imported Client", preset: "starter" }],
+      }),
+      forgetWorkspace: async (id) => { forgotten.push(id); },
+      setSelectedWorkspace: async (id) => { selected.push(id); return { selectedId: id }; },
+    },
+    server: {
+      baseUrl: "http://127.0.0.1:41234/",
+      clientToken: "client-token",
+      ownerToken: "owner-token",
+      hostToken: "host-token",
+    },
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({
+        activeId: "ws_server_active",
+        workspaces: [{ id: "ws_server_active", path: "/tmp/imported-client" }],
+        persisted: true,
+      }), { status: 201, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "http://127.0.0.1:41234/workspaces/local");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer owner-token");
+  assert.equal(calls[0].init.headers["X-LegalWork-Host-Token"], "host-token");
+  assert.deepEqual(forgotten, ["ws_local_old"]);
+  assert.deepEqual(selected, ["ws_server_active"]);
+  assert.deepEqual(result, { selectedId: "ws_server_active" });
+});
+
+test("workspaceCreate IPC handler delegates to workspaceStore.createWorkspace without calling non-existent POST /workspaces", async () => {
+  const mainSource = await readFile(new URL("./main.mjs", import.meta.url), "utf8");
+  const match = mainSource.match(/"workspaceCreate"\s*:\s*async\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\s*\},/);
+  assert.ok(match, "workspaceCreate IPC handler should exist in apps/desktop/electron/main.mjs");
+  assert.match(match[1], /workspaceStore\.createWorkspace\(/);
+  assert.doesNotMatch(match[1], /\/workspaces\b/);
 });
