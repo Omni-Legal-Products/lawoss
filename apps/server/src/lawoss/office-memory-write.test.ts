@@ -116,3 +116,15 @@ test("prameň L3 s identifikátorom klienta prípadu sa nezapíše ani po schvá
   expect(await refusal(writeOfficeMemoryForChat(f.config, f.own, { ...body, apply: true, approved: preview.approved }, none))).toBe("memory_write_refused");
   expect(await officeFiles(f.root)).toEqual([]);
 });
+
+// Koord. #121 (MČ 5. 12. 2026): zápis do kancelárie obnoví aj prehľady prípadu, z ktorého ide; karta ich menuje.
+test("zápis do kancelárie obnoví _STATUS.md prípadu, ktorý karta menuje", async () => {
+  const f = await fixture();
+  await writeFile(join(f.m1, "_STATUS.md"), "# Status\n");
+  const body = { matter: f.m1, record: lesson, reason: "poučenie z veci M001" };
+  const preview = await writeOfficeMemoryForChat(f.config, f.own, body, none) as OfficeMemoryWritePreview;
+  expect(preview.projections.some((path) => path.endsWith("_STATUS.md"))).toBe(true);
+  expect(await readFile(join(f.m1, "_STATUS.md"), "utf8")).toBe("# Status\n");
+  await writeOfficeMemoryForChat(f.config, f.own, { ...body, apply: true, approved: preview.approved }, none, new Date("2026-12-01T10:00:00Z"));
+  expect(await readFile(join(f.m1, "_STATUS.md"), "utf8")).toContain("L-001");
+});

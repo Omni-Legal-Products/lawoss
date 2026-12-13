@@ -1,8 +1,13 @@
-import { parseProviderUsageLimit, usageLimitDetailsSchema } from "@legalwork/types/provider-usage-limit";
+import { eigenweltUsageLimitFromText, parseProviderUsageLimit } from "@legalwork/types/provider-usage-limit";
 export { providerUsageLimitErrorText, parseProviderUsageLimit } from "@legalwork/types/provider-usage-limit";
 /** Permanent quota failures need user action; temporary throttling still retries. */
 const QUOTA_PATTERN =
   /budget[_ ](?:has been )?exceeded|insufficient[_ ](?:quota|credits)|billing[_ ](?:hard[_ ])?limit|(?:credit|account) balance (?:is too low|is insufficient|exhausted)|(?:usage|subscription|spending|spend|monthly|weekly|daily)[_ ]limit[_ ](?:reached|exceeded)|subscription_sharing_usage_(?:limit_exceeded|unavailable)|(?:exceeded|reached|hit|exhausted).{0,40}(?:usage limit|usage quota|current quota|monthly budget)|(?:usage limit|usage quota|monthly budget).{0,30}(?:exceeded|reached|exhausted)|out of credits|not enough credits|no credits remaining/i;
+
+/** Provider error text that reports a used-up plan or subscription limit (e.g. ChatGPT `subscription_sharing_usage_limit_exceeded`). */
+export function isQuotaLimitText(text: string | null | undefined): boolean {
+  return typeof text === "string" && QUOTA_PATTERN.test(text);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -76,15 +81,8 @@ export function eigenweltUsageLimitFromError(error: unknown) {
   const texts = [typeof error === "string" ? error : data?.message, isRecord(body?.error) ? body.error.message : null];
   for (const text of texts) {
     if (typeof text !== "string") continue;
-    const marker = "Eigenwelt usage limit: ";
-    const index = text.indexOf(marker);
-    if (index < 0) continue;
-    const json = text.slice(index + marker.length).match(/^\{[^{}]{1,400}\}/)?.[0];
-    if (!json) continue;
-    try {
-      const parsed = usageLimitDetailsSchema.safeParse(JSON.parse(json));
-      if (parsed.success) return parsed.data;
-    } catch { /* A malformed upstream detail keeps the generic recovery path. */ }
+    const limit = eigenweltUsageLimitFromText(text);
+    if (limit) return limit;
   }
   return null;
 }
@@ -95,8 +93,8 @@ export function providerFromUsageLimitError(
   return parseProviderUsageLimit(error)?.providerId ?? null;
 }
 
-export function usageLimitOptions(plan: "sync" | "plus" | "pro" | null) {
-  const plans: Array<"plus" | "pro"> =
-    plan === "pro" ? [] : plan === "plus" ? ["pro"] : ["plus", "pro"];
+export function usageLimitOptions(plan: "sync" | "plus" | "pro" | "max" | null) {
+  const plans: Array<"plus" | "pro" | "max"> =
+    plan === "max" ? [] : plan === "pro" ? ["max"] : plan === "plus" ? ["pro", "max"] : ["plus", "pro", "max"];
   return { plans, topUp: plan !== null };
 }

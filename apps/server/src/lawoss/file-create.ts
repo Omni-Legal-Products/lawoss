@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
+import { markMarkdown } from "./ai-content-marking.js";
 import { buildDocx, cleanText, plainText, type DocxBlock, type DocxContent, type DocxLanguage } from "./docx-writer.js";
 
 export const CREATE_FILE_FORMATS = ["docx", "md", "txt"] as const;
@@ -116,7 +117,9 @@ export function prepareNewFile(operation: CreateFileOperation, uiLocale?: string
   checkFormat(operation);
   const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   if (operation.format !== "docx") {
-    const { bytes, text } = textBytes(operation.content, operation.format);
+    const { bytes: written, text } = textBytes(operation.content, operation.format);
+    // Article 50(2) AI Act: an invisible marker in Markdown; plain text has no place for one (ai-content-marking.ts).
+    const bytes = operation.format === "md" ? Buffer.from(markMarkdown(text), "utf8") : written;
     return { bytes, size: bytes.byteLength, sha256: digest(bytes), preview: oneLine(text) };
   }
   const content = checkedDocx(operation.content);

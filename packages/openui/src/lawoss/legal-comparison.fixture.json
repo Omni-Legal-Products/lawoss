@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "mode": "B",
+  "title": "Odstúpenie od zmluvy pri nesplnení",
+  "introduction": "Zmluva z júna 2027, nesplnenie v auguste 2027.\nPorovnanie doterajšej úpravy s novým Občianskym zákonníkom.",
+  "verifiedAt": "9. decembra 2026",
+  "summary": {
+    "title": "Stará zmluva spravidla zostáva v doterajšom režime.",
+    "text": "Za predpokladu bežnej občianskoprávnej zmluvy, bez osobitnej výnimky a bez písomnej voľby nového práva. Neskorší dátum nesplnenia sám právny režim neprepína.",
+    "citation": {
+      "label": "§ 1893 ods. 3 a 4 zákona č. 260/2026 Z. z.",
+      "href": "https://static.slov-lex.sk/static/SK/ZZ/2026/260/20270701.html"
+    }
+  },
+  "questions": [
+    {
+      "title": "Odstúpenie pri nesplnení",
+      "earlier": {
+        "title": "Doterajší Občiansky zákonník",
+        "status": "conditional",
+        "provisions": [
+          {
+            "title": "§ 517 ods. 1: omeškanie dlžníka",
+            "text": "Pri nesplnení ani v dodatočnej primeranej lehote vzniká veriteľovi právo odstúpiť. Pri deliteľnom plnení sa odstúpenie môže týkať jednotlivých plnení.",
+            "version": "40/1964 Zb. · verzia účinná od 31. 7. 2026, vyžiadaná k 30. 6. 2027",
+            "citation": {
+              "label": "§ 517 ods. 1: omeškanie dlžníka",
+              "href": "https://static.slov-lex.sk/static/SK/ZZ/1964/40/20260731.html"
+            },
+            "excerpt": "Ak ho nesplní ani v dodatočnej primeranej lehote poskytnutej mu veriteľom, má veriteľ právo od zmluvy odstúpiť"
+          }
+        ]
+      },
+      "later": {
+        "title": "Nový Občiansky zákonník",
+        "status": "comparison",
+        "provisions": [
+          {
+            "title": "§ 545: podstatné nesplnenie",
+            "text": "Veriteľ môže odstúpiť pri podstatnom nesplnení. Právo musí vykonať bez zbytočného odkladu. Oznámenie, že na plnení trvá, alebo zánik tohto práva odkazujú na postup podľa § 546.",
+            "version": "260/2026 Z. z. · budúce znenie od 1. 7. 2027",
+            "citation": {
+              "label": "§ 545: podstatné nesplnenie",
+              "href": "https://static.slov-lex.sk/static/SK/ZZ/2026/260/20270701.html"
+            }
+          },
+          {
+            "title": "§ 546: nepodstatné nesplnenie",
+            "text": "Spravidla treba márne uplynutie dodatočnej primeranej lehoty. Pri vyhlásení dlžníka, že dlh nesplní, možno odstúpiť aj bez nej alebo pred jej uplynutím.",
+            "version": "260/2026 Z. z. · budúce znenie od 1. 7. 2027",
+            "citation": {
+              "label": "§ 546: nepodstatné nesplnenie",
+              "href": "https://static.slov-lex.sk/static/SK/ZZ/2026/260/20270701.html"
+            }
+          }
+        ]
+      },
+      "difference": "Nová úprava výslovne rozlišuje intenzitu nesplnenia a od nej odvíja postup odstúpenia.",
+      "impact": "Pri riešenom prípade je prvým krokom určenie rozhodného práva a overenie zmluvných aj osobitných pravidiel.",
+      "correspondence": "Tematická korešpondencia je kandidát na overenie. Nejde o potvrdenú úplnú ekvivalenciu ustanovení."
+    }
+  ],
+  "timeline": [
+    {
+      "date": "Jún 2027",
+      "text": "Uzavretie zmluvy. Údaj zo zadania."
+    },
+    {
+      "date": "1. júl 2027",
+      "text": "Účinnosť nového OZ",
+      "source": {
+        "label": "§ 1920",
+        "href": "https://static.slov-lex.sk/static/SK/ZZ/2026/260/20270701.html"
+      }
+    },
+    {
+      "date": "August 2027",
+      "text": "Nesplnenie dlhu. Údaj zo zadania."
+    }
+  ],
+  "review": [
+    "Overiť zmluvu, postavenie strán, zmluvné dôvody odstúpenia a prípadnú písomnú voľbu nového práva.",
+    "Overiť obsah výzvy, jej doručenie, dodatočnú lehotu a reakciu dlžníka."
+  ],
+  "sources": [
+    {
+      "label": "40/1964 Zb., znenie od 31. 7. 2026",
+      "detail": "Overené cez Slov-Lex LAWOSS Marketplace, 9. 12. 2026.",
+      "href": "https://static.slov-lex.sk/static/SK/ZZ/1964/40/20260731.html"
+    },
+    {
+      "label": "260/2026 Z. z., budúce znenie od 1. 7. 2027",
+      "detail": "Overené cez Slov-Lex LAWOSS Marketplace, 9. 12. 2026.",
+      "href": "https://static.slov-lex.sk/static/SK/ZZ/2026/260/20270701.html"
+    }
+  ],
+  "limitations": "Syntetická ukážka pre test zobrazenia. Nie je výsledkom aktuálneho živého právneho overenia."
+}

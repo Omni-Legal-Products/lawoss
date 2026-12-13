@@ -1,5 +1,6 @@
 import type { ProjectRemote } from "@legalwork/types/workspace";
-import { projectRemoteSchema } from "./project-schema.js";
+import { fetchAnswerWithin, PLATFORM_ANSWER_MS, PLATFORM_UPLOAD_ANSWER_MS } from "./platform-answer-timeout.js";
+import { projectFieldSchema, projectRemoteSchema } from "./project-schema.js";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
@@ -35,14 +36,7 @@ const scopeSchema = z.object({
   calendar: z.boolean().default(true),
 });
 
-const fieldSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  labelSource: z.enum(["suggested", "custom"]).optional(),
-  type: z.enum(["text", "number", "date", "select"]),
-  value: z.union([z.string(), z.number(), z.null()]),
-  options: z.array(z.string()).optional(),
-});
+const fieldSchema = projectFieldSchema;
 
 const projectSchema = z.object({
   id: z.string().uuid(),
@@ -67,7 +61,7 @@ const projectPageSchema = z.object({
   hidden: z.array(z.string()).optional(),
 });
 
-const fileSchema = z.object({
+export const fileSchema = z.object({
   path: z.string(),
   sha256: z.string(),
   size: z.number(),
@@ -78,7 +72,7 @@ const fileSchema = z.object({
 export type RemoteProjectFile = z.infer<typeof fileSchema>;
 
 /** A 2xx body of the wrong shape came from the wrong responder: fail, never read it as empty. */
-function parsed<T>(schema: z.ZodType<T>, json: unknown): T {
+export function parsed<T>(schema: z.ZodType<T>, json: unknown): T {
   const result = schema.safeParse(json);
   if (!result.success) {
     throw new ApiError(502, "intake_bad_response", "The Eigenwelt service sent a response LegalWork could not read.");
@@ -210,7 +204,7 @@ export async function listRemoteProjectChanges(client: IntakeClient, projectId: 
 async function storageFetch(url: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, redirect: "error" });
+    response = await fetchAnswerWithin(url, { ...init, redirect: "error" }, init.body === undefined ? PLATFORM_ANSWER_MS : PLATFORM_UPLOAD_ANSWER_MS);
   } catch {
     throw new ApiError(502, "project_storage_unreachable", "Could not reach the firm's file storage.");
   }
@@ -221,7 +215,7 @@ async function storageFetch(url: string, init: RequestInit): Promise<Response> {
 }
 
 /** The objects behind these links, one after another, as one stream. */
-function joinedChunks(links: string[]): ReadableStream<Uint8Array> {
+function joinedChunks(links: string[], signal?: AbortSignal): ReadableStream<Uint8Array> {
   let next = 0;
   let current: ReadableStreamDefaultReader<Uint8Array> | null = null;
   return new ReadableStream<Uint8Array>({
@@ -233,7 +227,7 @@ function joinedChunks(links: string[]): ReadableStream<Uint8Array> {
             controller.close();
             return;
           }
-          const body = (await storageFetch(link, { method: "GET" })).body;
+          const body = (await storageFetch(link, { method: "GET", signal })).body;
           if (!body) throw new ApiError(502, "project_storage_failed", "A document chunk arrived without content.");
           current = body.getReader();
         }
@@ -266,7 +260,7 @@ export async function downloadRemoteProjectFile(
     z.object({ sha256: z.string(), size: z.number(), chunks: z.array(z.string()) }),
     await intakeRequest(client, "GET", `${base(projectId)}/files/content?path=${encodeURIComponent(path)}`),
   );
-  return receiveFile(joinedChunks(content.chunks), destination);
+  return receiveFile(joinedChunks(content.chunks, client.signal), destination);
 }
 
 /** The sha256 and size of a file on disk or in memory, read as a stream. */
@@ -330,7 +324,7 @@ async function uploadChunks(
     }
     for (const { index, url } of uploads) {
       const bytes = await readRange(source, index * PROJECT_CHUNK_BYTES, PROJECT_CHUNK_BYTES);
-      await storageFetch(url, { method: "PUT", body: bytes });
+      await storageFetch(url, { method: "PUT", body: bytes, signal: client.signal });
       await intakeRequest(client, "POST", `${base(projectId)}/blobs/${sha256}/${index}`, { size });
     }
   }

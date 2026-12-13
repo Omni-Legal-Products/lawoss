@@ -2,7 +2,7 @@ import { initializeSqlite } from "./runtime-db.js";
 import { drainRuntimeDb, runtimeDbPath, runtimeDbResource, withRuntimeDb } from "./runtime-db-lifecycle.js";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
-import type { EigenweltAccountIdentity, EigenweltEntitlements } from "./eigenwelt-auth.js";
+import type { EigenweltAccountIdentity, EigenweltDataAccess, EigenweltEntitlements } from "./eigenwelt-auth.js";
 import {
   eigenweltPlatformUrl,
   parseEigenweltAccountIdentity,
@@ -12,6 +12,7 @@ import {
 import type { ServerConfig } from "./types.js";
 import { ensureDir } from "./utils.js";
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
+import { eigenweltConnectionPlatformUrl, validateEigenweltDataUrl } from "./eigenwelt-endpoints.js";
 import { invalidateConnectorCredentials } from "./connectors/credential-cache.js";
 
 /**
@@ -31,6 +32,8 @@ type EigenweltConnectionRow = {
   entitlementsJson: string | null;
   accountJson: string | null;
   platformUrl: string | null;
+  regionalRouteJson: string | null;
+  dataAccessJson: string | null;
   platformToken: string | null;
   refreshToken: string | null;
   refreshRequestId: string | null;
@@ -43,6 +46,8 @@ type UpsertValue = {
   entitlementsJson: string | null;
   accountJson: string | null;
   platformUrl: string | null;
+  regionalRouteJson: string | null;
+  dataAccessJson: string | null;
   platformToken: string | null;
   refreshToken: string | null;
   refreshRequestId: string | null;
@@ -60,6 +65,9 @@ type EigenweltConnectionDb = {
 };
 
 export type EigenweltConnection = {
+  /** Routing destination; platformURL remains the stable local account identity. */
+  regionalPlatformURL?: string | null;
+  dataAccess?: EigenweltDataAccess | null;
   entitlements: EigenweltEntitlements | null;
   account: EigenweltAccountIdentity | null;
   platformURL: string | null;
@@ -84,7 +92,12 @@ export type EigenweltEntitlementsView = {
   connected: boolean;
   /** A temporary refresh failure; the saved account/plan is still connected. */
   reconnecting?: boolean;
+  /** The last refresh could not reach the platform at all: the plan shown is the last known one. */
+  offline?: boolean;
 };
+
+/** The refresh error recorded when the platform could not be reached or did not answer in time. */
+export const EIGENWELT_UNREACHABLE = "network_or_timeout";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -99,11 +112,13 @@ const CREATE_TABLE_SQL =
 // NOT EXISTS, so each ALTER runs best-effort (throws "duplicate column" once the
 // column exists — ignored).
 const MIGRATION_COLUMNS = [
+  "ALTER TABLE eigenwelt_connections ADD COLUMN regional_route_json TEXT",
   "ALTER TABLE eigenwelt_connections ADD COLUMN refresh_token TEXT",
   "ALTER TABLE eigenwelt_connections ADD COLUMN platform_token_expires_at INTEGER",
   "ALTER TABLE eigenwelt_connections ADD COLUMN account_json TEXT",
   "ALTER TABLE eigenwelt_connections ADD COLUMN refresh_request_id TEXT",
   "ALTER TABLE eigenwelt_connections ADD COLUMN refresh_error TEXT",
+  "ALTER TABLE eigenwelt_connections ADD COLUMN data_access_json TEXT",
 ];
 
 // Earlier builds kept one connection per workspace, so the paid models came
@@ -114,6 +129,9 @@ const ACCOUNT_ROW_MIGRATION = [
   `INSERT OR IGNORE INTO eigenwelt_connections (workspace_id, entitlements_json, account_json, platform_url, platform_token, refresh_token, platform_token_expires_at, updated_at) SELECT '${ACCOUNT_ROW_ID}', entitlements_json, account_json, platform_url, platform_token, refresh_token, platform_token_expires_at, updated_at FROM eigenwelt_connections WHERE workspace_id <> '${ACCOUNT_ROW_ID}' ORDER BY updated_at DESC LIMIT 1`,
   `DELETE FROM eigenwelt_connections WHERE workspace_id <> '${ACCOUNT_ROW_ID}'`,
 ];
+
+/** 🟡 LAWOSS: the runtime database lifetime (runtime-db-lifecycle.ts) needs the whole server config. */
+type ConnectionLocation = ServerConfig;
 
 async function openDb(path: string): Promise<EigenweltConnectionDb> {
   await ensureDir(dirname(path));
@@ -132,9 +150,9 @@ async function openDb(path: string): Promise<EigenweltConnectionDb> {
   } catch {
     // copy failed: the legacy rows stay, and the next open retries
   }
-  const getSql = "SELECT entitlements_json AS entitlementsJson, account_json AS accountJson, platform_url AS platformUrl, platform_token AS platformToken, refresh_token AS refreshToken, refresh_request_id AS refreshRequestId, refresh_error AS refreshError, platform_token_expires_at AS platformTokenExpiresAt FROM eigenwelt_connections WHERE workspace_id = ?";
-  const upsertSql = "INSERT INTO eigenwelt_connections (workspace_id, entitlements_json, account_json, platform_url, platform_token, refresh_token, refresh_request_id, refresh_error, platform_token_expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET entitlements_json = excluded.entitlements_json, account_json = excluded.account_json, platform_url = excluded.platform_url, platform_token = excluded.platform_token, refresh_token = excluded.refresh_token, refresh_request_id = excluded.refresh_request_id, refresh_error = excluded.refresh_error, platform_token_expires_at = excluded.platform_token_expires_at, updated_at = excluded.updated_at";
-  const updateSql = "UPDATE eigenwelt_connections SET entitlements_json = ?, account_json = ?, platform_url = ?, platform_token = ?, refresh_token = ?, refresh_request_id = ?, refresh_error = ?, platform_token_expires_at = ?, updated_at = ? WHERE workspace_id = ? AND refresh_token = ? AND refresh_request_id = ?";
+  const getSql = "SELECT entitlements_json AS entitlementsJson, account_json AS accountJson, platform_url AS platformUrl, regional_route_json AS regionalRouteJson, data_access_json AS dataAccessJson, platform_token AS platformToken, refresh_token AS refreshToken, refresh_request_id AS refreshRequestId, refresh_error AS refreshError, platform_token_expires_at AS platformTokenExpiresAt FROM eigenwelt_connections WHERE workspace_id = ?";
+  const upsertSql = "INSERT INTO eigenwelt_connections (workspace_id, entitlements_json, account_json, platform_url, regional_route_json, data_access_json, platform_token, refresh_token, refresh_request_id, refresh_error, platform_token_expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET entitlements_json = excluded.entitlements_json, account_json = excluded.account_json, platform_url = excluded.platform_url, regional_route_json = excluded.regional_route_json, data_access_json = excluded.data_access_json, platform_token = excluded.platform_token, refresh_token = excluded.refresh_token, refresh_request_id = excluded.refresh_request_id, refresh_error = excluded.refresh_error, platform_token_expires_at = excluded.platform_token_expires_at, updated_at = excluded.updated_at";
+  const updateSql = "UPDATE eigenwelt_connections SET entitlements_json = ?, account_json = ?, platform_url = ?, regional_route_json = ?, data_access_json = ?, platform_token = ?, refresh_token = ?, refresh_request_id = ?, refresh_error = ?, platform_token_expires_at = ?, updated_at = ? WHERE workspace_id = ? AND refresh_token = ? AND refresh_request_id = ?";
   const claimSql = "UPDATE eigenwelt_connections SET refresh_request_id = coalesce(refresh_request_id, ?) WHERE workspace_id = ? AND refresh_token = ? RETURNING refresh_request_id";
   return {
     close: () => sqlite.close(),
@@ -145,6 +163,8 @@ async function openDb(path: string): Promise<EigenweltConnectionDb> {
         entitlementsJson: typeof row.entitlementsJson === "string" ? row.entitlementsJson : null,
         accountJson: typeof row.accountJson === "string" ? row.accountJson : null,
         platformUrl: typeof row.platformUrl === "string" ? row.platformUrl : null,
+        regionalRouteJson: typeof row.regionalRouteJson === "string" ? row.regionalRouteJson : null,
+        dataAccessJson: typeof row.dataAccessJson === "string" ? row.dataAccessJson : null,
         platformToken: typeof row.platformToken === "string" ? row.platformToken : null,
         refreshToken: typeof row.refreshToken === "string" ? row.refreshToken : null,
         refreshRequestId: typeof row.refreshRequestId === "string" ? row.refreshRequestId : null,
@@ -159,6 +179,8 @@ async function openDb(path: string): Promise<EigenweltConnectionDb> {
         value.entitlementsJson,
         value.accountJson,
         value.platformUrl,
+        value.regionalRouteJson,
+        value.dataAccessJson,
         value.platformToken,
         value.refreshToken,
         value.refreshRequestId,
@@ -168,7 +190,7 @@ async function openDb(path: string): Promise<EigenweltConnectionDb> {
       ]);
     },
     updateIfCurrent: (value, expected) => sqlite.get(updateSql + " RETURNING workspace_id", [
-      value.entitlementsJson, value.accountJson, value.platformUrl, value.platformToken,
+      value.entitlementsJson, value.accountJson, value.platformUrl, value.regionalRouteJson, value.dataAccessJson, value.platformToken,
       value.refreshToken, value.refreshRequestId, value.refreshError, value.platformTokenExpiresAt,
       value.updatedAt, value.workspaceId, expected.refreshToken, expected.refreshRequestId,
     ]) !== undefined,
@@ -211,6 +233,28 @@ function decodeAccount(json: string | null): EigenweltAccountIdentity | null {
   }
 }
 
+/** Bind routing metadata to the account, including after an older app rewrites
+ * this row without knowing about the extra column. */
+function decodeRegionalRoute(json: string | null, account: EigenweltAccountIdentity | null): string | null {
+  if (!json || !account) return null;
+  try {
+    const route: unknown = JSON.parse(json);
+    return isRecord(route) && route.userId === account.userId && route.orgId === account.orgId && typeof route.platformURL === "string"
+      ? route.platformURL : null;
+  } catch { return null; }
+}
+
+/** The data service route, bound to the account like the regional route. */
+function decodeDataAccess(json: string | null, account: EigenweltAccountIdentity | null): EigenweltDataAccess | null {
+  if (!json || !account) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!isRecord(value) || value.userId !== account.userId || value.orgId !== account.orgId) return null;
+    if (typeof value.url !== "string" || typeof value.token !== "string" || typeof value.expiresAt !== "number") return null;
+    return { url: validateEigenweltDataUrl(value.url), token: value.token, expiresAt: value.expiresAt };
+  } catch { return null; }
+}
+
 /** Full connection incl. the secret tokens — server-side callers only. */
 export async function readEigenweltConnection(config: ServerConfig): Promise<EigenweltConnection> {
   return withRuntimeDb(config, async () => {
@@ -221,6 +265,8 @@ export async function readEigenweltConnection(config: ServerConfig): Promise<Eig
       entitlements: null,
       account: null,
       platformURL: null,
+      regionalPlatformURL: null,
+      dataAccess: null,
       platformToken: null,
       refreshToken: null,
       refreshRequestId: null,
@@ -232,6 +278,8 @@ export async function readEigenweltConnection(config: ServerConfig): Promise<Eig
     entitlements: decodeEntitlements(row.entitlementsJson),
     account: decodeAccount(row.accountJson),
     platformURL: row.platformUrl,
+    regionalPlatformURL: decodeRegionalRoute(row.regionalRouteJson, decodeAccount(row.accountJson)),
+    dataAccess: decodeDataAccess(row.dataAccessJson, decodeAccount(row.accountJson)),
     platformToken: row.platformToken,
     refreshToken: row.refreshToken,
     refreshRequestId: row.refreshRequestId,
@@ -243,17 +291,24 @@ export async function readEigenweltConnection(config: ServerConfig): Promise<Eig
 }
 
 /** App-safe read: entitlements + platformURL, with the secret tokens stripped. */
+/** Startup navigation uses the signed-in profile even before a workspace is connected. */
+export async function readStartupRequestsAccount(location: ConnectionLocation) {
+  const {account, entitlements, platformToken, refreshToken} = await readEigenweltConnection(location);
+  return account && (platformToken || refreshToken) && entitlements?.features.includes("client_mcp") ? account : null;
+}
+
 export async function readEigenweltEntitlementsView(config: ServerConfig): Promise<EigenweltEntitlementsView> {
-  const { entitlements, account, platformURL, platformToken, refreshToken, refreshRequestId, refreshError } = await readEigenweltConnection(config);
+  const connection = await readEigenweltConnection(config);
+  const { entitlements, account, platformURL, platformToken, refreshToken, refreshRequestId, refreshError } = connection;
   // Fall back to the configured platform origin (EIGENWELT_PLATFORM_URL) so
   // billing / members / pricing links always point at the instance the app is
   // actually talking to — even before a connection is persisted — instead of
   // the hard-coded production URL. `connected` reflects the stored account, not
   // the model list: a token (access OR refresh) OR entitlements means signed in.
   let safePlatformURL = eigenweltPlatformUrl();
-  if (platformURL) {
+  if (platformURL || connection.regionalPlatformURL) {
     try {
-      safePlatformURL = validateEigenweltPlatformUrl(platformURL);
+      safePlatformURL = eigenweltConnectionPlatformUrl(connection);
     } catch {
       // Ignore a legacy/tampered stored URL. Server-side traffic and public
       // billing/member links both remain pinned to the configured origin.
@@ -265,10 +320,15 @@ export async function readEigenweltEntitlementsView(config: ServerConfig): Promi
     platformURL: safePlatformURL,
     connected: Boolean(platformToken) || Boolean(refreshToken) || entitlements !== null,
     ...((refreshRequestId || refreshError) && refreshToken ? { reconnecting: true } : {}),
+    ...(refreshError === EIGENWELT_UNREACHABLE && refreshToken ? { offline: true } : {}),
   };
 }
 
 export type WriteEigenweltConnectionInput = {
+  /** Internal refresh metadata; never supplied by a browser or connector. */
+  regionalPlatformURL?: string | null;
+  /** From sign-in and refresh: the firm's own data service, or null when Eigenwelt hosts its data. */
+  dataAccess?: EigenweltDataAccess | null;
   entitlements?: EigenweltEntitlements | null;
   account?: EigenweltAccountIdentity | null;
   platformURL?: string | null;
@@ -294,9 +354,12 @@ async function persistConnection(
   const db = await connectionDb(config);
   const current = db.get(ACCOUNT_ROW_ID);
 
+  const previousAccount = decodeAccount(current?.accountJson ?? null);
+  const identityChanged = input.account !== undefined &&
+    (input.account?.orgId !== previousAccount?.orgId || input.account?.userId !== previousAccount?.userId);
   const nextEntitlementsJson =
     input.entitlements === undefined
-      ? current?.entitlementsJson ?? null
+      ? (identityChanged ? null : current?.entitlementsJson ?? null)
       : input.entitlements === null
         ? null
         : JSON.stringify(input.entitlements);
@@ -330,6 +393,22 @@ async function persistConnection(
     entitlementsJson: nextEntitlementsJson,
     accountJson: nextAccountJson,
     platformUrl: nextPlatformUrl,
+    // A fresh sign-in/sign-out cannot inherit the previous account's route.
+    regionalRouteJson: !expected && (input.account !== undefined || input.platformURL !== undefined || input.platformToken === null || input.refreshToken === null)
+      ? null
+      : input.regionalPlatformURL === undefined ? current?.regionalRouteJson ?? null
+      : input.regionalPlatformURL === null ? null : JSON.stringify({
+        platformURL: validateEigenweltPlatformUrl(input.regionalPlatformURL),
+        userId: decodeAccount(nextAccountJson)?.userId, orgId: decodeAccount(nextAccountJson)?.orgId,
+      }),
+    // Like the regional route, a sign-in or sign-out never inherits it.
+    dataAccessJson: input.dataAccess === undefined
+      ? (!expected && (input.account !== undefined || input.platformURL !== undefined || input.platformToken === null || input.refreshToken === null)
+        ? null : current?.dataAccessJson ?? null)
+      : input.dataAccess === null ? null : JSON.stringify({
+        url: validateEigenweltDataUrl(input.dataAccess.url), token: input.dataAccess.token, expiresAt: input.dataAccess.expiresAt,
+        userId: decodeAccount(nextAccountJson)?.userId, orgId: decodeAccount(nextAccountJson)?.orgId,
+      }),
     platformToken: nextPlatformToken,
     refreshToken: nextRefreshToken,
     refreshRequestId: input.refreshRequestId === undefined
@@ -345,7 +424,23 @@ async function persistConnection(
     if (!db.updateIfCurrent(value, expected)) return false;
   } else db.upsert(value);
   if (nextAccountJson !== current?.accountJson || nextPlatformUrl !== current?.platformUrl ||
-      (!expected && (input.platformToken !== undefined || input.refreshToken !== undefined))) invalidateConnectorCredentials(config);
+      value.regionalRouteJson !== current?.regionalRouteJson || (!expected && (input.platformToken !== undefined || input.refreshToken !== undefined))) invalidateConnectorCredentials(config);
+  if (nextAccountJson !== current?.accountJson || nextPlatformUrl !== current?.platformUrl || Boolean(nextPlatformToken) !== Boolean(current?.platformToken)) {
+    const previousAccount = decodeAccount(current?.accountJson ?? null);
+    const nextAccount = decodeAccount(nextAccountJson);
+    const { backOfficePrincipalKey } = await import("./back-office/principal.js");
+    const expectedConnection = nextAccount && nextPlatformUrl && nextPlatformToken ? backOfficePrincipalKey(nextPlatformUrl, nextAccount.orgId, nextAccount.userId) : null;
+    const previousPrincipal = previousAccount && current?.platformUrl && current.platformToken ? backOfficePrincipalKey(current.platformUrl, previousAccount.orgId, previousAccount.userId) : null;
+    if (previousPrincipal !== expectedConnection) {
+      const { reconcileBackOfficeAccounts } = await import("./back-office/accounts.js");
+      try { await reconcileBackOfficeAccounts(config, expectedConnection, nextAccount?.orgId ?? null, true); }
+      catch {
+        // Back Office fails closed on its own routes. Its damaged history must
+        // not prevent an already-persisted account change elsewhere in the app.
+        console.warn("[back-office] Account saved; Back Office cache reconciliation failed. Back Office remains unavailable until its integrity is restored.");
+      }
+    }
+  }
   return true;
 
   });

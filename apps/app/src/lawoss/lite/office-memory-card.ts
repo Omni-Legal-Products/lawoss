@@ -6,9 +6,10 @@
  */
 import { t } from "@/i18n";
 import type { FileOperationDetails } from "./file-operation-card";
+import { projectionLines } from "./memory-write-card";
 
 type OfficeMemory = { target: string; layer: "L1" | "L3"; kind: "create" | "update"; title: string; truth: string; previousTruth?: string;
-  history: string[]; fields: string[]; reason?: string; approver: string };
+  history: string[]; fields: string[]; reason?: string; approver: string; projections: string[] };
 
 const strings = (value: unknown): string[] | null =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
@@ -23,7 +24,7 @@ function officeMemory(metadata: Record<string, unknown>): OfficeMemory | null {
   if (!target || !approver || typeof title !== "string" || typeof truth !== "string" || !history || !fields) return null;
   if ((layer !== "L1" && layer !== "L3") || (kind !== "create" && kind !== "update")) return null;
   const previous: unknown = Reflect.get(raw, "previousTruth"), reason = text(Reflect.get(raw, "reason"));
-  return { target, layer, kind, title, truth, history, fields, approver,
+  return { target, layer, kind, title, truth, history, fields, approver, projections: strings(Reflect.get(raw, "projections")) ?? [],
     ...(typeof previous === "string" ? { previousTruth: previous } : {}), ...(reason ? { reason } : {}) };
 }
 
@@ -36,6 +37,7 @@ export function officeMemoryCard(metadata: Record<string, unknown>): { title: st
     t(rule ? "lawoss.office_memory.kind_rule" : "lawoss.office_memory.kind_source"),
     t("lawoss.office_memory.approver", undefined, { name: write.approver }),
     t("lawoss.memory_write.file", undefined, { path: write.target }),
+    ...projectionLines(write.projections),
     t(write.kind === "create" ? "lawoss.memory_write.record_new" : "lawoss.memory_write.record_change", undefined, { title: write.title }),
   ];
   const body = t("lawoss.memory_write.text", undefined, { text: write.truth });

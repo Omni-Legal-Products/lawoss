@@ -15,6 +15,7 @@ import { writeYoloMode } from "./yolo-mode.js";
 import type { ServerConfig } from "../types.js";
 import { hasBundledPlugin, nativeRow } from "./test-support/native-config.js";
 import { externalDirectoryMap } from "./linked-folders.js";
+import { engineToolOutputRules } from "./engine-tool-output.js";
 
 const CLIENT_TOKEN = "owt_linked_folders_client";
 const stops: Array<() => void | Promise<void>> = [];
@@ -92,6 +93,8 @@ const externalDirectory = (built: Record<string, unknown>): Record<string, unkno
 };
 /** Upstream v2 asks for every folder by default (`external_directory` `*` ask, before the lawyer's rules). */
 const DEFAULT_FOLDER_RULE = { "*": "ask" };
+// Uložené výsledky nástrojov enginu (engine-tool-output.ts) nie sú priečinok klienta.
+const engineToolOutput = (config: ServerConfig) => Object.fromEntries(engineToolOutputRules(config).map(rule => [rule.resource, rule.effect]));
 
 const code = async (response: Response) => ({ status: response.status, code: (await response.json() as { code?: string }).code });
 
@@ -101,7 +104,7 @@ describe("pripojené priečinky klienta: spoločný súbor enginu a mapa pre plu
     await writeRuntimeOpencodeConfig(config, "ws_client", (current) => ({ ...current, ...nativeRow({ permission: { external_directory: { "/denied/*": "deny" } } }) }));
     expect((await put("ws_client", [linked])).status).toBe(200);
     const built = await buildLegalworkRuntimeConfigObject(config, "ws_client");
-    expect(externalDirectory(built)).toEqual({ ...DEFAULT_FOLDER_RULE, "/denied/*": "deny" });
+    expect(externalDirectory(built)).toEqual({ ...DEFAULT_FOLDER_RULE, ...engineToolOutput(config), "/denied/*": "deny" });
     const file: unknown = JSON.parse(await readFile(await writeLegalworkRuntimeConfigFile(config, "ws_client"), "utf8"));
     // The common file carries no linked folder of any client.
     expect(JSON.stringify(file)).not.toContain(linked);
@@ -193,7 +196,7 @@ describe("pripojené priečinky klienta: oprava 2", () => {
     await writeRuntimeOpencodeConfig(config, "ws_client", (current) => ({ ...current, ...nativeRow({ permission: { external_directory: {
       "/a/**": "allow", "/b/*.pdf": "allow", "/c": "allow", "~/d/*": "allow", "/e/*": "allow", "*": "allow", "/f/*": "deny", "/g/*": "ask",
     } } }) }));
-    expect(externalDirectory(await buildLegalworkRuntimeConfigObject(config, "ws_client"))).toEqual({ "*": "allow", "/f/*": "deny", "/g/*": "ask" });
+    expect(externalDirectory(await buildLegalworkRuntimeConfigObject(config, "ws_client"))).toEqual({ "*": "allow", ...engineToolOutput(config), "/f/*": "deny", "/g/*": "ask" });
   });
 
   test("PATCH konfigurácie: povolenie priečinka len ako `<absolútny priečinok>/*` cez tie isté pravidlá; holé `*` smie", async () => {

@@ -1,3 +1,4 @@
+import { EIGENWELT_BOOTSTRAP_PLATFORM_URL } from "@legalwork/types/eigenwelt-deployment";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import type {
@@ -7,6 +8,8 @@ import type {
   LegalworkServerClient,
 } from "../../../app/lib/legalwork-server";
 import { isCommercialSurfaceHidden } from "@/lawoss/feature-flags";
+import { desktopBridge } from "../../../app/lib/desktop";
+import { isDesktopRuntime } from "../../../app/lib/runtime-env";
 import { getReactQueryClient } from "../../infra/query-client";
 
 /**
@@ -20,6 +23,50 @@ import { getReactQueryClient } from "../../infra/query-client";
 
 const EIGENWELT_ENTITLEMENTS_ROOT = ["eigenwelt-entitlements"] as const;
 let lastAccessErrorRefreshAt = 0;
+/** The next account read asks the server to reconnect now (see `reconnectEigenweltIfOffline`). */
+let reconnectRequested: "user" | "network" | null = null;
+let onlineListenerInstalled = false;
+
+/**
+ * Offline, the server waits between token refreshes (up to 60 s). When the
+ * network is back (the browser's `online` event) or the user needs the
+ * platform (opens the account, presses "Try again", sends a message), ask it
+ * to try now. The server allows one such attempt per 5 s; online this does nothing.
+ */
+export function reconnectEigenweltIfOffline(reason: "user" | "network" = "user") {
+  const queryClient = getReactQueryClient();
+  const view = queryClient.getQueryData<EigenweltEntitlementsView>(EIGENWELT_ENTITLEMENTS_ROOT);
+  if (!view?.offline && !view?.reconnecting) return;
+  reconnectRequested = reconnectRequested === "network" ? "network" : reason;
+  void queryClient.invalidateQueries({ queryKey: EIGENWELT_ENTITLEMENTS_ROOT });
+}
+
+function listenForNetworkBack() {
+  if (onlineListenerInstalled || typeof window === "undefined") return;
+  onlineListenerInstalled = true;
+  window.addEventListener("online", () => reconnectEigenweltIfOffline("network"));
+}
+
+export const requestsStartupKey = ["startup-requests-account"] as const;
+
+export function requestsStartupOptions() {
+  return queryOptions({
+    queryKey: requestsStartupKey,
+    queryFn: () => desktopBridge.startupRequestsAccount(),
+    enabled: isDesktopRuntime(),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+export function supportAccountQueryOptions() {
+  return queryOptions({
+    queryKey: ["support-account"],
+    queryFn: () => desktopBridge.startupSupport(false),
+    enabled: isDesktopRuntime(),
+    retry: false,
+  });
+}
 
 export function eigenweltEntitlementsQueryKey() {
   return EIGENWELT_ENTITLEMENTS_ROOT;
@@ -28,7 +75,9 @@ export function eigenweltEntitlementsQueryKey() {
 /** Refetch after a sign-in re-connects the firm (entitlements may have changed). */
 export function invalidateEigenweltEntitlements() {
   const queryClient = getReactQueryClient();
+  void queryClient.resetQueries({ queryKey: requestsStartupKey });
   void queryClient.invalidateQueries({ queryKey: EIGENWELT_ENTITLEMENTS_ROOT });
+  void queryClient.invalidateQueries({ queryKey: supportAccountQueryOptions().queryKey });
 }
 
 /** Live and saved errors can describe the same failure repeatedly. Refresh
@@ -53,7 +102,7 @@ export function hasEigenweltFeature(
 
 /** Billing/upgrade URL for the connected platform (falls back to the prod host). */
 export function eigenweltBillingUrl(platformURL: string | null | undefined): string {
-  const base = (platformURL ?? "https://platform.eigenweltlabs.com").replace(/\/+$/, "");
+  const base = (platformURL ?? EIGENWELT_BOOTSTRAP_PLATFORM_URL).replace(/\/+$/, "");
   return `${base}/billing`;
 }
 
@@ -63,6 +112,7 @@ export function eigenweltEntitlementsQueryOptions(input: {
   enabled?: boolean;
 }) {
   const hidden = isCommercialSurfaceHidden("eigenwelt-account");
+  listenForNetworkBack();
   return queryOptions({
     queryKey: eigenweltEntitlementsQueryKey(),
     enabled: Boolean(!hidden && input.enabled !== false && input.client && input.workspaceId),
@@ -70,12 +120,23 @@ export function eigenweltEntitlementsQueryOptions(input: {
     // Force a platform refresh: a valid 15-minute access token must not keep
     // serving the previous subscription after the gateway revokes access.
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => query.state.data?.reconnecting ? 15_000 : 5 * 60_000,
+    // Offline, the server waits between refresh attempts and reconnects by itself
+    // when the network is back; this local read only shows it within 5 s.
+    refetchInterval: (query) => query.state.data?.offline ? 5_000 : query.state.data?.reconnecting ? 15_000 : 5 * 60_000,
     queryFn: async (): Promise<EigenweltEntitlementsView> => {
       if (hidden || !input.client || !input.workspaceId) {
-        return { entitlements: null, account: null, platformURL: null, connected: false };
+        // The cache entry is shared: a read started with another caller's
+        // options that has no client must not turn a signed-in view into "signed out".
+        return getReactQueryClient().getQueryData<EigenweltEntitlementsView>(EIGENWELT_ENTITLEMENTS_ROOT)
+          ?? { entitlements: null, account: null, platformURL: null, connected: false };
       }
-      return input.client.eigenweltEntitlements(input.workspaceId, { refresh: true });
+      const reconnect = reconnectRequested;
+      reconnectRequested = null;
+      const view = await input.client.eigenweltEntitlements(input.workspaceId, { refresh: true, ...(reconnect ? { reconnect } : {}) });
+      // Re-read the current local identity after refresh, including sign-out or a revoked feature.
+      if (isDesktopRuntime() && input.client.hasHostAccess)
+        void getReactQueryClient().invalidateQueries({ queryKey: requestsStartupKey });
+      return view;
     },
   });
 }

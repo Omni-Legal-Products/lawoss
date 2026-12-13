@@ -3,16 +3,19 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("assistant HTTP provisioning, scheduling, source scope, delegation and permissions", async () => {
+// LAWOSS v0.3.26: Asistent je v LAWOSS skrytý a lokálne úložisko projektov vypnuté.
+test.skip("assistant HTTP provisioning, scheduling, source scope, delegation and permissions", async () => {
   const root = await mkdtemp(join(tmpdir(), "assistant-http-"));
   const script = join(root, "test.mjs");
   await writeFile(script, `
     import assert from "node:assert/strict";
     import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-    import { join } from "node:path";
+    import { dirname, join } from "node:path";
     const { startServer } = await import(${JSON.stringify(new URL("./server.ts", import.meta.url).href)});
     const { nativeAssistantFixture } = await import(${JSON.stringify(new URL("./assistant-engine.test-support.ts", import.meta.url).href)});
     const { writeEigenweltConnection } = await import(${JSON.stringify(new URL("./eigenwelt-connection-store.ts", import.meta.url).href)});
+    const { ensureWikiAgentToken, grantWikiAgentSession } = await import(${JSON.stringify(new URL("./wiki/agent-access.ts", import.meta.url).href)});
+    const { activeCaptureProfile, isTimekeepingProject } = await import(${JSON.stringify(new URL("./time-capture/profile.ts", import.meta.url).href)});
     const root = process.env.XDG_CONFIG_HOME, folder = join(root, "matter");
     await mkdir(folder);
     const sessions = new Map(); const deliveries = []; const finished = new Set(); const notices = new Map();
@@ -64,6 +67,10 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
         control: async input => { recorderCalls.push(input); return { ok: true, recording: null }; },
       },
     };
+    // This fixture exercises manual hand-off even when it runs after 18:00.
+    const capture = await activeCaptureProfile(config);
+    await mkdir(dirname(capture.path), { recursive: true });
+    await writeFile(capture.path, JSON.stringify({ settings: { calendar: true, tasks: true }, days: {}, lastRun: 0, lastScheduledSlot: Date.now() }));
     const server = await startServer(config), base = "http://127.0.0.1:" + server.port;
     const call = (path, method="GET", body, token="fixture") => fetch(base + path, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const entitlement = { plan: "plus", subscriptionStatus: "active", trialEndsAt: null, features: [], seats: 1,
@@ -91,7 +98,8 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       const [a, b] = await Promise.all([call("/assistant/current", "POST", { projectFields }), call("/assistant/current", "POST", {})]);
       const assistant = await a.json(); assert.deepEqual(await b.json(), assistant);
       assert.equal(assistant.workspace.preset, "main-assistant");
-      assert.equal(assistant.workspace.path, join(root, "projects", "Assistant"));
+      assert.equal(assistant.workspace.path, await realpath(join(root, "projects", assistant.workspace.id)));
+      assert.equal(assistant.workspace.contentPath, join(assistant.workspace.path, "files"));
       assert.equal(sessions.size, 1);
       await subscribe("sync");
       assert.equal((await call("/workspace/" + assistant.workspace.id + "/opencode/session/" + assistant.day.sessionId + "/prompt", "POST", { text: "Must not run" })).status, 403);
@@ -151,7 +159,8 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       })).json();
       assert.equal(schedule.task.sessionId, null); assert.equal(schedule.task.reuseChat, false); assert.equal(schedule.task.projectAccess, "all"); assert.equal(schedule.task.pinSession, false);
       const project = await (await call("/assistant/projects", "POST", { name: "Acquisition" })).json();
-      assert.equal(project.project.path, join(root, "projects", "Acquisition"));
+      assert.equal(project.project.path, await realpath(join(root, "projects", project.project.id)));
+      assert.equal(project.project.contentPath, join(project.project.path, "files"));
       assert.deepEqual(project.details.fields, projectFields);
       const metadata = await call("/workspace/" + project.project.id + "/project/metadata", "PATCH", { revision: project.details.revision, values: { our_client: "Nordstern GmbH" } });
       assert.equal(metadata.status, 200);
@@ -208,11 +217,16 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       assert.equal((await call("/assistant/recordings/rec-1")).status, 404);
       assert.equal((await call("/assistant/recordings/..%2Fsecret", "DELETE")).status, 400);
 
-      await writeFile(join(assistant.workspace.path, "request.txt"), "Nordstern GmbH agreement for review");
+      await writeFile(join(assistant.workspace.contentPath, "request.txt"), "Nordstern GmbH agreement for review");
       const share = { workspaceId: assistant.workspace.id, sessionId: assistant.day.sessionId, path: "request.txt", title: "Agreement" };
       const shared = await call("/assistant/share-file", "POST", share);
       assert.equal(shared.status, 200);
       assert.equal((await shared.json()).file.path, "request.txt");
+      await mkdir(join(assistant.workspace.path, ".legalwork"), { recursive: true });
+      await writeFile(join(assistant.workspace.path, ".legalwork", "attachment.txt"), "Local attachment");
+      const attachment = await call("/assistant/share-file", "POST", { ...share, path: ".legalwork/attachment.txt" });
+      assert.equal(attachment.status, 200);
+      assert.equal((await attachment.json()).file.path, ".legalwork/attachment.txt");
       assert.equal((await call("/assistant/share-file", "POST", { ...share, path: "missing.md" })).status, 404);
       assert.equal((await call("/assistant/share-file", "POST", { ...share, path: "../outside.md" })).status, 400);
       assert.equal((await call("/assistant/share-file", "POST", { ...share, path: "." })).status, 404);
@@ -224,7 +238,7 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       const report = await reportResponse.json();
       assert.equal(report.view.owner.id, assistant.workspace.id);
       assert.ok(report.markdown.includes(report.reference));
-      assert.equal(JSON.parse(await readFile(join(assistant.workspace.path, report.path), "utf8")).id, report.view.id);
+      assert.equal(JSON.parse(await readFile(join(assistant.workspace.contentPath, report.path), "utf8")).id, report.view.id);
       const reportRetry = await call("/assistant/save-report", "POST", reportArgs);
       assert.deepEqual(await reportRetry.json(), report);
       const reportCard = await call("/assistant/share-file", "POST", { ...share, path: report.path, title: report.view.title });
@@ -232,13 +246,13 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       assert.equal((await call("/assistant/save-report", "POST", { ...reportArgs, workspaceId: project.project.id })).status, 403);
       assert.equal((await call("/assistant/save-report", "POST", { ...reportArgs, sourceSessionId: "other" })).status, 400);
       assert.equal((await call("/assistant/save-report", "POST", { ...reportArgs, input: { ...reportInput, title: "Changed" } })).status, 409);
-      await writeFile(join(project.project.path, "review.md"), "Provider-side review");
+      await writeFile(join(project.project.contentPath, "review.md"), "Provider-side review");
       const projectShare = { ...share, projectId: project.project.id, path: "review.md", title: "Provider-side review" };
       const projectCard = await call("/assistant/share-file", "POST", projectShare);
       assert.equal(projectCard.status, 200);
       assert.deepEqual((await projectCard.json()).file, { path: "review.md", title: "Provider-side review", size: 20,
-        source: { workspaceId: project.project.id, workspaceRoot: await realpath(project.project.path), projectName: project.project.name } });
-      await assert.rejects(readFile(join(assistant.workspace.path, "review.md")), { code: "ENOENT" }, "Sharing references the original instead of copying it");
+        source: { workspaceId: project.project.id, workspaceRoot: await realpath(project.project.contentPath), projectName: project.project.name } });
+      await assert.rejects(readFile(join(assistant.workspace.contentPath, "review.md")), { code: "ENOENT" }, "Sharing references the original instead of copying it");
       assert.equal((await call("/assistant/share-file", "POST", { ...projectShare, path: "../private.md" })).status, 400);
       assert.equal((await call("/assistant/share-file", "POST", { ...projectShare, path: "missing.md" })).status, 404);
       assert.equal((await call("/assistant/share-file", "POST", { ...projectShare, projectId: "unknown-project" })).status, 404);
@@ -253,7 +267,7 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
       assert.equal(sessions.size, beforeBadFile);
       const result = await (await call("/assistant/delegate", "POST", input)).json();
       assert.equal(result.files.length, 1);
-      assert.equal(await readFile(join(project.project.path, result.files[0].path), "utf8"), "Nordstern GmbH agreement for review");
+      assert.equal(await readFile(join(project.project.contentPath, result.files[0].path), "utf8"), "Nordstern GmbH agreement for review");
       assert.ok(deliveries[0].parts[1].text.includes(result.files[0].path));
       assert.ok(deliveries[0].parts[1].text.includes("legalwork_project_set_metadata"), "Metadata discovery is required even without initializeProject");
       assert.ok(deliveries[0].parts[1].text.includes("Fill missing source-supported client and matter metadata"));
@@ -456,6 +470,62 @@ test("assistant HTTP provisioning, scheduling, source scope, delegation and perm
         assert.equal((await call("/assistant/access/" + assistant.workspace.id)).status, 200);
       }
       assert.equal((await hostCall("/assistant/settings", "PATCH", settings)).status, 200);
+      // The first request comes from the owner's Assistant. The private chat tab has never opened.
+      assert.equal(config.workspaces.some(isTimekeepingProject), false);
+      const profile = await activeCaptureProfile(config);
+      const nativeToken = await ensureWikiAgentToken(config);
+      const nativePost = (workspace, sessionId, path, body) => fetch(base + path, { method: "POST", headers: {
+        "content-type": "application/json", "x-legalwork-wiki-agent-token": nativeToken,
+        "x-legalwork-wiki-agent-session": sessionId, "x-legalwork-wiki-agent-directory": encodeURIComponent(workspace.path),
+      }, body: JSON.stringify(body) });
+      const assistantTool = (path, body = {}) => nativePost(assistant.workspace, assistant.day.sessionId, path, { ...body, sourceSessionId: assistant.day.sessionId });
+      await grantWikiAgentSession(config, { workspaceId: assistant.workspace.id, directory: assistant.workspace.path, sessionId: assistant.day.sessionId, scope: "owner" });
+      assert.equal((await call("/assistant/timekeeping-chat", "POST", {})).status, 403);
+      await hostCall("/assistant/settings", "PATCH", { ...settings, projectAccess: { mode: "none", projectIds: [] } });
+      assert.equal((await assistantTool("/assistant/timekeeping-chat")).status, 403);
+      assert.equal(config.workspaces.some(isTimekeepingProject), false);
+      await hostCall("/assistant/settings", "PATCH", settings);
+      const results = await Promise.all([assistantTool("/assistant/timekeeping-chat"), assistantTool("/assistant/timekeeping-chat")]);
+      for (const response of results) assert.equal(response.status, 200, await response.clone().text());
+      const today = await results[0].json();
+      assert.deepEqual(await results[1].json(), today);
+      const destination = config.workspaces.find(isTimekeepingProject);
+      assert.equal(today.workspaceId, destination.id);
+      assert.equal(destination.path, await realpath(join(config.projectsDirectory, today.workspaceId)));
+      assert.equal(destination.contentPath, join(destination.path, "files"));
+      const send = await assistantTool("/assistant/session-control", { ...today, action: "send", prompt: "Draft the billing description for today's recorded time." });
+      assert.equal(send.status, 200, await send.clone().text());
+      assert.ok(deliveries.some(item => item.sessionId === today.sessionId && item.parts.some(part => part.text?.includes("Draft the billing description"))));
+      const chatPath = "/private-timesheet/conversation?profileId=" + profile.profileId;
+      const opened = await (await hostCall(chatPath, "POST", {})).json();
+      assert.equal(opened.workspace.id, today.workspaceId);
+      assert.equal(opened.day.sessionId, today.sessionId);
+      const discovery = await (await hostCall("/assistant/projects")).json();
+      assert.ok(!discovery.projects.some(project => project.id === today.workspaceId));
+      const history = await (await hostCall(chatPath)).json();
+      assert.ok(history.days.some(item => item.sessionId === today.sessionId));
+      const toolPath = "/workspace/" + today.workspaceId + "/timekeeping/workday";
+      const readDay = { date: today.date, action: "read" };
+      assert.equal((await call(toolPath, "POST", readDay)).status, 404);
+      assert.equal((await hostCall(toolPath, "POST", readDay)).status, 403);
+      assert.equal((await nativePost(assistant.workspace, assistant.day.sessionId, toolPath, readDay)).status, 403);
+      const nativeDay = await nativePost(destination, today.sessionId, toolPath, readDay);
+      assert.equal(nativeDay.status, 200, await nativeDay.clone().text());
+      const workdayPath = "/private-timesheet/workday?" + new URLSearchParams({ profileId: profile.profileId, scope: profile.scope, principal: profile.principal, user: profile.user, date: today.date });
+      const toggle = value => hostCall(workdayPath, "POST", { type: "settings-patch", change: { field: "enabled", value } });
+      const disabled = await toggle(false);
+      assert.equal(disabled.status, 200, await disabled.clone().text());
+      assert.equal((await assistantTool("/assistant/timekeeping-chat")).status, 403);
+      assert.equal((await hostCall(chatPath, "POST", {})).status, 403);
+      assert.equal((await hostCall("/workspace/" + destination.id + "/project/setup")).status, 404);
+      assert.ok(!(await (await hostCall("/workspaces")).json()).items.some(item => item.id === today.workspaceId));
+      assert.equal((await toggle(true)).status, 200);
+      assert.equal((await (await hostCall(chatPath, "POST", {})).json()).day.sessionId, today.sessionId);
+      await writeEigenweltConnection(config, { account });
+      assert.equal((await hostCall("/workspace/" + destination.id + "/project/setup")).status, 404);
+      assert.equal((await hostCall(chatPath, "POST", {})).status, 409);
+      assert.ok(!(await (await hostCall("/workspaces")).json()).items.some(item => item.id === today.workspaceId));
+      await writeEigenweltConnection(config, { account: null });
       config.readOnly = true; assert.equal((await call("/assistant/recordings/rec-2", "DELETE")).status, 403); assert.equal((await call("/assistant/current", "POST", {})).status, 403);
       console.log("assistant HTTP checks passed");
     } finally { await server.stop(); engine.stop(true); }

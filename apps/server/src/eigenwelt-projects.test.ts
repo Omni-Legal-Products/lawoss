@@ -172,6 +172,22 @@ describe("project documents over signed links", () => {
     expect(calls.filter((call) => call.url.startsWith("https://storage.test/")).map((call) => call.authorization)).toEqual([null, null]);
   });
 
+  test("cancellation interrupts a document chunk whose response body is still streaming", async () => {
+    const controller = new AbortController();
+    let started = () => {};
+    const streaming = new Promise<void>(resolve => { started = resolve; });
+    const endpoint = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      if (new URL(request.url).pathname.endsWith("/files/content")) return json({ sha256: "a".repeat(64), size: 2, chunks: [new URL("/chunk", request.url).href] });
+      return new Response(new ReadableStream<Uint8Array>({ start(stream) { stream.enqueue(new Uint8Array([1])); started(); } }));
+    } });
+    try {
+      const download = downloadRemoteProjectFile({ ...client, platformURL: `http://127.0.0.1:${endpoint.port}`, signal: controller.signal }, PROJECT, "contract.pdf", join(dir, "interrupted.pdf"));
+      await streaming;
+      controller.abort();
+      await expect(download).rejects.toThrow();
+    } finally { endpoint.stop(true); }
+  });
+
   test("a review tells the firm which documents it reviews; a document or an earlier run does not", async () => {
     const commits: unknown[] = [];
     stubFetch((call) => {
@@ -215,6 +231,29 @@ describe("project documents over signed links", () => {
     expect(index.seq()).toBe(7);
     expect(await listed()).toEqual(["Vertrag.pdf"]);
     expect(calls.map((call) => new URL(call.url).search)).toEqual(["", "?since=5", "?since=7", ""]);
+  });
+
+  test("a firm server behind the kept listing, as after restoring an older backup, is told so", async () => {
+    let rewound = 0;
+    const index: RemoteFileIndex = { ...memoryIndex(), rewound: () => { rewound += 1; } };
+    const file = (path: string, sha256: string) => ({ path, sha256, size: 1, ...FILE });
+    const answers = [
+      json({ files: [file("Klage.pdf", "a".repeat(64))], nextCursor: null, seq: 7 }),
+      // Asked what changed since 7, the restored server is at 4: it lists whole, behind.
+      json({ reset: true, files: [], removed: [], seq: 4, more: false }),
+      json({ files: [file("Klage.pdf", "0".repeat(64))], nextCursor: null, seq: 4 }),
+      // A listing reset ahead (what the project carries changed) is not going back.
+      json({ reset: true, files: [], removed: [], seq: 9, more: false }),
+      json({ files: [file("Klage.pdf", "0".repeat(64))], nextCursor: null, seq: 9 }),
+    ];
+    stubFetch(() => answers.shift() ?? json({}, 500));
+    const listed = () => eigenweltProjectStorage(client, PROJECT, index).listFiles?.("");
+    await listed();
+    expect(rewound).toBe(0);
+    await listed();
+    expect([rewound, index.seq()]).toEqual([1, 4]);
+    await listed();
+    expect([rewound, index.seq()]).toEqual([1, 9]);
   });
 
   test("an expired or refused link fails the round, to be tried again", async () => {

@@ -146,8 +146,8 @@ async function lifecycle(scenario: "publish-retry" | "recovery-fallback") {
       async connect() { if (failConnect > 0) { failConnect--; throw new Error("synthetic binding failure"); } affinity = { storageNamespace: "owned", connectionGeneration: {} }; }, disconnect() { affinity = undefined; }, resolve() { return affinity; } }) }));
     mock.module(${at("../native-engine-recovery.ts")}, () => ({ inspectNativeEngineRecovery: async () => ({ sessions: [] }),
       assertNativeEngineRecoveryProjectsReady: async () => { if (blockApprovals) throw new Error("synthetic project approval held"); } }));
-    mock.module(${at("../session-history-permissions.ts")}, () => ({ assertRegisteredLegacySessionPermissionsReady: async () => {}, restoreRegisteredLegacySessionPermissions: async () => {} }));
-    mock.module(${at("../legalwork-runtime-config.ts")}, () => ({ writeLegalworkRuntimeConfigFile: async () => "synthetic-config" }));
+    mock.module(${at("../session-history-permissions.ts")}, () => ({ assertRegisteredLegacySessionPermissionsReady: async () => {}, restoreRegisteredLegacySessionPermissions: async () => {}, restoreLegacySessionPermissions: async (_config, _workspace, _client, session) => session }));
+    mock.module(${at("../legalwork-runtime-config.ts")}, () => ({ writeLegalworkRuntimeConfigFile: async () => "synthetic-config", publishRuntimeConfigChanges: (_config, _id, update) => update() }));
     mock.module(${at("../native-saved-approval-migration.ts")}, () => ({ migrateStoppedNativeSavedApprovals: async () => ({ changed: false }) }));
     mock.module(${at("../managed-opencode-service.ts")}, () => ({ stopManagedOpencodeService: async () => { serviceStops++; } }));
     mock.module(${at("../managed-opencode.ts")}, () => ({ createManagedOpencodeServer: async () => { throw new Error("Use injected owned creator"); } }));

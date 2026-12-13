@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerConfig } from "../types.js";
 import { WikiStore } from "./store.js";
 import { StoredViewSchema } from "../views/schema.js";
+import { prepareLocalProjects } from "../project-storage.js";
+import { wikiForDirectory } from "./access.js";
+import { buildWikiFilePolicy } from "./file-access-policy.js";
 
 const roots: string[] = [], stores: WikiStore[] = [];
 afterEach(async () => {
@@ -12,7 +15,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "legalwork-wiki-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-wiki-")));
   roots.push(root);
   const config: ServerConfig = {
     host: "127.0.0.1", port: 0, token: "wiki-client", hostToken: "wiki-host", configPath: join(root, "config", "server.json"),
@@ -25,6 +28,41 @@ async function fixture() {
 }
 
 describe("Markdown wiki store", () => {
+  // LAWOSS v0.3.26: presun do lokálneho úložiska projektov (prepareLocalProjects) je v LAWOSS vypnutý (LAWOSS_LOCAL_PROJECT_STORAGE=false).
+  test.skip("wiki migration preserves content, IDs and own-wiki policy across reopen and restore", async () => {
+    const f = await fixture();
+    const wiki = await f.store.create({ name: "Knowledge", root: join(f.root, "Connected wiki"), template: "blank" });
+    await writeFile(join(wiki.root, "Preserved.md"), "Existing knowledge");
+    await mkdir(join(wiki.root, ".legalwork"), { recursive: true });
+    await writeFile(join(wiki.root, ".legalwork", "retained.txt"), "Local support");
+    f.config.projectsDirectory = join(f.root, "homes");
+    expect(await prepareLocalProjects(f.config)).toBe(true);
+    const workspace = f.config.workspaces.find(item => item.id === wiki.workspaceId)!;
+    expect(workspace.contentPath).toBe(wiki.root);
+    expect(workspace.path).toBe(join(f.config.projectsDirectory, wiki.workspaceId));
+    expect(await readFile(join(workspace.path, ".legalwork", "retained.txt"), "utf8")).toBe("Local support");
+    expect(await readFile(join(wiki.root, "Preserved.md"), "utf8")).toBe("Existing knowledge");
+    expect(wikiForDirectory(await f.store.list(), workspace.path, f.config.workspaces)?.id).toBe(wiki.id);
+    expect((await buildWikiFilePolicy(await f.store.list(), workspace.path, [], f.config.workspaces)).ownRoot).toBe(wiki.root);
+    await f.store.archive(wiki.id); await f.store.restoreWiki(wiki.id);
+    const restored = f.config.workspaces.find(item => item.id === wiki.workspaceId)!;
+    expect(restored).toMatchObject({ path: workspace.path, contentPath: wiki.root });
+    expect((await f.store.get(wiki.id)).workspaceId).toBe(wiki.workspaceId);
+    const created = await f.store.create({ name: "Local wiki", template: "blank" });
+    const fresh = f.config.workspaces.find(item => item.id === created.workspaceId)!;
+    expect(created.root).toBe(join(fresh.path, "files"));
+  });
+  test("a wiki created in its own project home is local again after a restart, with nothing left to migrate", async () => {
+    const f = await fixture(); f.config.projectsDirectory = join(f.root, "homes");
+    const created = await f.store.create({ name: "Legal Research", template: "blank" });
+    // The next launch starts from the saved registry only (server.json has no entry for the wiki).
+    const restarted: ServerConfig = { ...f.config, workspaces: [], authorizedRoots: [] };
+    const store = new WikiStore(restarted); stores.push(store);
+    await store.list({ publish: false });
+    const workspace = restarted.workspaces.find(item => item.id === created.workspaceId);
+    expect(workspace).toMatchObject({ path: join(f.config.projectsDirectory, created.workspaceId), contentPath: created.root });
+    expect(restarted.workspaces.some(item => !item.contentPath)).toBe(false);
+  });
   test("contributions flatten legacy paths, resolve collisions without overwrites and recover completed publication", async () => {
     const { store } = await fixture(), wiki = await store.create({ name: "Research", template: "blank" });
     const assets = [{ path: "Sources/old-draft/a.pdf", data: Buffer.from("A") }, { path: "Sources/old-draft/b.pdf", data: Buffer.from("B") }];
@@ -446,4 +484,53 @@ test("full text search ranks titles, finds deep body passages, phrases, prefixes
   expect((await store.search(wiki.id, "Übertragung")).map(page => page.path)).toEqual(["A.md"]);
   expect(await store.search(wiki.id, '" OR * NEAR( --')).toEqual([]);
   expect(await store.search(wiki.id, "!!!")).toEqual([]);
+});
+
+test("search stops at 500 ranked pages, cuts excerpts only for them and returns the snapshot's resolved pages", async () => {
+  const { store } = await fixture(), wiki = await store.create({ name: "Large search", template: "blank" });
+  for (let i = 0; i < 620; i++) await store.write(wiki.id, `Pages/P${String(i).padStart(3, "0")}.md`, `# Page ${i}\n\nAudit clause ${i}. See [[Pages/P000]].\n`, "");
+  const hits = await store.search(wiki.id, "audit");
+  expect(hits).toHaveLength(500);
+  expect(hits.every(hit => hit.excerpt.includes("Audit clause"))).toBe(true);
+  const snapshot = await store.snapshot(wiki.id), page = snapshot.pages.find(item => item.path === hits[0].path)!;
+  expect({ ...hits[0], score: undefined, excerpt: undefined }).toEqual({ ...page, score: undefined, excerpt: undefined });
+  expect(hits[0].links[0]).toMatchObject({ target: "Pages/P000.md", resolved: true });
+  expect((await store.search(wiki.id, "")).length).toBe(snapshot.pages.length);
+});
+
+test("search excerpts are cut around the first match, also deep inside a large page", async () => {
+  const { searchExcerpt } = await import("./store.js");
+  const long = "Opening words. " + "filler text here ".repeat(100000) + "the governing law of England applies " + "tail words ".repeat(100);
+  const excerpt = searchExcerpt(['"governing law"'])(long);
+  expect(excerpt).toContain("governing law of England");
+  expect(excerpt.startsWith(" … ")).toBe(true);
+  expect(excerpt.endsWith(" … ")).toBe(true);
+  expect(excerpt.length).toBeLessThan(600);
+  expect(searchExcerpt(["gover"])("# Title\n\nGoverning rules.")).toBe("# Title\n\nGoverning rules.");
+  expect(searchExcerpt(["zzz"])("No match here.")).toBe("No match here.");
+});
+
+test("the wiki list reuses a snapshot until the wiki changes", async () => {
+  const { store } = await fixture(), wiki = await store.create({ name: "Listed", template: "blank" });
+  await store.write(wiki.id, "A.md", "# A\n", "");
+  // File watcher events of the write above can arrive a little later and count as a change.
+  let first = await store.listedSnapshot(wiki.id);
+  for (let i = 0; i < 20; i++) { await new Promise(resolve => setTimeout(resolve, 50)); const next = await store.listedSnapshot(wiki.id); if (next === first) break; first = next; }
+  expect(await store.listedSnapshot(wiki.id)).toBe(first);
+  await store.write(wiki.id, "B.md", "# B\n", "");
+  const second = await store.listedSnapshot(wiki.id);
+  expect(second).not.toBe(first);
+  expect(second.wiki.pageCount).toBe(first.wiki.pageCount + 1);
+});
+
+test("forgetting and reattaching a default local wiki retains its engine workspace", async () => {
+  const f = await fixture(); f.config.projectsDirectory = join(f.root, "homes");
+  const wiki = await f.store.create({ name: "Default local", template: "blank" });
+  const before = f.config.workspaces.find(workspace => workspace.id === wiki.workspaceId)!;
+  await writeFile(join(before.path, "retained.txt"), "Local engine output");
+  await f.store.forget(wiki.id);
+  const restored = await f.store.create({ name: "Reattached", root: wiki.root, attach: true });
+  expect(restored.id).toBe(wiki.id); expect(restored.workspaceId).toBe(wiki.workspaceId);
+  expect(f.config.workspaces.find(workspace => workspace.id === restored.workspaceId)?.path).toBe(before.path);
+  expect(await readFile(join(before.path, "retained.txt"), "utf8")).toBe("Local engine output");
 });

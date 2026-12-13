@@ -1,8 +1,9 @@
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { fetchAnswerWithin, PLATFORM_ANSWER_MS, PLATFORM_UPLOAD_ANSWER_MS } from "./platform-answer-timeout.js";
 import { dirname, join, resolve } from "node:path";
 
 import { ApiError } from "./errors.js";
-import { eigenweltPlatformUrl } from "./eigenwelt-auth.js";
+import { eigenweltDataTarget } from "./eigenwelt-endpoints.js";
 import { sanitizeIntegrationMcp } from "./hub-sanitize.js";
 import { nativeMcpDefinition } from "./native-mcp-config.js";
 import { normalizePluginMcpConfig } from "./cloud-plugins.js";
@@ -154,10 +155,11 @@ async function walkSkillFiles(root: string, dir: string, out: string[]): Promise
  * Rejects a folder whose JSON payload would exceed 20 MiB.
  */
 export async function serializeWorkflowSkill(
-  workspaceRoot: string,
+  workspaceRoot: import("./skills.js").SkillWorkspace,
   skillName: string,
+  coreRoot?: string,
 ): Promise<{ files: EigenweltHubFile[] }> {
-  const skillDir = await resolveSkillDir(workspaceRoot, skillName);
+  const skillDir = await resolveSkillDir(workspaceRoot, skillName, coreRoot);
   const relPaths: string[] = [];
   await walkSkillFiles(skillDir, skillDir, relPaths);
   relPaths.sort((a, b) => a.localeCompare(b));
@@ -424,15 +426,11 @@ export function parseSharedMcpSecret(secretJson: string): Record<string, unknown
 type HubClient = { platformURL: string; platformToken: string };
 
 /** Build a hub client from a stored connection, or fail with a clear 403. */
-export function requireHubClient(connection: {
-  platformURL: string | null;
-  platformToken: string | null;
-}): HubClient {
-  // Hub traffic always targets the configured trusted platform. The stored URL
-  // is display metadata from OAuth and must never become a server-side fetch
-  // destination.
-  const platformURL = eigenweltPlatformUrl();
-  const platformToken = connection.platformToken ?? "";
+export function requireHubClient(connection: Parameters<typeof eigenweltDataTarget>[0]): HubClient {
+  // The firm's own data service when it has one, otherwise the platform.
+  const target = eigenweltDataTarget(connection);
+  const platformURL = target?.url ?? "";
+  const platformToken = target?.token ?? "";
   if (!platformURL || !platformToken) {
     throw new ApiError(
       403,
@@ -451,7 +449,8 @@ async function hubRequest(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`${client.platformURL}${path}`, {
+    response = await fetchAnswerWithin(`${client.platformURL}${path}`, {
+      redirect: "error",
       method,
       headers: {
         Authorization: `Bearer ${client.platformToken}`,
@@ -459,7 +458,7 @@ async function hubRequest(
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    }, body === undefined ? PLATFORM_ANSWER_MS : PLATFORM_UPLOAD_ANSWER_MS);
   } catch {
     throw new ApiError(502, "hub_unreachable", "Could not reach the Eigenwelt platform hub.");
   }

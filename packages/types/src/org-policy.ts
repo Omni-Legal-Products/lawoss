@@ -65,11 +65,12 @@ const PermissionRuleSchema = z.union([
 ]);
 export type PermissionRule = z.infer<typeof PermissionRuleSchema>;
 /** The tools of Settings → Safety, plus authorized folders (`external_directory`). */
-export const ORG_POLICY_PERMISSION_TOOLS = ["edit", "bash", "external_directory"] as const;
+export const ORG_POLICY_PERMISSION_TOOLS = ["edit", "bash", "webfetch", "external_directory"] as const;
 export type OrgPolicyPermissionTool = (typeof ORG_POLICY_PERMISSION_TOOLS)[number];
 const ToolPermissionsSchema = z.strictObject({
   edit: PermissionRuleSchema.optional(),
   bash: PermissionRuleSchema.optional(),
+  webfetch: PermissionRuleSchema.optional(),
   external_directory: PermissionRuleSchema.optional(),
 });
 
@@ -209,8 +210,12 @@ export const orgPolicyDefinitions = {
   "officeAddins.allow": { section: "features", scope: "app", modes: enforced, schema: z.boolean() },
   "evaluations.allow": { section: "features", scope: "app", modes: enforced, schema: z.boolean() },
   /** Built-in extensions by id; false switches one off. */
-  "extensions.builtIn": { section: "features", scope: "app", modes: enforced, schema: z.strictObject({ "open-computer-use": z.boolean().optional(), "computer-use": z.boolean().optional(), "google-workspace": z.boolean().optional() }) },
+  "extensions.builtIn": { section: "features", scope: "app", modes: enforced, schema: z.strictObject({ "open-computer-use": z.boolean().optional(), "computer-use": z.boolean().optional(), "google-workspace": z.boolean().optional(), ris: z.boolean().optional() }) },
 
+  "backOffice.sync": { section: "sharing", scope: "server", modes: enforced, schema: z.strictObject({
+    enabled: z.boolean(), modelEditors: z.array(z.string().min(1)).default([]),
+    directoryEditors: z.array(z.string().min(1)).default([]), billingMembers: z.array(z.string().min(1)).default([]),
+  }) },
   "sharing.projects": { section: "sharing", scope: "server", modes: enforced, schema: z.strictObject({ allow: z.boolean() }) },
   "hub.whoCanShare": { section: "sharing", scope: "server", modes: enforced, schema: z.enum(["members", "admins"]) },
 

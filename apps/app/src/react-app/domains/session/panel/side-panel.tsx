@@ -1,3 +1,4 @@
+import { setWorkdaySurfaces, workdayTab } from "../../../shell/workday-surfaces";
 import { DashboardIcon } from "@/react-app/design-system/dashboard-icon";
 import type { PanelTabDestination } from "./panel-tab-request";
 import { ViewHostProvider } from "../../views/view-host";
@@ -9,7 +10,7 @@ import type { ProjectFileSource } from "@legalwork/types/project-files";
 import { useProjectFiles } from "../../workspace/project-file-context";
 import { writeProjectFileDrag } from "@/app/lib/project-file-drag";
 import { acceptsProjectViewDrag, readProjectViewDrag, startProjectViewDrag } from "../sidebar/project-view-drag";
-import { projectViewTab, samePanelTab } from "./panel-tab-store";
+import { newBackOfficeTab, projectViewTab, samePanelTab, type ProjectViewTab } from "./panel-tab-store";
 import { projectViewLabel } from "./project-view";
 export { projectViewLabel } from "./project-view";
 import { PanelTabDestinationProvider } from "./panel-tab-destination";
@@ -20,6 +21,7 @@ import {
   ArrowLeft,
   House,
   CalendarDays,
+  Database,
   AppWindowMac,
   ArrowRight,
   Globe,
@@ -43,9 +45,10 @@ import {
 } from "lucide-react";
 
 import { openDesktopUrl } from "@/app/lib/desktop";
+import { isMacPlatform } from "@/app/utils";
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { PanelTab, PanelTabClose, PanelTabItem, PanelTabList } from "@/components/panel-tabs";
-import { ChatTabIcon } from "@/components/chat/chat-tab-icon";
+import { ChatTabIcon, ChatTabIndicators } from "@/components/chat/chat-tab-icon";
 import { toast } from "@/components/ui/sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasViewerFileDrag, readViewerFileDrop, viewerFileTabs } from "./viewer-file-drop";
@@ -53,7 +56,7 @@ import { acceptsSessionsDrag, readSessionsDrag, startSessionDrag } from "../side
 import { type ProjectView } from "./panel-tab-store";
 import { projectFileDisplayName } from "../../workspace/project-note-title";
 import { getDisplaySessionTitle } from "@/app/lib/session-title";
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,6 +81,7 @@ import { createTabStripPreview } from "./tab-strip-preview";
 import { startNativeDragPreview } from "@/components/native-drag-preview";
 import {
   type DocumentPaneState,
+  type WorkspacePageTab,
   type BrowserPanelTab,
   usePanelTabStore,
   type PanelTab as PanelTabEntry,
@@ -103,9 +107,20 @@ import {
 import { DocumentPane } from "./document-pane";
 import { ProjectReviews } from "../../reviews/project-reviews";
 
+export type WorkspacePage = WorkspacePageTab & { showInNewTab?: boolean; icon: React.ReactNode; content: React.ReactNode | ((visible: boolean) => React.ReactNode) };
+export type PageCatalog = {
+  pages: WorkspacePage[];
+  renderChat?: (sessionId: string, active: boolean) => React.ReactNode;
+  focusMode?: boolean;
+  resetLabel: string;
+  onReset: () => void;
+};
+
 type SidePanelProps = {
+  pageCatalog?: PageCatalog;
   tabDestination?: PanelTabDestination;
   controlSessionIds?: readonly string[];
+  pageControlSessionId?: string;
   headerTarget?: HTMLElement | null;
   projects?: { id: string; name: string }[];
   sessionId: string;
@@ -113,16 +128,19 @@ type SidePanelProps = {
   workspaceId: string | null;
   workspaceRoot: string;
   isRemoteWorkspace?: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   visible?: boolean;
   projectId?: string;
   renderChat?: (sessionId: string, active: boolean) => React.ReactNode;
+  notice?: React.ReactNode;
   onFocusChat?: (sessionId: string) => void;
   onCloseChat?: (sessionId: string, nextSessionId: string | null) => void;
   onNewChat?: (pane: string) => void;
   onOpenWiki?: (pane: string) => void;
   onOpenWikiGraph?: (pane: string) => void;
   renderProjectView?: (view: ProjectView, active: boolean) => React.ReactNode;
+  renderRequests?: (query:string, visible:boolean) => React.ReactNode;
+  renderBackOffice?: (tab: ProjectViewTab, active: boolean) => React.ReactNode;
   onOpenTabWindow?: (tab: PanelTabEntry) => void;
   onDropChat?: (sessionIds: string[], pane: string, edge?: DocumentDropEdge) => void;
   renderWikiTab?: (tab: WikiPanelTab) => React.ReactNode;
@@ -172,7 +190,7 @@ type TabDropZoneProps = {
   onTabInsert?: (tabId: string, beforeId: string | null) => void;
   label: string;
   onDrop: (tabId: string, split?: DocumentDropEdge) => void;
-  onFileDrop: (drop: ReturnType<typeof readViewerFileDrop>, pane: ViewerPane, split?: DocumentDropEdge) => void;
+  onFileDrop?: (drop: ReturnType<typeof readViewerFileDrop>, pane: ViewerPane, split?: DocumentDropEdge) => void;
   className?: string;
   children: React.ReactNode;
 };
@@ -211,7 +229,7 @@ function TabDropZone({ pane, dragging, edge = false, splitBlocked = false, inset
       if (!data) return;
       const chat = Boolean(workspaceId && onChatDrop && acceptsSessionsDrag(data, workspaceId));
       const view = Boolean(workspaceId && onProjectViewDrop && acceptsProjectViewDrag(data, workspaceId));
-      const file = !dragging && hasViewerFileDrag(data);
+      const file = Boolean(onFileDrop) && !dragging && hasViewerFileDrag(data);
       const explorerMove = fileExplorer(event) && !isFileSidebarDrag(data);
       if (file && explorerMove && !explorerEdge(event)) { setOver(null); return; }
       if (file && !fileExplorer(event) && isFileIntakeTarget(event.target instanceof Element ? event.target.closest<HTMLElement>("[data-workspace-file-intake]")?.dataset.workspaceFileIntake : undefined, data, workspaceId)) { setOver(null); return; }
@@ -243,7 +261,7 @@ function TabDropZone({ pane, dragging, edge = false, splitBlocked = false, inset
       const data = event.dataTransfer;
       // Covering the source during dragstart can cancel Chromium's native drag.
       if (event.type === "dragstart" && event.target instanceof Node && element.contains(event.target)) return;
-      if (inset && data && ((shieldFileDrops && hasViewerFileDrag(data)) || data.types.includes(TAB_DRAG_TYPE) || (workspaceId && onChatDrop && acceptsSessionsDrag(data, workspaceId)) || (workspaceId && onProjectViewDrop && acceptsProjectViewDrag(data, workspaceId)) || (workspaceId && onProjectItemDrop && acceptsProjectItemDrag(data, workspaceId)))) setDragActive(true);
+      if (inset && data && ((onFileDrop && shieldFileDrops && hasViewerFileDrag(data)) || data.types.includes(TAB_DRAG_TYPE) || (workspaceId && onChatDrop && acceptsSessionsDrag(data, workspaceId)) || (workspaceId && onProjectViewDrop && acceptsProjectViewDrag(data, workspaceId)) || (workspaceId && onProjectItemDrop && acceptsProjectItemDrag(data, workspaceId)))) setDragActive(true);
     };
     const leaveWindow = (event: DragEvent) => {
       if (!event.relatedTarget && (event.clientX <= 0 || event.clientY <= 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight || event.target === document || event.target === document.documentElement)) stop();
@@ -264,7 +282,7 @@ function TabDropZone({ pane, dragging, edge = false, splitBlocked = false, inset
       }
       stop();
       if (!data) return;
-      const file = !dragging && hasViewerFileDrag(data);
+      const file = Boolean(onFileDrop) && !dragging && hasViewerFileDrag(data);
       const explorerMove = fileExplorer(event) && !isFileSidebarDrag(data);
       const split = file && explorerMove ? explorerEdge(event) : splitEdge(event);
       if (file) {
@@ -272,7 +290,7 @@ function TabDropZone({ pane, dragging, edge = false, splitBlocked = false, inset
         if (!fileExplorer(event) && isFileIntakeTarget(event.target instanceof Element ? event.target.closest<HTMLElement>("[data-workspace-file-intake]")?.dataset.workspaceFileIntake : undefined, data, workspaceId)) return;
         event.preventDefault();
         event.stopPropagation();
-        onFileDrop(readViewerFileDrop(data), pane, split ?? undefined);
+        onFileDrop?.(readViewerFileDrop(data), pane, split ?? undefined);
         return;
       }
       const item = workspaceId && onProjectItemDrop ? readProjectItemDrag(data, workspaceId) : null;
@@ -346,6 +364,8 @@ function TabDropZone({ pane, dragging, edge = false, splitBlocked = false, inset
 }
 
 type SidePanelTabProps = {
+  page?: WorkspacePage;
+  onReorder: (direction: -1 | 1) => void;
   tab: PanelTabEntry;
   workspaceId: string | null;
   fileSource?: ProjectFileSource;
@@ -366,12 +386,14 @@ type SidePanelTabProps = {
   onDragChange: (tabId: string | null) => void;
 };
 
-function SidePanelTab({ tab, workspaceId, fileSource, projectId, pane, destinations, canSplit, active, canMove, preview, onKeepOpen, onOpenWindow, onSelect, onClose, onClosePane, onMove, onSplit, onDragChange }: SidePanelTabProps) {
+function SidePanelTab({ tab, page, onReorder, workspaceId, fileSource, projectId, pane, destinations, canSplit, active, canMove, preview, onKeepOpen, onOpenWindow, onSelect, onClose, onClosePane, onMove, onSplit, onDragChange }: SidePanelTabProps) {
   const tabRef = React.useRef<HTMLDivElement>(null);
   const sourceName = useProjectFiles()?.projects.find(project => project.projectId === fileSource?.projectId)?.name;
   // 🟡 LAWOSS (P6): a chat tab may keep the engine's default title ("New session - …"); show the localized default.
+  const backOffice = tab.type === "project-view" && tab.view === "back-office";
   const label = tab.type === "artifact" && tab.value && !tab.storage
-    ? projectFileDisplayName(tab.value, tab.label) : tab.type === "project-view" ? projectViewLabel(tab.view) : tab.type === "chat" ? getDisplaySessionTitle(tab.label) : tab.label;
+    ? projectFileDisplayName(tab.value, tab.label) : tab.type === "project-view" && !backOffice ? projectViewLabel(tab.view) : tab.type === "chat" ? getDisplaySessionTitle(tab.label) : page?.label ?? tab.label;
+  const title = backOffice && label !== projectViewLabel("back-office") ? `${projectViewLabel("back-office")} · ${label}` : label;
 
   React.useEffect(() => {
     if (active) {
@@ -399,7 +421,7 @@ function SidePanelTab({ tab, workspaceId, fileSource, projectId, pane, destinati
           if (fileSource) { writeProjectFileDrag(event.dataTransfer, fileSource, projectId); event.dataTransfer.effectAllowed = "copyMove"; }
           if (projectId) {
             if (tab.type === "chat") startSessionDrag(event.dataTransfer, projectId, tab.sessionId);
-            else if (tab.type === "project-view") startProjectViewDrag(event.dataTransfer, projectId, tab.view);
+            else if (tab.type === "project-view" && tab.view !== "back-office") startProjectViewDrag(event.dataTransfer, projectId, tab.view);
             else if (tab.type === "task" || tab.type === "review" || tab.type === "recording") startProjectItemDrag(event.dataTransfer, projectId, tab);
           }
           const surface = tabRef.current?.querySelector<HTMLElement>("[aria-pressed]");
@@ -412,7 +434,18 @@ function SidePanelTab({ tab, workspaceId, fileSource, projectId, pane, destinati
           active={active}
           onClick={() => onSelect(tab.id)}
           onDoubleClick={onKeepOpen}
-          title={fileSource ? `${label} · ${sourceName ?? fileSource.projectId} / ${fileSource.path}` : preview ? `${label} · ${t("workspace.preview_hint")}` : label}
+          aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
+          onKeyDown={event => {
+            if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ||
+                (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+            event.preventDefault();
+            const button = event.currentTarget;
+            onReorder(event.key === "ArrowLeft" ? -1 : 1);
+            requestAnimationFrame(() => {
+              if (button.isConnected && (document.activeElement === document.body || document.activeElement === button)) button.focus();
+            });
+          }}
+          title={fileSource ? `${label} · ${sourceName ?? fileSource.projectId} / ${fileSource.path}` : preview ? `${label} · ${t("workspace.preview_hint")}` : title}
           aria-label={t("side_panel.select_tab", { label })}
         >
           {tab.type === "browser" ? (
@@ -423,7 +456,7 @@ function SidePanelTab({ tab, workspaceId, fileSource, projectId, pane, destinati
             ) : (
               <Globe />
             )
-          ) : tab.type === "project-view" ? <ProjectViewIcon view={tab.view} /> : tab.type === "chat" ? <ChatTabIcon workspaceId={workspaceId} sessionId={tab.sessionId} /> : tab.type === "review" ? <TableProperties /> : tab.type === "task" ? (
+          ) : tab.type === "requests" ? <ListTodo /> : tab.type === "workspace-page" ? page?.icon : tab.type === "project-view" ? <ProjectViewIcon view={tab.view} /> : tab.type === "chat" ? <ChatTabIcon workspaceId={workspaceId} sessionId={tab.sessionId} /> : tab.type === "review" ? <TableProperties /> : tab.type === "task" ? (
             <ListTodo />
           ) : tab.type === "workflow" ? (
             <Workflow />
@@ -435,6 +468,7 @@ function SidePanelTab({ tab, workspaceId, fileSource, projectId, pane, destinati
             <ArtifactIcon type={tab.preview} />
           )}
           <span className={cn("min-w-0 flex-1 truncate text-left", preview && "italic text-muted-foreground")}>{label}</span>
+          {tab.type === "chat" && <ChatTabIndicators workspaceId={workspaceId} sessionId={tab.sessionId} />}
         </PanelTab>
         <PanelTabClose
           active={active}
@@ -728,11 +762,15 @@ function BrowserPanelContent({
 }
 
 export function SidePanel(props: SidePanelProps) {
-  return <DocumentControlSessions sessionIds={props.controlSessionIds ?? null}><SidePanelContent {...props} /></DocumentControlSessions>;
+  const { controlSessionIds, pageControlSessionId } = props;
+  const sessions = React.useMemo(() => pageControlSessionId
+    ? [...new Set([...(controlSessionIds ?? []), pageControlSessionId])]
+    : controlSessionIds ?? null, [controlSessionIds, pageControlSessionId]);
+  return <DocumentControlSessions sessionIds={sessions}><SidePanelContent {...props} /></DocumentControlSessions>;
 }
 
 function SidePanelContent({
-  tabDestination,
+  pageCatalog, tabDestination,
   headerTarget,
   projects,
   sessionId,
@@ -742,10 +780,11 @@ function SidePanelContent({
   isRemoteWorkspace = false,
   onClose,
   renderChat,
+  notice,
   visible: workspaceVisible = true,
   onFocusChat,
   onCloseChat,
-  onNewChat, onOpenWiki, onOpenWikiGraph, renderProjectView, onOpenTabWindow, onDropChat, projectId,
+  onNewChat, onOpenWiki, onOpenWikiGraph, renderProjectView, renderRequests, renderBackOffice, onOpenTabWindow, onDropChat, projectId,
   renderWikiTab,
 }: SidePanelProps) {
   const controlSessionIds = useDocumentControlSessions(sessionId);
@@ -764,17 +803,23 @@ function SidePanelContent({
     }
     return ref;
   };
-  const unified = Boolean(renderChat);
+  const unified = Boolean(renderChat || pageCatalog);
+  const isPageWorkspace = Boolean(pageCatalog);
+  const [compact, setCompact] = React.useState(false);
   const viewerRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     if (!unified || !workspaceVisible || !viewerRef.current) return;
     const element = viewerRef.current;
-    const measure = () => usePanelTabStore.getState().setWorkspaceWidth(sessionId, element.getBoundingClientRect().width);
+    const measure = () => {
+      const width = element.getBoundingClientRect().width || element.offsetWidth;
+      usePanelTabStore.getState().setWorkspaceWidth(sessionId, width);
+      if (isPageWorkspace && width > 0) setCompact(width < 780);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [sessionId, unified, workspaceVisible]);
+  }, [sessionId, unified, workspaceVisible, isPageWorkspace]);
   const [visited, setVisited] = React.useState<Set<string>>(() => new Set());
   React.useEffect(() => {
     setVisited(current => {
@@ -835,6 +880,18 @@ function SidePanelContent({
   React.useEffect(() => {
     if (tabs.some(tab => tab.type === "artifact" && tab.id === focusedId)) setLastDocumentId(focusedId ?? null);
   }, [focusedId, tabs]);
+  const workdayLayout = React.useRef(Symbol("workday layout"));
+  React.useEffect(() => {
+    const resources = workspaceVisible && !isRemoteWorkspace ? tabs.flatMap(tab => {
+      const resource = workdayTab(tab, workspaceId, tab.id === focusedId);
+      return resource && (resource.focused || resource.type === "document") ? [resource] : [];
+    }) : [];
+    setWorkdaySurfaces(workdayLayout.current, resources);
+  }, [workspaceVisible, isRemoteWorkspace, workspaceId, tabs, focusedId]);
+  React.useEffect(() => {
+    const key = workdayLayout.current;
+    return () => setWorkdaySurfaces(key, []);
+  }, []);
   const controlDocumentId = documentControlTarget(tabs.filter(tab => tab.type === "artifact" && panes.some(pane => pane.activeTabId === tab.id)).map(tab => tab.id), focusedId, lastDocumentId);
   const transcriptTargets = usePanelTabStore((state) => state.transcriptArtifactTargets[sessionId]);
   const openFiles = React.useMemo(() => tabs.flatMap((tab) => {
@@ -847,7 +904,7 @@ function SidePanelContent({
   useControlOpenFiles(openFiles);
   const isBrowserAvailable = Boolean(getElectronBrowser());
 
-  const { createTab, closeTab, selectTab, reorderTabs } = useSidePanelTabs(sessionId, workspaceVisible);
+  const { createTab, closeTab, selectTab, reorderTabs } = useSidePanelTabs(sessionId, workspaceVisible && (!isPageWorkspace || Boolean(workspaceId)));
   const closeDocumentTab = React.useCallback(function closeDocument(tab: PanelTabEntry) {
     const switching = tab.type !== "workflow" && tab.type !== "workflow-resource";
     if (!confirmDiscardSessionDocuments(sessionId, [tab.id], undefined, switching, () => { if (mounted.current) closeDocument(tab); })) return;
@@ -890,6 +947,7 @@ function SidePanelContent({
     else if (split && before?.panes.length >= MAX_DOCUMENT_PANES) toast.info(t("side_panel.pane_limit", { count: MAX_DOCUMENT_PANES }));
   }, [sessionId, onFocusChat, selectTab]);
   const [draggingTabId, setDraggingTabId] = React.useState<string | null>(null);
+  const [tabNotice, setTabNotice] = React.useState("");
   React.useEffect(() => {
     const start = (event: DragEvent) => {
       const id = projectId ?? workspaceId;
@@ -922,7 +980,7 @@ function SidePanelContent({
   }, [draggingTabId, panes]);
 
   const seedArtifactOverflowControlAction = React.useMemo<LegalworkControlAction | null>(() => {
-    if (!import.meta.env.DEV) return null;
+    if (!import.meta.env.DEV || isPageWorkspace) return null;
 
     return {
       id: "eval.artifact_tabs.seed_overflow",
@@ -978,35 +1036,70 @@ function SidePanelContent({
         return { ok: true, count: targets.length, activeTabId: targets[targets.length - 1]?.id ?? null };
       },
     };
-  }, [client, sessionId, workspaceId]);
+  }, [client, sessionId, workspaceId, isPageWorkspace]);
   useControlAction(seedArtifactOverflowControlAction);
 
   React.useEffect(() => {
     if (!workspaceVisible) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const focusedTabs = () => {
       const pane = panes.find(pane => pane.activeTabId === focusedId) ?? panes[0];
-      const paneTabs = tabs.filter(tab => pane.tabIds.includes(tab.id));
+      return { pane, paneTabs: tabs.filter(tab => pane.tabIds.includes(tab.id)) };
+    };
+    const activate = (tab: PanelTabEntry) => {
+      selectTab(tab.id); setFocusedTabId(tab.id);
+      if (tab.type === "chat") onFocusChat?.(tab.sessionId);
+    };
+    const selectNumberedTab = (number: number) => {
+      const { paneTabs } = focusedTabs();
+      const tab = paneTabs.at(number === 9 ? -1 : number - 1);
+      if (tab) activate(tab);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey) return;
+      const mod = isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (mod && !event.shiftKey && /^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        selectNumberedTab(Number(event.key));
+        return;
+      }
+      const { pane, paneTabs } = focusedTabs();
       if (!event.ctrlKey || event.altKey || event.metaKey || event.key !== "Tab" || paneTabs.length < 2) return;
       const index = paneTabs.findIndex(tab => tab.id === pane.activeTabId);
       event.preventDefault();
       const next = paneTabs[(index + (event.shiftKey ? -1 : 1) + paneTabs.length) % paneTabs.length];
-      selectTab(next.id); setFocusedTabId(next.id);
-      if (next.type === "chat") onFocusChat?.(next.sessionId);
+      activate(next);
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    // Native accelerators also reach us while an embedded website or iframe has focus.
+    const handleNativeSelectTab = (event: Event) => {
+      const number: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (typeof number === "number" && Number.isInteger(number) && number >= 1 && number <= 9) selectNumberedTab(number);
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("legalwork:native-menu:select-tab", handleNativeSelectTab);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("legalwork:native-menu:select-tab", handleNativeSelectTab);
+    };
   }, [panes, tabs, focusedId, selectTab, onFocusChat, workspaceVisible]);
 
   const portaledHeader = expanded ? null : headerTarget;
   const [liveSizes, setLiveSizes] = React.useState<Record<string, Record<string, number>>>({});
-  const topPaneIds = topLayoutLeaves(tree);
+  const layoutGeneration = React.useRef(0);
+  const generation = layoutGeneration.current;
+  // A narrow page workspace shows the focused pane through the same strip.
+  // Its saved desktop tree and editor hosts survive the change in width.
+  const singlePane = compact || pageCatalog?.focusMode;
+  const displayedTree: DocumentLayoutNode = singlePane
+    ? { type: "pane", id: session.focusedPaneId ?? panes[0].id } : tree;
+  const topPaneIds = topLayoutLeaves(displayedTree);
   const controlsPane = topPaneIds[topPaneIds.length - 1];
   const orderedPanes = layoutLeaves(tree).flatMap(id => panes.filter(pane => pane.id === id));
   const workspaceControls = !unified && <div className="ml-auto flex shrink-0">
     <Button variant="ghost" size="icon-sm" onClick={() => setExpanded(!expanded)} aria-label={expanded ? t("side_panel.restore_workspace") : t("side_panel.expand_workspace")} title={expanded ? t("side_panel.restore_workspace") : t("side_panel.expand_workspace")}>
       {expanded ? <Minimize2 /> : <Maximize2 />}
     </Button>
-    {!unified && <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("side_panel.close_preview")} title={t("side_panel.close_preview")}><PanelRightClose /></Button>}
+    {onClose && <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("side_panel.close_preview")} title={t("side_panel.close_preview")}><PanelRightClose /></Button>}
   </div>;
 
   const dropProjectTab = (tab: PanelTabEntry, pane: string, edge?: DocumentDropEdge) => {
@@ -1023,29 +1116,62 @@ function SidePanelContent({
       const current = usePanelTabStore.getState().sessions[sessionId];
       const destination = current?.panes.find(item => item.id === pane.id);
       if (destination) reorderTabs(insertTabBefore(current.tabs.filter(tab => destination.tabIds.includes(tab.id)).map(tab => tab.id), id, beforeId));
-    }} onFileDrop={openFilesInViewer} className={cn("shrink-0 titlebar-no-drag", docked ? "h-full" : "bg-muted/35")}>
+    }} onFileDrop={client && workspaceId ? openFilesInViewer : undefined} className={cn("shrink-0 titlebar-no-drag", docked ? "h-full" : "bg-muted/35")}>
       <div data-window-caption-controls={docked && pane.id === controlsPane} className={cn("flex items-center gap-1 px-2", docked ? "h-full" : "h-11 border-b border-border/70")}>
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <PanelTabList values={paneTabs.map(tab => tab.id)} onReorder={reorderTabs}>
-            {paneTabs.map(tab => <SidePanelTab key={tab.id} workspaceId={workspaceId} projectId={projectId} tab={tab} fileSource={tab.type === "artifact" ? tab.sourceProject ?? (client && workspaceId && (tab.value || tab.storage) ? projectFiles?.identify(client, workspaceId, { name: tab.label, path: tab.storage?.file.path ?? tab.value!, connectionId: tab.storage?.root.id }) ?? undefined : undefined) : undefined} pane={pane.id} destinations={orderedPanes} canSplit={panes.length < MAX_DOCUMENT_PANES && paneTabs.length > 1} active={pane.activeTabId === tab.id} canMove={canMove} preview={pane.previewTabId === tab.id} onKeepOpen={() => usePanelTabStore.getState().keepTab(sessionId, tab.id)}
-              onOpenWindow={onOpenTabWindow} onSelect={id => { selectTab(id); if (tab.type === "chat") onFocusChat?.(tab.sessionId); }} onClose={closeDocumentTab} onClosePane={closePaneTabs} onMove={moveToPane} onSplit={(id, split) => moveToPane(id, pane.id, split)} onDragChange={setDraggingTabId} />)}
+            {paneTabs.map(tab => <SidePanelTab key={tab.id} workspaceId={workspaceId} projectId={projectId} tab={tab}
+              page={pageCatalog?.pages.find(page => page.id === tab.id)}
+              onReorder={direction => {
+                const index = paneTabs.indexOf(tab), next = index + direction;
+                if (next < 0 || next >= paneTabs.length) return;
+                const ids = paneTabs.map(item => item.id);
+                ids.splice(next, 0, ...ids.splice(index, 1));
+                reorderTabs(ids);
+                const label = pageCatalog?.pages.find(page => page.id === tab.id)?.label ?? tab.label;
+                setTabNotice(t("panel_tabs.tab_position", { tab: label, position: next + 1, total: ids.length }));
+              }} fileSource={tab.type === "artifact" ? tab.sourceProject ?? (client && workspaceId && (tab.value || tab.storage) ? projectFiles?.identify(client, workspaceId, { name: tab.label, path: tab.storage?.file.path ?? tab.value!, connectionId: tab.storage?.root.id }) ?? undefined : undefined) : undefined} pane={pane.id} destinations={orderedPanes} canSplit={panes.length < MAX_DOCUMENT_PANES && paneTabs.length > 1} active={pane.activeTabId === tab.id} canMove={canMove} preview={pane.previewTabId === tab.id} onKeepOpen={() => usePanelTabStore.getState().keepTab(sessionId, tab.id)}
+              onOpenWindow={tab.type === "workspace-page" ? undefined : onOpenTabWindow} onSelect={id => { selectTab(id); if (tab.type === "chat") onFocusChat?.(tab.sessionId); }} onClose={closeDocumentTab} onClosePane={closePaneTabs} onMove={moveToPane} onSplit={(id, split) => moveToPane(id, pane.id, split)} onDragChange={setDraggingTabId} />)}
           </PanelTabList>
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("side_panel.new_tab")} title={t("side_panel.new_tab")}><Plus /></Button>} />
           <DropdownMenuContent align="end">
-            {onNewChat && <DropdownMenuItem onClick={() => onNewChat(pane.id)}><MessageSquare /> {t("session.new_task")}</DropdownMenuItem>}
-            <DropdownMenuItem disabled={!client || !workspaceId || Boolean(openingFile)} onClick={() => setFilePickerPane(pane.id)}><FolderInput /> {t("side_panel.files")}</DropdownMenuItem>
-            {onOpenWiki && <DropdownMenuItem onClick={() => onOpenWiki(pane.id)}><BookOpen />{t("wiki.open_page")}</DropdownMenuItem>}
-            {onOpenWikiGraph && <DropdownMenuItem onClick={() => onOpenWikiGraph(pane.id)}><Network />{t("wiki.graph")}</DropdownMenuItem>}
-            {renderProjectView && (["calendar", "reviews", "tasks", "dashboards"] satisfies ProjectView[]).filter(view => !isProjectViewHidden(view)).map(view => <DropdownMenuItem key={view} onClick={() => {
-              const tab = projectViewTab(view, projectViewLabel(view));
-              const store = usePanelTabStore.getState();
-              const existing = store.sessions[sessionId]?.tabs.find(item => samePanelTab(sessionId, item, tab));
-              if (existing) store.selectTab(sessionId, existing.id);
-              else store.openTab(sessionId, tab, pane.id);
-            }}>{view === "dashboards" ? <DashboardIcon /> : view === "calendar" ? <CalendarDays /> : view === "reviews" ? <TableProperties /> : <ListTodo />}{projectViewLabel(view)}</DropdownMenuItem>)}
-            <DropdownMenuItem disabled={!isBrowserAvailable} onClick={() => createTab(undefined, pane.id)}><Globe /> {t("side_panel.browser")}</DropdownMenuItem>
+            {pageCatalog ? <>
+              {pageCatalog.pages.filter(page => page.showInNewTab !== false).map(page => <DropdownMenuItem key={page.id} onClick={() => {
+                const store = usePanelTabStore.getState();
+                if (store.sessions[sessionId]?.tabs.some(tab => tab.id === page.id)) store.selectTab(sessionId, page.id);
+                else store.openTab(sessionId, { id: page.id, type: page.type, label: page.label }, pane.id);
+              }}>{page.icon}{page.label}</DropdownMenuItem>)}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => {
+                  // The resizer reads defaultLayout on mount. Keep document hosts
+                  // alive and ignore late measurements from the retired groups.
+                  layoutGeneration.current++;
+                  setLiveSizes({});
+                  pageCatalog.onReset();
+                }}><RotateCw />{pageCatalog.resetLabel}</DropdownMenuItem>
+            </> : null}
+            {(!pageCatalog || (client && workspaceId)) && <>
+              {pageCatalog && <DropdownMenuSeparator />}
+              {onNewChat && <DropdownMenuItem onClick={() => onNewChat(pane.id)}><MessageSquare /> {t("session.new_task")}</DropdownMenuItem>}
+              <DropdownMenuItem disabled={!client || !workspaceId || Boolean(openingFile)} onClick={() => setFilePickerPane(pane.id)}><FolderInput /> {t("side_panel.files")}</DropdownMenuItem>
+              {onOpenWiki && <DropdownMenuItem onClick={() => onOpenWiki(pane.id)}><BookOpen />{t("wiki.open_page")}</DropdownMenuItem>}
+              {onOpenWikiGraph && <DropdownMenuItem onClick={() => onOpenWikiGraph(pane.id)}><Network />{t("wiki.graph")}</DropdownMenuItem>}
+              {([
+                ...(renderProjectView ? ["calendar", "reviews", "tasks", "dashboards"] as const : []),
+                ...(renderBackOffice ? ["back-office"] as const : []),
+              ] satisfies ProjectView[]).filter(view => !isProjectViewHidden(view)).map(view => <DropdownMenuItem key={view} onClick={() => {
+                const store = usePanelTabStore.getState();
+                const label = projectViewLabel(view);
+                if (view === "back-office") { store.openTab(sessionId, newBackOfficeTab(label), pane.id); return; }
+                const tab = projectViewTab(view, label);
+                const existing = store.sessions[sessionId]?.tabs.find(item => samePanelTab(sessionId, item, tab));
+                if (existing) store.selectTab(sessionId, existing.id);
+                else store.openTab(sessionId, tab, pane.id);
+              }}><ProjectViewIcon view={view} />{projectViewLabel(view)}</DropdownMenuItem>)}
+              <DropdownMenuItem disabled={!isBrowserAvailable} onClick={() => createTab(undefined, pane.id)}><Globe /> {t("side_panel.browser")}</DropdownMenuItem>
+            </>}
           </DropdownMenuContent>
         </DropdownMenu>
         {pane.id === controlsPane && workspaceControls}
@@ -1058,9 +1184,10 @@ function SidePanelContent({
     const sameLoneTab = draggingTab?.pane === pane.id && pane.tabIds.length === 1;
     return <TabDropZone workspaceId={projectId ?? workspaceId} onChatDrop={onDropChat} onProjectViewDrop={renderProjectView ? (view, pane, split) => dropProjectTab(projectViewTab(view, projectViewLabel(view)), pane, split) : undefined} onProjectItemDrop={renderProjectView ? dropProjectTab : undefined} pane={pane.id} dragging={draggingTab} edge={Boolean(tab) && !sameLoneTab} splitBlocked={panes.length >= MAX_DOCUMENT_PANES && !relocating} inset
       shieldFileDrops={tab?.type === "artifact" || tab?.type === "browser" || tab?.type === "wiki"}
-      label={t("side_panel.drop_to_move_here")} onDrop={(id, split) => moveToPane(id, pane.id, split)} onFileDrop={openFilesInViewer} className="flex min-h-0 flex-1 flex-col">
+      label={t("side_panel.drop_to_move_here")} onDrop={(id, split) => moveToPane(id, pane.id, split)} onFileDrop={client && workspaceId ? openFilesInViewer : undefined} className="flex min-h-0 flex-1 flex-col">
+      {notice}
       {/* Keep editor toolbars in their own stacking context, below the drop overlay. */}
-      {tab ? <div ref={destinationRef(pane.id)} className="isolate min-h-0 flex-1 overflow-hidden" /> : <PanelEmpty
+      {tab ? <div ref={destinationRef(pane.id)} className="isolate min-h-0 flex-1 overflow-hidden" /> : pageCatalog && !workspaceId ? <PanelEmptyState icon={<PanelsTopLeft />} title={t("side_panel.new_tab")} description={t("workspace.open_tab_hint")} /> : <PanelEmpty
         onNewChat={onNewChat ? () => onNewChat(pane.id) : undefined}
         onOpenFile={client && workspaceId && !openingFile ? () => setFilePickerPane(pane.id) : undefined}
         onOpenBrowser={isBrowserAvailable ? () => createTab(undefined, pane.id) : undefined}
@@ -1077,9 +1204,9 @@ function SidePanelContent({
         {content(pane)}
       </div>;
     }
-    return <ResizablePanelGroup key={`${node.id}:${node.first.id}:${node.second.id}`} orientation={node.direction} defaultLayout={session.sizes[node.id]}
-      onLayoutChange={next => setLiveSizes(current => ({ ...current, [node.id]: next }))}
-      onLayoutChanged={next => usePanelTabStore.getState().setPaneSizes(sessionId, node.id, next)}>
+    return <ResizablePanelGroup key={`${generation}:${node.id}:${node.first.id}:${node.second.id}`} orientation={node.direction} defaultLayout={session.sizes[node.id]}
+      onLayoutChange={next => { if (generation === layoutGeneration.current) setLiveSizes(current => ({ ...current, [node.id]: next })); }}
+      onLayoutChanged={next => { if (generation === layoutGeneration.current) usePanelTabStore.getState().setPaneSizes(sessionId, node.id, next); }}>
       <ResizablePanel id={node.first.id} minSize="15%">{renderLayout(node.first)}</ResizablePanel>
       <ResizableHandle withHandle />
       <ResizablePanel id={node.second.id} minSize="15%">{renderLayout(node.second)}</ResizablePanel>
@@ -1102,6 +1229,7 @@ function SidePanelContent({
 
   return <TooltipProvider delay={1000}>
     <div ref={viewerRef} data-viewer-drop-target data-document-layout="free" data-document-workspace-expanded={expanded} className={cn("flex h-full min-h-0 flex-col bg-background", expanded ? "fixed inset-0 z-40 mac:top-11" : "relative")}>
+      <span className="sr-only" role="status">{tabNotice}</span>
       {expanded && <ExpandedDocumentBar label={t("side_panel.restore_workspace")} onRestore={() => setExpanded(false)} />}
       {filePickerPane && client && workspaceId && <WorkspaceFilePicker client={client} workspaceId={workspaceId} projectId={projectId ?? workspaceId} paneId={filePickerPane} workspaceRoot={workspaceRoot} isRemoteWorkspace={isRemoteWorkspace}
         onClose={() => setFilePickerPane(null)}
@@ -1115,29 +1243,31 @@ function SidePanelContent({
       {openingFile && <div role="status" className="pointer-events-none absolute bottom-4 left-1/2 z-50 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-xs shadow-sm">
         <Loader2 className="size-4 shrink-0 animate-spin" /><span className="truncate">{t("side_panel.opening_file", { name: openingFile })}</span>
       </div>}
-      {portaledHeader && <PanelHeaderPortal target={portaledHeader}>{renderHeader(tree)}</PanelHeaderPortal>}
-      <div className="min-h-0 flex-1">{renderLayout(tree)}</div>
-      {tabs.flatMap(tab => {
-        const pane = panes.find(pane => pane.activeTabId === tab.id);
-        if (!pane && (!unified || !visited.has(tab.id))) return [];
+      {portaledHeader && <PanelHeaderPortal target={portaledHeader}>{renderHeader(displayedTree)}</PanelHeaderPortal>}
+      <div className="min-h-0 flex-1">{renderLayout(displayedTree)}</div>
+      {[...(pageCatalog?.pages ?? []), ...tabs.filter(tab => tab.type !== "workspace-page")].flatMap((tab: PanelTabEntry) => {
+        const page = pageCatalog?.pages.find(page => page.id === tab.id);
+        const pane = panes.find(pane => pane.activeTabId === tab.id && (!singlePane || pane.id === displayedTree.id));
+        if (!pane && !page && (!unified || !visited.has(tab.id))) return [];
         const visible = workspaceVisible && Boolean(pane);
         const active = visible && tab.id === focusedId;
         const focus = () => { setFocusedTabId(tab.id); if (tab.type === "chat") onFocusChat?.(tab.sessionId); };
-        const body = tab.type === "artifact" ? <ArtifactPanel sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} isRemoteWorkspace={isRemoteWorkspace} onClose={() => closeDocumentTab(tab)} />
+        const body = tab.type === "workspace-page" ? (typeof page?.content === "function" ? page.content(visible) : page?.content) : tab.type === "artifact" ? <ArtifactPanel sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} isRemoteWorkspace={isRemoteWorkspace} visible={visible} onClose={() => closeDocumentTab(tab)} />
           : tab.type === "view-draft" ? <React.Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Preparing view…</div>}><ViewDraftPanel client={client} tab={tab} sessionId={sessionId} /></React.Suspense>
           : tab.type === "view" ? <React.Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading view…</div>}><ViewPanel client={client} tab={tab} sessionId={sessionId} /></React.Suspense>
           : tab.type === "wiki" ? renderWikiTab?.(tab)
-          : tab.type === "project-view" ? renderProjectView?.(tab.view, visible)
+          : tab.type === "project-view" ? (tab.view === "back-office" ? renderBackOffice?.(tab, visible) : renderProjectView?.(tab.view, visible))
           : tab.type === "chat" ? renderChat?.(tab.sessionId, active)
           : tab.type === "browser" ? <BrowserPanelContent tab={tab} visible={visible} onClose={() => closeDocumentTab(tab)} />
           : tab.type === "recording" ? <RecordingTranscriptPanel sessionId={sessionId} tab={tab} onClose={() => closeDocumentTab(tab)} />
+          : tab.type === "requests" ? renderRequests?.(tab.query,visible)
           : tab.type === "task" ? <TaskPanel projects={projects} sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} onClose={() => closeDocumentTab(tab)} />
           : tab.type === "review" && client && workspaceId ? <ProjectReviews client={client} workspaceId={workspaceId} projectName="" reviewId={tab.reviewId} onTitleChange={label => usePanelTabStore.getState().updateTabLabel(sessionId, tab.id, label)} onClose={() => closeDocumentTab(tab)} onOpenSession={id => onFocusChat?.(id)} />
           : tab.type === "workflow" ? <WorkflowEditorPanel id={tab.id} onClose={() => closeDocumentTab(tab)} />
           : tab.type === "workflow-resource" ? <WorkflowResourceEditorPanel id={tab.id} onClose={() => closeDocumentTab(tab)} /> : null;
         return [<DocumentPane key={`${workspaceId}:${sessionId}:${tab.id}`} destination={pane ? destinations[pane.id] ?? null : null}>
           <ControlActionScope active={tab.type === "artifact" ? visible && tab.id === controlDocumentId : active}><div className="flex h-full min-h-0 flex-col" onFocusCapture={focus} onPointerDownCapture={focus} onInputCapture={() => usePanelTabStore.getState().keepTab(sessionId, tab.id)}>
-            <PanelTabDestinationProvider destination={tabDestination ?? (unified ? { kind: "workspace", workspaceId: sessionId.slice(10), paneId: tab.type === "chat" ? undefined : pane?.id } : { kind: "evals" })}>{workspaceId ? <ViewHostProvider client={client} owner={{ kind: "workspace", id: workspaceId }}>{body}</ViewHostProvider> : body}</PanelTabDestinationProvider>
+            {page && !workspaceId ? body : <PanelTabDestinationProvider destination={tabDestination ?? (unified ? { kind: "workspace", workspaceId: sessionId.slice(10), paneId: tab.type === "chat" ? undefined : pane?.id } : { kind: "evals" })}>{workspaceId ? <ViewHostProvider client={client} owner={{ kind: "workspace", id: workspaceId }}>{body}</ViewHostProvider> : body}</PanelTabDestinationProvider>}
           </div></ControlActionScope>
         </DocumentPane>];
       })}
@@ -1166,5 +1296,6 @@ function PanelEmpty({ onNewChat, onOpenFile, onOpenBrowser }: {
 }
 
 function ProjectViewIcon({ view }: { view: ProjectView }) {
+  if (view === "back-office") return <Database />;
   return view === "dashboards" ? <DashboardIcon /> : view === "files" ? <Files /> : view === "sessions" ? <MessageSquare /> : view === "home" ? <House /> : view === "calendar" ? <CalendarDays /> : view === "tasks" ? <ListTodo /> : <TableProperties />;
 }

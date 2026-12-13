@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { withParagraphIds } from "./docx-paragraph-ids";
 
 export const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 export type Xml = ReturnType<DOMParser["parseFromString"]>;
@@ -27,7 +28,23 @@ export const emptyWordMetadata = (): WordMetadata => ({ pages: [], protection: {
 
 export async function readWordMetadata(buffer: ArrayBuffer): Promise<WordMetadata> {
   const zip = await JSZip.loadAsync(buffer);
-  const document = parseXml(await zip.file("word/document.xml")!.async("string"));
+  return metadataOf(zip, await zip.file("word/document.xml")!.async("string"));
+}
+
+/**
+ * Metadata plus the bytes to hand the editor: the original buffer, or a copy
+ * with paragraph ids added (see docx-paragraph-ids.ts). The original stays the
+ * file's content for history and saving; the copy only spares the editor work.
+ */
+export async function openWordPackage(buffer: ArrayBuffer): Promise<{ metadata: WordMetadata; editorBuffer: ArrayBuffer }> {
+  const zip = await JSZip.loadAsync(buffer);
+  const xml = await zip.file("word/document.xml")!.async("string");
+  const metadata = await metadataOf(zip, xml);
+  return { metadata, editorBuffer: await withParagraphIds(zip, xml) ?? buffer };
+}
+
+async function metadataOf(zip: JSZip, xml: string): Promise<WordMetadata> {
+  const document = parseXml(xml);
   const pages = activeSections(document).map((section) => {
     const numbering = children(section).find((node) => node.localName === "pgNumType");
     const start = numbering && val(numbering, "start");
@@ -135,7 +152,7 @@ export async function finalizeWordPackage(buffer: ArrayBuffer, metadata: WordMet
     type.setAttribute("PartName", "/word/settings.xml"); type.setAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
     types.documentElement!.appendChild(type); zip.file("[Content_Types].xml", xmlText(types));
   }
-  return zip.generateAsync({ type: "arraybuffer" });
+  return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
 export type InspectionKind = "properties" | "hiddenText" | "customXml" | "comments" | "revisions" | "externalLinks";
@@ -209,7 +226,7 @@ export async function removeWordPrivateData(buffer: ArrayBuffer, selected: Inspe
     }
     if (changed) zip.file(path, xmlText(doc));
   }
-  return zip.generateAsync({ type: "arraybuffer" });
+  return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
 /** Review every Word story, including notes, headers, and property revisions. */
@@ -267,5 +284,5 @@ export async function reviewWordPackage(buffer: ArrayBuffer, decision: "accept" 
     for (const node of Array.from(doc.getElementsByTagName("*"))) if (/PrChange$|^(tblGridChange|numberingChange|cellIns|cellDel|cellMerge|move(?:From|To)Range(?:Start|End)|customXml(?:Ins|Del|MoveFrom|MoveTo)Range(?:Start|End))$/.test(node.localName ?? "")) node.parentNode?.removeChild(node);
     zip.file(path, xmlText(doc));
   }
-  return zip.generateAsync({ type: "arraybuffer" });
+  return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }

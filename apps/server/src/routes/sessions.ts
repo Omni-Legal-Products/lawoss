@@ -4,7 +4,10 @@ import { joinSessionFolder, sessionFolder, sessionOwnershipChecked, workspaceCha
 import { applySessionProviderFailures, deleteSessionProviderFailures, providerFailureWitnessSchema, recordSessionProviderFailure } from "../session-provider-failures.js";
 import { authenticateWikiAgentRequest } from "../wiki/agent-access.js";
 import { QueuePreparationError } from "../session-message-queue.js";
+import { beginChatObservation } from "../time-capture/activity-workday.js";
+import { isInternalSession } from "../native-shared-values.js";
 import { requireAssistantWorkspaceSubscription } from "../assistant-subscription.js";
+import { readSessionCosts } from "../session-costs.js";
 import { sessionDispatchSchema } from "../session-queue-schema.js";
 import { dispatchQueueAction } from "../session-dispatch.js";
 import { announceSyncChange } from "../app-sync-events.js";
@@ -104,11 +107,19 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       // verified managed adapter, which applies normal sandbox permissions.
     }
   }
-  async function queueClient(workspace: WorkspaceInfo, sessionID: string, allowUnresolved=false) {
-    const client = createEngineClient(config, workspace);
-    if(allowUnresolved)await prepareSessionHistoryUndo(config,workspace,client,await getWorkspaceEngineSession(client,workspace,sessionID));
-    else await assertSessionHistoryReady(config,workspace,client,sessionID);
-    return client;
+  async function queueConnection(workspace: WorkspaceInfo, sessionID: string, allowUnresolved=false, fileReferences=false) {
+    const client = createEngineClient(config, workspace, { fileReferences });
+    const { session } = allowUnresolved
+      ? await prepareSessionHistoryUndo(config,workspace,client,await getWorkspaceEngineSession(client,workspace,sessionID))
+      : await assertSessionHistoryReady(config,workspace,client,sessionID);
+    return { client, session };
+  }
+  async function queueClient(workspace: WorkspaceInfo, sessionID: string, allowUnresolved=false, fileReferences=false) {
+    return (await queueConnection(workspace, sessionID, allowUnresolved, fileReferences)).client;
+  }
+  function observeComposer(ctx: RequestContext, workspace: WorkspaceInfo, session: Awaited<ReturnType<typeof getWorkspaceEngineSession>>, text: string) {
+    if (isInternalSession(session)) return;
+    return beginChatObservation(config, ctx, workspace, session.id, session.title ?? "Chat", text).catch(() => undefined);
   }
   /** LAWOSS: the chat's own folder (a case subfolder), the directory its tools claim. */
   async function chatDirectory(workspace: WorkspaceInfo, client: WorkspaceOpencodeClient, sessionID: string) {
@@ -172,7 +183,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       throw new ApiError(409, "protected_session_dispatch", "Send messages in this protected document chat through its message queue.");
     // LAWOSS: AI hranice (lawoss/ai-boundaries.ts) before any direct native delivery.
     await requireGovernedEngineDispatch(config, workspace.id, "POST", `/session/${sessionID}/message`);
-    const client = await queueClient(workspace, sessionID);
+    const { client, session } = await queueConnection(workspace, sessionID);
     const parsed = sessionDispatchSchema.safeParse(await readJsonBody(ctx.request));
     if (!parsed.success) throw new ApiError(400, "invalid_session_dispatch", "Valid native message or command input is required.", { issues: parsed.error.issues });
     const input = parsed.data;
@@ -183,8 +194,12 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       return jsonResponse({ accepted: true, messageID: admitted.id, staged: false });
     }
     await validateQueuedExecution(client, workspace, input);
-    await grantWikiAgentSession(config, { sessionId: sessionID, directory: await chatDirectory(workspace, client, sessionID),
+    await grantWikiAgentSession(config, { sessionId: sessionID, workspaceId: workspace.id, directory: await chatDirectory(workspace, client, sessionID),
       scope: ctx.actor?.type === "host" ? "owner" : ctx.actor?.scope ?? "viewer" });
+    const visible = input.kind === "prompt" ? input.metadata?.legalworkPrompt : undefined;
+    const text = input.kind === "command" ? "/" + input.command + " " + input.args : input.draft?.text ??
+      (isRecord(visible) && typeof visible.visibleText === "string" ? visible.visibleText : undefined);
+    const observe = text === undefined ? undefined : await observeComposer(ctx, workspace, session, text);
     if (input.delivery === "steer" || input.kind === "prompt" && input.resume === false) {
       const messageID = await withSessionDispatch(config, sessionID, async () => {
         if (input.agent) await client.session.switchAgent({ sessionID, agent: input.agent });
@@ -197,6 +212,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
         const { kind, model, agent, draft, waitForCompletion, ...prompt } = input;
         return (await client.session.prompt({ sessionID, ...prompt })).id;
       });
+      await observe?.(messageID ?? crypto.randomUUID()).catch(() => undefined);
       if (input.waitForCompletion && !(input.kind === "prompt" && input.resume === false)) await client.session.wait({ sessionID }, { signal: ctx.request.signal });
       return jsonResponse({ accepted: true, messageID, staged: false });
     }
@@ -204,6 +220,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     const state = await messageQueue.act(workspace.id, sessionID, action);
     const entry = state.entries.find(entry => entry.id === action.id);
     if (entry?.status === "failed") throw new ApiError(409, "queue_preparation_failed", entry.error ?? "Could not prepare message delivery.", { entryId: action.id });
+    await observe?.(action.execution.kind === "prompt" ? action.execution.id ?? action.id : action.id).catch(() => undefined);
     if (input.waitForCompletion) await messageQueue.waitForEntry(workspace.id, sessionID, action.id, ctx.request.signal);
     return jsonResponse({ accepted: true, ...(action.execution.kind === "prompt" ? { messageID: action.execution.id } : {}), staged: true });
   });
@@ -227,7 +244,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
         // The protected owner validates its registered workspace, case and source binding.
         return jsonResponse(await messageQueue.act(workspace.id, ctx.params.sessionId, parsed.data));
       }
-      const client = await queueClient(workspace, ctx.params.sessionId);
+      const { client, session } = await queueConnection(workspace, ctx.params.sessionId);
       if (parsed.data.type === "enqueue") {
         await requireGovernedEngineDispatch(config, workspace.id, "POST", `/session/${ctx.params.sessionId}/message`);
         await validateQueuedExecution(client, workspace, parsed.data.execution);
@@ -235,11 +252,17 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       // Queued prompts bypass the public engine proxy. Refresh their authenticated
       // origin here too, including an existing chat resumed after server restart.
       await grantWikiAgentSession(config, {
-        sessionId: ctx.params.sessionId,
+        sessionId: ctx.params.sessionId, workspaceId: workspace.id,
         directory: await chatDirectory(workspace, client, ctx.params.sessionId),
         scope: ctx.actor?.type === "host" ? "owner" : ctx.actor?.scope ?? "viewer",
     });
-    return jsonResponse(await messageQueue.act(workspace.id, ctx.params.sessionId, parsed.data));
+    const action = parsed.data;
+    const observe = action.type === "enqueue" ? await observeComposer(ctx, workspace, session, action.draft.text) : undefined;
+    const state = await messageQueue.act(workspace.id, ctx.params.sessionId, action);
+    if (action.type === "enqueue" && action.execution.kind !== "shell" && !state.entries.some(e => e.id === action.id && e.status === "failed")) {
+      await observe?.(("id" in action.execution && action.execution.id) || action.id).catch(() => undefined);
+    }
+    return jsonResponse(state);
     });
   });
 
@@ -275,8 +298,8 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     const client=createEngineClient(config,workspace);
     return buildSession((await prepareSessionHistoryUndo(config,workspace,client,await getWorkspaceEngineSession(client,workspace,sessionID))).session);
   }
-  async function readWorkspaceSessionMessages(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number }) {
-    const client = await queueClient(workspace, sessionID,true);
+  async function readWorkspaceSessionMessages(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean }) {
+    const client = await queueClient(workspace, sessionID, true, input.fileReferences);
     const [messages, active] = await Promise.all([listEngineMessages(client, sessionID, { ...input, order: "desc" }), client.session.active()]);
     // LAWOSS: a turn the provider rejected (lawoss provider-failure observer) is shown as failed once idle.
     return buildSessionMessages(await applySessionProviderFailures(config, workspace.id, sessionID,
@@ -288,7 +311,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     let cursor: string | undefined;
     const seen = new Set<string>();
     do {
-      const page = await client.message.list({ sessionID, ...(cursor ? { cursor } : { type: "assistant", order: "desc" }) });
+      const page = await client.message.list({ sessionID, type: "assistant", ...(cursor ? { cursor } : { order: "desc" }) });
       const todos = sessionTodos([...page.data].reverse());
       if (todos !== undefined) return todos;
       cursor = page.cursor.next ?? undefined;
@@ -297,15 +320,37 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     } while (cursor);
     return [];
   }
-  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number }) {
-    const client = await queueClient(workspace, sessionID,true);
-    const [session, messages, todos, active] = await Promise.all([
-      getWorkspaceEngineSession(client, workspace, sessionID),
-      readWorkspaceSessionMessages(workspace, sessionID, input), readTodos(client, sessionID), client.session.active(),
+  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }) {
+    const client = await queueClient(workspace, sessionID, true, input.fileReferences);
+    const session = await getWorkspaceEngineSession(client, workspace, sessionID);
+    const limit = Math.min(input.limit ?? 140, 140);
+    let page = input.page ? await client.message.list({ sessionID, limit,
+      ...(input.cursor ? { cursor: input.cursor } : { order: input.pageOrder ?? "desc" }) }) : undefined;
+    // Staged undo keeps the engine's later records. Start the visible live tail
+    // immediately before the undo point, even when it is many pages back.
+    if (page && !input.cursor && input.pageOrder !== "asc" && session.revert) {
+      const seen = new Set<string>();
+      let found = false;
+      while (true) {
+        const index = page.data.findIndex(message => message.id === session.revert?.messageID);
+        if (index >= 0) { found = true; page = { ...page, data: page.data.slice(index + 1) }; }
+        if (found && page.data.length > 0) break;
+        const cursor = page.cursor.next;
+        if (!cursor) { if (!found) page = { ...page, data: [] }; break; }
+        if (seen.has(cursor)) throw new ApiError(502, "opencode_invalid_cursor", "The engine repeated a history cursor.");
+        seen.add(cursor);
+        page = await client.message.list({ sessionID, limit, cursor });
+      }
+    }
+    const [messages, todos, active] = await Promise.all([
+      page ? applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()).then(buildSessionMessages)
+        : readWorkspaceSessionMessages(workspace, sessionID, input), readTodos(client, sessionID), client.session.active(),
     ]);
     const historyUndo=await prepareSessionHistoryUndo(config,workspace,client,session);
     const historyProvenance = {...await readSessionHistoryProvenance(config, workspace, session, messages),...(historyUndo.state ? {undo:historyUndo.state}:{})};
-    return { ...buildSessionSnapshot({ session, messages, todos, active: active[sessionID] }), historyProvenance };
+    return { ...buildSessionSnapshot({ session, messages, todos, active: active[sessionID] }), historyProvenance,
+      ...(page ? { historyPage: { olderCursor: input.pageOrder === "asc" ? page.cursor.previous : page.cursor.next,
+        newerCursor: input.pageOrder === "asc" ? page.cursor.next : page.cursor.previous, count: page.data.length, order: input.pageOrder ?? "desc" } } : {}) };
   }
   async function updateWorkspaceSessionGroups(
     workspaceId: string,
@@ -506,9 +551,15 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     }
     const items = await readWorkspaceSessionMessages(workspace, sessionId, {
       limit: parseOptionalPositiveInteger(ctx.url.searchParams.get("limit"), "limit"),
+      fileReferences: ctx.url.searchParams.get("files") === "references",
     });
     const session = await readWorkspaceSession(workspace, sessionId);
     return jsonResponse({ items, historyProvenance: await readSessionHistoryProvenance(config, workspace, session, items) });
+  });
+
+  addRoute(routes, "GET", "/workspace/:id/sessions/:sessionId/costs", "client", async ctx => {
+    const workspace = await resolveWorkspace(config, ctx.params.id);
+    return jsonResponse(await readSessionCosts(createEngineClient(config, workspace, { fileReferences: true }), workspace, ctx.params.sessionId, ctx.request.signal, config));
   });
 
   addRoute(routes, "GET", "/workspace/:id/sessions/:sessionId/snapshot", "client", async (ctx) => {
@@ -519,6 +570,10 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     }
     const item = await readWorkspaceSessionSnapshot(workspace, sessionId, {
       limit: parseOptionalPositiveInteger(ctx.url.searchParams.get("limit"), "limit"),
+      fileReferences: ctx.url.searchParams.get("files") === "references",
+      page: ctx.url.searchParams.get("page") === "true",
+      cursor: ctx.url.searchParams.get("cursor") || undefined,
+      pageOrder: ctx.url.searchParams.get("pageOrder") === "asc" ? "asc" : "desc",
     });
     return jsonResponse({ item });
   });
@@ -645,6 +700,19 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     const active = await client.session.active();
     if (sessionIds.some(id => active[id])) throw new ApiError(409, "session_busy", "Stop this chat and its related agent chats before deleting, so their dashboards can be checked.");
   }
+  addRoute(routes, "GET", "/workspace/:id/sessions/:sessionId/view-previews", "client", async ctx => {
+    requireClientScope(ctx, "viewer");
+    const workspace = await resolveWorkspace(config, ctx.params.id);
+    const sessionId = ctx.params.sessionId;
+    const client = await queueClient(workspace, sessionId);
+    const previews = sessionViewPreviews(await listEngineMessages(client, sessionId));
+    const callId = ctx.url.searchParams.get("callId");
+    if (callId === null) return jsonResponse({ previews: previews.filter(item => item.preview).map(item => ({ preview_id: item.callId, title: item.title })) });
+    const preview = previews.find(item => item.callId === callId)?.preview;
+    if (!preview) throw new ApiError(409, "preview_unavailable", "Read view_chat_previews for the current preview ID.");
+    return jsonResponse(preview);
+  });
+
   addRoute(routes, "GET", "/workspace/:id/sessions/:sessionId/views", "client", async ctx => {
     requireClientScope(ctx, "viewer");
     return jsonResponse((await viewReview(await resolveWorkspace(config, ctx.params.id), ctx.params.sessionId)).review);

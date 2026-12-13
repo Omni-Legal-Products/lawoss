@@ -113,10 +113,10 @@ async function expectContained(input: { get: Awaited<ReturnType<typeof serve>>["
   const seen = engine.directories.length;
   // `..` zastaví už normalizeWorkspaceRelativePath, k resolveSafeChildPath sa nedostane.
   expect((await get("/files/content", { path: `../${basename(input.sibling)}/tajne.md` })).status).toBe(400);
-  // Absolútna cesta: na Windows ostane `C:/…` absolútna a zastaví ju až resolveSafeChildPath;
-  // na POSIX normalizácia zahodí úvodnú lomku, takže je to neexistujúci súbor vo workspace-i.
+  // Absolútna cesta mimo workspace-u: od v0.3.26 ju upstream resolveWorkspaceFile odmietne výslovne (403),
+  // predtým bola na POSIX neexistujúcim súborom vo workspace-i (404) a na Windows neplatnou cestou (400).
   const absolute = await get("/files/content", { path: join(input.sibling, "tajne.md") });
-  expect([absolute.status, (await absolute.json()).code]).toEqual(process.platform === "win32" ? [400, "invalid_path"] : [404, "file_not_found"]);
+  expect([[400, "invalid_path"], [403, "file_access_denied"]]).toContainEqual([absolute.status, (await absolute.json()).code]);
   // Proxy v2 odmietne miesto mimo klienta ešte pred enginom (`assertNativeProxyDirectory`).
   for (const directory of [input.sibling, join(input.sibling, "tajne.md")]) {
     const escaped = await get("/opencode/session", { directory });

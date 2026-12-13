@@ -9,8 +9,12 @@
  * Výstup je deterministický (pevný čas položiek ZIP, žiadne dátumy v metadátach): server dokument zloží pri pláne
  * aj pri vykonaní a schválenie viaže na SHA-256 bajtov. Iný bajt medzi kartou a vykonaním by každé schválenie
  * skončil ako „súbory sa zmenili“.
+ *
+ * Každý dokument nesie v `docProps/custom.xml` strojovo čitateľné označenie obsahu vytvoreného AI (čl. 50 ods. 2
+ * nariadenia (EÚ) 2024/1689, `ai-content-marking.ts`); v texte dokumentu sa nič nemení.
  */
 import { strToU8, zipSync, type Zippable } from "fflate";
+import { DOCX_AI_PROPERTIES } from "./ai-content-marking.js";
 
 export type DocxLanguage = "sk-SK" | "cs-CZ";
 export type DocxAlign = "left" | "justify" | "right" | "center";
@@ -122,12 +126,14 @@ const CONTENT_TYPES = `${HEADER}<Types xmlns="http://schemas.openxmlformats.org/
   + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
   + '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>'
   + '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>'
-  + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>';
+  + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+  + '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>';
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const ROOT_RELS = `${HEADER}<Relationships xmlns="${RELATIONSHIPS}"><Relationship Id="rId1" Type="${OFFICE}/officeDocument" Target="word/document.xml"/>`
-  + `<Relationship Id="rId2" Type="${RELATIONSHIPS}/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`;
+  + `<Relationship Id="rId2" Type="${RELATIONSHIPS}/metadata/core-properties" Target="docProps/core.xml"/>`
+  + `<Relationship Id="rId3" Type="${OFFICE}/custom-properties" Target="docProps/custom.xml"/></Relationships>`;
 const DOCUMENT_RELS = `${HEADER}<Relationships xmlns="${RELATIONSHIPS}"><Relationship Id="rId1" Type="${OFFICE}/styles" Target="styles.xml"/>`
   + `<Relationship Id="rId2" Type="${OFFICE}/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="${OFFICE}/settings" Target="settings.xml"/></Relationships>`;
 /** Current Word layout (no "compatibility mode" banner). */
@@ -138,6 +144,12 @@ function coreXml(title: string | undefined, language: DocxLanguage): string {
     + `${title ? `<dc:title>${escapeXml(cleanText(title))}</dc:title>` : ""}<dc:language>${language}</dc:language></cp:coreProperties>`;
 }
 
+/** User-defined properties (Word: File > Properties > Custom); pids start at 2 by the OOXML convention. */
+const CUSTOM_PROPERTIES = `${HEADER}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">`
+  + DOCX_AI_PROPERTIES.map(([name, value], index) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${escapeXml(name)}">`
+    + (typeof value === "boolean" ? `<vt:bool>${value}</vt:bool>` : `<vt:lpwstr>${escapeXml(value)}</vt:lpwstr>`) + "</property>").join("")
+  + "</Properties>";
+
 /** The ZIP's fixed entry time, from local components: fflate writes DOS time with local getters, so this is the same in every time zone. */
 const ENTRY_TIME = new Date(2026, 0, 1, 0, 0, 0);
 
@@ -147,7 +159,7 @@ export function buildDocx(content: DocxContent, language: DocxLanguage = "sk-SK"
   const parts: [string, string][] = [
     ["[Content_Types].xml", CONTENT_TYPES], ["_rels/.rels", ROOT_RELS], ["word/document.xml", document.xml], ["word/_rels/document.xml.rels", DOCUMENT_RELS],
     ["word/styles.xml", stylesXml(language)], ["word/numbering.xml", numberingXml(document.orderedLists)], ["word/settings.xml", SETTINGS],
-    ["docProps/core.xml", coreXml(content.title?.trim() || undefined, language)],
+    ["docProps/core.xml", coreXml(content.title?.trim() || undefined, language)], ["docProps/custom.xml", CUSTOM_PROPERTIES],
   ];
   const files: Zippable = {};
   for (const [name, xml] of parts) files[name] = [strToU8(xml), { mtime: ENTRY_TIME, level: 6 }];

@@ -49,6 +49,7 @@ export function CommandPalette(props: {
   const [scope, setScope] = useState("__all__");
   const [preparing, setPreparing] = useState(0);
   const [polling, setPolling] = useState(false);
+  const [unprepared, setUnprepared] = useState(0);
   const filterState = useProjectFilterStore();
   const syncStates = useProjectSyncStore(state => state.states);
   const savedDefaults = useProjectDefaultsStore(defaultProjectFields);
@@ -80,7 +81,7 @@ export function CommandPalette(props: {
   useEffect(() => {
     const key = JSON.stringify([trimmed, filter, eligibleIds, scope]);
     if (previousSearch.current !== key) { previousSearch.current = key; resultsByJob.current.clear(); setResults([]); }
-    setLimited(false); setPending(0); setPreparing(0); setPolling(false); setResultQuery(trimmed);
+    setLimited(false); setPending(0); setPreparing(0); setPolling(false); setUnprepared(0); setResultQuery(trimmed);
     if (!props.open || trimmed.length === 1 || (trimmed.length < 2 && filter !== "tasks" && filter !== "all") || filter === "projects") return;
     const controller = new AbortController();
     const jobs: Array<{ key: string; workspace: SearchWorkspace; kind: "sessions" | "tasks" | "files" }> = [];

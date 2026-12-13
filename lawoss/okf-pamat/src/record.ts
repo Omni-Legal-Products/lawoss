@@ -653,7 +653,28 @@ function emitLines(key: string, v: FmValue): string[] {
   return [`${key}: ${emitScalar(v)}`];
 }
 
+/** Zalomenie riadku v jednoriadkovej hodnote (aj U+2028, U+0085, samotné CR). */
+const LINE_BREAK = /[\r\n\u0085\u2028\u2029\u000b\u000c]/;
+
+/**
+ * Hodnota frontmatteru alebo riadok Histórie so zalomením riadku by sa pri
+ * zápise rozsypal: zvyšok titulku by sa stal ďalším riadkom frontmatteru
+ * alebo novou sekciou tela a pri čítaní by sa potichu stratil (koord. #119).
+ * Taký záznam sa nezapíše — odmietnutie je lepšie než strata údaja.
+ */
+function assertSingleLine(where: string, v: unknown): void {
+  if (typeof v === "string") {
+    if (LINE_BREAK.test(v)) throw new Error(`${where} obsahuje zalomenie riadku; zapíš ho do jedného riadku. Záznam sa nezapísal.`);
+  } else if (Array.isArray(v)) v.forEach((x) => assertSingleLine(where, x));
+  else if (typeof v === "object" && v !== null) for (const [k, x] of Object.entries(v)) assertSingleLine(`${where}.${k}`, x);
+}
+
 export function serializeRecord(r: OkfRecord): string {
+  const fm = r as unknown as Record<string, unknown>;
+  for (const f of FIELDS) assertSingleLine(`Pole ${f.canonical}`, fm[f.canonical]);
+  for (const [k, v] of Object.entries(r.extra ?? {})) assertSingleLine(`Pole ${k}`, v);
+  for (const e of r.timeline) assertSingleLine("Riadok Histórie", e.text);
+  for (const sec of r.sections ?? []) assertSingleLine("Nadpis sekcie", sec.heading);
   const lines: string[] = [FM_DELIM];
   const src = r as unknown as Record<string, FmValue | undefined>;
   for (const f of FIELDS) {

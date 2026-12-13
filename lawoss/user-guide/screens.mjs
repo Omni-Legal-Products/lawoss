@@ -41,6 +41,10 @@ export const lawossRouteGuides = {
   "/wikis/:workspaceId": null,
   "/wikis/:workspaceId/session/:sessionId": null,
   "/workspace/:workspaceId/dashboards": null,
+  // v0.3.26: Back Office, žiadosti a evidencia času sú v LAWOSS skryté (feature-flags.ts).
+  "/back-office/*": null,
+  "/requests": null,
+  "/time/*": null,
 };
 
 export const lawossSettingGuides = {
@@ -64,4 +68,6 @@ export const lawossSettingGuides = {
   // Skryté v LAWOSS (HIDDEN_SETTINGS_TABS).
   account: null,
   recorder: null,
+  billing: null,
+  "time-tracking": null,
 };

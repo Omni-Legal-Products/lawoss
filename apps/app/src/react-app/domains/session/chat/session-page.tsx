@@ -1,6 +1,12 @@
 import type { DocumentGenerationCallback } from "../panel/document-processing";
+import { EmbeddedWorkspaceChat } from "./embedded-workspace-chat";
+import { workspaceFileRoot } from "@legalwork/types/workspace";
 import { openWikiProjectPicker } from "../../wiki/wiki-project-files-dialog";
+import { useProjectRemoving } from "@/app/lib/project-removal-state";
 import { sessionDeleteError } from "../../views/session-view-delete";
+import { WorkspaceHeaderTarget } from "../../back-office/time-workspace-header";
+import { timePage } from "../../back-office/time-routes";
+import { BackOfficeWorkspaceTab, useOpenBackOfficeWorkspaceAction } from "../../back-office/back-office-workspace";
 import { viewPanelTab } from "../../views/view-reference";
 import { ProjectDashboards } from "../../views/project-dashboards";
 import { workflowsPanelKey } from "../panel/panel-scope";
@@ -34,11 +40,14 @@ import { isProjectViewHidden, isWikiHidden } from "@/lawoss/feature-flags";
 import { chatTabLabelUpdates } from "@/lawoss/shell/chat-tab-labels"; // 🟡 LAWOSS #512
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Columns2, Folder, MessageSquare, PanelsTopLeft, Plus, Settings2, X, Zap } from "lucide-react";
 
 import { t } from "../../../../i18n";
+import { ReconnectNotice, type ReconnectNoticeProps } from "@/components/chat/reconnect-notice";
+import { StatusBar, type StatusBarProps } from "./status-bar"; // 🟡 LAWOSS #454, #477, #494: upstream v0.3.26 odstránil stavový riadok
 import {
   type LegalworkServerClient,
   type LegalworkServerStatus,
@@ -87,14 +96,13 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { StatusBar, type StatusBarProps } from "./status-bar";
 import { OwDotTicker } from "../../../shell/dot-ticker";
 import { NotificationBell } from "../../../shell/notification-center";
 import { useReactRenderWatchdog } from "../../../shell/react-render-watchdog";
 import { navigationTab } from "../../../shell/panel-navigation-history";
 import { syncRouteChatTab } from "../panel/route-chat-tab";
 import { usePanelNavigationHistory } from "../../../shell/use-panel-navigation-history";
-import { useShellConfig, type ShellNavKey } from "../../../shell/shell-config";
+import { useShellConfig } from "../../../shell/shell-config";
 import { readWikiNavigationWidth, writeWikiNavigationWidth, readWikiNavigationOpen, writeWikiNavigationOpen } from "../../../shell/session-memory";
 import { wikiWorkspaceRoute, workspaceSessionRoute, workspaceProjectRoute, workspaceReviewsRoute, workspaceTasksRoute, workspaceCalendarRoute } from "../../../shell/workspace-routes";
 import { type SidePanelItem, useUiStateStore } from "../../../shell/ui-state-store";
@@ -104,9 +112,10 @@ import { classifyOpenTarget, isCollectibleArtifactTarget, isLocalhostBrowserTarg
 import { attachmentFilename } from "@/app/lib/attachment-filename";
 import { confirmDiscardSessionDocuments } from "../artifacts/docx-document-state";
 import type { OpenTargetOptions } from "@/lib/target-provider";
-import { SidePanel } from "../panel/side-panel";
+import { SidePanel, type PageCatalog } from "../panel/side-panel";
 import { DocumentPane } from "../panel/document-pane";
 import { WorkspaceChat } from "./workspace-chat";
+import { DisconnectedChat } from "./disconnected-chat";
 import { isAssistantConversation } from "./assistant-conversation";
 import { subagentTabLifecycle } from "../panel/subagent-tab-lifecycle";
 import { useSessionActivityStore } from "../status/session-activity-store";
@@ -148,17 +157,17 @@ const STARTUP_SKELETON_ROWS = [
 const GLOBAL_VOICE_SIDE_PANEL_KEY = "__legalwork_voice__";
 const EMPTY_TRANSCRIPT_TARGETS: OpenTarget[] = [];
 
-export type OpenSessionTab = {
-  workspaceId: string;
-  sessionId: string;
-};
-
 type StatusBarOverrides = Pick<
   StatusBarProps,
   | "loading"
   | "showSettingsButton"
   | "settingsOpen"
 >;
+
+export type OpenSessionTab = {
+  workspaceId: string;
+  sessionId: string;
+};
 
 export type SessionPageHistoryControls = {
   canUndo: boolean;
@@ -189,7 +198,7 @@ export type SessionPageSidebarProps = {
   onShowRecorder?: () => void;
   /** Omitted when the firm's plan has no intake, which hides the nav row. */
   onShowTasks?: () => void;
-  activeNav?: "wikis" | "scheduled" | "calendar" | "evals" | "workflows" | "extensions" | "recorder" | "tasks" | null;
+  activeNav?: "wikis" | "scheduled" | "calendar" | "evals" | "workflows" | "extensions" | "recorder" | "tasks" | "requests" | "back-office" | "time" | null;
   workspaceSessionGroups: WorkspaceSessionGroup[];
   selectedWorkspaceId: string;
   selectedSessionId: string | null;
@@ -219,6 +228,8 @@ export type SessionPageSurfaceProps = Omit<
 >;
 
 export type SessionPageProps = {
+  timeWorkspaceId?: string;
+  selectEmbeddedWorkspace?: (workspace: WorkspaceInfo | null) => void;
   selectedSessionId: string | null;
   selectedWorkspaceId: string;
   selectedWorkspaceDisplay: {
@@ -248,11 +259,12 @@ export type SessionPageProps = {
   busyHint: string | null;
   startupPhase: BootPhase;
   providerConnectedIds: string[];
+  mcpConnectedCount: number;
   /** Connected providers that can actually serve a model right now. */
   providerConnectedCount?: number;
   providers?: ProviderListItem[];
-  mcpConnectedCount: number;
   onOpenSettings: () => void;
+  reconnect?: Omit<ReconnectNoticeProps, "error"> & { error: string | null };
   sidebar: SessionPageSidebarProps;
   surface?: SessionPageSurfaceProps | null;
   history?: SessionPageHistoryControls | null;
@@ -283,6 +295,8 @@ export type SessionPageProps = {
   mainView?: React.ReactNode;
   /** LAWOSS: header title for a LAWOSS screen shown as `mainView`. */
   mainViewTitle?: string;
+  openRequestsWorkspace?: () => void;
+  renderRequests?: (query:string,visible:boolean) => React.ReactNode;
   /** Live workflow service host, also needed when returning to an open editor. */
   workflowLibraryView?: React.ReactNode;
   wiki?: WikiPaneProps;
@@ -390,6 +404,9 @@ function controlStringArg(args: unknown, key: string) {
 }
 
 export function SessionPage(props: SessionPageProps) {
+  const contentRoot = props.workspaces.find(workspace => workspace.id === props.selectedWorkspaceId)?.contentPath || props.selectedWorkspaceRoot;
+  const fileRoot = (file: string) => workspaceFileRoot({ path: props.selectedWorkspaceRoot, contentPath: contentRoot }, file);
+  const removingProject = useProjectRemoving(props.selectedWorkspaceId);
   const navigate = useNavigate();
   const location = useLocation();
   const projectName = useClientDisplayName(props.selectedWorkspaceId, props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name || props.selectedWorkspaceId, props.selectedWorkspaceRoot);
@@ -410,10 +427,12 @@ export function SessionPage(props: SessionPageProps) {
   const sidebarOpen = useUiStateStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUiStateStore((state) => state.setSidebarOpen);
   const topLevelPage = Boolean(props.projectsPage || props.sidebar.activeNav);
-  const chatSidebarOpen = sidebarOpen && !topLevelPage;
+  const assistantActive = props.sidebar.assistantActive;
+  const chatSidebarOpen = sidebarOpen && !topLevelPage && !assistantActive;
   // A project window owns one layout, independently of the currently focused chat.
   const panelStateSessionId = props.sidebar.activeNav === "evals" ? EVALS_PANEL_SESSION_ID : workspacePanelKey(props.selectedWorkspaceId);
   const workspaceScope = workspacePanelKey(props.selectedWorkspaceId);
+  const timeWorkspaceActive = props.sidebar.activeNav === "time" && props.selectedWorkspaceId === props.timeWorkspaceId;
   const assistantWorkspace = props.sidebar.assistantWorkspaceId === props.selectedWorkspaceId || Boolean(props.sidebar.assistantActive);
   useEffect(() => {
     if (assistantWorkspace) usePanelTabStore.getState().setAssistantWorkspace(props.selectedWorkspaceId);
@@ -445,6 +464,11 @@ export function SessionPage(props: SessionPageProps) {
   }, [props.projectPage, props.selectedWorkspaceId]);
   useEffect(() => { void restoreWorkspaceWindow(props.selectedWorkspaceId).catch(() => toast.error(t("projects.open_in_new_window_failed"))); }, [props.selectedWorkspaceId]);
   const [workspaceHost, setWorkspaceHost] = useState<HTMLDivElement | null>(null);
+  // The project's panel is kept alive behind Home once it was shown, but not mounted before:
+  // Home must not open the last project's tabs (a large document) in the background.
+  const [shownWorkspaceId, setShownWorkspaceId] = useState<string | null>(null);
+  if (!hasMainView && shownWorkspaceId !== props.selectedWorkspaceId) setShownWorkspaceId(props.selectedWorkspaceId);
+  const workspaceShown = !hasMainView || shownWorkspaceId === props.selectedWorkspaceId;
   useEffect(() => { usePanelTabStore.getState().migrateWorkspace(props.selectedWorkspaceId); }, [props.selectedWorkspaceId]);
   const workflowsPage = props.sidebar.activeNav === "workflows";
   const workflowPanel = useSessionPanelState(workflowsPanelKey(props.selectedWorkspaceId));
@@ -540,10 +564,10 @@ export function SessionPage(props: SessionPageProps) {
     // including drafts parked by other chats, so hiding chrome cannot discard them.
     if (sidePanelOpen && panel !== "panel" && !confirmDiscardSessionDocuments(panelStateSessionId, usePanelTabStore.getState().sessions[panelStateSessionId]?.tabs.map(tab => tab.id) ?? [], undefined, false, () => setPanel(panel))) return;
     setSidePanelState(panelStateSessionId, panel);
-    if (panel === "panel" && hasMainView && panelStateSessionId !== EVALS_PANEL_SESSION_ID) {
+    if (panel === "panel" && hasMainView && !timeWorkspaceActive && panelStateSessionId !== EVALS_PANEL_SESSION_ID) {
       navigate(workspaceSessionRoute(props.selectedWorkspaceId, props.selectedSessionId) + (props.selectedSessionId ? "" : "?view=workspace"));
     }
-  }, [sidePanelOpen, panelStateSessionId, setSidePanelState, setFileSidebarState, hasMainView, navigate, props.selectedWorkspaceId, props.selectedSessionId]);
+  }, [sidePanelOpen, panelStateSessionId, setSidePanelState, setFileSidebarState, hasMainView, timeWorkspaceActive, navigate, props.selectedWorkspaceId, props.selectedSessionId]);
 
   // A mainView (the Tasks pane) hands the page a file to show in the panel.
   useEffect(() => {
@@ -553,11 +577,11 @@ export function SessionPage(props: SessionPageProps) {
       const destination = "destination" in tab ? tab.destination : undefined;
       if (destination && typeof destination === "object" && "kind" in destination && destination.kind === "workflows") return;
       if (destination && typeof destination === "object" && "kind" in destination && destination.kind === "evals" && props.sidebar.activeNav !== "evals") return;
-      if (hasMainView && props.sidebar.activeNav !== "evals" && !destination) return;
+      if (hasMainView && props.sidebar.activeNav !== "evals" && !timeWorkspaceActive && !destination) return;
       const scope = destination && typeof destination === "object" && "workspaceId" in destination && typeof destination.workspaceId === "string" ? workspacePanelKey(destination.workspaceId) : panelStateSessionId;
       const pane = destination && typeof destination === "object" && "paneId" in destination && typeof destination.paneId === "string" ? destination.paneId : undefined;
       openTab(scope, tab, pane, undefined, { preview: tab.openAsPreview, besideChat: tab.openBesideChat });
-      if (destination?.kind === "workspace" && ((tab.type === "artifact" && tab.pendingImportId) || (tab.type === "recording" && hasMainView))) {
+      if (destination?.kind === "workspace" && !(timeWorkspaceActive && scope === workspaceScope) && ((tab.type === "artifact" && tab.pendingImportId) || (tab.type === "recording" && hasMainView))) {
         navigate(workspaceSessionRoute(destination.workspaceId) + "?view=workspace");
       }
       if (scope !== panelStateSessionId) return;
@@ -566,7 +590,7 @@ export function SessionPage(props: SessionPageProps) {
     };
     window.addEventListener(PANEL_OPEN_TAB_EVENT, handleOpenTab);
     return () => window.removeEventListener(PANEL_OPEN_TAB_EVENT, handleOpenTab);
-  }, [openTab, panelStateSessionId, setCurrentSidePanel, hasMainView, navigate, props.selectedWorkspaceId, props.selectedSessionId]);
+  }, [openTab, panelStateSessionId, setCurrentSidePanel, hasMainView, timeWorkspaceActive, workspaceScope, navigate, props.sidebar.activeNav, props.selectedWorkspaceId, props.selectedSessionId]);
 
   const closeFileSidebar = useCallback(() => {
     setFileSidebarState(panelStateSessionId, null);
@@ -615,6 +639,9 @@ export function SessionPage(props: SessionPageProps) {
   });
   const [viewerHeaderWidth, setViewerHeaderWidth] = useState(browserPanelWidth);
   const [filesHeaderWidth, setFilesHeaderWidth] = useState(300);
+  const page = timePage(location.pathname);
+  const [workspaceHeaderTarget, setWorkspaceHeaderTarget] = useState<HTMLDivElement | null>(null);
+  const [reviewTabActionTarget, setReviewTabActionTarget] = useState<HTMLDivElement | null>(null);
   const [viewerHeaderTarget, setViewerHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [filesHeaderTarget, setFilesHeaderTarget] = useState<HTMLDivElement | null>(null);
   const sidebarProviderStyle: CSSProperties & Record<"--sidebar-width" | "--sidebar-width-icon", string> = {
@@ -643,7 +670,7 @@ export function SessionPage(props: SessionPageProps) {
 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [props.legalworkServerClient, props.runtimeWorkspaceId]);
-  const openTarget = useCallback((target: OpenTarget, options?: OpenTargetOptions, sourceSessionId?: string) => {
+  const openTarget = useCallback(async (target: OpenTarget, options?: OpenTargetOptions, sourceSessionId?: string) => {
     if (target.kind === "url" || target.preview === "browser") {
       const url = browserUrlForTarget(target);
       if (options?.external && isElectronRuntime()) {
@@ -658,8 +685,31 @@ export function SessionPage(props: SessionPageProps) {
       }
       return;
     }
-    if (options?.external && target.kind === "file") {
+    if (target.kind === "file" && target.exists === false && !target.streaming) {
+      if (options?.auto) return;
+      // Chat links can be relative to the agent’s working directory. The file
+      // API normally resolves relative names from the project's document folder.
       const path = absoluteWorkspacePath(props.selectedWorkspaceRoot, target.value);
+      const client = props.legalworkServerClient;
+      const workspaceId = props.runtimeWorkspaceId;
+      if (client && workspaceId && path && !target.value.split(/[/\\]/).includes("..")) {
+        try {
+          const file = await client.statWorkspaceFile(workspaceId, path);
+          if (file.exists && file.kind === "file") {
+            target = { ...target, id: `file:${file.path}`, value: file.path, exists: true, size: file.size, updatedAt: file.updatedAt };
+          }
+        } catch (error) {
+          toast.error(t("session.open_failed", { name: target.name }), { description: error instanceof Error ? error.message : String(error) });
+          return;
+        }
+      }
+      if (!target.exists) {
+        toast.error(t("artifact.file_not_found"));
+        return;
+      }
+    }
+    if (options?.external && target.kind === "file") {
+      const path = absoluteWorkspacePath(fileRoot(target.value), target.value);
       if (path && isElectronRuntime()) {
         void (async () => {
           try {
@@ -688,7 +738,7 @@ export function SessionPage(props: SessionPageProps) {
     if (!isCollectibleArtifactTarget(target)) {
       if (isOpenableFileTarget(target)) {
         if (isElectronRuntime()) {
-          void openDesktopPath(absoluteWorkspacePath(props.selectedWorkspaceRoot, target.value)).catch(() => undefined);
+          void openDesktopPath(absoluteWorkspacePath(fileRoot(target.value), target.value)).catch(() => undefined);
         }
       }
       return;
@@ -713,7 +763,7 @@ export function SessionPage(props: SessionPageProps) {
     });
     preserveSidePanelOnPanelOpenRef.current = true;
     setCurrentSidePanel("panel");
-  }, [panelStateSessionId, activePanelTab?.id, browserUrlForTarget, downloadOpenTarget, openTab, props.selectedSessionId, props.selectedWorkspaceDisplay.workspaceType, props.selectedWorkspaceRoot, props.wiki?.client, props.wiki?.serverUrl, wikiWorkspace, setCurrentSidePanel]);
+  }, [panelStateSessionId, activePanelTab?.id, browserUrlForTarget, openTab, props.legalworkServerClient, props.runtimeWorkspaceId, props.selectedSessionId, contentRoot, props.selectedWorkspaceRoot, props.wiki?.client, props.wiki?.serverUrl, wikiWorkspace, setCurrentSidePanel]);
   const closeRightPane = useCallback(() => {
     setCurrentSidePanel(null);
   }, [setCurrentSidePanel]);
@@ -725,7 +775,7 @@ export function SessionPage(props: SessionPageProps) {
     const preview = classifyOpenTarget(entry.name, "file");
     if (preview === "external" || preview === "browser") {
       if (isElectronRuntime()) {
-        void openDesktopPath(absoluteWorkspacePath(props.selectedWorkspaceRoot, entry.path)).catch(() => undefined);
+        void openDesktopPath(absoluteWorkspacePath(fileRoot(entry.path), entry.path)).catch(() => undefined);
       } else {
         void downloadOpenTarget({
           id: `file:${entry.path}`,
@@ -860,14 +910,21 @@ export function SessionPage(props: SessionPageProps) {
     } : null
   ), [closeVoicePanel, realtimeVoiceSupported, voiceSidePanelOpen]);
   useControlAction(closeVoicePanelControlAction);
+  const backOfficeSessions = useMemo(() => [
+    ...controlSessionIds,
+    ...(props.selectedSessionId ? [props.selectedSessionId] : []),
+    ...(props.sidebar.workspaceSessionGroups.find(group => group.workspace.id === props.selectedWorkspaceId)?.sessions.map(session => session.id) ?? []),
+  ], [controlSessionIds, props.selectedSessionId, props.selectedWorkspaceId, props.sidebar.workspaceSessionGroups]);
+  const showWorkspacePanel = useCallback(() => setCurrentSidePanel("panel"), [setCurrentSidePanel]);
+  useOpenBackOfficeWorkspaceAction(props.legalworkServerClient ? props.selectedWorkspaceId : null, backOfficeSessions, showWorkspacePanel);
   const [showDelayedSessionLoadingState, setShowDelayedSessionLoadingState] = useState(false);
 
   // A reload may restore a wiki page focused beside the chat named in the URL.
   const previousRouteChat = useRef<string | null>(props.sidebar.activeNav === "wikis" ? `${panelStateSessionId}:${props.selectedSessionId}` : null);
   const closingSubagent = useRef<string | null>(null);
   const selectedSessionTitle = useMemo(
-    () => isAssistantChat(props.selectedSessionId) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : sessionInfo(props.selectedSessionId)?.title ?? sessionTitleForId(props.sidebar.workspaceSessionGroups, props.selectedSessionId),
-    [props.selectedSessionId, props.sidebar.workspaceSessionGroups, isAssistantChat, sessionInfo, props.sidebar.assistantProfile?.name],
+    () => isAssistantChat(props.selectedSessionId) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : sessionInfo(props.selectedSessionId)?.title ?? workspacePanel.tabs.find(tab => tab.type === "chat" && tab.sessionId === props.selectedSessionId)?.label ?? sessionTitleForId(props.sidebar.workspaceSessionGroups, props.selectedSessionId),
+    [props.selectedSessionId, props.sidebar.workspaceSessionGroups, isAssistantChat, sessionInfo, props.sidebar.assistantProfile?.name, workspacePanel.tabs],
   );
   useEffect(() => {
     if (!assistantWorkspace) return;
@@ -955,7 +1012,8 @@ export function SessionPage(props: SessionPageProps) {
   // 🟡 LAWOSS #494: chýbajúci priečinok klienta preložene s jeho menom (kód zo `workspaceErrorMessage`), nie anglická veta servera.
   const selectedWorkspaceErrorText = workspaceErrorText(selectedWorkspaceErrorMessage, projectName);
   const folderUnavailable = isFolderUnavailableMessage(selectedWorkspaceErrorMessage) ? projectName : undefined;
-  const workspaceErrorNotice = showSelectedWorkspaceError ? (
+  const reconnectNotice = props.reconnect?.error ? <ReconnectNotice error={props.reconnect.error} pending={props.reconnect.pending} onRetry={props.reconnect.onRetry} /> : null;
+  const workspaceErrorNotice = !reconnectNotice && showSelectedWorkspaceError ? (
     <div role="alert" className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
       <p className="whitespace-pre-wrap wrap-anywhere">{selectedWorkspaceErrorText}</p>
     </div>
@@ -975,7 +1033,7 @@ export function SessionPage(props: SessionPageProps) {
       reactSessionToken &&
       props.surface,
   );
-  const canRenderWorkspace = canRenderReactSurface || Boolean(props.legalworkServerClient && props.runtimeWorkspaceId);
+  const canRenderWorkspace = canRenderReactSurface || Boolean(props.legalworkServerClient && props.runtimeWorkspaceId) || workspacePanel.tabs.length > 0;
   // The chat owns snapshot loading once its endpoint is ready. Background
   // workspace refreshes must not unmount an already-visible conversation.
   const showSessionLoadingState = !canRenderReactSurface &&
@@ -994,8 +1052,8 @@ export function SessionPage(props: SessionPageProps) {
         : sessionInfo(sessionId)?.title || t("session.default_title");
       store.adoptChat(scope, sessionId, title, { preserveLayout: true, parentID: sessionInfo(sessionId)?.parentID ?? undefined });
     }
-    if (props.selectedSessionId !== sessionId || props.selectedWorkspaceId !== workspaceId || hasMainView || props.projectPage) props.sidebar.onOpenSession(workspaceId, sessionId);
-  }, [props.sidebar, props.selectedSessionId, props.selectedWorkspaceId, hasMainView, props.projectPage, isAssistantChat, sessionInfo]);
+    if (!(timeWorkspaceActive && workspaceId === props.selectedWorkspaceId) && (props.selectedSessionId !== sessionId || props.selectedWorkspaceId !== workspaceId || hasMainView || props.projectPage)) props.sidebar.onOpenSession(workspaceId, sessionId);
+  }, [props.sidebar, props.selectedSessionId, props.selectedWorkspaceId, hasMainView, timeWorkspaceActive, props.projectPage, isAssistantChat, sessionInfo]);
 
   const openSessionWindow = useCallback((workspaceId: string, sessionId: string) => {
     if (!isElectronRuntime()) return;
@@ -1004,16 +1062,6 @@ export function SessionPage(props: SessionPageProps) {
       toast.error(t("session.open_in_new_window_failed"));
     });
   }, [props.sidebar.workspaceSessionGroups]);
-
-  const openNavWindow = useCallback((key: ShellNavKey) => {
-    const pages = {
-      navHome: "home", navScheduled: "scheduled", navCalendar: "calendar", navProjects: "projects", navWorkflows: "workflows",
-      navTasks: "tasks", navRecorder: "recorder", navWikis: "wikis", navEvaluations: "evals",
-    } satisfies Record<ShellNavKey, Parameters<typeof desktopBridge.openAppWindow>[0]["page"]>;
-    void desktopBridge.openAppWindow({ page: pages[key] }).catch(() => {
-      toast.error(t("projects.open_in_new_window_failed"));
-    });
-  }, []);
 
   const openProjectWindow = useCallback((workspaceId: string, page: "home" | "calendar" | "reviews" | "tasks" | "files") => {
     if (!isElectronRuntime()) return;
@@ -1098,6 +1146,76 @@ export function SessionPage(props: SessionPageProps) {
     ...group, sessions: group.sessions.filter(session => isSessionListed(session.id)),
   })), [props.sidebar.workspaceSessionGroups, sessionListRevision]);
 
+  const renderChat = (sessionId: string, active: boolean, timekeeping?: SessionSurfaceProps["timekeeping"]) => props.surface && props.legalworkServerClient && props.runtimeWorkspaceId && reactSessionBaseUrl && reactSessionToken ? <WorkspaceChat
+              {...props.surface!}
+              clientRoot={props.selectedWorkspaceRoot}
+              timekeeping={timekeeping}
+              assistantDate={!timekeeping && isAssistantChat(sessionId) ? props.sidebar.assistantDay?.date : undefined}
+              assistantOnboarding={isAssistantChat(sessionId) ? props.surface.assistantOnboarding : undefined}
+              assistantName={isAssistantChat(sessionId) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : undefined}
+              renderAssistantHeader={isAssistantChat(sessionId) ? settings => <AssistantIdentity client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId!} sessionId={sessionId} profile={props.sidebar.assistantProfile} onSave={props.sidebar.onSaveAssistantProfile} modelSettings={active ? settings : undefined} /> : undefined}
+              active={active}
+              client={props.legalworkServerClient!}
+              environmentClient={props.environmentClient}
+              workspaceId={props.runtimeWorkspaceId!}
+              sessionId={sessionId}
+              opencodeBaseUrl={reactSessionBaseUrl}
+              legalworkToken={reactSessionToken}
+              legalworkHostToken={props.legalworkServerHostToken}
+              onOpenInteractionSession={id => openSessionTab(props.selectedWorkspaceId, id)}
+              onOpenTarget={(target, options) => openTarget(target, options, sessionId)}
+              realtimeVoiceSupported={active && realtimeVoiceSupported}
+              realtimeVoiceActive={active && voiceSidePanelOpen}
+              onRealtimeVoiceActiveChange={active => active ? setCurrentSidePanel("voice") : closeVoicePanel()}
+            /> : <DisconnectedChat workspaceId={props.runtimeWorkspaceId ?? props.selectedWorkspaceId} sessionId={sessionId} />;
+  const renderWorkspacePanel = (pages: PageCatalog | undefined, visible: boolean, daySessionId?: string) => (
+    <SidePanel
+            renderWikiTab={renderWikiTab}
+            onOpenWiki={props.wiki?.client && !isWikiHidden() ? setWikiPickerPane : undefined}
+            onOpenWikiGraph={wikiWorkspace && props.wiki?.client && !isWikiHidden() ? pane => {
+              const client = props.wiki?.client;
+              if (client) openTab(workspaceScope, wikiPanelTab(client.baseUrl, wikiWorkspace.id, { kind: "graph" }, t("wiki.graph")), pane);
+            } : undefined}
+            key={workspaceScope}
+            sessionId={workspaceScope}
+            pageCatalog={pages}
+            notice={reconnectNotice}
+            controlSessionIds={controlSessionIds}
+            pageControlSessionId={daySessionId}
+            client={props.legalworkServerClient}
+            workspaceId={props.runtimeWorkspaceId ?? props.selectedWorkspaceId}
+            workspaceRoot={props.selectedWorkspaceRoot}
+            isRemoteWorkspace={props.surface?.isRemoteWorkspace ?? false}
+            projects={props.workspaces.map(workspace => ({ id: workspace.id, name: workspace.displayName || workspace.name || workspace.id }))}
+            visible={visible}
+            onClose={closeRightPane}
+            projectId={props.selectedWorkspaceId}
+            renderRequests={props.renderRequests}
+            renderProjectView={wikiWorkspace ? undefined : (view, active) => renderProjectView(view, true, active)}
+            renderBackOffice={(tab, active) => props.legalworkServerClient
+              ? <BackOfficeWorkspaceTab client={props.legalworkServerClient} scope={workspaceScope} tab={tab} active={active} />
+              : <p className="p-6">{t("projects.connecting")}</p>}
+            onOpenTabWindow={isElectronRuntime() ? tab => { void openWorkspaceWindow(props.selectedWorkspaceId, tab).catch(() => toast.error(t("projects.open_in_new_window_failed"))); } : undefined}
+            onDropChat={(ids, pane, edge) => {
+              let destination = pane;
+              for (const [index, id] of ids.entries()) {
+                const store = usePanelTabStore.getState();
+                const title = isAssistantChat(id) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : sessionInfo(id)?.title || t("session.default_title");
+                store.openTab(workspaceScope, chatPanelTab(id, title, sessionInfo(id)?.parentID ?? undefined), destination, index === 0 ? edge : undefined);
+                const opened = usePanelTabStore.getState().sessions[workspaceScope]?.panes.find(pane => pane.activeTabId === `chat:${id}`);
+                if (!opened) break;
+                destination = opened.id;
+                openSessionTab(props.selectedWorkspaceId, id);
+              }
+            }}
+            onNewChat={assistantWorkspace || !props.legalworkServerClient || !props.runtimeWorkspaceId ? undefined : pane => { void props.sidebar.onCreateChatInWorkspace(props.selectedWorkspaceId, { paneId: pane }); }}
+            onFocusChat={id => openSessionTab(props.selectedWorkspaceId, id)}
+            onCloseChat={(id, nextId) => {
+              if (!timeWorkspaceActive && id === props.selectedSessionId) navigate(wikiWorkspace ? wikiWorkspaceRoute(props.selectedWorkspaceId, nextId) : workspaceSessionRoute(props.selectedWorkspaceId, nextId) + (nextId ? "" : "?view=workspace"), { replace: true });
+            }}
+            renderChat={pages?.renderChat ?? renderChat}
+          />
+  );
   const mainView = props.projectsPage ? <ProjectsPage
     client={props.environmentClient ?? null}
     groups={listedSessionGroups}
@@ -1113,14 +1231,39 @@ export function SessionPage(props: SessionPageProps) {
     onReveal={props.sidebar.onRevealWorkspace}
     onForget={props.sidebar.onForgetWorkspace}
     newChatDisabled={props.sidebar.newChatDisabled}
-  /> : props.mainView;
+  /> : <WorkspaceHeaderTarget.Provider value={workspaceHeaderTarget}><EmbeddedWorkspaceChat.Provider value={props.selectEmbeddedWorkspace ? { workspaceId: props.runtimeWorkspaceId ?? "", selectWorkspace: props.selectEmbeddedWorkspace, render: renderChat, renderPanel: renderWorkspacePanel } : null}>{props.mainView}</EmbeddedWorkspaceChat.Provider></WorkspaceHeaderTarget.Provider>;
   const renderProjectTasks = (embedded: boolean, inWorkspace: boolean) => typeof props.projectTasksView === "function" ? props.projectTasksView(embedded, inWorkspace) : props.projectTasksView;
+  const renderProjectTabAction = (view: ProjectView, review?: { id: string; name: string } | null, disabled = false) => {
+    const label = t("workspace.open_overview_tab");
+    return (
+      <Button variant="ghost" size="sm" title={label} aria-label={label} disabled={disabled} onClick={() => {
+        openTab(workspaceScope, review
+          ? { id: `review:${review.id}`, type: "review", reviewId: review.id, label: review.name }
+          : projectViewTab(view, projectViewLabel(view)));
+        navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace");
+      }}>
+        <PanelsTopLeft aria-hidden className="size-4" />
+        <span className="hidden sm:inline">{label}</span>
+      </Button>
+    );
+  };
   const renderProjectView = (view: ProjectView, inWorkspace = true, active = true) => view === "dashboards" ? (
-    props.legalworkServerClient && props.runtimeWorkspaceId ? <ProjectDashboards client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId} onOpen={view => { openTab(workspaceScope, viewPanelTab(props.legalworkServerClient!.baseUrl, { owner: view.owner, viewId: view.id }, view.title)); navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"); }} /> : <p className="p-6">{t("projects.connecting")}</p>
+    props.legalworkServerClient && props.runtimeWorkspaceId ? <ProjectDashboards client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId} onOpen={view => { openTab(workspaceScope, viewPanelTab(props.legalworkServerClient!.baseUrl, { owner: view.owner, viewId: view.id }, view.title)); if (!timeWorkspaceActive) navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"); }} /> : <p className="p-6">{t("projects.connecting")}</p>
   ) : view === "reviews" ? (
-    props.legalworkServerClient && props.runtimeWorkspaceId ? <ProjectReviews overview={inWorkspace} localNavigation={!inWorkspace} onOpenInWorkspace={inWorkspace ? undefined : review => { openTab(workspaceScope, review ? { id: `review:${review.id}`, type: "review", reviewId: review.id, label: review.name } : projectViewTab("reviews", projectViewLabel("reviews"))); navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"); }} onOpenSession={sessionId => openSessionTab(props.selectedWorkspaceId, sessionId)} key={props.selectedWorkspaceId} client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId} projectName={props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name || props.selectedWorkspaceId} /> : <p className="lw-project-page-content lw-project-page-top text-muted-foreground">{t("projects.connecting")}</p>
+    props.legalworkServerClient && props.runtimeWorkspaceId ? <ProjectReviews
+      overview={inWorkspace}
+      localNavigation={!inWorkspace}
+      renderOpenInWorkspace={!inWorkspace && active && reviewTabActionTarget
+        ? (review, disabled) => createPortal(renderProjectTabAction("reviews", review, disabled), reviewTabActionTarget)
+        : undefined}
+      onOpenSession={sessionId => openSessionTab(props.selectedWorkspaceId, sessionId)}
+      key={props.selectedWorkspaceId}
+      client={props.legalworkServerClient}
+      workspaceId={props.runtimeWorkspaceId}
+      projectName={props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name || props.selectedWorkspaceId}
+    /> : <p className="lw-project-page-content lw-project-page-top text-muted-foreground">{t("projects.connecting")}</p>
   ) : view === "files" ? <ProjectFilesPage
-    local={{ client: props.legalworkServerClient, workspaceId: props.runtimeWorkspaceId, projectId: props.selectedWorkspaceId, onGenerateDocuments: props.onGenerateDocuments, workspaceRoot: props.selectedWorkspaceRoot, projectName: props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name, isRemoteWorkspace: false, active, onOpenFile: openWorkspaceFileEntry }}
+    local={{ client: props.legalworkServerClient, workspaceId: props.runtimeWorkspaceId, projectId: props.selectedWorkspaceId, onGenerateDocuments: props.onGenerateDocuments, workspaceRoot: contentRoot, projectName: props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name, isRemoteWorkspace: false, active, onOpenFile: openWorkspaceFileEntry }}
     connected={{ client: props.legalworkServerClient, workspaceId: props.runtimeWorkspaceId, onOpenFile: openLegalMemoryFile, onOpenStorageFile: openStorageFile, onConnectStorage: props.sidebar.onShowFileStorage }}
   /> : view === "sessions" ? <ProjectSessionsPage
     workspaceId={props.selectedWorkspaceId}
@@ -1181,7 +1324,7 @@ export function SessionPage(props: SessionPageProps) {
           workspaceId={props.runtimeWorkspaceId}
           projectId={props.selectedWorkspaceId}
           onGenerateDocuments={props.onGenerateDocuments}
-          workspaceRoot={props.selectedWorkspaceRoot}
+          workspaceRoot={contentRoot}
           isRemoteWorkspace={false}
           projectName={props.selectedWorkspaceDisplay.displayName || props.selectedWorkspaceDisplay.name}
           onOpenFile={openWorkspaceFileEntry}
@@ -1214,6 +1357,8 @@ export function SessionPage(props: SessionPageProps) {
     : props.projectPage ? `${titleName} · ${projectViewLabel(props.projectPage)}`
     : props.homePage ? t("home.nav_label")
     : props.projectsPage ? t("projects.plural")
+    : props.sidebar.activeNav === "time" ? t("timesheets.workspace_title")
+    : props.sidebar.activeNav === "back-office" ? "Back Office"
     : props.sidebar.activeNav === "scheduled" ? t("scheduled.title")
     : props.sidebar.activeNav === "calendar" ? t("calendar.title")
     : props.sidebar.activeNav === "workflows" ? t("sidebar.workflows")
@@ -1236,7 +1381,7 @@ export function SessionPage(props: SessionPageProps) {
     <div className="lw-window-frame flex h-full min-h-0 flex-col text-dls-text">
       <SidebarProvider
         open={chatSidebarOpen}
-        onOpenChange={setSidebarOpen}
+        onOpenChange={assistantActive ? undefined : setSidebarOpen}
         className={cn(
           "lw-workspace-shell relative min-h-0 flex-1",
           leftSidebarResizing &&
@@ -1251,21 +1396,25 @@ export function SessionPage(props: SessionPageProps) {
             <div className="lw-window-navigation flex h-6 shrink-0 items-center gap-1 border-r border-border/60 px-3" style={{ width: sidebarVisible ? "var(--sidebar-width)" : undefined }}>
               <Button variant="ghost" size="icon-sm" className="titlebar-no-drag text-muted-foreground" aria-label={t("sidebar.go_back")} title={t("sidebar.go_back")} onClick={() => navigate(-1)}><ArrowLeft className="size-4" /></Button>
               <Button variant="ghost" size="icon-sm" className="titlebar-no-drag text-muted-foreground" aria-label={t("sidebar.go_forward")} title={t("sidebar.go_forward")} onClick={() => navigate(1)}><ArrowRight className="size-4" /></Button>
-              {wikiWorkspace ? <SidebarTrigger className="titlebar-no-drag text-muted-foreground" aria-label={t("wiki.toggle_navigation")} title={t("wiki.toggle_navigation")} aria-expanded={wikiNavigationOpen} onToggleSidebar={toggleWikiNavigation} /> : shellConfig.sidebar && !props.titlebarControlsHidden && (!topLevelPage || mobile) && <SidebarTrigger className="titlebar-no-drag text-muted-foreground" />}
+              {wikiWorkspace ? <SidebarTrigger className="titlebar-no-drag text-muted-foreground" aria-label={t("wiki.toggle_navigation")} title={t("wiki.toggle_navigation")} aria-expanded={wikiNavigationOpen} onToggleSidebar={toggleWikiNavigation} /> : shellConfig.sidebar && !props.titlebarControlsHidden && (mobile || (!topLevelPage && !assistantActive)) && <SidebarTrigger className="titlebar-no-drag text-muted-foreground" />}
               <WindowMenubar />
             </div>
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <h1 className="truncate text-[13px] font-medium tracking-[-0.01em]">{windowTitle}</h1>
+              <h1 className={page ? "sr-only" : "truncate text-[13px] font-medium tracking-[-0.01em]"}>{windowTitle}</h1>
+              {page && <div ref={setWorkspaceHeaderTarget} className="flex min-w-0 flex-1 max-w-full overflow-x-auto [scrollbar-width:none]" />}
               {props.developerMode && <span className="hidden truncate text-xs text-muted-foreground lg:inline">{props.headerStatus}</span>}
               {props.busyHint && <span className="hidden truncate text-xs text-muted-foreground lg:inline">{props.busyHint}</span>}
             </div>
             <div className="flex items-center gap-1.5 text-gray-10 titlebar-no-drag">
+              {props.projectPage && (props.projectPage === "reviews"
+                ? <div ref={setReviewTabActionTarget} />
+                : renderProjectTabAction(props.projectPage))}
               {/* Revert/redo moved to per-message actions */}
               {props.selectedWorkspaceId && isElectronRuntime() ? (
                 <WorkspaceWindowButton workspaceId={props.selectedWorkspaceId} showButton={!hasMainView} />
               ) : null}
               {!hasMainView && props.selectedWorkspaceId && <WorkspaceViewMenu scope={workspaceScope} />}
-              {hasMainView && !sidebarVisible && props.selectedWorkspaceId && <Button variant="secondary" size="sm" onClick={() => navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace")} title={t("workspace.return_to", { name: workspaceName })}><PanelsTopLeft className="size-4" />{t("workspace.workbench")}</Button>}
+              {hasMainView && !page && (props.openRequestsWorkspace || !sidebarVisible) && props.selectedWorkspaceId && <Button variant="secondary" size="sm" onClick={props.openRequestsWorkspace ?? (() => navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"))} title={t("workspace.return_to", { name: workspaceName })}><PanelsTopLeft className="size-4" />{t("workspace.workbench")}</Button>}
               <LanguageSwitcher />
               <NotificationBell />
               {props.developerMode ? (
@@ -1297,7 +1446,7 @@ export function SessionPage(props: SessionPageProps) {
           selectedSessionId={props.sidebar.selectedSessionId}
           projectFilesOpen={!hasMainView && fileSidebar === "files"}
           activeProjectView={props.projectPage ?? (hasMainView ? null : "workspace")}
-          onOpenNavWindow={isElectronRuntime() ? openNavWindow : undefined}
+          onOpenSettings={props.onOpenSettings}
           onOpenProjectFiles={workspaceId => {
             void Promise.resolve(props.sidebar.onSelectWorkspace(workspaceId, { navigate: false })).then(ok => { if (ok !== false) navigate(workspaceViewRoute(workspaceId, "files")); });
           }}
@@ -1351,15 +1500,19 @@ export function SessionPage(props: SessionPageProps) {
           onReorderWorkspaces={props.sidebar.onReorderWorkspaces}
           onStartResize={startLeftSidebarResize}
         />
-        {hasMainView ? (
-          // Top-level pages (Evals / Skills / Integrations): keep the app chrome the
-          // chat has — the draggable top header and the bottom StatusBar (with the
-          // settings gear) — and swap only the center content.
+        {removingProject && (!hasMainView || props.projectPage) ? (
+          <SidebarInset className="lw-session-workspace min-h-0 items-center justify-center gap-3 overflow-hidden" role="status" aria-live="polite" aria-busy="true">
+            <span className="size-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" aria-hidden="true" />
+            <span className="text-sm text-muted-foreground">{t("catalog.removing")}</span>
+          </SidebarInset>
+        ) : hasMainView ? (
+          // Top-level pages keep the same header and navigation as chats.
           <SidebarInset className="lw-session-workspace min-h-0 overflow-hidden">
             <div className="flex min-h-0 flex-1">
             <ResizablePanelGroup orientation="horizontal" className={cn("lw-workspace-surface min-h-0 flex-1", workflowFocusMode && "!grid !grid-cols-1")}>
               <ResizablePanel id="session-content" minSize={workflowFocusMode ? "0px" : workflowsPage ? "280px" : "360px"} className={cn("min-w-0", workflowFocusMode && "hidden")}>
             <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+              {reconnectNotice}
               {workspaceErrorNotice}
               {props.legalworkServerClient && props.runtimeWorkspaceId ? <EngineProjectRecovery client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId} /> : null}
               <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", props.projectPage && "@container/project-page")}>{props.projectPage ? <div ref={setOverviewHost} className="h-full min-h-0" /> : workflowsPage ? <div ref={setWorkflowLibraryHost} className="h-full min-h-0" /> : mainView}</div>
@@ -1455,6 +1608,7 @@ export function SessionPage(props: SessionPageProps) {
             </> : null}
             <ResizablePanel id="session-content" minSize="360px" className="min-w-0">
               <main className="flex h-full min-w-0 flex-col overflow-hidden border-r border-border">
+                {!canRenderWorkspace && reconnectNotice}
                 {props.legalworkServerClient && props.runtimeWorkspaceId ? <EngineProjectRecovery client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId} /> : null}
 
           <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1 overflow-hidden">
@@ -1506,7 +1660,6 @@ export function SessionPage(props: SessionPageProps) {
               {canRenderWorkspace && <div className="flex h-full min-h-0 flex-col">
                 {props.sidebar.assistantActive && props.legalworkServerClient && <AssistantAttentionPanel client={props.legalworkServerClient} profile={props.sidebar.assistantProfile} onOpenSession={props.sidebar.onOpenSession}
                   permission={props.activePermission} question={props.activeQuestion} permissionBusy={props.permissionReplyBusy} questionBusy={props.questionReplyBusy} onPermission={props.respondPermission} onQuestion={props.respondQuestion} />}
-                {workspaceErrorNotice}
                 <div ref={setWorkspaceHost} className="min-h-0 flex-1" />
               </div>}
 
@@ -1553,9 +1706,7 @@ export function SessionPage(props: SessionPageProps) {
                       </div>
                     </div>
                   ) : props.selectedSessionId ? (
-                    <div className="px-6 py-16 text-center text-sm text-dls-secondary">
-                      {t("session.loading_detail")}
-                    </div>
+                    <DisconnectedChat workspaceId={props.selectedWorkspaceId} sessionId={props.selectedSessionId} />
                   ) : (
                     <WelcomeSurface replayKey={props.selectedWorkspaceId}>
                       <TaskSuggestionCards
@@ -1631,79 +1782,15 @@ export function SessionPage(props: SessionPageProps) {
           <PanelTabDestinationProvider destination={{ kind: "workspace", workspaceId: props.selectedWorkspaceId }}>
           <WorkspaceTabDropTarget projectId={props.selectedWorkspaceId} projectName={workspaceName} sessionTitle={id => sessionTitleForId(props.sidebar.workspaceSessionGroups, id) || t("session.default_title")} onOpen={async () => { navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"); }} hint={false} className="flex h-full min-h-0 flex-col">
             <section className="flex h-full min-h-0 flex-col" aria-label={projectViewLabel(view)}>
-            {view !== "reviews" && <div className="flex shrink-0 justify-end px-5 pt-2">
-              <Button variant="ghost" size="sm" onClick={() => {
-                openTab(workspaceScope, projectViewTab(view, projectViewLabel(view)));
-                navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace");
-              }}><PanelsTopLeft className="size-4" />{t("workspace.open_overview_tab")}</Button>
-            </div>}
             <div className="min-h-0 flex-1 overflow-auto">{renderProjectView(view, false, props.projectPage === view)}</div>
           </section>
           </WorkspaceTabDropTarget>
           </PanelTabDestinationProvider>
         </ControlActionScope>
       </DocumentPane>)}
-      {canRenderWorkspace && <DocumentPane key={`workspace:${props.selectedWorkspaceId}`} destination={hasMainView ? null : workspaceHost}>
+      {canRenderWorkspace && !timeWorkspaceActive && workspaceShown && <DocumentPane key={`workspace:${props.selectedWorkspaceId}`} destination={hasMainView ? null : workspaceHost}>
         <ControlActionScope active={!hasMainView}>
-          <SidePanel
-            renderWikiTab={renderWikiTab}
-            onOpenWiki={props.wiki?.client && !isWikiHidden() ? setWikiPickerPane : undefined}
-            onOpenWikiGraph={wikiWorkspace && props.wiki?.client && !isWikiHidden() ? pane => {
-              const client = props.wiki?.client;
-              if (client) openTab(workspaceScope, wikiPanelTab(client.baseUrl, wikiWorkspace.id, { kind: "graph" }, t("wiki.graph")), pane);
-            } : undefined}
-            key={workspaceScope}
-            sessionId={workspaceScope}
-            controlSessionIds={controlSessionIds}
-            client={props.legalworkServerClient}
-            workspaceId={props.runtimeWorkspaceId}
-            workspaceRoot={props.selectedWorkspaceRoot}
-            isRemoteWorkspace={props.surface?.isRemoteWorkspace ?? false}
-            projects={props.workspaces.map(workspace => ({ id: workspace.id, name: workspace.displayName || workspace.name || workspace.id }))}
-            visible={!hasMainView}
-            onClose={closeRightPane}
-            projectId={props.selectedWorkspaceId}
-            renderProjectView={wikiWorkspace ? undefined : (view, active) => renderProjectView(view, true, active)}
-            onOpenTabWindow={isElectronRuntime() ? tab => { void openWorkspaceWindow(props.selectedWorkspaceId, tab).catch(() => toast.error(t("projects.open_in_new_window_failed"))); } : undefined}
-            onDropChat={(ids, pane, edge) => {
-              let destination = pane;
-              for (const [index, id] of ids.entries()) {
-                const store = usePanelTabStore.getState();
-                const title = isAssistantChat(id) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : sessionInfo(id)?.title || t("session.default_title");
-                store.openTab(workspaceScope, chatPanelTab(id, title, sessionInfo(id)?.parentID ?? undefined), destination, index === 0 ? edge : undefined);
-                const opened = usePanelTabStore.getState().sessions[workspaceScope]?.panes.find(pane => pane.activeTabId === `chat:${id}`);
-                if (!opened) break;
-                destination = opened.id;
-                openSessionTab(props.selectedWorkspaceId, id);
-              }
-            }}
-            onNewChat={assistantWorkspace ? undefined : pane => { void props.sidebar.onCreateChatInWorkspace(props.selectedWorkspaceId, { paneId: pane }); }}
-            onFocusChat={id => openSessionTab(props.selectedWorkspaceId, id)}
-            onCloseChat={(id, nextId) => {
-              if (id === props.selectedSessionId) navigate(wikiWorkspace ? wikiWorkspaceRoute(props.selectedWorkspaceId, nextId) : workspaceSessionRoute(props.selectedWorkspaceId, nextId) + (nextId ? "" : "?view=workspace"), { replace: true });
-            }}
-            renderChat={(sessionId, active) => props.surface ? <WorkspaceChat
-              {...props.surface!}
-              clientRoot={props.selectedWorkspaceRoot}
-              assistantDate={isAssistantChat(sessionId) ? props.sidebar.assistantDay?.date : undefined}
-              assistantOnboarding={isAssistantChat(sessionId) ? props.surface.assistantOnboarding : undefined}
-              assistantName={isAssistantChat(sessionId) ? props.sidebar.assistantProfile?.name ?? t("assistant.title") : undefined}
-              renderAssistantHeader={isAssistantChat(sessionId) ? settings => <AssistantIdentity client={props.legalworkServerClient} workspaceId={props.runtimeWorkspaceId!} sessionId={sessionId} profile={props.sidebar.assistantProfile} onSave={props.sidebar.onSaveAssistantProfile} modelSettings={active ? settings : undefined} /> : undefined}
-              active={active}
-              client={props.legalworkServerClient!}
-              environmentClient={props.environmentClient}
-              workspaceId={props.runtimeWorkspaceId!}
-              sessionId={sessionId}
-              opencodeBaseUrl={reactSessionBaseUrl}
-              legalworkToken={reactSessionToken}
-              legalworkHostToken={props.legalworkServerHostToken}
-              onOpenInteractionSession={id => openSessionTab(props.selectedWorkspaceId, id)}
-              onOpenTarget={(target, options) => openTarget(target, options, sessionId)}
-              realtimeVoiceSupported={active && realtimeVoiceSupported}
-              realtimeVoiceActive={active && voiceSidePanelOpen}
-              onRealtimeVoiceActiveChange={active => active ? setCurrentSidePanel("voice") : closeVoicePanel()}
-            /> : <div className="p-6 text-muted-foreground">{t("session.loading_detail")}</div>}
-          />
+          {renderWorkspacePanel(undefined, !hasMainView)}
         </ControlActionScope>
       </DocumentPane>}
       {workflowLibrary && <DocumentPane key={props.selectedWorkspaceId} destination={workflowsPage ? workflowLibraryHost : null}><ControlActionScope active={workflowsPage}>{workflowLibrary}</ControlActionScope></DocumentPane>}

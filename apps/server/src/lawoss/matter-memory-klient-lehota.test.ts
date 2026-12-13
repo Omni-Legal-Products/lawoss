@@ -89,9 +89,11 @@ test("A: poznámka pre celého klienta sa po jednom náhľade zapíše do pamät
   expect(written).toMatchObject({ status: "written", id: "CN-001", target: "memory/CN-001-komunikacia-s-klientom.md" });
   const file = join(f.k1, "memory", "CN-001-komunikacia-s-klientom.md");
   expect(await readFile(file, "utf8")).toContain(NOTE);
-  // Only the client's memory folder with that one file appeared; nothing in the cases, the office or another client.
+  // Only the client's memory folder with that one file and the overviews named on the card (koord. #121) appeared;
+  // nothing in the cases, the office or another client.
+  expect(preview.projections).toEqual(["memory/index.md", "memory/log.md"]);
   const after = await snapshot(f.root);
-  expect(Object.keys(after).filter((path) => !(path in before)).sort()).toEqual([join(f.k1, "memory"), file]);
+  expect(Object.keys(after).filter((path) => !(path in before)).sort()).toEqual([join(f.k1, "memory"), file, ...preview.projections.map((path) => join(f.k1, path))].sort());
   for (const [path, text] of Object.entries(before)) expect(after[path]).toBe(text);
   // readScope: every case of this client reads the note, completely.
   for (const dir of f.cases) {
@@ -189,9 +191,11 @@ test("B: lehota z pokynu advokáta: jeden náhľad, potom riadok pokynu vo VSTUP
   expect(task).not.toContain("verified");
   expect(task).not.toContain("due:");
   expect(task).toContain(`- ${D} [request] — Lehota 2026-11-25 zapísaná podľa pokynu advokáta v chate (IN-002); neoverená z listiny.`);
-  // Only the two files changed.
+  // Only the two files and the case overviews named on the card (koord. #121) changed.
+  expect(preview.projections.length).toBeGreaterThan(0);
   const after = await snapshot(f.root);
-  expect(Object.keys(after).filter((path) => after[path] !== before[path]).sort()).toEqual([register, join(dir, "memory", "T-001-odpoved-protistrane.md")].sort());
+  expect(Object.keys(after).filter((path) => after[path] !== before[path]).sort())
+    .toEqual([register, join(dir, "memory", "T-001-odpoved-protistrane.md"), ...preview.projections.map((path) => join(f.k1, path))].sort());
   // lawoss_memory read of the case returns the deadline with its marker and the register row, completely.
   const read = await readMatterMemoryForChat(f.config, f.own, { action: "read", matter: dir }, f.links);
   expect(read.complete).toBe(true);
@@ -296,7 +300,8 @@ test("#417: nová úloha prípadu: náhľad s názvom prípadu, potom riadok pok
   const file = (await readdir(join(dir, "memory"))).find((name) => name.startsWith("T-001"));
   expect(file).toBeDefined();
   const after = await snapshot(f.root);
-  expect(Object.keys(after).filter((path) => after[path] !== before[path]).sort()).toEqual([register, join(dir, "memory", file!)].sort());
+  expect(Object.keys(after).filter((path) => after[path] !== before[path]).sort())
+    .toEqual([register, join(dir, "memory", file!), ...preview.projections.map((path) => join(f.k1, path))].sort());
 
   // Marking the task done (an update with its revision) writes the record only: no new row, no task part on the card.
   const read = await readMatterMemoryForChat(f.config, f.own, { action: "read", matter: dir }, f.links);

@@ -30,7 +30,7 @@ export function writeMatterMemory(directory, text, { reason, expectedRevision, a
   if (workspaceProfilePresent(directory)) {
     return { code: 1, out: "ODMIETNUTÉ: write uses typed OKF memory, but .lawoss/memory-profile.json is present." };
   }
-  return described(writeRecord(directory, text, { reason, expectedRevision, apply }));
+  return described(writeRecord(directory, text, { reason, expectedRevision, apply, refresh: true }));
 }
 
 /**
@@ -56,13 +56,13 @@ export function writeOfficeMemory(directory, text, { reason, expectedRevision, a
   if (record.layer !== "L1" && record.layer !== "L3") {
     return { code: 1, out: `ODMIETNUTÉ: this path writes only office records in layer L1 or L3; ${record.id} is ${record.layer}.` };
   }
-  return described(writeRecord(directory, text, { reason, expectedRevision, apply, ...(apply && approval ? { approval } : {}) }));
+  return described(writeRecord(directory, text, { reason, expectedRevision, apply, refresh: true, ...(apply && approval ? { approval } : {}) }));
 }
 
 /** Výsledok `writeRecord` s plánom pre kartu hostiteľa. */
 function described(result) {
   if (!result.plan) return { code: result.code, out: result.out };
-  const { diff, targetDir, file } = result.plan;
+  const { diff, targetDir, file, projections } = result.plan;
   const record = diff.after ?? diff.before;
   const history = diff.after ? diff.after.timeline.slice(diff.before?.timeline.length ?? 0).map((entry) => `${entry.date} — ${entry.text}`) : [];
   // Nový záznam: každé neprázdne pole (aj citlivé údaje subjektu), aby karta ukázala všetko, čo sa zapíše.
@@ -74,6 +74,8 @@ function described(result) {
     code: result.code, out: result.out,
     plan: {
       kind: diff.kind, id: diff.id, layer: diff.layer, requiresApproval: diff.requiresApproval, targetDir, file,
+      // Koord. #121: prehľady (index.md, log.md, _STATUS.md), ktoré zápis obnoví v tom istom kroku; karta ich ukáže.
+      projections: [...projections],
       title: record?.title ?? diff.id, type: record?.type ?? "", truth: diff.after?.truth ?? "",
       ...(diff.kind === "update" && diff.before && diff.before.truth !== diff.after?.truth ? { previousTruth: diff.before.truth } : {}),
       history, fields,
@@ -160,7 +162,7 @@ export function writeClientMemory(directory, text, { reason, expectedRevision, a
     const taken = [...casesBelow(directory), ...(office ? [office] : [])].find((dir) => holdsId(dir, record.id));
     if (taken) return { code: 1, out: `ODMIETNUTÉ: the ID ${record.id} is already used in one of this client's cases or in the office memory; choose the next free ID.` };
   }
-  return described(writeRecord(directory, text, { reason, expectedRevision, apply }));
+  return described(writeRecord(directory, text, { reason, expectedRevision, apply, refresh: true }));
 }
 
 /** Značka lehoty zapísanej podľa pokynu advokáta, neoverenej z listiny; čitatelia (`lawoss/okf/read.ts`, kokpit) ju ukážu pri lehote. */

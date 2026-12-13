@@ -265,7 +265,7 @@ function changedScopes(before: Stored | null, beforeState: OrgPolicyState | null
 
 async function fetchJson(url: string, token: string, init: { etag?: string } = {}): Promise<{ status: number; body: unknown }> {
   const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(init.etag ? { "If-None-Match": init.etag } : {}) },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "X-LegalWork-Policy-Tools": "webfetch", ...(init.etag ? { "If-None-Match": init.etag } : {}) },
     redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -285,7 +285,9 @@ async function syncOnce(config: ServerConfig): Promise<void> {
   if (org) {
     const token = await ensureFreshPlatformToken(config).catch(() => null);
     org = await connectedOrg(config);
-    if (token && org) after = await pull(config, org, token, before);
+    // At the firm's own data service, with its data token, when it has one.
+    const { dataAccess } = await readEigenweltConnection(config);
+    if (token && org) after = await pull(config, dataAccess ? { ...org, platformURL: dataAccess.url } : org, dataAccess?.token ?? token, before);
   }
   const afterState = stateOf(after, await connectedOrg(config));
   // Signed out, or another firm: the previous firm's secrets go now.
@@ -295,6 +297,13 @@ async function syncOnce(config: ServerConfig): Promise<void> {
   if (JSON.stringify(beforeSecrets?.values ?? {}) !== JSON.stringify(runtime.secrets?.values ?? {})) scopes.add("engine").add("server");
   if (runtime.lastState !== null && runtime.lastState !== afterState) scopes.add("app");
   runtime.lastState = afterState;
+  const backOfficeBefore = parseOrgPolicyEntries(before?.snapshot.entries)["backOffice.sync"];
+  const backOfficeAfter = parseOrgPolicyEntries(after?.snapshot.entries)["backOffice.sync"];
+  if (JSON.stringify(backOfficeBefore) !== JSON.stringify(backOfficeAfter)) {
+    const { existingBackOfficeStore } = await import("./back-office/store.js");
+    try { (await existingBackOfficeStore(config))?.applyCachedPolicy(); }
+    catch { console.warn("[back-office] Firm policy saved; Back Office cache cleanup failed. Back Office remains unavailable until its integrity is restored."); }
+  }
   notify(config, scopes);
 }
 
@@ -303,7 +312,9 @@ async function pull(config: ServerConfig, org: { orgId: string; platformURL: str
   const sameOrg = before?.snapshot.orgId === org.orgId;
   let result: { status: number; body: unknown };
   try {
-    result = await fetchJson(`${base}/api/desktop/policy`, token, sameOrg ? { etag: `"${before.snapshot.revision}"` } : {});
+    const cached = before && parseOrgPolicyEntries(before.snapshot.entries)["backOffice.sync"];
+    const tags = before && [`"${before.snapshot.revision}"`, ...(cached ? [`"bo.${before.snapshot.revision}.${Number(cached.value.enabled)}"`] : [])];
+    result = await fetchJson(`${base}/api/desktop/policy`, token, sameOrg && tags ? { etag: tags.join(", ") } : {});
   } catch {
     return before;
   }

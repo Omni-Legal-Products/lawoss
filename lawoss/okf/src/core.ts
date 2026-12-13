@@ -11,6 +11,7 @@
 
 
 import { parseFrontmatter } from "./frontmatter.ts";
+import { BRAIN_FILE, brainText } from "../../okf-pamat/src/brain.ts";
 export { parseFrontmatter } from "./frontmatter.ts";
 
 import { resolveDocumentLanguage, type DocumentLanguage } from "./language.ts";
@@ -196,6 +197,11 @@ export function planEntity(input: PlanInput, templates: TemplateSet | LocalizedT
     push("index.md", `---\nokf_version: "${OKF_VERSION}"\n---\n\n# ${input.title}\n\n## ${language === "en" ? "Matters" : "Spisy"}\n`);
     push("Spisy/.keep", "");
   }
+  // Pokyny spisu prikazujú čítať BRAIN.md: nový prípad ho dostane hneď, nie až po `okf-memory init`.
+  if (input.type === "spis") {
+    push(BRAIN_FILE, brainText(language === "cs" ? "cz" : language));
+    push("memory/.keep", "");
+  }
   if (input.type === "spis" || input.type === "klient") {
     const selected = input.workingProfile;
     const profile = workingProfile(selected?.folders, selected?.roles, selected?.naming, language);
@@ -212,7 +218,8 @@ export type ValidationError = { path: string; message: string };
  */
 export function validateMarkdown(relativePath: string, text: string, isRoot: boolean): ValidationError | null {
   const base = relativePath.split("/").pop() ?? relativePath;
-  if (base === "log.md") return null;
+  // BRAIN.md je protokol okf-memory bez frontmatteru; validácia priečinka ho preskakuje (fs.ts).
+  if (base === "log.md" || (isRoot && base === BRAIN_FILE)) return null;
   const fm = parseFrontmatter(text);
   if (base === "index.md") {
     if (!fm) return null;

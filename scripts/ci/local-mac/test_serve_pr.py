@@ -72,6 +72,16 @@ class SchedulingTest(unittest.TestCase):
         jobs = {7: [job(1, "package")], 8: []}
         self.assertEqual(serve.next_action(runs, jobs, SHA, self.wanted, {1}), ("cancel", runs[0]))
 
+    def test_fast_lane_serves_runtime_and_tests_then_ends_the_package_run(self):
+        self.assertEqual(serve.FAST_LANES, {"runtime", "tests"})
+        runs = [run(7), run(8, "ci-tests")]
+        jobs = {7: [job(1, "runtime"), job(2, "package"), job(3, "ram")], 8: [job(4, "tests", run=8)]}
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, set()), ("serve", jobs[7][0]))
+        jobs[7][0] = job(1, "runtime", "completed")
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, {1}), ("serve", jobs[8][0]))
+        jobs[8][0] = job(4, "tests", "completed", run=8)
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, {1, 4}), ("cancel", runs[0]))
+
     def test_ignores_labels_of_other_runs_and_waits_for_both_workflows(self):
         runs = [run(7)]
         jobs = {7: [job(1, "tests", run=6), job(2, None, "in_progress")]}
@@ -80,6 +90,16 @@ class SchedulingTest(unittest.TestCase):
         self.assertEqual(serve.next_action(done, {7: []}, SHA, self.wanted, set()), ("wait", None))
         both = done + [run(8, "ci-tests", "completed")]
         self.assertEqual(serve.next_action(both, {7: [], 8: []}, SHA, self.wanted, set()), ("done", None))
+
+
+class RepeatedAttemptTest(unittest.TestCase):
+    def test_ignores_runs_of_an_earlier_attempt_for_the_same_sha(self):
+        branch = serve.branch_for(689, SHA)
+        listed = [dict(run(5), head_branch=branch), dict(run(9, "ci-tests"), head_branch=branch),
+                  dict(run(7), head_branch=branch), dict(run(3), head_branch="other")]
+        with patch.object(serve, "api", return_value={"workflow_runs": listed}):
+            self.assertEqual([r["id"] for r in serve.runs_for(branch, SHA)], [5, 9, 7])
+            self.assertEqual([r["id"] for r in serve.runs_for(branch, SHA, frozenset({5, 9}))], [7])
 
 
 class GroupTest(unittest.TestCase):

@@ -1,20 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { dirname } from "node:path";
 
 import { buildLegalworkRuntimeConfigObject } from "./legalwork-runtime-config.js";
-import { legalworkPluginPath } from "./legalwork-extensions-plugin-path.js";
 
 /**
- * Vstupná podmienka alfy (call 11. 9. 2026): engine musí ponúkať Anthropic
- * (API kľúč aj OAuth „Claude Pro/Max") a LAWOSS ho nesmie zakázať.
+ * Vstupná podmienka alfy (call 11. 9. 2026): engine ponúka Anthropic a LAWOSS ho nesmie zakázať.
+ * Od 8. 12. 2026 (rozhodnutie MČ) sa Anthropic pripája len API kľúčom: podmienky Anthropic tretím stranám
+ * nedovoľujú ponúkať prihlásenie predplatným Claude, preto žiadny plugin prihlásenia nie je zaregistrovaný.
  */
 describe("LAWOSS: Anthropic v runtime konfigurácii enginu", () => {
-  test("pribalený auth plugin je zapísaný a Anthropic nie je medzi zakázanými poskytovateľmi", async () => {
+  test("Anthropic nie je zakázaný a nijaký plugin neponúka prihlásenie predplatným Claude", async () => {
     const config = await buildLegalworkRuntimeConfigObject();
-    const plugins = Array.isArray(config.plugins) ? config.plugins : [];
-    // Engine v2: pribalený port (`lawoss-anthropic-auth`), nie npm balík v1, ktorý by engine sťahoval pri štarte.
-    expect(plugins).toContain(dirname(legalworkPluginPath("lawoss-anthropic-auth")));
-    expect(plugins).not.toContain("opencode-anthropic-auth");
+    const plugins = (Array.isArray(config.plugins) ? config.plugins : []).map(plugin => JSON.stringify(plugin));
+    expect(plugins.filter(plugin => plugin.includes("anthropic-auth"))).toEqual([]);
     // Engine v2: a disabled provider is a native `provider.use` denial.
     const policies = Array.isArray(config.policies) ? config.policies : [];
     expect(policies).toContainEqual({ action: "provider.use", resource: "opencode", effect: "deny" });

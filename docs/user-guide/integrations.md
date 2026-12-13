@@ -8,7 +8,9 @@ Open **Settings > Integrations**. Browse **Popular**, **Communication**, **Files
 
 Select a connector to open its detail page and choose **Connect**. To set up a connection directly from the catalogue, use the **+** beside it. This starts sign-in or opens the setup dialog while keeping the catalogue in place. Complete the requested sign-in or setup. Some services open a browser; others ask for a key, server address or username and password. Saved browser login entries let you save your own logins for the in-app browser.
 
-Saved connections appear under **Installed** on the left. Named storage connections and saved website accounts stay in this list; the browse categories show their general providers with a connection count. Select an installed connection to inspect it, choose **Manage** to change its settings, or use its remove button. The detail page puts **Firm managed** or **My own** beside the name, followed by status, ownership and access information. File sources are labeled **File Storage Integration**. Choose **Manage** for account, reconnect and disconnect controls. Firm-managed connections retain the access rules set by your firm.
+Saved connections appear under **Installed** on the left. When you finish adding a file connection or website login, its own page opens. Named storage connections and saved website accounts stay in this list; the browse categories show their general providers with a connection count. Select an installed connection to inspect it, choose **Manage** to change its settings, or use its remove button. The detail page puts **Firm managed** or **My own** beside the name, followed by status, ownership and access information. File sources are labeled **File Storage Integration**. Choose **Manage** for account, reconnect and disconnect controls. Firm-managed connections retain the access rules set by your firm.
+
+After a network interruption, LegalWork retries failed remote connections in the background. Sending a chat message does not wait for those retries. A service that is still disconnected remains unavailable until it reconnects; check its status under **Settings > Integrations** if your task needs it. Connections that require sign-in or that you disabled are not automatically reconnected.
 
 File sources and saved website logins support multiple named connections. Choose **Add another connection** for file sources or **Save another login** for websites, or add the same provider again from the catalogue. Give each entry a distinct name. Each has its own settings and removal action. The general provider page lists saved instances under **Your connections**, or **Your saved logins** for websites; an individual entry page shows only that entry. Connected cloud drives also offer **Add folder view** to create named locations within the existing account. Native account services retain the account choices supported by that service; a folder view does not create a second sign-in.
 
@@ -26,7 +28,39 @@ Removing a connection can take a moment. **Removing…** and a spinner remain vi
 
 SharePoint and Dropbox each have one provider entry in **Files & storage**. Use **+** or open the provider and choose **Connect**. In **Connection method**, keep **Connect with LegalWork** to use the app's standard sign-in. Choose **Custom SharePoint** or **Custom Dropbox** to configure the separate connection with your own app details. Existing custom connections remain in **Installed** with those names.
 
-For Dropbox, give the file connection a name, choose its folder and access, then choose **Connect Dropbox**. Complete the sign-in in the browser. The setup dialog stays open until Dropbox confirms sign-in. Cancelling or failing a new sign-in removes the unfinished connection; it is not reported as a completed connection. An existing account that needs sign-in is marked **Sign in to use it** on its detail page.
+For Dropbox, give the file connection a name, choose its folder and access, then choose **Connect Dropbox**. Complete the sign-in in the browser. The setup dialog stays open until Dropbox confirms sign-in. Then the dialog closes and the new connection's page opens. Cancelling or failing a new sign-in removes the unfinished connection; it is not reported as a completed connection. An existing account that needs sign-in is marked **Sign in to use it** on its detail page.
+
+## GitHub
+
+The GitHub connector gives the assistant access to repositories, issues, and pull requests through GitHub's official MCP server. Sign in using your GitHub account. GitHub requests the `repo` scope, which grants read and write access to public and private repositories within your account's access. [GitHub OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
+
+1. Open **Settings > Integrations**, search for **GitHub**, select it, and choose **Connect**.
+2. Choose **Copy code and open GitHub**. Paste the one-time code on GitHub and approve the LegalWork app.
+3. Return to LegalWork and select **Done** after it confirms the connection. Find **GitHub** under **Installed** or in the chat tool picker's **Integrations** group.
+
+If the code expires, restart sign-in to get a new one. If your organization restricts third-party apps, ask its GitHub administrator to approve the app. [GitHub OAuth device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+
+## Austrian RIS
+
+The built-in Austrian RIS integration searches Austria's official legal information system. It can search legislation and decisions, read legal texts and historical versions, check validity on a date, and inspect related publications and changes. It is based on [Matteo Bürgler’s RIS MCP server](https://github.com/mburgler/ris-mcp-worker).
+
+1. Open **Settings > Integrations > Legal databases** and select **Austrian RIS**.
+2. Choose **Connect** or the **+** beside the entry to open its setup panel, then choose **Enable RIS**. No RIS account, API key or separate installation is required.
+3. Choose **Test connection** to check whether RIS is reachable. The server owner can enable, disable and test the integration. Organization policy can prevent activation.
+4. Ask a legal research question in chat, naming the law or decision and the relevant date. For example: “Use Austrian RIS to read § 1295 ABGB in the version in force on 1 January 2025 and link the original source.” To select it explicitly, open the chat's tool picker, choose **Integrations**, then **Austrian RIS**. The entry appears when RIS is enabled and allowed on the server used by that chat. Selecting it adds a chip to your message; it does not install a separate MCP connection. If the entry is missing, check RIS activation in Settings and whether your organization permits it.
+5. To stop using it, open its entry under **Installed**, choose **Manage**, then **Disable RIS**. This stops queued and running RIS operations on that LegalWork server.
+
+Requests go directly from the machine running the LegalWork server to RIS. With the local desktop server, that is your computer; with a remote server, it is the remote machine. No Eigenwelt RIS proxy or provider sign-in is involved. Research text returned to a chat is processed by that chat's configured model as usual.
+
+LegalWork queues requests across chats and reads results afresh rather than keeping a legal-result cache. Broad searches across many databases take longer; specify a court, state or date when possible. The integration does not synchronize whole databases in the background. RIS availability and its [published access conditions](https://www.ris.bka.gv.at/UI/Ogd.aspx) still apply.
+
+For state legislation, name the state as well as the law. Different states can share the same numeric law number; LegalWork uses the specific section's document ID to keep the source unambiguous. A validity check for a state document applies to that exact version. If it is outside the requested date, search for the version in force on that date.
+
+To research decisions about a law, ask, for example: “Find VwGH decisions about IFG (Informationsfreiheitsgesetz) since 1 September 2025 and combine the results without duplicates.” RIS can list different decisions under the abbreviation and full name, so a search needs to cover both spellings and all result pages within the same court and date range.
+
+To save a source, ask: “Download this RIS decision as a PDF.” In a project chat connected to the LegalWork desktop server, the assistant can save a PDF directly into the project's **Downloads** folder, alongside browser downloads. No browser tab opens. The PDF contains the original RIS HTML content, with source details and page numbers; it is a generated reading copy, not RIS's original or digitally signed PDF. Existing files are kept, with a numbered filename for repeated downloads. For a whole judgment, ask for the full decision text rather than only its legal principle (Rechtssatz). If the document has no readable HTML or the server has no desktop PDF renderer, the assistant reports the unavailable download and retains the original source link.
+
+Results include original RIS source links, retrieval times and version information. Read any version warning. A connection test confirms reachability, not completeness or legal currency. When a request fails, narrow the query or open the original source; a failure does not establish that no relevant law or decision exists. For legislation, distinguish consolidated information from the authentic promulgation. RIS data is attributed to Bundeskanzleramt, Republik Österreich, under CC BY 4.0.
 
 ## Research databases
 
@@ -89,6 +123,10 @@ For a new Microsoft connection, open **Settings > Integrations**, use **Communic
 Connecting a calendar service lets the assistant use that service's available tools. It does not automatically import those events into LegalWork's project Calendar. Connecting a drive does not establish mail access. Check the individual connector's status and granted permissions.
 
 ## Browser and Computer Use
+
+You can browse websites while a connected project drive is unavailable. Reconnect that drive before downloading into its project folder. For local projects, the browser can also open files in the connected document folder and local project support folder. A separately connected server does not grant access to files on your computer.
+
+If opening a browser reports that the local browser engine is unavailable, it is an engine connection problem. Wait for LegalWork startup to finish before retrying. Changing a valid website address does not repair the engine connection; use the reported browser error when troubleshooting.
 
 The built-in browser opens websites in a browser panel. Ask the assistant to open a URL and inspect the page with the browser tools. Opening or reconnecting a tab gives the assistant a page observation it can use directly for searches, forms, links and other interactions. It can perform known steps together, then inspect the result; a new page or an unexpected result requires another observation. For saved website passwords, use **Settings > Secrets > Browser passwords**; see [browser password setup and limits](settings-privacy.md#browser-passwords). Filling uses the existing tab. Background task tabs remain available after the assistant finishes, so you can reopen them from their chat cards or continue in the same tab on a follow-up. Close a tab when you no longer need it. Website sign-ins, downloads and site permissions are separate from LegalWork model-provider sign-in. Inspect the returned file location after downloading.
 

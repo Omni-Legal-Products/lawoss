@@ -6,6 +6,12 @@ import { resolveWorkspaceFilePath, resolveReadableWorkspaceFilePath, recheckWork
 import { nestedClientFileGuard } from "../lawoss/nested-client-files.js";
 import { statWithAdvancedMtime } from "../lawoss/advance-mtime.js";
 import { readWorkspaceText } from "../lawoss/workspace-text.js";
+import { beginDocumentCapture, beginFileAction } from "../time-capture/routes.js";
+import { resolveWorkspaceFile } from "../project-storage-paths.js";
+import { storageFilenameSearchSchema } from "../file-storage/schema.js";
+import { searchFilenames } from "../file-storage/filename-search.js";
+import { within } from "../reviews/storage.js";
+import { workspaceContentPath, workspaceFileRoot } from "../project-storage.js";
 import { projectFileLinkSchema, projectFileSourceSchema, projectFilePath } from "../project-file-schema.js";
 import { workspaceViewFiles } from "../views/repository.js";
 import { isViewFile, copyViewFile, StoredViewSchema } from "../views/schema.js";
@@ -17,9 +23,13 @@ import { mkdir, opendir, readFile, readdir, rename, rm, stat, writeFile } from "
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { recordAudit } from "../audit.js";
+import { announceSyncChange } from "../app-sync-events.js";
+import { releaseWatchedFolders, watchListedFolder } from "../folder-change-watch.js";
 import { keepWorkspaceCopy } from "../file-storage/working-copy.js";
 import { providerError, storagePath } from "../file-storage/common.js";
 import { ApiError, fileWriteError } from "../errors.js"; // 🟡 LAWOSS #545
+import { receiveRequestFile } from "../file-upload.js";
+import { PDF_MAX_BYTES } from "../pdf-read-schema.js";
 import { canonicalFilePath, withFileWriteLock, withFileWriteLocks } from "../file-write-lock.js";
 import { FileSessionStore } from "../file-sessions.js";
 import type { ApprovalRequest, ServerConfig, TokenScope, WorkspaceInfo } from "../types.js";
@@ -35,6 +45,7 @@ const FILE_SESSION_MAX_FILE_BYTES = 5_000_000;
 const FILE_SESSION_CATALOG_DEFAULT_LIMIT = 2000;
 const FILE_SESSION_CATALOG_MAX_LIMIT = 10000;
 const FILE_LIST_MAX_ENTRIES = 2000;
+const projectNotesPath = /^Notes(?:\/[^/]+\.md)?$/i;
 // Reuse ICU collation instead of constructing it for every sort comparison.
 const fileNameCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
@@ -149,6 +160,18 @@ export function isSupportedWorkspaceTextFilePath(relativePath: string): boolean 
 }
 
 const resolveSafeChildPath = resolveWorkspaceFilePath;
+
+function normalizeProjectFileReference(workspace: WorkspaceInfo, input: string, options: { allowSubdirs: boolean }): string {
+  if (isAbsolute(input)) {
+    try { return resolveWorkspaceFile(workspace, input).reference; }
+    catch (error) { if (!/^\/workspace(?:s)?\//i.test(input)) throw error; }
+  }
+  return normalizeWorkspaceRelativePath(input, options);
+}
+
+function resolveProjectFile(workspace: WorkspaceInfo, file: string): string {
+  return resolveWorkspaceFile(workspace, file).path;
+}
 
 function encodeArtifactId(path: string): string {
   return Buffer.from(path, "utf8").toString("base64url");
@@ -510,7 +533,7 @@ async function listWorkspaceCatalogEntries(workspaceRoot: string): Promise<FileS
   return items;
 }
 
-function parseBatchPathList(input: unknown): string[] {
+function parseBatchPathList(input: unknown, workspace: WorkspaceInfo): string[] {
   if (!Array.isArray(input)) {
     throw new ApiError(400, "invalid_payload", "paths must be an array");
   }
@@ -520,10 +543,10 @@ function parseBatchPathList(input: unknown): string[] {
   if (input.length > FILE_SESSION_MAX_BATCH_ITEMS) {
     throw new ApiError(400, "invalid_payload", `paths must include <= ${FILE_SESSION_MAX_BATCH_ITEMS} items`);
   }
-  return input.map((raw) => normalizeWorkspaceRelativePath(String(raw ?? ""), { allowSubdirs: true }));
+  return input.map((raw) => normalizeProjectFileReference(workspace, String(raw ?? ""), { allowSubdirs: true }));
 }
 
-function parseBatchWriteList(input: unknown): Array<{ path: string; contentBase64: string; ifMatchRevision?: string; force?: boolean }> {
+function parseBatchWriteList(input: unknown, workspace: WorkspaceInfo): Array<{ path: string; contentBase64: string; ifMatchRevision?: string; force?: boolean }> {
   if (!Array.isArray(input)) {
     throw new ApiError(400, "invalid_payload", "writes must be an array");
   }
@@ -548,7 +571,7 @@ function parseBatchWriteList(input: unknown): Array<{ path: string; contentBase6
         ? record.ifMatchRevision.trim()
         : undefined;
     return {
-      path: normalizeWorkspaceRelativePath(String(record.path ?? ""), { allowSubdirs: true }),
+      path: normalizeProjectFileReference(workspace, String(record.path ?? ""), { allowSubdirs: true }),
       contentBase64,
       ...(ifMatchRevision ? { ifMatchRevision } : {}),
       ...(record.force === true ? { force: true } : {}),
@@ -619,7 +642,9 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
   };
 
   const recordWorkspaceFileEvent = (workspaceId: string, input: { type: "write" | "delete" | "rename" | "mkdir"; path: string; toPath?: string; revision?: string }) => {
-    return fileSessions.recordWorkspaceEvent({ workspaceId, ...input });
+    fileSessions.recordWorkspaceEvent({ workspaceId, ...input });
+    if (projectNotesPath.test(input.path) || (input.toPath && projectNotesPath.test(input.toPath)))
+      announceSyncChange(config, "projectNotes");
   };
 
   addRoute(routes, "GET", "/workspace/:id/inbox", "client", async (ctx) => {
@@ -695,6 +720,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
 
     await recheckWorkspaceFilePath(workspace.path, resolveInboxDir(workspace.path), inboxRoot);
     await recheckWorkspaceFilePath(workspace.path, join(resolveInboxDir(workspace.path), relativePath), dest);
+    const capture = await beginFileAction(config, ctx, workspace.id, relativePath, "workspace inbox", "Attached");
     await ensureDir(dirname(dest));
     const bytes = Buffer.from(await file.arrayBuffer());
     const tmp = `${dest}.tmp-${shortId()}`;
@@ -711,6 +737,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       timestamp: Date.now(),
     });
 
+    await capture?.();
     return jsonResponse({ ok: true, path: relativePath, bytes: file.size });
   });
 
@@ -840,7 +867,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
   addRoute(routes, "POST", "/files/sessions/:sessionId/read-batch", "client", async (ctx) => {
     const { workspace } = resolveFileSession(ctx, ctx.params.sessionId);
     const body = await readJsonBody(ctx.request);
-    const paths = parseBatchPathList(body.paths);
+    const paths = parseBatchPathList(body.paths, workspace);
     const items: Array<Record<string, unknown>> = [];
 
     for (const relativePath of paths) {
@@ -896,7 +923,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     }
 
     const body = await readJsonBody(ctx.request);
-    const writes = parseBatchWriteList(body.writes);
+    const writes = parseBatchWriteList(body.writes, workspace);
     const items: Array<Record<string, unknown>> = [];
 
     const plan: Array<{
@@ -1078,6 +1105,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
         paths: approvalPaths,
       });
     }
+    releaseWatchedFolders(approvalPaths);
 
     for (const op of operations) {
       const type = String(op.type ?? "").trim();
@@ -1122,7 +1150,9 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
               return;
             }
             await ensureDir(dirname(toAbs));
-            await renameProjectFileEntry(workspace.path, from, to);
+            const root = resolveWorkspaceFile(workspace, from).root;
+            if (root !== resolveWorkspaceFile(workspace, to).root) throw new ApiError(400, "rename_root", "Use copy to save an attachment into the document folder.");
+            await renameProjectFileEntry(root, resolveWorkspaceFile(workspace, from).relativePath, resolveWorkspaceFile(workspace, to).relativePath, workspace.path);
             recordWorkspaceFileEvent(workspace.id, { type: "rename", path: from, toPath: to });
             items.push({ ok: true, type, from, to });
           });
@@ -1153,18 +1183,21 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     await requireApproval(ctx, { workspaceId: workspace.id, action: "workspace.file.write", summary: "Update linked project files", paths: [join(workspace.path, ".legalwork", "project-file-links.json")] });
     if (body.remove === true && typeof body.id === "string") {
       const links = await updateProjectFileLinks(workspace.path, links => links.filter(link => link.id !== body.id));
+      announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id });
       return jsonResponse({ links });
     }
     const parsed = projectFileLinkSchema.safeParse({ ...body, id: body.id ?? randomUUID(), createdAt: Date.now() });
     if (!parsed.success) throw new ApiError(400, "invalid_payload", "Invalid project file link");
     await nestedClients.assert(workspace.path, parsed.data.folder);
     const links = await updateProjectFileLinks(workspace.path, async links => {
-      await projectFileParent(workspace.path, parsed.data.folder);
+      await projectFileParent(workspaceContentPath(workspace), parsed.data.folder);
       const duplicate = links.find(link => link.folder === parsed.data.folder && link.source.projectId === parsed.data.source.projectId && link.source.workspaceId === parsed.data.source.workspaceId && link.source.path === parsed.data.source.path && link.source.connectionId === parsed.data.source.connectionId);
       const id = typeof body.id === "string" ? body.id : duplicate?.id ?? parsed.data.id;
       if (typeof body.id === "string" && !links.some(link => link.id === id)) throw new ApiError(404, "not_found", "Link no longer exists");
       return [...links.filter(link => link.id !== id), { ...parsed.data, id }];
     });
+    // Windows showing this project's files re-read its links (live-subscriptions).
+    announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id });
     return jsonResponse({ links });
   });
   addRoute(routes, "POST", "/workspace/:id/files/import", "client", async (ctx) => {
@@ -1179,22 +1212,24 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const path = parsedPath.data;
     await nestedClients.assert(workspace.path, path);
     if (source.data && isViewFile(source.data.path) && !isViewFile(path)) throw new ApiError(400, "invalid_view_path", "Dashboard copies keep the .view.json extension.");
-    await requireApproval(ctx, { workspaceId: workspace.id, action: "workspace.file.write", summary: `Copy ${source.data?.name ?? path} into this project`, paths: [join(workspace.path, path)] });
+    await requireApproval(ctx, { workspaceId: workspace.id, action: "workspace.file.write", summary: `Copy ${source.data?.name ?? path} into this project`, paths: [resolveProjectFile(workspace, path)] });
     let bytes = Buffer.from(body.dataBase64, "base64");
     if (isViewFile(path)) {
       try { bytes = Buffer.from(copyViewFile(bytes)); }
       catch (error) { throw new ApiError(400, "invalid_view_import", error instanceof Error ? error.message : "Invalid dashboard file."); }
     }
+    const capture = await beginFileAction(config, ctx, workspace.id, path, "workspace", "Imported");
     const result = await importProjectFile(workspace.path, path, bytes).catch((error: unknown) => { throw fileWriteError(error); }); // 🟡 LAWOSS #545
+    await capture?.();
     recordWorkspaceFileEvent(workspace.id, { type: "write", path });
-    await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "workspace.file.write", target: join(workspace.path, path), summary: source.data ? `Copied saved file from project ${source.data.projectId}: ${source.data.path}` : "Imported a local file", timestamp: Date.now() });
+    await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "workspace.file.write", target: resolveProjectFile(workspace, path), summary: source.data ? `Copied saved file from project ${source.data.projectId}: ${source.data.path}` : "Imported a local file", timestamp: Date.now() });
     return jsonResponse({ ok: true, ...result }, 201);
   });
 
   addRoute(routes, "GET", "/workspace/:id/files/content", "client", async (ctx) => {
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const requested = (ctx.url.searchParams.get("path") ?? "").trim();
-    const relativePath = normalizeWorkspaceRelativePath(requested, { allowSubdirs: true });
+    const relativePath = normalizeProjectFileReference(workspace, requested, { allowSubdirs: true });
     if (!isSupportedWorkspaceTextFilePath(relativePath)) {
       throw new ApiError(400, "invalid_path", "Only supported text artifact files can be read inline");
     }
@@ -1238,6 +1273,27 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     });
   });
 
+  addRoute(routes, "POST", "/workspace/:id/files/filename-search", "client", async (ctx) => {
+    const workspace = await resolveWorkspace(config, ctx.params.id);
+    const input = storageFilenameSearchSchema.safeParse(await readJsonBody(ctx.request));
+    if (!input.success) throw new ApiError(400, "invalid_file_search", "Enter a filename or path to search for.");
+    const root = await canonicalFilePath(workspaceContentPath(workspace));
+    return jsonResponse(await searchFilenames({
+      async list(path) {
+        const directory = await canonicalFilePath(resolve(root, path));
+        if (!within(root, directory) || path.split("/").some(part => part.startsWith(".")))
+          throw new ApiError(403, "file_access_denied", "Choose a folder inside the project's documents.");
+        const entries = await readdir(directory, { withFileTypes: true });
+        // 🟡 LAWOSS #264: a folder of another client registered inside this one stays out of the search.
+        const hidden = new Set(await Promise.all(entries.map(async entry => entry.isDirectory() && await nestedClients.inside(workspace.path, join(directory, entry.name)) ? entry.name : "")));
+        return { entries: entries.filter(entry => !hidden.has(entry.name) && !entry.name.startsWith(".") && !entry.isSymbolicLink() && (entry.isFile() || entry.isDirectory()))
+          .sort((a, b) => fileNameCollator.compare(a.name, b.name))
+          .map(entry => ({ name: entry.name, path: path ? `${path}/${entry.name}` : entry.name,
+            kind: entry.isDirectory() ? "folder" : "file", size: null, modifiedAt: null })) };
+      },
+    }, input.data, root, ctx.request.signal));
+  });
+
   addRoute(routes, "GET", "/workspace/:id/files/list", "client", async (ctx) => {
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const requested = (ctx.url.searchParams.get("path") ?? "").trim();
@@ -1260,6 +1316,9 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     }
 
     const dirents = await readdir(scopedPath, { withFileTypes: true });
+    // Windows showing this folder hear when it changes instead of re-reading it on a timer.
+    // Scoped like the live-subscription folder watch (live-subscriptions.ts), so both coalesce into one event.
+    watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
     type DirectoryEntry = { name: string; path: string; kind: "file" | "dir"; empty?: boolean; size?: number; updatedAt?: number };
     const entries = (
       await Promise.all(
@@ -1332,40 +1391,49 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     requireClientScope(ctx, "collaborator");
     const workspace = await resolveWorkspace(config, ctx.params.id);
     const body = await readJsonBody(ctx.request);
-    const source = storagePath(typeof body.path === "string" ? body.path : "", false);
-    const target = storagePath(typeof body.targetPath === "string" ? body.targetPath : "", false);
-    for (const path of [source, target]) await nestedClients.assert(workspace.path, path);
-    await requireApproval(ctx, { workspaceId: workspace.id, action: "workspace.file.write", summary: `Create ${target} from ${source}`, paths: [join(workspace.path, target)] });
+    const source = normalizeProjectFileReference(workspace, typeof body.path === "string" ? body.path : "", { allowSubdirs: true });
+    const target = normalizeProjectFileReference(workspace, typeof body.targetPath === "string" ? body.targetPath : "", { allowSubdirs: true });
+    const from = resolveWorkspaceFile(workspace, source), to = resolveWorkspaceFile(workspace, target);
+    for (const path of [from.path, to.path]) await nestedClients.assert(workspace.path, path); // 🟡 LAWOSS #264
+    await requireApproval(ctx, { workspaceId: workspace.id, action: "workspace.file.write", summary: `Create ${target} from ${source}`, paths: [resolveProjectFile(workspace, target)] });
+    const capture = await beginFileAction(config, ctx, workspace.id, target, "workspace", "Copied");
     let result;
     try {
       if (isViewFile(source)) {
         if (!isViewFile(target)) throw new ApiError(400, "invalid_view_path", "Dashboard copies keep the .view.json extension.");
-        const bytes = await workspaceViewFiles(workspace.path).read(source);
-        result = await importProjectFile(workspace.path, target, copyViewFile(bytes, undefined, true));
-      } else result = await keepWorkspaceCopy(workspace.path, source, target);
+        const bytes = await workspaceViewFiles(from.root).read(from.relativePath);
+        result = await importProjectFile(to.root, to.relativePath, copyViewFile(bytes, undefined, true));
+      } else result = await keepWorkspaceCopy(from.root, from.relativePath, to.relativePath, to.root);
     }
     catch (error) { throw providerError(error); }
+    await capture?.();
     recordWorkspaceFileEvent(workspace.id, { type: "write", path: target });
     await recordAudit(workspace.path, {
       id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" },
-      action: "workspace.file.write", target: join(workspace.path, target), summary: `Copied ${source} to ${target}`, timestamp: Date.now(),
+      action: "workspace.file.write", target: resolveProjectFile(workspace, target), summary: `Copied ${source} to ${target}`, timestamp: Date.now(),
     });
-    return jsonResponse({ ok: true, ...result }, 201);
+    return jsonResponse({ ok: true, ...result, path: to.reference }, 201);
   });
 
   addRoute(routes, "POST", "/workspace/:id/files/raw", "client", async (ctx) => {
     ensureWritable(config);
     requireClientScope(ctx, "collaborator");
     const workspace = await resolveWorkspace(config, ctx.params.id);
-    const body = await readJsonBody(ctx.request);
+    const binary = ctx.request.headers.get("content-type")?.split(";")[0] === "application/octet-stream";
+    const body = binary ? {
+      path: ctx.url.searchParams.get("path"),
+      baseUpdatedAt: ctx.url.searchParams.has("baseUpdatedAt") ? Number(ctx.url.searchParams.get("baseUpdatedAt")) : undefined,
+      force: ctx.url.searchParams.get("force") === "true", createOnly: ctx.url.searchParams.get("createOnly") === "true",
+      dataBase64: undefined,
+    } : await readJsonBody(ctx.request);
     const requestedPath = String(body.path ?? "");
-    const relativePath = normalizeWorkspaceRelativePath(requestedPath, { allowSubdirs: true });
-    if (typeof body.dataBase64 !== "string") {
+    const relativePath = normalizeProjectFileReference(workspace, requestedPath, { allowSubdirs: true });
+    if (!binary && typeof body.dataBase64 !== "string") {
       throw new ApiError(400, "invalid_payload", "dataBase64 must be a string");
     }
-    let bytes: Buffer;
+    let bytes: Buffer | undefined;
     try {
-      bytes = Buffer.from(body.dataBase64, "base64");
+      if (typeof body.dataBase64 === "string") bytes = Buffer.from(body.dataBase64, "base64");
     } catch {
       throw new ApiError(400, "invalid_payload", "dataBase64 is invalid");
     }
@@ -1374,6 +1442,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       typeof baseUpdatedAtRaw === "number" && Number.isFinite(baseUpdatedAtRaw) ? baseUpdatedAtRaw : null;
     const force = body.force === true;
     const absPath = await resolveSafeChildPath(workspace.path, relativePath);
+    const captureDocument = await beginDocumentCapture(config, ctx, workspace.id, relativePath);
     await requireApproval(ctx, {
       workspaceId: workspace.id,
       action: "workspace.file.write",
@@ -1395,8 +1464,11 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
 
       await ensureDir(dirname(absPath));
       const tmp = `${absPath}.tmp-${shortId()}`;
-      await writeFile(tmp, bytes, { flag: "wx" });
-      await rename(tmp, absPath);
+      try {
+        if (binary) await receiveRequestFile(ctx.request, tmp, PDF_MAX_BYTES);
+        else if (bytes) await writeFile(tmp, bytes, { flag: "wx" });
+        await rename(tmp, absPath);
+      } finally { await rm(tmp, { force: true }); }
       const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt); // 🟡 LAWOSS: Windows granularita času
       const revision = fileRevision(after);
       recordWorkspaceFileEvent(workspace.id, { type: "write", path: relativePath, revision });
@@ -1409,7 +1481,8 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
         summary: `Wrote ${relativePath}`,
         timestamp: Date.now(),
       });
-      return jsonResponse({ ok: true, path: relativePath, bytes: bytes.byteLength, updatedAt: after.mtimeMs, revision });
+      await captureDocument?.(before, after);
+      return jsonResponse({ ok: true, path: relativePath, bytes: after.size, updatedAt: after.mtimeMs, revision });
     }).catch((error: unknown) => { throw fileWriteError(error); }); // 🟡 LAWOSS #545
   });
 
@@ -1420,7 +1493,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const body = await readJsonBody(ctx.request);
 
     const requestedPath = String(body.path ?? "");
-    const relativePath = normalizeWorkspaceRelativePath(requestedPath, { allowSubdirs: true });
+    const relativePath = normalizeProjectFileReference(workspace, requestedPath, { allowSubdirs: true });
     if (!isSupportedWorkspaceTextFilePath(relativePath)) {
       throw new ApiError(400, "invalid_path", "Only supported text artifact files can be edited inline");
     }
@@ -1450,6 +1523,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
 
     const absPath = await resolveSafeChildPath(workspace.path, relativePath);
 
+    const captureDocument = await beginDocumentCapture(config, ctx, workspace.id, relativePath);
     await requireApproval(ctx, {
       workspaceId: workspace.id,
       action: "workspace.file.write",
@@ -1506,6 +1580,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
         timestamp: Date.now(),
       });
 
+      await captureDocument?.(before, after);
       return jsonResponse({
         ok: true,
         path: relativePath,

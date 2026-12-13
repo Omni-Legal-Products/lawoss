@@ -1,7 +1,7 @@
 import { composedSkill, SkillLessonInputSchema } from "./skill-composition.js";
-import { readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { cp, lstat, readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { SkillItem } from "./types.js";
 import { parseFrontmatter, buildFrontmatter } from "./frontmatter.js";
@@ -12,6 +12,17 @@ import { isIgnoredSkillRoot } from "./lawoss/claude-global-skills.js";
 import { ApiError } from "./errors.js";
 import { globalSkillsDir, projectSkillsDir } from "./workspace-files.js";
 import { BUNDLED_WORKFLOW_NAMES, originalBundledWorkflow } from "./bundled-workflows.js";
+import { unchangedCoreSkill } from "./core-bundle.js";
+
+export type SkillWorkspace = string | { path: string; contentPath?: string | null };
+
+// LAWOSS: the canonical boundary is the root that holds the path (visible content or the engine folder).
+function skillBoundary(workspace: SkillWorkspace, path: string): string {
+  const root = typeof workspace === "string" ? workspace : workspace.path;
+  const content = typeof workspace === "string" ? workspace : workspace.contentPath || workspace.path;
+  const inside = relative(content, path);
+  return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside)) ? content : root;
+}
 
 export type SkippedSkill = { path: string; reason: string };
 
@@ -117,14 +128,14 @@ async function parseSkillEntry(
     description,
     path: skillPath,
     scope,
-    ...(scope === "global" && originalBundledWorkflow(name, original) ? { bundledDisplayId: name } : {}),
+    ...(scope === "global" && await originalBundledWorkflow(name, original) ? { bundledDisplayId: name } : {}),
     trigger: trigger.trim() || undefined,
     ...(kind ? { kind } : {}),
     ...(workflowType ? { workflowType } : {}),
   };
 }
 
-export async function listSkillsInDir(dir: string, scope: "project" | "global", skipped?: SkippedSkill[], workspaceRoot?: string): Promise<SkillItem[]> {
+export async function listSkillsInDir(dir: string, scope: "project" | "global", skipped?: SkippedSkill[], workspaceRoot?: string, ignore?: (path: string) => Promise<boolean>): Promise<SkillItem[]> {
   // 🟡 LAWOSS: globálne skilly Claude (~/.claude/skills) sa nečítajú (lawoss/claude-global-skills.ts).
   if (isIgnoredSkillRoot(dir)) return [];
   let readableDir = dir;
@@ -153,6 +164,7 @@ export async function listSkillsInDir(dir: string, scope: "project" | "global", 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const skillPath = join(dir, entry.name, "SKILL.md");
+    if (ignore && await ignore(skillPath)) continue;
     if (await exists(skillPath)) {
       // Direct skill: <dir>/<name>/SKILL.md
       const item = await parseSkillEntry(skillPath, entry.name, scope, skipped, workspaceRoot);
@@ -182,16 +194,20 @@ export async function listSkillsInDir(dir: string, scope: "project" | "global", 
   return items;
 }
 
-export async function listSkills(workspaceRoot: string, includeGlobal: boolean, skipped?: SkippedSkill[]): Promise<SkillItem[]> {
-  const roots = await findWorkspaceRoots(workspaceRoot);
+export async function listSkills(workspace: SkillWorkspace, includeGlobal: boolean, skipped?: SkippedSkill[], coreRoot?: string): Promise<SkillItem[]> {
+  const workspaceRoot = typeof workspace === "string" ? workspace : workspace.path;
+  const contentRoot = typeof workspace === "string" ? workspace : workspace.contentPath || workspace.path;
+  const roots = [...new Set([workspaceRoot, ...await findWorkspaceRoots(contentRoot)])];
   // Visible workspace packages travel with a wiki and remain editable in its tree.
   // Only scan this workspace, never another wiki or a parent's visible content.
-  const items = await listSkillsInDir(join(workspaceRoot, "Skills"), "project", skipped, workspaceRoot);
+  const items = await listSkillsInDir(join(contentRoot, "Skills"), "project", skipped, contentRoot);
   for (const root of roots) {
     const opencodeDir = join(root, ".opencode", "skills");
     const claudeDir = join(root, ".claude", "skills");
-    items.push(...(await listSkillsInDir(opencodeDir, "project", skipped, root)));
+    items.push(...(await listSkillsInDir(opencodeDir, "project", skipped, root,
+      coreRoot ? path => unchangedCoreSkill(root, path, coreRoot) : undefined)));
     items.push(...(await listSkillsInDir(claudeDir, "project", skipped, root)));
+    items.push(...(await listSkillsInDir(join(root, ".agents", "skills"), "project", skipped, root)));
   }
 
   if (includeGlobal) {
@@ -206,6 +222,10 @@ export async function listSkills(workspaceRoot: string, includeGlobal: boolean, 
       if (item) items.push(item);
     }
   }
+
+  // App-owned defaults are available to every project, including clients that
+  // cannot list the server owner's personal library. Authored overrides win.
+  if (coreRoot) items.push(...await listSkillsInDir(join(coreRoot, ".opencode", "skills"), "global", skipped));
 
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -239,10 +259,15 @@ export function skillsDirForScope(workspaceRoot: string, scope: SkillScope): str
   return scope === "global" ? globalSkillsDir() : projectSkillsDir(workspaceRoot);
 }
 
-export async function skillPathForScope(workspaceRoot: string, scope: SkillScope, name: string): Promise<string> {
+export async function skillPathForScope(workspace: SkillWorkspace, scope: SkillScope, name: string): Promise<string> {
   validateSkillName(name);
-  const visible = join(workspaceRoot, "Skills", name, "SKILL.md");
+  const workspaceRoot = typeof workspace === "string" ? workspace : workspace.path;
+  const visible = join(typeof workspace === "string" ? workspace : workspace.contentPath || workspace.path, "Skills", name, "SKILL.md");
   if (scope === "project" && await exists(visible)) return visible;
+  if (scope === "project") {
+    const existing = (await listSkills(workspace, false)).find(skill => skill.scope === "project" && skill.name === name);
+    if (existing) return existing.path;
+  }
   return join(skillsDirForScope(workspaceRoot, scope), name, "SKILL.md");
 }
 
@@ -291,22 +316,44 @@ export function buildSkillContent(payload: UpsertSkillPayload): { name: string; 
 }
 
 export async function upsertSkill(
-  workspaceRoot: string,
+  workspace: SkillWorkspace,
   payload: UpsertSkillPayload,
+  coreRoot?: string,
 ): Promise<{ path: string; action: "added" | "updated"; scope: SkillScope }> {
+  const workspaceRoot = typeof workspace === "string" ? workspace : workspace.path;
   const lesson = payload.lesson === undefined ? null : SkillLessonInputSchema.parse(payload.lesson);
-  const dependency = lesson ? await composedSkill(workspaceRoot, lesson.base, false) : null;
+  const dependency = lesson ? await composedSkill(workspace, lesson.base, false, coreRoot) : null;
   if (dependency?.chain.some(item => item.name === payload.name)) throw new ApiError(422, "skill_cycle", "A skill cannot extend itself or its descendants.");
   const skill = buildSkillContent(payload);
   const scope: SkillScope = payload.scope === "global" ? "global" : "project";
 
-  const requestedPath = await skillPathForScope(workspaceRoot, scope, skill.name);
+  const requestedPath = await skillPathForScope(workspace, scope, skill.name);
   // LAWOSS: projektový skill sa zapisuje len cez kanonickú hranicu workspace (#142).
-  const skillDir = scope === "project" ? await resolveWorkspaceFilePath(workspaceRoot, dirname(requestedPath)) : dirname(requestedPath);
-  await mkdir(skillDir, { recursive: true });
-  const skillPath = scope === "project" ? await resolveWorkspaceFilePath(workspaceRoot, join(skillDir, "SKILL.md")) : requestedPath;
+  const boundary = skillBoundary(workspace, requestedPath);
+  const skillDir = scope === "project" ? await resolveWorkspaceFilePath(boundary, dirname(requestedPath)) : dirname(requestedPath);
+  const skillPath = join(skillDir, "SKILL.md");
   const existed = await exists(skillPath);
   if (lesson && existed) throw new ApiError(409, "skill_exists", "Choose a new name for this correction to preserve the existing skill.");
+  if (coreRoot && !lesson) {
+    const source = join(coreRoot, ".opencode", "skills", skill.name, "SKILL.md");
+    const selected = (await listSkills(workspace, true, undefined, coreRoot)).find(item => item.name === skill.name);
+    if (selected?.path === source) {
+      // An explicit edit creates a complete override, including its helpers.
+      // Project startup never calls this path. Preserve malformed/linked user
+      // packages rather than overwriting them while cloning the shared default.
+      for (const path of [skillDir, dirname(skillDir), dirname(dirname(skillDir))]) {
+        const info = await lstat(path).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+        if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new ApiError(409, "skill_override_conflict", "Choose another skill name: its destination must be an ordinary folder.");
+      }
+      if (await exists(skillDir) && (scope !== "project" || !await unchangedCoreSkill(workspaceRoot, skillPath, coreRoot))) {
+        throw new ApiError(409, "skill_override_conflict", "Choose another skill name to preserve the existing package.");
+      }
+      await cp(dirname(source), skillDir, { recursive: true });
+    }
+  }
+  await mkdir(skillDir, { recursive: true });
+  // LAWOSS: the created folder is checked again before the write (#142).
+  if (scope === "project") await resolveWorkspaceFilePath(skillBoundary(workspace, skillPath), skillPath);
   if (lesson && dependency) {
     const base = dependency.chain.find(item => item.name === lesson.base)!;
     const pinned = { ...lesson, baseHash: base.hash, createdAt: new Date().toISOString() };
@@ -317,24 +364,24 @@ export async function upsertSkill(
   return { path: requestedPath, action: existed ? "updated" : "added", scope };
 }
 
-export async function deleteSkill(workspaceRoot: string, name: string): Promise<{ path: string }> {
+export async function deleteSkill(workspace: SkillWorkspace, name: string): Promise<{ path: string }> {
   const trimmed = name.trim();
   validateSkillName(trimmed);
-  const requested = dirname(await skillPathForScope(workspaceRoot, "project", trimmed));
-  const flatDir = await resolveWorkspaceFilePath(workspaceRoot, requested, { preserveLeaf: true });
-  if (await exists(await resolveWorkspaceFilePath(workspaceRoot, join(flatDir, "SKILL.md")))) {
+  const requested = dirname(await skillPathForScope(workspace, "project", trimmed));
+  const flatDir = await resolveWorkspaceFilePath(skillBoundary(workspace, requested), requested, { preserveLeaf: true });
+  if (await exists(await resolveWorkspaceFilePath(skillBoundary(workspace, requested), join(flatDir, "SKILL.md")))) {
     await rm(flatDir, { recursive: true, force: true });
     return { path: requested };
   }
   // Nested layout: skills/<domain>/<name>/SKILL.md (e.g. skills installed by
   // marketplace plugin bundles are namespaced under a plugin folder). Listing
   // supports this layout, so deletion must resolve it the same way.
-  const items = await listSkills(workspaceRoot, false);
+  const items = await listSkills(workspace, false);
   const item = items.find((skill) => skill.name === trimmed && skill.scope === "project");
   if (!item) {
     throw new ApiError(404, "skill_not_found", `Skill not found: ${trimmed}`);
   }
-  const skillDir = await resolveWorkspaceFilePath(workspaceRoot, dirname(item.path), { preserveLeaf: true });
+  const skillDir = await resolveWorkspaceFilePath(skillBoundary(workspace, item.path), dirname(item.path), { preserveLeaf: true });
   await rm(skillDir, { recursive: true, force: true });
   return { path: dirname(item.path) };
 }

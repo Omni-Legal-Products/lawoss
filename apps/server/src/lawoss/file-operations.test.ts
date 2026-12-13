@@ -1,4 +1,5 @@
 // LAWOSS: lawoss_files na serveri – plán pre jednu kartu, vykonanie len schváleného plánu, pravdivý výsledok.
+import { MARKDOWN_AI_MARKER } from "./ai-content-marking.js";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { access, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
@@ -1103,13 +1104,15 @@ test("create_file: a Markdown and a text file are planned with size, SHA-256 and
   const { config, client, workspace } = await office();
   const text = "# Poznámky k prípadu\r\n\r\nDlžník neuhradil **dve faktúry**.\r\nĎalší krok: výzva.\n";
   const written = "# Poznámky k prípadu\n\nDlžník neuhradil **dve faktúry**.\nĎalší krok: výzva.\n";
+  // Article 50(2) AI Act: Markdown ends with the invisible AI marker; the card preview shows only the text.
+  const markedWritten = `${written}${MARKDOWN_AI_MARKER}\n`;
   const operations = [
     { operation: "create_file", path: join(client, "Pripady", "M001", "Poznámky k prípadu.md"), format: "md", content: text },
     { operation: "create_file", path: join(client, "zaznam.txt"), format: "txt", content: "\uFEFFZáznam z telefonátu\u202E s dlžníkom." },
   ];
   const plan = await planFileOperations(config, workspace, operations);
   expect(plan.operations).toEqual([
-    { operation: "create_file", kind: "file", to: "Pripady/M001/Poznámky k prípadu.md", format: "md", size: Buffer.byteLength(written), sha256: sha256(written),
+    { operation: "create_file", kind: "file", to: "Pripady/M001/Poznámky k prípadu.md", format: "md", size: Buffer.byteLength(markedWritten), sha256: sha256(markedWritten),
       preview: "# Poznámky k prípadu Dlžník neuhradil **dve faktúry**. Ďalší krok: výzva." },
     // A direction override in the text cannot reorder the card line: it is shown escaped. The byte-order mark is dropped.
     { operation: "create_file", kind: "file", to: "zaznam.txt", format: "txt", size: Buffer.byteLength("Záznam z telefonátu\u202E s dlžníkom."), sha256: sha256("Záznam z telefonátu\u202E s dlžníkom."),
@@ -1122,13 +1125,13 @@ test("create_file: a Markdown and a text file are planned with size, SHA-256 and
     { ...plan.operations[0], status: "done", path: join(client, "Pripady", "M001", "Poznámky k prípadu.md") },
     { ...plan.operations[1], status: "done", path: join(client, "zaznam.txt") },
   ]);
-  expect(await readFile(join(client, "Pripady", "M001", "Poznámky k prípadu.md"), "utf8")).toBe(written);
+  expect(await readFile(join(client, "Pripady", "M001", "Poznámky k prípadu.md"), "utf8")).toBe(markedWritten);
   expect(await readFile(join(client, "zaznam.txt"), "utf8")).toBe("Záznam z telefonátu\u202E s dlžníkom.");
   // No temporary file is left next to the client's documents.
   expect((await readdir(client)).filter((name) => name.includes("lawoss-novy"))).toEqual([]);
   // The audit names the path, the size and the SHA-256, never the text.
   const audit = await readFile(auditLogPath("ws_c001"), "utf8");
-  expect(audit).toContain(`lawoss_files: Created file Pripady/M001/Poznámky k prípadu.md (${Buffer.byteLength(written)} bytes, SHA-256 ${sha256(written)})`);
+  expect(audit).toContain(`lawoss_files: Created file Pripady/M001/Poznámky k prípadu.md (${Buffer.byteLength(markedWritten)} bytes, SHA-256 ${sha256(markedWritten)})`);
   expect(audit).not.toContain("Dlžník neuhradil");
   expect(audit).not.toContain("telefonátu");
   // The chat offers the new file to open: the app sends the result's full path and the server confirms it inside the client.
@@ -1158,7 +1161,7 @@ test("create_file: a Word document is built by the server, deterministically, an
 
   const parts = unzipSync(bytes);
   const part = (name: string) => strFromU8(parts[name] ?? new Uint8Array());
-  expect(Object.keys(parts).sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "docProps/core.xml", "word/_rels/document.xml.rels", "word/document.xml", "word/numbering.xml", "word/settings.xml", "word/styles.xml"]);
+  expect(Object.keys(parts).sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "docProps/core.xml", "docProps/custom.xml", "word/_rels/document.xml.rels", "word/document.xml", "word/numbering.xml", "word/settings.xml", "word/styles.xml"]);
   expect(part("[Content_Types].xml")).toContain('PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"');
   expect(part("[Content_Types].xml")).toContain('PartName="/word/numbering.xml"');
   expect(part("_rels/.rels")).toContain('Target="word/document.xml"');

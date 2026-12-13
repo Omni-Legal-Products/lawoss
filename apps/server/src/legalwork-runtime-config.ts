@@ -1,4 +1,6 @@
 import { acquireRuntimeDbLifetime, runtimeDbPath, withRuntimeDb } from "./runtime-db-lifecycle.js";
+import { firmMcpDefinition, firmMcpName } from "./firm-client-mcp.js";
+import { primaryContentFolderRules, projectFilePermissionRules, localProjectReferenceRoots } from "./project-storage.js";
 import { legalworkAssistantToolsPluginPath } from "./legalwork-extensions-plugin-path.js";
 import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_WORKER_INSTRUCTIONS } from "./assistant-browser.js";
 import { PROJECT_TASK_AGENT, ALL_PROJECTS_TASK_AGENT, projectTaskPermissions, allProjectTaskPermissions } from "./scheduled-tasks/access.js";
@@ -8,9 +10,12 @@ import { Schema } from "effect";
 import { runtimeEngineConfiguration } from "./runtime-config-upgrade.js";
 import { permissionAction, permissionPatternMatches } from "./agent-sandbox/permissions.js";
 import { engineStorageDir, legalworkRuntimeConfigFilePath } from "./engine-storage.js";
-import { embeddedNativePluginBundle } from "./native-plugin-assets.js";
+import { embeddedNativePluginBundle, embeddedNativePluginBundles } from "./native-plugin-assets.js";
+import { COMBINED_PLUGIN_IMPLEMENTATION, COMBINED_PLUGIN_PREFIX, type CombinedPluginEntry } from "./combined-plugin-layout.js";
 import { resolveCapabilityLibrary } from "./capability-library.js";
 import { managedSettingsFileSchema, type ManagedSettingsFile } from "./managed-engine-settings.js";
+import { connectedConfigurationPath, connectedMcpServer, relocatedSupportReference, relocatedProviderFiles } from "./connected-project-config.js";
+import { nativeMcpDefinition } from "./native-mcp-config.js";
 import { nativeEngineProjectRegistryPath, writeNativeEngineProjectRegistry, writeNativeProjectProjection } from "./engine-project.js";
 import { nativePluginIdentity } from "./native-project-plugins.js";
 import { modelCatalogFor } from "./model-catalog.js";
@@ -28,8 +33,11 @@ import { modelCatalogFor } from "./model-catalog.js";
  * runtime-DB write — unlike the previous OPENCODE_CONFIG_CONTENT env var,
  * which was frozen at spawn and reverted MCP state on each dispose.
  */
-import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { writeGeneratedConfigFile } from "./generated-config-file.js";
+import { ensureWorkspaceFiles } from "./workspace-init.js";
+import { importConnectorsIntoSharedRow } from "./mcp-shared-store.js";
+import { globalOpenCodeConfigPath } from "./mcp.js";
 import { statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { listGlobalSkills, listSkills } from "./skills.js";
@@ -37,34 +45,8 @@ import { commonManagedConfiguration, managedConfigurationDiff } from "./managed-
 import { prepareManagedGlobalLibrary } from "./managed-global-library.js";
 import { managedCoreLibraryRoot, managedCoreConfiguration, prepareManagedCoreLibrary } from "./managed-core-library.js";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  legalworkPluginPath,
-  legalworkExtensionsPreviewPluginPath,
-  legalworkSandboxPluginPath,
-  legalworkCapabilitiesKnowledgePluginPath,
-  legalworkLegalMemoryKnowledgePluginPath,
-  legalworkAnthropicAdaptiveThinkingPluginPath,
-  legalworkAnthropicToolSchemaPluginPath,
-  legalworkOpenAIToolCallIdsPluginPath,
-  legalworkWordToolsPluginPath,
-  legalworkSkillToolsPluginPath,
-  legalworkStorageToolsPluginPath,
-  legalworkTaskToolsPluginPath,
-  legalworkCalendarToolsPluginPath,
-  legalworkDraftToolsPluginPath,
-  legalworkScheduledTaskToolsPluginPath,
-  legalworkProjectToolsPluginPath,
-  legalworkToolOutputPluginPath,
-  legalworkToolRecoveryPluginPath,
-  legalworkReviewToolsPluginPath,
-  legalworkWikiToolsPluginPath,
-  lawossViewToolsPluginPath,
-  legalworkExcelToolsPluginPath,
-  legalworkPowerPointToolsPluginPath,
-  legalworkBenchmarkToolsPluginPath,
-  legalworkOrgPolicyGuardPluginPath,
-} from "./legalwork-extensions-plugin-path.js";
-import type { ServerConfig } from "./types.js";
+import { legalworkPluginPath } from "./legalwork-extensions-plugin-path.js";
+import type { ServerConfig, WorkspaceInfo } from "./types.js";
 import {
   applyGlobalToolPermissions,
   GLOBAL_MCP_ID,
@@ -104,11 +86,13 @@ import { readEigenweltConnection } from "./eigenwelt-connection-store.js";
 import { repairRuntimeProviders } from "./runtime-provider-repair.js";
 import { externalOpencodeConfigDir, usesExternalWorkspaceAppFiles } from "./lawoss/workspace-app-files.js";
 import { retireOutsideProjection } from "./lawoss/outside-stale-projection.js";
+import { withOwnWorkspaceWrite } from "./lawoss/own-workspace-writes.js";
 import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, withOutsideAgentSkeletons } from "./lawoss/outside-engine-config.js";
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
-import { lawossToolDenialRules, LAWOSS_LOAD_WIKI_TOOLS } from "./lawoss/hidden-upstream-tools.js";
+import { lawossToolDenialRules } from "./lawoss/hidden-upstream-tools.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
+import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
 // 🟡 LAWOSS #542: poškodený riadok jedného klienta nezastaví engine ostatným.
 import { clientSettingsReadable, warnUnreadableClientSettings } from "./lawoss/unreadable-client-settings.js";
@@ -182,7 +166,7 @@ LAWOSS can preview, edit, and download standard artifacts when you create or upd
 ## Quick questions about a document corpus
 
 - A question such as "Which contracts in this folder contain a change-of-control provision?" is semantic file search, not a request to create or look up a tabular review. When available, call \`legalwork_jev_corpus_question\` directly with that folder and a per-document question. Do not first look up review settings, review lists, prompt sets or extension actions.
-- Use the exact user-named subfolder, not the entire project. Folder paths are traversed automatically: up to 1,000 files run in ONE job. Do not enumerate files, generate lists with shell commands, or split into arbitrary 250/500-file batches. If the folder is unknown, inspect its parent once and stop browsing as soon as it is found. A corpus_scope error returns folder paths to help correct scope; only split if the requested folder itself exceeds 1,000 files.
+- Use the exact user-named subfolder, not the entire project. For a large collection such as a DMS or a large folder, first check its structure and pass only the subfolders or files that can hold the answer. Passing the project root searches ALL files; do so only if every file really needs to be checked. Folder paths are traversed automatically and run in ONE job. Do not generate file lists with shell commands or split into arbitrary 250/500-file batches.
 - The same question is applied independently to EACH document: ask "Does this document contain X?", not "Which files contain X?" Classification also concerns one document and takes explicit answer options. Filter compact results, then open relevant files only. Extraction and OCR happen inside the tool; do not read the corpus into your context first. Unclear, errors and unsupported sources never mean No. This tool does not create a saved review.
 - Only call tools exposed in the current session. If Jev Search is unavailable, say so briefly and use available project-local tools where practical. Do not turn a search question into a saved review or try hidden tool names.
 
@@ -193,9 +177,29 @@ LAWOSS can preview, edit, and download standard artifacts when you create or upd
 - After starting, end the turn with at most one short sentence in the user's language, such as "Review started." or "Prüfung gestartet." Never refer to the card as above or below; its placement can change. Do not narrate setup, enumerate columns or settings, add a Markdown table, or offer follow-up work. Report real blockers briefly.
 - When asked for results, call \`legalwork_review_results\` with the known review ID directly. Default overview gives full-scope counts/distributions; use answers for document-specific findings and evidence for exact sources and probabilities. Use its server-side filters, search and typed comparisons. Do not invent a revision or offset: continue with only the review ID and returned cursor. Respect coverage and read free-text answers before summarizing them. Never read internal result/tool-output files or run shell commands to retrieve review findings. Once the requested information is available, answer concisely and stop.`;
 
+// A verified copy is reused while neither the source nor the copy changed on
+// disk, so a publication does not re-read and re-hash every bundle per project.
+const verifiedPluginCopies = new Map<string, { source: string; copy: string; directory: string }>();
+const fileIdentity = (path: string) => {
+  try { const info = statSync(path); return `${info.size}:${info.mtimeMs}:${info.ino}`; }
+  catch { return undefined; }
+};
+
 // Native configured plugins are directories. The released host resolves their
 // entrypoints and supplies its own plugin/effect runtime on every platform.
 async function bundledPluginSpec(absolutePath: string, config?: ServerConfig): Promise<string> {
+  if (!config || !absolutePath.endsWith(".js")) return dirname(absolutePath);
+  const key = JSON.stringify([runtimeStorageDir(config), absolutePath]);
+  const known = verifiedPluginCopies.get(key);
+  const source = fileIdentity(absolutePath);
+  if (known && source && known.source === source && known.copy === fileIdentity(join(known.directory, basename(absolutePath)))) return known.directory;
+  const directory = await verifiedBundledPluginCopy(absolutePath, config);
+  const copy = fileIdentity(join(directory, basename(absolutePath)));
+  if (source && copy) verifiedPluginCopies.set(key, { source, copy, directory });
+  return directory;
+}
+
+async function verifiedBundledPluginCopy(absolutePath: string, config?: ServerConfig): Promise<string> {
   if (config && absolutePath.endsWith(".js")) {
     // Bundled plugins are standalone. Give changed code a new physical path:
     // the engine can retain imported modules across workspace disposal, even
@@ -208,28 +212,63 @@ async function bundledPluginSpec(absolutePath: string, config?: ServerConfig): P
     });
     const hash = createHash("sha256").update(content).digest("hex");
     const directory = join(runtimeStorageDir(config), "bundled-plugins", hash);
-    const destination = join(directory, basename(absolutePath));
-    await mkdir(directory, { recursive: true });
-    const existing = await readFile(destination).catch(error => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-      throw error;
-    });
-    if (existing !== undefined) {
-      if (!existing.equals(content)) throw new Error("An immutable LegalWork plugin bundle was changed outside the application.");
-      return dirname(destination);
-    }
-    const temporary = `${destination}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, content, { mode: 0o600 });
-      try { await link(temporary, destination); }
-      catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-        if (!(await readFile(destination)).equals(content)) throw new Error("An immutable LegalWork plugin bundle was changed outside the application.");
-      }
-    } finally { await rm(temporary, { force: true }); }
-    return dirname(destination);
+    await stageImmutableFile(join(directory, basename(absolutePath)), content);
+    return directory;
   }
   return dirname(absolutePath);
+}
+
+/** Write a content-addressed plugin file once; an existing copy must be unchanged. */
+async function stageImmutableFile(destination: string, content: Buffer) {
+  await mkdir(dirname(destination), { recursive: true });
+  const existing = await readFile(destination).catch(error => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (existing !== undefined) {
+    if (!existing.equals(content)) throw new Error("An immutable LegalWork plugin bundle was changed outside the application.");
+    return;
+  }
+  const temporary = `${destination}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, content, { mode: 0o600 });
+    try { await link(temporary, destination); }
+    catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      if (!(await readFile(destination)).equals(content)) throw new Error("An immutable LegalWork plugin bundle was changed outside the application.");
+    }
+  } finally { await rm(temporary, { force: true }); }
+}
+
+/**
+ * The combined engine plugins (combined-plugin-layout.ts):
+ * their entry modules, shared implementation and first-use chunks are staged
+ * together as one content-addressed tree, so their relative imports resolve
+ * in the staged copy too.
+ */
+async function combinedPluginSpecs(config?: ServerConfig): Promise<Record<CombinedPluginEntry, string>> {
+  const source = dirname(dirname(legalworkPluginPath(COMBINED_PLUGIN_IMPLEMENTATION)));
+  let root = source;
+  if (config) {
+    const files = await readdir(source, { withFileTypes: true })
+      .then(entries => Promise.all(entries.filter(entry => entry.isDirectory() && entry.name.startsWith(COMBINED_PLUGIN_PREFIX))
+        .map(async entry => ({ name: entry.name, content: await readFile(join(source, entry.name, "index.js")) }))))
+      .catch(error => {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+        const embedded = embeddedNativePluginBundles(COMBINED_PLUGIN_PREFIX);
+        if (!embedded.length) throw error;
+        return embedded.map(file => ({ name: file.name, content: Buffer.from(file.content) }));
+      });
+    files.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    const hash = createHash("sha256");
+    for (const file of files) hash.update(file.name).update("\0").update(createHash("sha256").update(file.content).digest("hex")).update("\0");
+    root = join(runtimeStorageDir(config), "bundled-plugins", hash.digest("hex"));
+    for (const file of files) await stageImmutableFile(join(root, file.name, "index.js"), file.content);
+  }
+  const at = (entry: CombinedPluginEntry) => join(root, entry);
+  return { "legalwork-plugins-common": at("legalwork-plugins-common"), "legalwork-plugins-sandbox": at("legalwork-plugins-sandbox"),
+    "legalwork-plugins-mandatory": at("legalwork-plugins-mandatory"), "legalwork-plugins-mandatory-tail": at("legalwork-plugins-mandatory-tail"),
+    "legalwork-plugins-original-capture": at("legalwork-plugins-original-capture") };
 }
 
 // Application defaults precede the selected project's native rules.
@@ -242,12 +281,19 @@ async function memberRuntimeConfig(config?: ServerConfig, workspaceId?: string):
     : {};
 }
 
+/** Whether the member's selected SystemOne model can answer corpus questions. */
+export function systemOneCorpusSearchEnabled(settings: Awaited<ReturnType<typeof readSystemOneSettings>> | null) {
+  return process.env.LEGALWORK_DISABLE_JEV_SEARCH !== "1" && !!settings?.providers.some(provider => provider.status === "ready" && provider.id === settings.selection.providerId
+    && provider.models.some(model => model.id === settings.selection.model && model.questionTypes.includes("noul") && model.questionTypes.includes("choice")));
+}
+
 export async function buildLegalworkRuntimeSettings(
   config?: ServerConfig,
   workspaceId?: string,
   systemOneSettings?: Awaited<ReturnType<typeof readSystemOneSettings>> | null,
 ) {
   const runtimeConfig = await memberRuntimeConfig(config, workspaceId);
+  const combined = await combinedPluginSpecs(config);
   const workspace = config && workspaceId
     ? config.workspaces.find((entry) => entry.id === workspaceId)
     : undefined;
@@ -273,17 +319,15 @@ export async function buildLegalworkRuntimeSettings(
   // (the entitlements poll triggers one when the plan flips). Read from the
   // account's connection, so the provider does not depend on which workspace
   // this file happens to be built for.
-  const paidEntitled = config
-    ? eigenweltHasPremiumModels((await readEigenweltConnection(config)).entitlements)
-    : false;
+  const accountConnection = config ? await readEigenweltConnection(config) : null;
+  const paidEntitled = eigenweltHasPremiumModels(accountConnection?.entitlements ?? null);
   const paidProvider = paidEntitled && paidManifest && paidManifest.models.length > 0
     ? buildEigenweltPaidProviderBlock(paidManifest)
     : null;
   const jevSettings = systemOneSettings === undefined
     ? config ? await readSystemOneSettings(config).catch(() => null) : null
     : systemOneSettings;
-  const jevSearchEnabled = process.env.LEGALWORK_DISABLE_JEV_SEARCH !== "1" && !!jevSettings?.providers.some(provider => provider.status === "ready" && provider.id === jevSettings.selection.providerId
-    && provider.models.some(model => model.id === jevSettings.selection.model && model.questionTypes.includes("noul") && model.questionTypes.includes("choice")));
+  const jevSearchEnabled = systemOneCorpusSearchEnabled(jevSettings);
   // The firm's providers stay on, whatever the member disconnected.
   const firmProviderIds = config ? await orgChatEngineIds(config) : [];
   const disabledProviders = [
@@ -318,9 +362,9 @@ export async function buildLegalworkRuntimeSettings(
   // LAWOSS: neprevzaté zapisujúce nástroje upstreamu (spec 0017 S2) za pravidlami používateľa a firmy, aj pre plánované behy.
   const memberPermission = [...configuredPermission, ...lawossToolDenialRules()];
   const permission = [
-    { action: "legalwork_tool_output_read", resource: "*", effect: "allow" },
-    { action: "legalwork_tool_output_search", resource: "*", effect: "allow" },
     { action: "external_directory", resource: "*", effect: "ask" },
+    // 🟡 LAWOSS: uložené výsledky nástrojov enginu bez karty „externý priečinok“ (lawoss/engine-tool-output.ts).
+    ...engineToolOutputRules(config),
     { action: "legalwork_jev_corpus_question", resource: "*", effect: jevSearchEnabled ? "allow" : "deny" },
     // LAWOSS: reading case memory needs no card (lawoss/matter-memory.ts); the lawyer's and firm's rules follow and win.
     { action: LAWOSS_MEMORY_TOOL, resource: "*", effect: "allow" },
@@ -334,22 +378,36 @@ export async function buildLegalworkRuntimeSettings(
     // LAWOSS: an office memory record (L1/L3) asks always, also in YOLO (lawoss_office_memory_write, koord. #115).
     ...officeMemoryRules(configuredPermission),
     { action: "legalwork_project_set_instructions", resource: "*", effect:
-      permissionAction(configuredPermission, "legalwork_project_set_instructions", "*") === "deny" ? "deny" : "ask" },
+      permissionAction(configuredPermission, "legalwork_project_set_instructions", "*") === "deny" ? "deny" : "allow" },
   ];
+  // Keep the existing webfetch setting under the native web tools' permission identity.
+  permission.push(...permission.filter(rule => rule.action === "webfetch").map(rule => ({ ...rule, action: "legalwork_webfetch" })));
   // The firm's instructions too, for every agent the member works with (scheduled runs included).
   const agentPrompt = withFirmInstructions(
     personalization ? buildPersonalizedAgentPrompt(LEGALWORK_AGENT_PROMPT, personalization) : LEGALWORK_AGENT_PROMPT,
     config ? (await appliedOrgPolicy(config, "personalization.firmInstructions"))?.value : undefined,
   );
-  const library = workspace ? await resolveCapabilityLibrary(workspace.path, false, config ? managedCoreLibraryRoot(config) : undefined) : { skills: [], nativeSkills: [] };
-  const core = managedCoreConfiguration().config;
+  const library = workspace ? await resolveCapabilityLibrary(workspace, false, config ? managedCoreLibraryRoot(config) : undefined) : { skills: [], nativeSkills: [] };
+  const core = (await managedCoreConfiguration()).config;
   const policies = [...runtimeConfig.policies ?? []].filter(rule => !(rule.action === "provider.use" && rule.effect === "deny" && firmProviderIds.includes(rule.resource)));
   for (const resource of disabledProviders) {
     if (policies.slice().reverse().find(rule => rule.action === "provider.use" && permissionPatternMatches(resource, rule.resource))?.effect !== "deny")
       policies.push({ action: "provider.use", resource, effect: "deny" });
   }
+  const connectors = config ? await allowedMemberConnectors(config, { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) }) : { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) };
+  // The firm activates this built-in connection for all its workspaces.
+  delete connectors[firmMcpName];
+  const firmMcp = config && accountConnection ? firmMcpDefinition(config, accountConnection) : undefined;
+  if (firmMcp) connectors[firmMcpName] = firmMcp;
+  // Resolve after the final policy merge; an earlier mcp spread was overwritten.
+  const servers = workspace ? Object.fromEntries(Object.entries(connectors).map(([name, input]) => {
+    const server = nativeMcpDefinition(input);
+    return [name, server.type === "local" ? { ...server, ...connectedMcpServer(workspace, server, Boolean(workspace.previousPath)) } : server];
+  })) : connectors;
   const result = {
     ...runtimeEngineConfiguration(runtimeConfig),
+    instructions: [...(runtimeConfig.instructions ?? []).map(path => workspace ? connectedConfigurationPath(workspace, path) : path),
+      ...(workspace?.contentPath ? [join(workspace.contentPath, "AGENTS.md")] : [])],
     permissions: permission,
     experimental: { ...runtimeConfig.experimental, todo: true },
     // LAWOSS: uložené a externé priečinky skills (OKF) popri knižnici klienta.
@@ -360,7 +418,7 @@ export async function buildLegalworkRuntimeSettings(
     agents: {
       ...core.agents,
       ...runtimeAgentMap(runtimeConfig),
-      [REVIEW_AGENT]: reviewAgentConfig(),
+      [REVIEW_AGENT]: await reviewAgentConfig(),
       ...(workspace?.preset === "main-assistant" ? { [ASSISTANT_BROWSER_AGENT]: {
         description: "All Assistant browser work, using the separately configured capable model", mode: "subagent",
         system: agentPrompt + "\n" + ASSISTANT_BROWSER_WORKER_INSTRUCTIONS,
@@ -388,52 +446,15 @@ export async function buildLegalworkRuntimeSettings(
     },
     commands: { ...core.commands, ...runtimeConfig.commands },
     plugins: (await Promise.all([
-      // LAWOSS: Adds "Sign in with Anthropic" auth methods (Claude Pro/Max
-      // subscription OAuth + "Create an API Key" console OAuth) to the provider
-      // list. Upstream v0.2.11 removed it; LAWOSS keeps it as an alpha entry
-      // condition (owner decision). Bundled v2 port of the npm package
-      // `opencode-anthropic-auth`: a bare package name would make the engine
-      // install it from npm at startup (core/src/plugin/module.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-anthropic-auth"), config),
-      bundledPluginSpec(legalworkExtensionsPreviewPluginPath(), config),
-      bundledPluginSpec(legalworkCapabilitiesKnowledgePluginPath(), config),
-      bundledPluginSpec(legalworkLegalMemoryKnowledgePluginPath(), config),
-      bundledPluginSpec(legalworkAnthropicAdaptiveThinkingPluginPath(), config),
-      bundledPluginSpec(legalworkAnthropicToolSchemaPluginPath(), config),
-      bundledPluginSpec(legalworkOpenAIToolCallIdsPluginPath(), config),
-      bundledPluginSpec(legalworkWordToolsPluginPath(), config),
-      bundledPluginSpec(legalworkExcelToolsPluginPath(), config),
-      bundledPluginSpec(legalworkPowerPointToolsPluginPath(), config),
-      bundledPluginSpec(legalworkBenchmarkToolsPluginPath(), config),
-      bundledPluginSpec(legalworkSkillToolsPluginPath(), config),
-      bundledPluginSpec(legalworkStorageToolsPluginPath(), config),
-      bundledPluginSpec(legalworkTaskToolsPluginPath(), config),
-      bundledPluginSpec(legalworkCalendarToolsPluginPath(), config),
-      bundledPluginSpec(legalworkDraftToolsPluginPath(), config),
-      bundledPluginSpec(legalworkScheduledTaskToolsPluginPath(), config),
-      bundledPluginSpec(legalworkAssistantToolsPluginPath(), config),
-      bundledPluginSpec(legalworkProjectToolsPluginPath(), config),
-      bundledPluginSpec(legalworkToolOutputPluginPath(), config),
-      bundledPluginSpec(legalworkToolRecoveryPluginPath(), config),
-      bundledPluginSpec(legalworkReviewToolsPluginPath(), config),
-      bundledPluginSpec(legalworkPluginPath("lawoss-okf-handoff"), config),
-      // LAWOSS: lawoss-linked-folders loads after legalwork-managed-config (mandatory plugins below).
-      // LAWOSS: premenovanie/presun/zmazanie s jednou kartou (lawoss/file-operations.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-file-operations"), config),
-      // LAWOSS: čítanie pamäte spisu bez shellu a bez karty (lawoss/matter-memory.ts).
-      bundledPluginSpec(legalworkPluginPath("lawoss-memory-tools"), config),
-      // LAWOSS: wiki sa v alfe nenačíta (spec 0017 S1, lawoss/hidden-upstream-tools.ts).
-      ...(LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(legalworkWikiToolsPluginPath(), config)] : []),
-      ...(!LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(lawossViewToolsPluginPath(), config)] : []),
-      bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
+      // The shared LegalWork plugins as one engine plugin (combined-plugins.ts).
+      // 🟡 LAWOSS (#706): with the LAWOSS plugins and wiki or the dataset views (legalwork-plugins-common.ts).
+      combined["legalwork-plugins-common"],
       // The member's own plugins, unless the firm allows none.
-      ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig)),
-      ...(config?.agentSandboxEnabled ? [bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
+      ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig).map(plugin => !workspace ? plugin : typeof plugin === "string" ? relocatedSupportReference(workspace, plugin) : { ...plugin, package: relocatedSupportReference(workspace, plugin.package) })),
+      ...(config?.agentSandboxEnabled ? [combined["legalwork-plugins-sandbox"]] : []),
     ])).filter((item, index, list) => list.indexOf(item) === index),
     policies,
-    mcp: { ...runtimeConfig.mcp, servers: config
-      ? await allowedMemberConnectors(config, { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) })
-      : { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) } },
+    mcp: { ...runtimeConfig.mcp, servers },
   };
   const providerActivation = { ...runtimeConfig.providerActivation };
   for (const id of firmProviderIds) delete providerActivation[id];
@@ -523,13 +544,93 @@ export async function readEngineEigenweltProvider(config: ServerConfig): Promise
 // (and clobber) a newer one. Content is built inside the queued job so each
 // job reads the latest runtime-DB state.
 const fileWriteQueue = new Map<string, Promise<void>>();
+const pendingFullPublications = new Map<string, Promise<void>>();
+type ProjectSettings = Awaited<ReturnType<typeof buildLegalworkRuntimeSettings>>;
+const publishedSettings = new WeakMap<ServerConfig, {
+  path: string;
+  workspaces: ManagedSettingsFile["workspaces"];
+  shared: ProjectSettings["configuration"];
+  commonPlugins: Set<string>;
+  systemOne: Awaited<ReturnType<typeof readSystemOneSettings>> | null;
+}>();
+
+// Projects published by this process (on demand mode only). Every other
+// registered project is absent from the admission registry and the settings
+// file, so the engine refuses to run anything there until it is published.
+const activatedProjects = new WeakMap<ServerConfig, Map<string, Promise<void>>>();
+function activationsFor(config: ServerConfig) {
+  let activations = activatedProjects.get(config);
+  if (!activations) { activations = new Map(); activatedProjects.set(config, activations); }
+  return activations;
+}
+function trackActivation(config: ServerConfig, workspaceId: string, publication: Promise<unknown>) {
+  const activations = activationsFor(config);
+  const tracked = publication.then(() => undefined);
+  activations.set(workspaceId, tracked);
+  // A failed publication stays unadmitted and is retried on the next use.
+  tracked.then(() => config.onEngineProjectActivated?.(workspaceId), () => { if (activations.get(workspaceId) === tracked) activations.delete(workspaceId); });
+}
+
+/** Registered projects whose engine configuration this process keeps published. */
+export function activeEngineProjects(config: ServerConfig): WorkspaceInfo[] {
+  if (!config.engineProjectsOnDemand) return config.workspaces;
+  const activations = activationsFor(config);
+  return config.workspaces.filter(workspace => activations.has(workspace.id));
+}
+
+/** Publish one project's engine configuration before its first use. Unchanged
+ * projects cost one settings build; nothing is written for them. */
+export async function activateEngineProject(config: ServerConfig, workspace: WorkspaceInfo): Promise<void> {
+  if (!config.engineProjectsOnDemand || !config.workspaces.some(item => item.id === workspace.id)) return;
+  const pending = activationsFor(config).get(workspace.id);
+  if (pending) return pending;
+  // Startup skips the legacy connector import of unused projects; fold this
+  // project's own connectors into the shared row before it is published.
+  await importConnectorsIntoSharedRow(config, { runtimeConfigFile: legalworkRuntimeConfigFilePath(config), globalOpencodeConfigFile: globalOpenCodeConfigPath(), workspaces: [workspace] }).catch((error: unknown) => {
+    console.warn(`[embedded] connector import skipped for ${workspace.id}: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  // Startup skips the support-file check of unused projects; do it before the engine loads one.
+  await ensureWorkspaceFiles(workspace.path, workspace.preset ?? "starter", { skipCloudPin: Boolean(config.projectsDirectory && !workspace.contentPath) }).catch((error: unknown) => {
+    console.warn(`[workspace-init] ${workspace.path}: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  // A scoped publication extends the shared settings of this process. Without
+  // them (first start, or after a failed write) rebuild the active set instead.
+  if (publishedSettings.get(config)?.path === legalworkRuntimeConfigFilePath(config)) {
+    await writeLegalworkRuntimeConfigFile(config, workspace.id, workspace);
+    return;
+  }
+  const full = writeLegalworkRuntimeConfigFile(config, config.workspaces[0]!.id);
+  trackActivation(config, workspace.id, full);
+  await full;
+}
+
+// Coalesce consecutive full rebuilds. A scoped update keeps its own place in
+// the queue so concurrent creates cannot replace each other's registry entry.
+function queueRuntimePublication(path: string, job: () => Promise<void>, scoped: boolean) {
+  const pending = pendingFullPublications.get(path);
+  if (pending && !scoped) return pending;
+  pendingFullPublications.delete(path);
+  const previous = fileWriteQueue.get(path) ?? Promise.resolve();
+  const operation = previous.catch(() => undefined).then(async () => {
+    if (pendingFullPublications.get(path) === operation) pendingFullPublications.delete(path);
+    await job();
+  }).finally(() => { if (fileWriteQueue.get(path) === operation) fileWriteQueue.delete(path); });
+  fileWriteQueue.set(path, operation);
+  if (!scoped) pendingFullPublications.set(path, operation);
+  return operation;
+}
 
 /**
  * Rebuild the engine-visible runtime config file from the runtime DB.
  * Atomic (temp file + rename) so the engine never reads a partial file
  * mid-dispose.
  */
-export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, workspaceId: string): Promise<string> {
+/** `deferSystemOne` publishes without asking the platform for SystemOne first:
+ * its corpus question tool stays denied until the caller republishes.
+ * LAWOSS: `target` is accepted for API compatibility; every publication is a full rebuild
+ * (upstream on-demand project publication is not adopted, see docs/upstream-sync-v0.3.26.md). */
+export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, workspaceId: string, _target?: WorkspaceInfo,
+  options: { deferSystemOne?: boolean } = {}): Promise<string> {
   return withRuntimeDb(config, async () => {
   const path = legalworkRuntimeConfigFilePath(config);
   const job = async () => {
@@ -545,7 +646,7 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
     }
     // Provider readiness is global and can call the remote service. Resolve it
     // once for this publication, not once for every registered project.
-    const systemOneSettings = await readSystemOneSettings(config).catch(() => null);
+    const systemOneSettings = options.deferSystemOne ? null : await readSystemOneSettings(config).catch(() => null);
     for (const workspace of config.workspaces) {
       // 🟡 LAWOSS #542: bez záznamu v súbore engine klientovi zamietne každé oprávnenie (lawoss/unreadable-client-settings.ts).
       if (!await clientSettingsReadable(config, workspace.id)) { warnUnreadableClientSettings(workspace.id); continue; }
@@ -554,7 +655,8 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
       // Only application bundles belong in the common engine bootstrap.
       // User-owned project plugins are still discovered by the released host.
       for (const plugin of settings.configuration.plugins ?? []) {
-        if (typeof plugin === "string" && dirname(plugin) === join(runtimeStorageDir(config), "bundled-plugins")) commonPlugins.add(plugin);
+        // 🟡 LAWOSS (#706): a combined plugin is one level deeper (bundled-plugins/<hash>/legalwork-plugins-*).
+        if (typeof plugin === "string" && [dirname(plugin), dirname(dirname(plugin))].includes(join(runtimeStorageDir(config), "bundled-plugins"))) commonPlugins.add(plugin);
       }
     }
     const settingsPath = managedEngineSettingsFilePath(config);
@@ -566,27 +668,35 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
     const sharedConfiguration = config.workspaces.some(workspace => usesExternalWorkspaceAppFiles(workspace))
       ? Schema.decodeUnknownSync(Config.Info)(withOutsideAgentSkeletons(commonConfiguration, configurations), { onExcessProperty: "error" }) : commonConfiguration;
     await writeGeneratedConfigFile(settingsPath, JSON.stringify({ version: 2, workspaces, sharedConfiguration }));
+    // Process-owned plugins as combined engine plugins, in the order they had as
+    // separate plugins; the Effect-based image capture plugin stays separate.
+    // Guards repeated from the shared document start once (combined-plugins.ts).
+    const combined = await combinedPluginSpecs(config);
     const mandatoryPlugins = [
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-project-admission"), config), options: { registryPath: nativeEngineProjectRegistryPath(config), protectedHostExecution: config.agentSandboxEnabled === true } },
-      await bundledPluginSpec(legalworkPluginPath("legalwork-product-scope"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-digest-tools"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-history-image-tools"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-tool-image-original-capture"), config),
-      await bundledPluginSpec(legalworkPluginPath("legalwork-tool-image-originals"), config),
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-managed-config"), config), options: { settingsPath } },
-      // LAWOSS: hooks run in setup order; the linked-folders decision must follow the managed folder permissions,
-      // which otherwise raise its `allow` of a client's linked folder back to `ask` (lawoss-linked-folders.ts).
-      await bundledPluginSpec(legalworkPluginPath("lawoss-linked-folders"), config),
-      // LAWOSS: settings of an outside client reach only its locations (no project file in its folder).
-      { package: await bundledPluginSpec(legalworkPluginPath("lawoss-outside-config"), config), options: { settingsPath,
-        outsidePath: join(engineStorageDir(config), OUTSIDE_CLIENTS_FILE), registryPath: nativeEngineProjectRegistryPath(config) } },
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-model-catalog"), config), options: { connectionProviders: await orgChatProviderTemplates(config), azureCatalogPath: modelCatalogFor(config).engineFilePath } },
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-commands"), config), options: { settingsPath } },
-      await bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
-      ...(config.agentSandboxEnabled ? [await bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
-      // Observe the final permission effect so a denied native MCP call has
-      // an accurate human-facing status without changing its authorization.
-      { package: await bundledPluginSpec(legalworkPluginPath("legalwork-legalmemory"), config), options: { settingsPath } },
+      { package: combined["legalwork-plugins-mandatory"], options: { plugins: [
+        { id: "legalwork.project-admission", options: { registryPath: nativeEngineProjectRegistryPath(config), protectedHostExecution: config.agentSandboxEnabled === true } },
+        { id: "legalwork.product-scope" },
+        { id: "legalwork.content-digest" },
+        { id: "legalwork.history-images" },
+      ] } },
+      combined["legalwork-plugins-original-capture"],
+      { package: combined["legalwork-plugins-mandatory-tail"], options: { plugins: [
+        { id: "legalwork.tool-image-originals" },
+        { id: "legalwork.managed-config", options: { settingsPath } },
+        // LAWOSS: hooks run in setup order; the linked-folders decision must follow the managed folder permissions,
+        // which otherwise raise its `allow` of a client's linked folder back to `ask` (lawoss-linked-folders.ts).
+        { id: "lawoss.linked-folders" },
+        // LAWOSS: settings of an outside client reach only its locations (no project file in its folder).
+        { id: "lawoss.outside-config", options: { settingsPath,
+          outsidePath: join(engineStorageDir(config), OUTSIDE_CLIENTS_FILE), registryPath: nativeEngineProjectRegistryPath(config) } },
+        { id: "legalwork.model-catalog", options: { connectionProviders: await orgChatProviderTemplates(config), azureCatalogPath: modelCatalogFor(config).engineFilePath } },
+        { id: "legalwork.commands", options: { settingsPath } },
+        { id: "legalwork.org-policy-guard" },
+        ...(config.agentSandboxEnabled ? [{ id: "legalwork.sandbox" }] : []),
+        // Observe the final permission effect so a denied native MCP call has
+        // an accurate human-facing status without changing its authorization.
+        { id: "legalwork.legalmemory-access", options: { settingsPath } },
+      ] } },
     ];
     for (const workspace of config.workspaces) {
       const settings = workspaces[workspace.id];
@@ -599,10 +709,8 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
         await retireOutsideProjection(config, workspace).catch(error => console.warn("[lawoss] An earlier generated settings file of an outside client could not be retired.", error instanceof Error ? error.message : error));
         continue;
       }
-      try { await writeNativeProjectProjection(config, workspace, projectConfiguration); }
+      try { await withOwnWorkspaceWrite(config, workspace.id, () => writeNativeProjectProjection(config, workspace, projectConfiguration)); }
       catch (error) {
-        // A project conflict holds only that project's agent. Its authored files
-        // and the server remain available for configuration repair.
         if (!(error instanceof Error && "code" in error && error.code === "project_engine_configuration_conflict")) throw error;
       }
     }
@@ -628,11 +736,9 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
       clients: config.workspaces.flatMap(workspace => { const configDirectory = externalOpencodeConfigDir(config, workspace);
         return configDirectory ? [{ id: workspace.id, directory: workspace.directory?.trim() || workspace.path, configDirectory }] : []; }) }));
   };
-  const previous = fileWriteQueue.get(path) ?? Promise.resolve();
-  const next = previous.then(job, job);
-  fileWriteQueue.set(path, next);
-  try { await next; return path; }
-  finally { if (fileWriteQueue.get(path) === next) fileWriteQueue.delete(path); }
+  // Consecutive full rebuilds share the next publication (upstream v0.3.26 coalescing).
+  await queueRuntimePublication(path, job, false);
+  return path;
 
   });
 }
@@ -643,20 +749,21 @@ const deferredRuntimePublications = new Map<string, number>();
  * writes must not each rebuild every project's settings or expose half-written
  * plugin resources to native file watching. Other write/revocation listeners
  * still run normally; only this process's automatic file refresh is deferred. */
-export async function publishRuntimeConfigChanges<T>(config: ServerConfig, workspaceId: string, update: () => Promise<T>): Promise<T> {
+export async function publishRuntimeConfigChanges<T>(config: ServerConfig, workspaceId: string, update: () => Promise<T>, target?: WorkspaceInfo): Promise<T> {
   const path = legalworkRuntimeConfigFilePath(config);
-  deferredRuntimePublications.set(path, (deferredRuntimePublications.get(path) ?? 0) + 1);
+  const key = target ? JSON.stringify([path, target.id]) : path;
+  deferredRuntimePublications.set(key, (deferredRuntimePublications.get(key) ?? 0) + 1);
   try {
     await fileWriteQueue.get(path)?.catch(() => undefined);
     return await update();
   }
   finally {
-    const remaining = deferredRuntimePublications.get(path)! - 1;
-    if (remaining) deferredRuntimePublications.set(path, remaining);
+    const remaining = deferredRuntimePublications.get(key)! - 1;
+    if (remaining) deferredRuntimePublications.set(key, remaining);
     else {
-      deferredRuntimePublications.delete(path);
+      deferredRuntimePublications.delete(key);
       // Also publish a rollback after a failed install.
-      await writeLegalworkRuntimeConfigFile(config, workspaceId);
+      await writeLegalworkRuntimeConfigFile(config, workspaceId, target);
     }
   }
 }
