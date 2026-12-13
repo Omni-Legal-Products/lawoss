@@ -1997,15 +1997,9 @@ const desktopCommandHandlers = {
   "workspaceSetRuntimeActive": async (event, ...args) => {
       return workspaceStore.setRuntimeActiveWorkspace(typeof args[0] === "string" && args[0].trim() ? args[0] : null);
   },
+  // 🟡 LAWOSS: v0.3.26 posiela POST /workspaces, ktorý server nemá (404 pri pridaní klienta); ostáva lokálny store.
   "workspaceCreate": async (event, ...args) => {
-      const server = assertLegalworkServerReady(await runtimeManager.legalworkServerInfo());
-      const input = args[0] ?? {};
-      const response = await fetch(`${server.baseUrl.replace(/\/+$/, "")}/workspaces`, {
-        method: "POST", headers: { Authorization: `Bearer ${server.ownerToken || server.clientToken}`, "Content-Type": "application/json" }, body: JSON.stringify(input),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const result = await response.json();
-      return workspaceStore.setSelectedWorkspace(result.workspace.id);
+      return workspaceStore.createWorkspace(args[0] ?? {});
   },
   "workspaceCopyFiles": async (event, ...args) => {
       const input = args[0];

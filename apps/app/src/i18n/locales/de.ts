@@ -7721,7 +7721,7 @@ const de = {
   "chat.error_kind_auth_title": "Anmeldung beim KI-Anbieter fehlgeschlagen",
   "chat.error_kind_auth_body": "Prüfen Sie die Verbindung unter Einstellungen > KI-Provider.",
   "chat.error_kind_quota_title": "Nutzungslimit erreicht",
-  "chat.error_kind_quota_body": "Das Nutzungslimit für diesen KI-Anbieter ist aufgebraucht. Prüfen Sie Ihren Tarif unter Einstellungen > KI-Provider oder wählen Sie ein anderes Modell.",
+  "chat.error_kind_quota_body": "Das Abo- oder Nutzungslimit für diesen KI-Anbieter ist aufgebraucht; Ihre Anfrage ist in Ordnung. Warten Sie, bis das Limit zurückgesetzt wird, wählen Sie ein anderes Modell oder verbinden Sie unter Einstellungen > KI-Provider ein anderes Konto oder einen API-Schlüssel.",
   "chat.error_kind_model_title": "Dieses Modell ist nicht verfügbar",
   "chat.error_kind_model_body": "Wählen Sie ein anderes Modell und senden Sie Ihre Anfrage erneut.",
   "chat.error_kind_request_title": "Das Modell hat die Anfrage abgelehnt",

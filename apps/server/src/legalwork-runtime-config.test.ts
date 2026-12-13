@@ -38,6 +38,8 @@ import {
   writeRuntimeOpencodeConfig,
 } from "./runtime-opencode-config-store.js";
 import type { ServerConfig } from "./types.js";
+import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
+import { engineStorageDir } from "./engine-storage.js";
 
 const roots: string[] = [];
 const cleanups: Array<() => unknown> = [];
@@ -220,7 +222,22 @@ test.each(["managed", "native-project"] satisfies Array<NonNullable<ServerConfig
   // card for another client's folder), never the engine settings (PATCHES.md, linked folders).
   expect((await readSettings(config)).configuration.permissions?.filter(rule => rule.action === "external_directory")).toEqual([
     { action: "external_directory", resource: "*", effect: "ask" },
+    // LAWOSS: the engine's own saved tool results need no external-folder card (alfa 2ca0534).
+    ...engineToolOutputRules(config),
   ]);
+});
+
+test("the engine's saved tool results are readable without a card, after the default ask and before the lawyer's rules", async () => {
+  const { config } = await setup();
+  const [rule] = engineToolOutputRules(config);
+  expect(rule).toEqual({ action: "external_directory", resource: `${join(engineStorageDir(config), "engine-home", "data", "opencode", "tool-output").replaceAll("\\", "/")}/*`, effect: "allow" });
+  await writeRuntimeOpencodeConfig(config, "ws_1", () => ({ permissions: [{ action: "external_directory", resource: "*", effect: "deny" }] }));
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const rules = (await readSettings(config)).configuration.permissions ?? [];
+  const index = (wanted: { resource: string; effect: string }) => rules.findIndex(item => item.action === "external_directory" && item.resource === wanted.resource && item.effect === wanted.effect);
+  expect(index({ resource: "*", effect: "ask" })).toBeLessThan(index(rule!));
+  // A lawyer's or firm's own external-folder rule still wins (last match).
+  expect(index(rule!)).toBeLessThan(index({ resource: "*", effect: "deny" }));
 });
 
 async function bundledSources(plugins: NativeConfig["plugins"]) {
@@ -228,10 +245,19 @@ async function bundledSources(plugins: NativeConfig["plugins"]) {
   return Promise.all(pluginTargets(plugins).filter(isAbsolute).map(async target => ({ target, source: await readFile(join(target, "index.js"), "utf8") })));
 }
 
-// LAWOSS: the upstream combined plugin bundles are not built (scripts/build-opencode-plugins.ts); each plugin ships as its own bundle.
+/** The engine plugins that can run `name`: its own bundle and the combined bundles that include it (combined-plugins.ts). */
+async function engineBundlesOf(name: string) {
+  const bundles = [name];
+  for (const combined of ["legalwork-plugins-common", "legalwork-plugins-sandbox", "legalwork-plugins-mandatory", "legalwork-plugins-mandatory-tail"]) {
+    const entry = await readFile(join(import.meta.dir, "opencode-plugins", `${combined}.ts`), "utf8");
+    if (entry.includes(`"./${name}.js"`)) bundles.push(combined);
+  }
+  return bundles;
+}
+
 async function expectBundle(sources: Awaited<ReturnType<typeof bundledSources>>, name: string) {
-  const original = await readFile(legalworkPluginPath(name), "utf8");
-  expect(sources.some(plugin => plugin.source === original)).toBe(true);
+  const originals = await Promise.all((await engineBundlesOf(name)).map(bundle => readFile(legalworkPluginPath(bundle), "utf8")));
+  expect(sources.some(plugin => originals.includes(plugin.source))).toBe(true);
 }
 
 function watch(config: ServerConfig) {
@@ -429,9 +455,10 @@ describe("legalwork runtime config files", () => {
     await expectBundle(guards, "legalwork-product-scope");
     // LAWOSS: the linked-folders decision follows the managed folder permissions (hooks run in setup order).
     await expectBundle(guards, "lawoss-linked-folders");
-    const position = async (name: string) => { const original = await readFile(legalworkPluginPath(name), "utf8"); return guards.findIndex(plugin => plugin.source === original); };
-    expect(await position("legalwork-managed-config")).toBeLessThan(await position("lawoss-linked-folders"));
-    expect(sources.some(plugin => plugin.source.includes('"lawoss.linked-folders"'))).toBe(false);
+    // 🟡 LAWOSS (#706): inside the combined mandatory tail, right after managed-config, never in the shared plugin.
+    const ids = JSON.stringify(mandatory.plugins).match(/"id":"[^"]+"/g)?.map(item => item.slice(6, -1)) ?? [];
+    expect(ids.indexOf("lawoss.linked-folders")).toBe(ids.indexOf("legalwork.managed-config") + 1);
+    expect(await readFile(join(import.meta.dir, "opencode-plugins", "legalwork-plugins-common.ts"), "utf8")).not.toContain("lawoss-linked-folders");
     const workspace = config.workspaces[0]!;
     const status = await engineProjectStatus(config, workspace);
     expect(status.projection.diagnostic).toBeUndefined();

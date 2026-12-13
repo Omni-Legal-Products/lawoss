@@ -29,6 +29,8 @@ outputs:
     value: ${{ steps.scope.outputs.alpha }}
   units:
     value: ${{ steps.scope.outputs.units }}
+  macos:
+    value: ${{ steps.scope.outputs.macos }}
 runs:
   using: composite
   steps:

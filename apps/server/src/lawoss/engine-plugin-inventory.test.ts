@@ -3,9 +3,9 @@
 // (`scripts/build-opencode-plugins.ts`) zmaže `dist/opencode-plugins` a zostaví len svoj zoznam.
 // Test beží nad výsledkom `pnpm --filter legalwork-server build` (ako CI po builde servera).
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildLegalworkRuntimeConfigObject, mandatoryRuntimeConfigFilePath, writeLegalworkRuntimeConfigFile } from "../legalwork-runtime-config.js";
 import { legalworkPluginPath } from "../legalwork-extensions-plugin-path.js";
@@ -75,9 +75,19 @@ test("konfigurácia enginu zaregistruje každý plugin LAWOSS bez npm", async ()
   // Každý cieľ je pribalený priečinok: engine pri štarte nič nesťahuje z npm.
   expect(targets).not.toContain(NPM_PLUGIN);
   expect(targets.filter(target => !isAbsolute(target))).toEqual([]);
-  const bundled = await Promise.all(targets.map(async target => readFile(join(target, "index.js"), "utf8")));
+  // #706: the LAWOSS plugins run inside the combined engine plugins (combined-plugin-layout.ts). The shared one
+  // has no list and starts every bundled plugin; the mandatory tail lists its plugins in hook order.
+  expect(targets.map(target => basename(target))).toEqual(expect.arrayContaining(["legalwork-plugins-common", "legalwork-plugins-mandatory-tail"]));
+  const tree = dirname(targets.find(target => basename(target) === "legalwork-plugins-common") ?? "");
+  const implementation = (await Promise.all((await readdir(tree)).filter(name => name.startsWith("legalwork-plugins-"))
+    .map(name => readFile(join(tree, name, "index.js"), "utf8")))).join("\n");
   for (const name of ENTRIES) {
-    const original = await readFile(legalworkPluginPath(name), "utf8");
-    expect([name, bundled.includes(original)]).toEqual([name, true]);
+    const id = `lawoss.${name.slice("lawoss-".length)}`;
+    expect([name, implementation.includes(`id:${JSON.stringify(id)}`)]).toEqual([name, true]);
   }
+  const tail = mandatoryPlugins.find((plugin: unknown) => plugin !== null && typeof plugin === "object" && "package" in plugin
+    && typeof plugin.package === "string" && basename(plugin.package) === "legalwork-plugins-mandatory-tail");
+  const ids = JSON.stringify(tail).match(/"id":"[^"]+"/g)?.map(item => item.slice(6, -1)) ?? [];
+  expect(ids.slice(ids.indexOf("legalwork.managed-config"), ids.indexOf("legalwork.managed-config") + 3))
+    .toEqual(["legalwork.managed-config", "lawoss.linked-folders", "lawoss.outside-config"]);
 });

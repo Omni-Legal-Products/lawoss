@@ -105,3 +105,7 @@ apps/server/src/help-i18n.generated.ts
 
 # Same-run portable renderer/Office build receipt.
 /apps/app/portable-ui-receipt.json
+
+# Python bytecode from scripts/ci/local-mac (python -I ignores PYTHONDONTWRITEBYTECODE); the Mac runner wrapper refuses a dirty checkout.
+__pycache__/
+*.pyc

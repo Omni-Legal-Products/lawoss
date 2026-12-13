@@ -4,6 +4,11 @@ export { providerUsageLimitErrorText, parseProviderUsageLimit } from "@legalwork
 const QUOTA_PATTERN =
   /budget[_ ](?:has been )?exceeded|insufficient[_ ](?:quota|credits)|billing[_ ](?:hard[_ ])?limit|(?:credit|account) balance (?:is too low|is insufficient|exhausted)|(?:usage|subscription|spending|spend|monthly|weekly|daily)[_ ]limit[_ ](?:reached|exceeded)|subscription_sharing_usage_(?:limit_exceeded|unavailable)|(?:exceeded|reached|hit|exhausted).{0,40}(?:usage limit|usage quota|current quota|monthly budget)|(?:usage limit|usage quota|monthly budget).{0,30}(?:exceeded|reached|exhausted)|out of credits|not enough credits|no credits remaining/i;
 
+/** Provider error text that reports a used-up plan or subscription limit (e.g. ChatGPT `subscription_sharing_usage_limit_exceeded`). */
+export function isQuotaLimitText(text: string | null | undefined): boolean {
+  return typeof text === "string" && QUOTA_PATTERN.test(text);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

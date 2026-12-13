@@ -9,13 +9,16 @@ import mandatory from "./legalwork-plugins-mandatory.js";
 import mandatoryTail from "./legalwork-plugins-mandatory-tail.js";
 import sandboxRunner from "./legalwork-plugins-sandbox.js";
 import { combinedPlugin, combinedPluginFailures } from "./combined-plugins.js";
+import { LAWOSS_LOAD_WIKI_TOOLS } from "../lawoss/hidden-upstream-tools.js";
 
-/** Separate bundles in the engine's configured order: the shared document, then the mandatory list (duplicates load once). */
+/** Separate bundles in the engine's configured order: the shared document, then the mandatory list (duplicates load once).
+ * 🟡 LAWOSS (#706): the LAWOSS separate order before the combined plugins, without support tools and gateway costs. */
 const SHARED = ["legalwork-extensions-preview", "legalwork-capabilities-knowledge", "legalwork-legalmemory-knowledge", "legalwork-anthropic-adaptive-thinking",
   "legalwork-anthropic-tool-schema", "legalwork-openai-tool-call-ids", "legalwork-word-tools", "legalwork-excel-tools", "legalwork-powerpoint-tools",
-  "legalwork-benchmark-tools", "legalwork-skill-tools", "legalwork-storage-tools", "legalwork-task-tools", "legalwork-calendar-tools", "legalwork-support-tools",
+  "legalwork-benchmark-tools", "legalwork-skill-tools", "legalwork-storage-tools", "legalwork-task-tools", "legalwork-calendar-tools",
   "legalwork-draft-tools", "legalwork-scheduled-task-tools", "legalwork-assistant-tools", "legalwork-project-tools", "legalwork-tool-output",
-  "legalwork-tool-recovery", "legalwork-review-tools", "legalwork-wiki-tools", "legalwork-org-policy-guard"];
+  "legalwork-tool-recovery", "legalwork-review-tools", "lawoss-okf-handoff", "lawoss-file-operations", "lawoss-memory-tools",
+  LAWOSS_LOAD_WIKI_TOOLS ? "legalwork-wiki-tools" : "lawoss-view-tools", "legalwork-org-policy-guard"];
 
 let root = "", settingsPath = "", server: ReturnType<typeof Bun.serve> | undefined;
 const previous = { url: process.env.LEGALWORK_SERVER_URL, token: process.env.LEGALWORK_SERVER_TOKEN };
@@ -120,12 +123,13 @@ async function stopAll() { for (const cleanup of cleanups.splice(0).reverse()) a
 function mandatoryLists(sandbox: boolean) {
   return {
     head: [
-      { id: "legalwork.costs", options: { settingsPath, directory: join(root, "gateway-costs") } },
       { id: "legalwork.project-admission", options: { registryPath: join(root, "registry.json"), protectedHostExecution: sandbox } },
       { id: "legalwork.product-scope" }, { id: "legalwork.content-digest" }, { id: "legalwork.history-images" },
     ],
     tail: [
-      { id: "legalwork.tool-image-originals" }, { id: "legalwork.managed-config", options: { settingsPath, agentDefinitions: true } },
+      { id: "legalwork.tool-image-originals" }, { id: "legalwork.managed-config", options: { settingsPath } },
+      { id: "lawoss.linked-folders" },
+      { id: "lawoss.outside-config", options: { settingsPath, outsidePath: join(root, "outside.json"), registryPath: join(root, "registry.json") } },
       { id: "legalwork.model-catalog", options: { connectionProviders: {}, azureCatalogPath: join(root, "catalog.json") } },
       { id: "legalwork.commands", options: { settingsPath } }, { id: "legalwork.org-policy-guard" },
       ...(sandbox ? [{ id: "legalwork.sandbox" }] : []),
@@ -134,7 +138,7 @@ function mandatoryLists(sandbox: boolean) {
   };
 }
 
-const moduleFiles: Record<string, string> = { "legalwork.costs": "legalwork-costs", "legalwork.project-admission": "legalwork-project-admission",
+const moduleFiles: Record<string, string> = { "lawoss.linked-folders": "lawoss-linked-folders", "lawoss.outside-config": "lawoss-outside-config", "legalwork.project-admission": "legalwork-project-admission",
   "legalwork.product-scope": "legalwork-product-scope", "legalwork.content-digest": "legalwork-digest-tools", "legalwork.history-images": "legalwork-history-image-tools",
   "legalwork.tool-image-originals": "legalwork-tool-image-originals", "legalwork.managed-config": "legalwork-managed-config", "legalwork.model-catalog": "legalwork-model-catalog",
   "legalwork.commands": "legalwork-commands", "legalwork.org-policy-guard": "legalwork-org-policy-guard", "legalwork.sandbox": "legalwork-sandbox",
@@ -164,7 +168,8 @@ for (const sandbox of [false, true]) {
     await stopAll();
     expect(registered.combined).toEqual(registered.separate);
     expect(separate.log.filter(line => line.startsWith("tool.add")).length).toBeGreaterThan(100);
-    expect(separate.log.some(line => line.startsWith(`agent.update ${digest(["legalwork"])}`))).toBe(true);
+    // 🟡 LAWOSS: managed-config without upstream agentDefinitions (LAWOSS keeps the native agent fold); the LAWOSS tools register.
+    for (const tool of ["lawoss_files", "lawoss_memory", "lawoss_new_client", "view_read"]) expect(separate.log.some(line => line.startsWith(`tool.add ${tool} `))).toBe(true);
     expect(separate.log.filter(line => line.startsWith("failed"))).toEqual([]);
     // The sandbox tools are registered once although the mandatory list repeats the plugin.
     if (sandbox) expect(combined.log.filter(line => line.startsWith("tool.add legalwork_shell ")).length).toBe(1);

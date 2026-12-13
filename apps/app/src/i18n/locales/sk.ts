@@ -7811,7 +7811,7 @@ export default {
   "chat.error_kind_auth_title": "Prihlásenie u poskytovateľa AI zlyhalo",
   "chat.error_kind_auth_body": "Skontrolujte pripojenie v Nastaveniach > Poskytovatelia AI.",
   "chat.error_kind_quota_title": "Dosiahnutý limit spotreby",
-  "chat.error_kind_quota_body": "Limit spotreby u tohto poskytovateľa AI je vyčerpaný. Skontrolujte plán v Nastaveniach > Poskytovatelia AI alebo vyberte iný model.",
+  "chat.error_kind_quota_body": "Limit predplatného alebo spotreby u tohto poskytovateľa AI je vyčerpaný, vaša požiadavka je v poriadku. Počkajte, kým sa limit obnoví, vyberte iný model alebo v Nastaveniach > Poskytovatelia AI pripojte iný účet či API kľúč.",
   "chat.error_kind_model_title": "Tento model nie je dostupný",
   "chat.error_kind_model_body": "Vyberte iný model a odošlite požiadavku znova.",
   "chat.error_kind_request_title": "Model požiadavku odmietol",

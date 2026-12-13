@@ -7,8 +7,7 @@ import { writeLegalworkRuntimeConfigFile } from "./legalwork-runtime-config.js";
 import { closeRuntimeOpencodeConfig } from "./runtime-opencode-config-store.js";
 import type { ServerConfig } from "./types.js";
 
-// LAWOSS v0.3.26: kombinované balíky pluginov sa v LAWOSS nestavajú (scripts/build-opencode-plugins.ts).
-test.skip("rebuilding settings never rewrites immutable plugin entries or publishes partial concurrent bundles", async () => {
+test("rebuilding settings never rewrites immutable plugin entries or publishes partial concurrent bundles", async () => {
   const root = await mkdtemp(join(import.meta.dir, "../../../.legalwork/scratch/native-bundle-identity-"));
   const previousDb = process.env.LEGALWORK_RUNTIME_DB;
   process.env.LEGALWORK_RUNTIME_DB = join(root, "private", "runtime.sqlite");

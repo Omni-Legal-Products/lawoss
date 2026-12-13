@@ -72,6 +72,16 @@ class SchedulingTest(unittest.TestCase):
         jobs = {7: [job(1, "package")], 8: []}
         self.assertEqual(serve.next_action(runs, jobs, SHA, self.wanted, {1}), ("cancel", runs[0]))
 
+    def test_fast_lane_serves_runtime_and_tests_then_ends_the_package_run(self):
+        self.assertEqual(serve.FAST_LANES, {"runtime", "tests"})
+        runs = [run(7), run(8, "ci-tests")]
+        jobs = {7: [job(1, "runtime"), job(2, "package"), job(3, "ram")], 8: [job(4, "tests", run=8)]}
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, set()), ("serve", jobs[7][0]))
+        jobs[7][0] = job(1, "runtime", "completed")
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, {1}), ("serve", jobs[8][0]))
+        jobs[8][0] = job(4, "tests", "completed", run=8)
+        self.assertEqual(serve.next_action(runs, jobs, SHA, serve.FAST_LANES, {1, 4}), ("cancel", runs[0]))
+
     def test_ignores_labels_of_other_runs_and_waits_for_both_workflows(self):
         runs = [run(7)]
         jobs = {7: [job(1, "tests", run=6), job(2, None, "in_progress")]}

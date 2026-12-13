@@ -232,7 +232,7 @@ function ClientNavRoot({ groups, selectedWorkspaceId, children }: { groups?: rea
   }, [focused, tree.focus.client, tree.focus.matter]);
   // Kľúč z toho, čo „Pokračovať“ ukáže (id, názov, deň): aktivita v chate zverejnený stav panela nemení.
   const recent = recentChats(live ?? [], RECENT_CHATS);
-  const chats = useMemo(() => recent, [recentChatsKey(recent)]); // eslint-disable-line react-hooks/exhaustive-deps -- kľúč nesie obsah `recent`
+  const chats = useMemo(() => recent, [recentChatsKey(recent)]); // kľúč nesie obsah `recent`
   const snapshot = useMemo<PublishedClientNav>(() => ({ connection: nav.connection, scope: nav.scope, data: nav.data, groups: nav.groups, model: nav.model, excludedWorkspaceIds: nav.excludedWorkspaceIds, rows: nav.rows, chats }), [nav.connection, nav.scope, nav.data, nav.groups, nav.model, nav.excludedWorkspaceIds, nav.rows, chats]);
   useEffect(() => { publish(snapshot); }, [snapshot]);
   useEffect(() => () => publish(null), []);
