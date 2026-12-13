@@ -43,11 +43,13 @@ export function artifactQueryOptions({ queryClient, client, workspaceId, target,
   return {
     queryKey,
     queryFn: async (): Promise<ArtifactQueryState> => {
+      const cached = queryClient.getQueryData<ArtifactQueryState>(queryKey);
+      const previous = cached?.kind === "binary" ? cached : undefined;
       if (loadFile) {
         const result = await loadFile();
         return isTextContent(target)
           ? { kind: "text", data: new TextDecoder().decode(result.data), updatedAt: null }
-          : { kind: "binary", ...result, updatedAt: null, revision: nextBinaryRevision(null) };
+          : { kind: "binary", ...result, data: retainBinaryContent(previous?.data, result.data), updatedAt: null, revision: nextBinaryRevision(null) };
       }
       if (target.kind === "url") {
         throw new Error(t("artifact.urls_open_in_browser"));
@@ -62,8 +64,7 @@ export function artifactQueryOptions({ queryClient, client, workspaceId, target,
         return { kind: "text", data: result.content, updatedAt: result.updatedAt ?? null };
       }
 
-      const previous = queryClient.getQueryData<ArtifactQueryState>(queryKey);
-      if ((localReadOnly || isReader()) && previous?.kind === "binary") {
+      if (previous?.downloadedUpdatedAt != null && (target.preview === "pdf" || localReadOnly || isReader())) {
         // Older servers without stat/version metadata retain the download path.
         const stat = await client.statWorkspaceFile(workspaceId, target.value).catch(() => null);
         if (stat && binaryMatchesStat(previous, stat)) return previous;
@@ -73,7 +74,7 @@ export function artifactQueryOptions({ queryClient, client, workspaceId, target,
 
       return {
         kind: "binary",
-        data: retainBinaryContent(previous?.kind === "binary" ? previous.data : undefined, result.data),
+        data: retainBinaryContent(previous?.data, result.data),
         contentType: result.contentType,
         downloadedUpdatedAt: result.updatedAt,
         updatedAt,

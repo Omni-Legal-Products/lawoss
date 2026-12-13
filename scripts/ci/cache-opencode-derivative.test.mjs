@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { defaultBaseRef, developmentCacheKey, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
+import { defaultBaseRef, developmentCacheKey, lockedMacSha, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
 import { writeFixtureDerivativeDistribution } from '../../packages/opencode-release/test-fixture.mjs';
 import { sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import { assembleDerivativeDistribution } from '../../packages/opencode-release/build/distribution.mjs';
@@ -63,6 +63,25 @@ test('dev and locked isolated-Mac push runs look for a dev producer; other branc
     assert.equal(defaultBaseRef({ GITHUB_REF_NAME: name }), '', name);
   }
   assert.equal(defaultBaseRef(), '');
+});
+
+test('a locked isolated-Mac branch reuses the same-repository PR run of its exact commit only', async () => {
+  const sha = 'c'.repeat(40);
+  assert.equal(lockedMacSha({ GITHUB_REF_NAME: `ci/local-macos/pr-689/${sha}` }), sha);
+  assert.equal(lockedMacSha({ GITHUB_REF_NAME: 'dev' }), '');
+  const bytes = { 'packages/opencode-release/build/recipe.json': 'pr recipe', 'scripts/ci/build-opencode-derivative.mjs': 'producer' };
+  const options = { identity: { mode: 'development', files: { 'build/recipe.json': sha256(bytes['packages/opencode-release/build/recipe.json']) } },
+    helpers: { 'build-opencode-derivative.mjs': sha256(bytes['scripts/ci/build-opencode-derivative.mjs']) },
+    baseSha: '', baseRef: 'dev', readFileAt: (at, name) => at === sha ? bytes[name] : 'dev recipe' };
+  const pr = { name: 'opencode-derivative-ci', expired: false, created_at: '2026-12-10T01:00:00Z',
+    workflow_run: { id: 77, head_sha: sha, head_branch: 'feature', repository_id: 1, head_repository_id: 1 } };
+  const dev = { ...pr, created_at: '2026-12-10T02:00:00Z', workflow_run: { ...pr.workflow_run, id: 78, head_sha: 'd'.repeat(40), head_branch: 'dev' } };
+  assert.equal(await reusableBaseProducer({ ...options, artifacts: [dev, pr], lockedSha: sha }), 77);
+  assert.equal(await reusableBaseProducer({ ...options, artifacts: [dev, pr] }), undefined);
+  assert.equal(await reusableBaseProducer({ ...options, lockedSha: sha,
+    artifacts: [{ ...pr, workflow_run: { ...pr.workflow_run, head_repository_id: 2 } }] }), undefined);
+  assert.equal(await reusableBaseProducer({ ...options, lockedSha: sha,
+    artifacts: [{ ...pr, workflow_run: { ...pr.workflow_run, head_sha: 'e'.repeat(40) } }] }), undefined);
 });
 
 test('complete cached archives are verified without recompiling; tampering and missing receipts fail', async () => {

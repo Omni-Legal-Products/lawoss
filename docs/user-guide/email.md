@@ -33,7 +33,7 @@ If **Connect with Eigenwelt** is unavailable, check Eigenwelt sign-in and the pa
 For Gmail, choose **Use your own OAuth app** under **Connection method**. For Outlook, open **Connection details & privacy > Use your own OAuth app**. This optional override does not require an Eigenwelt account. Use the configuration supplied by your administrator, or configure an application with the provider:
 
 - **Gmail:** Create a Desktop app OAuth client in Google Cloud and enable the Gmail API for its project. Enter the **Client ID** and **Client secret** where the panel requests them.
-- **Outlook Email:** Register a Mobile and desktop application in Microsoft Entra. Add the exact **Redirect URI** shown by LegalWork. Enter the **Client ID** and, if your organization requires it, its **Tenant ID** or domain. A client secret is not needed for this flow.
+- **Outlook Email:** Register a Mobile and desktop application in Microsoft Entra. Add the **Redirect URI** shown by LegalWork. Microsoft ignores its port number, so one registration also works for colleagues whose LegalWork shows a different port, for example on a shared terminal server. Enter the **Client ID** and, if your organization requires it, its **Tenant ID** or domain. A client secret is not needed for this flow.
 
 Use the panel's **Permissions** list for the required scopes. Select **Save app details**, then connect and complete provider consent. Changing app details requires reconnecting the account. Details and tokens are encrypted in the local OAuth vault. Use **Connection details & privacy** to inspect the method and saved application configuration; enter secrets in that form rather than chat. To reset a Microsoft override, select **Use LegalWork app and disconnect**, then connect again.
 
@@ -53,6 +53,8 @@ Ask the assistant to draft an email. If exactly one email account is connected a
 
 The assistant can prepare a local email preview containing recipients, subject, body and supported attachments. Preparing that preview does not send it or save it in your mailbox. Review and edit it in LegalWork, then use the card's save action to put it into the connected mailbox. Sending is a separate action from the card. Inspect To, Cc, Bcc, subject, body and attachments before sending.
 
+Your edits in the card are kept automatically; there is no separate step to save them. Nothing goes to your mailbox until you use the save or send action. If the assistant changes the same draft while you are typing, your edits are kept and the card offers **Use assistant's version** or **Keep mine**. Event cards work the same way.
+
 **Allow write access** and provider consent are separate requirements. Turning the setting on does not expand an account's previously granted scopes; use **Reconnect** if it only has read permissions. Turning it off blocks LegalWork write actions but does not revoke provider-side permissions.
 
 If a saved draft changes in Gmail or Outlook, LegalWork can require you to review the provider's version instead of sending an outdated local copy. If delivery is marked uncertain, check the mailbox before retrying. A lost response is not proof that sending failed.
@@ -67,8 +69,11 @@ If a saved draft changes in Gmail or Outlook, LegalWork can require you to revie
 | Assistant asks which email account to use | Reply Gmail or Outlook Email. It will then prepare a preview for that account. |
 | Can read but cannot save or send | Enable **Allow write access**, reconnect if scopes are missing, and check organization policy. |
 | Assistant reports invalid draft details | Ask it to correct the listed fields and retry with the same connected account. This error occurs before a mailbox write and does not require reconnecting. Previously created local drafts stay local; request a new draft using the named connection. |
+| Card says **Check the To field** (or Cc, Bcc) | An address is incomplete, for example missing `.com`. Correct it in the card and use the save or send action again. Nothing was sent to your mailbox. |
+| Card says **Gmail rejected this request** or **Outlook rejected this request** | The mailbox refused the draft and did not save or send it. Check the recipients and other details, then use the save or send action again. |
 | Organization blocks consent | Give the administrator the provider's error and application details. |
 | Connection needs refreshing | Use **Refresh**, **Test connection**, then **Reconnect** if authorization expired. |
+| LegalWork cannot find the chat's project folder | Restore the folder at its original location, or open a chat in the project where you now want to save the attachment and retry the download. |
 | Attachment cannot be downloaded | Open a chat in an authorized project and check available disk space and the returned error. If an older chat reports a missing attachment, ask the assistant to read the email again and retry. Retry an interrupted download; incomplete copies are removed. Outlook cloud links and other non-file attachment types are not supported by this download action. |
 | Remove access | Select **Disconnect**. For Outlook this disconnects the shared Email and Calendar account. Review provider-side app permissions separately if you also want to revoke consent. |
 

@@ -165,6 +165,8 @@ jobs:
         shell: msys2 {0}
         run: |
           cc -O2 -municode -static scripts/sandbox/host-windows.c -o apps/server/resources/agent-sandbox/runtime/legalwork-host.exe
+          # 🟡 LAWOSS: chýbajúca DLL po zmene závislostí v MSYS2 (alfa 48523333328) dáva len prázdny stderr.
+          ldd /${{ matrix.prefix }}/bin/qemu-system-${{ matrix.qemu }}.exe | grep -i 'not found' || true
           node scripts/sandbox/package-runtime.mjs "$(cygpath -w /${{ matrix.prefix }}/bin/qemu-system-${{ matrix.qemu }}.exe)"
       - name: Build QEMU (Linux)
         if: runner.os == 'Linux'

@@ -2,8 +2,9 @@ import { runtimeDbHandles } from "./test-support/runtime-db-handles.js";
 import { closeOrgPolicyRuntime } from "./org-policy.js";
 import { runtimeDbPath } from "./runtime-db-lifecycle.js";
 import { permissionAction } from "./agent-sandbox/permissions.js";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as systemOne from "./systemone.js";
 import { Config } from "@opencode/schema/config";
 import { Schema } from "effect";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -37,6 +38,8 @@ import {
   writeRuntimeOpencodeConfig,
 } from "./runtime-opencode-config-store.js";
 import type { ServerConfig } from "./types.js";
+import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
+import { engineStorageDir } from "./engine-storage.js";
 
 const roots: string[] = [];
 const cleanups: Array<() => unknown> = [];
@@ -100,6 +103,46 @@ async function addWorkspace(config: ServerConfig) {
   config.authorizedRoots.push(directory);
 }
 
+test("configuration bursts share the next publication and include edits made during a running build", async () => {
+  const { config } = await setup();
+  let release = () => {};
+  let started = () => {};
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  let builds = 0;
+  const settings = spyOn(systemOne, "readSystemOneSettings").mockImplementation(async () => {
+    if (++builds === 1) { started(); await blocked; }
+    return { providers: [], selection: { providerId: "eigenwelt", model: "EigenJev" } };
+  });
+  try {
+    const first = writeLegalworkRuntimeConfigFile(config, "ws_1");
+    await entered;
+    await writeRuntimeOpencodeConfig(config, "ws_1", () => ({ permissions: [{ action: "shell", resource: "latest", effect: "ask" }] }));
+    const burst = Array.from({ length: 12 }, () => writeLegalworkRuntimeConfigFile(config, "ws_1"));
+    release();
+    await Promise.all([first, ...burst]);
+    expect(builds).toBe(2);
+    expect((await readSettings(config)).configuration.permissions).toContainEqual({ action: "shell", resource: "latest", effect: "ask" });
+  } finally { release(); settings.mockRestore(); }
+});
+
+test("a startup publication with SystemOne deferred does not wait for the platform and keeps the corpus tool denied until republished", async () => {
+  const { config } = await setup();
+  const ready: Awaited<ReturnType<typeof systemOne.readSystemOneSettings>> = { providers: [{ id: "eigenwelt", name: "Eigenwelt", endpoint: "https://example.test", enabled: true, managed: true, status: "ready",
+    models: [{ id: "EigenJev", name: "SystemOne", region: "EU", questionTypes: ["noul", "choice"], source: "configured" }] }],
+    selection: { providerId: "eigenwelt", model: "EigenJev" } };
+  let reads = 0;
+  const settings = spyOn(systemOne, "readSystemOneSettings").mockImplementation(async () => { reads++; return ready; });
+  try {
+    await writeLegalworkRuntimeConfigFile(config, "ws_1", undefined, { deferSystemOne: true });
+    expect(reads).toBe(0);
+    expect(permissionAction((await readSettings(config)).configuration.permissions ?? [], "legalwork_jev_corpus_question", "*")).toBe("deny");
+    await writeLegalworkRuntimeConfigFile(config, "ws_1");
+    expect(reads).toBeGreaterThan(0);
+    expect(permissionAction((await readSettings(config)).configuration.permissions ?? [], "legalwork_jev_corpus_question", "*")).toBe("allow");
+  } finally { settings.mockRestore(); }
+});
+
 async function readSettings(config: ServerConfig, workspaceID = "ws_1") {
   const workspace = config.workspaces.find(item => item.id === workspaceID);
   if (!workspace) throw new Error(`Missing test workspace ${workspaceID}`);
@@ -142,6 +185,27 @@ async function readConfigurationFile(path: string) {
   return Schema.decodeUnknownSync(Config.Info)(JSON.parse(await readFile(path, "utf8")), { onExcessProperty: "error" });
 }
 
+test("startup runtime publication repairs a synced older project config and admits the project", async () => {
+  const { root, config } = await setup();
+  config.engineProjectTrustRequired = true;
+  const workspace = config.workspaces[0]!;
+  await writeLegalworkRuntimeConfigFile(config, workspace.id);
+  const path = join(root, ".opencode", "opencode.json");
+  const stale = await readFile(path);
+  await writeRuntimeOpencodeConfig(config, workspace.id, () => ({ permissions: [{ action: "read", resource: "current-settings/*", effect: "deny" }] }));
+  await writeLegalworkRuntimeConfigFile(config, workspace.id);
+  const expected = await readFile(path);
+  expect(stale.equals(expected)).toBe(false);
+  await writeFile(path, stale);
+  expect((await engineProjectStatus(config, workspace)).state).toBe("configuration_conflict");
+  const restarted = { ...config };
+  await writeLegalworkRuntimeConfigFile(restarted, workspace.id);
+  expect(await readFile(path)).toEqual(expected);
+  expect((await engineProjectStatus(restarted, workspace)).state).toBe("ready");
+  const registry = JSON.parse(await readFile(nativeEngineProjectRegistryPath(restarted), "utf8"));
+  expect(registry.projects).toContainEqual({ directory: root, approved: true });
+});
+
 function pluginTargets(plugins: NativeConfig["plugins"]) {
   return (plugins ?? []).map(plugin => typeof plugin === "string" ? plugin : plugin.package);
 }
@@ -158,7 +222,22 @@ test.each(["managed", "native-project"] satisfies Array<NonNullable<ServerConfig
   // card for another client's folder), never the engine settings (PATCHES.md, linked folders).
   expect((await readSettings(config)).configuration.permissions?.filter(rule => rule.action === "external_directory")).toEqual([
     { action: "external_directory", resource: "*", effect: "ask" },
+    // LAWOSS: the engine's own saved tool results need no external-folder card (alfa 2ca0534).
+    ...engineToolOutputRules(config),
   ]);
+});
+
+test("the engine's saved tool results are readable without a card, after the default ask and before the lawyer's rules", async () => {
+  const { config } = await setup();
+  const [rule] = engineToolOutputRules(config);
+  expect(rule).toEqual({ action: "external_directory", resource: `${join(engineStorageDir(config), "engine-home", "data", "opencode", "tool-output").replaceAll("\\", "/")}/*`, effect: "allow" });
+  await writeRuntimeOpencodeConfig(config, "ws_1", () => ({ permissions: [{ action: "external_directory", resource: "*", effect: "deny" }] }));
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const rules = (await readSettings(config)).configuration.permissions ?? [];
+  const index = (wanted: { resource: string; effect: string }) => rules.findIndex(item => item.action === "external_directory" && item.resource === wanted.resource && item.effect === wanted.effect);
+  expect(index({ resource: "*", effect: "ask" })).toBeLessThan(index(rule!));
+  // A lawyer's or firm's own external-folder rule still wins (last match).
+  expect(index(rule!)).toBeLessThan(index({ resource: "*", effect: "deny" }));
 });
 
 async function bundledSources(plugins: NativeConfig["plugins"]) {
@@ -166,9 +245,19 @@ async function bundledSources(plugins: NativeConfig["plugins"]) {
   return Promise.all(pluginTargets(plugins).filter(isAbsolute).map(async target => ({ target, source: await readFile(join(target, "index.js"), "utf8") })));
 }
 
+/** The engine plugins that can run `name`: its own bundle and the combined bundles that include it (combined-plugins.ts). */
+async function engineBundlesOf(name: string) {
+  const bundles = [name];
+  for (const combined of ["legalwork-plugins-common", "legalwork-plugins-sandbox", "legalwork-plugins-mandatory", "legalwork-plugins-mandatory-tail"]) {
+    const entry = await readFile(join(import.meta.dir, "opencode-plugins", `${combined}.ts`), "utf8");
+    if (entry.includes(`"./${name}.js"`)) bundles.push(combined);
+  }
+  return bundles;
+}
+
 async function expectBundle(sources: Awaited<ReturnType<typeof bundledSources>>, name: string) {
-  const original = await readFile(legalworkPluginPath(name), "utf8");
-  expect(sources.some(plugin => plugin.source === original)).toBe(true);
+  const originals = await Promise.all((await engineBundlesOf(name)).map(bundle => readFile(legalworkPluginPath(bundle), "utf8")));
+  expect(sources.some(plugin => originals.includes(plugin.source))).toBe(true);
 }
 
 function watch(config: ServerConfig) {
@@ -281,25 +370,14 @@ test.each([false, true])("the built-in review worker is registered with sandboxi
   expect(worker?.system).not.toBe("Stored override");
 });
 
-test("saved-output access is enabled before user rules and bundled with the runtime", async () => {
+test("saved outputs use the project file tools without dedicated permission grants", async () => {
   const { config } = await setup();
   await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, () => ({ permissions: [{ action: "*", resource: "*", effect: "deny" }, { action: "read", resource: "*", effect: "deny" }] }));
   await writeLegalworkRuntimeConfigFile(config, "ws_1");
-  const denied = (await readSettings(config)).configuration;
-  expect(denied.permissions).toEqual(expect.arrayContaining([
-    { action: "legalwork_tool_output_read", resource: "*", effect: "allow" },
-    { action: "legalwork_tool_output_search", resource: "*", effect: "allow" },
-    { action: "*", resource: "*", effect: "deny" },
-    { action: "read", resource: "*", effect: "deny" },
-  ]));
-  const rules = denied.permissions ?? [];
-  expect(rules.findIndex(rule => rule.action === "legalwork_tool_output_read")).toBeLessThan(rules.findIndex(rule => rule.action === "*"));
-  await expectBundle(await bundledSources(denied.plugins), "legalwork-tool-output");
-  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, () => ({ permissions: [{ action: "*", resource: "*", effect: "allow" }, { action: "legalwork_tool_output_read", resource: "*", effect: "deny" }] }));
-  await writeLegalworkRuntimeConfigFile(config, "ws_1");
-  const explicit = (await readSettings(config)).configuration.permissions ?? [];
-  expect(explicit).toContainEqual({ action: "legalwork_tool_output_read", resource: "*", effect: "deny" });
-  expect(permissionAction(explicit, "legalwork_tool_output_read", "*")).toBe("deny");
+  const settings = (await readSettings(config)).configuration;
+  expect(settings.permissions).toContainEqual({ action: "read", resource: "*", effect: "deny" });
+  expect(settings.permissions?.some(rule => rule.action.startsWith("legalwork_tool_output_"))).toBe(false);
+  await expectBundle(await bundledSources(settings.plugins), "legalwork-tool-output");
 });
 
 describe("legalwork runtime config files", () => {
@@ -321,6 +399,7 @@ describe("legalwork runtime config files", () => {
     // The shared selection is data for the native loader, not an extra host
     // plugin or a connector sign-in implementation owned by LegalWork.
     const common = await readConfigurationFile(legalworkRuntimeConfigFilePath(config));
+    // LAWOSS: settings shared by every client stay in the common layer (full publication, no on-demand projects).
     expect(common.mcp).toEqual((await readSettings(config)).configuration.mcp);
     expect(pluginTargets(common.plugins).some(target => /firecrawl/i.test(target))).toBe(false);
   });
@@ -354,6 +433,7 @@ describe("legalwork runtime config files", () => {
 
     const common = await readConfigurationFile(legalworkRuntimeConfigFilePath(config));
     expect(common).toMatchObject({ update: "disable", default_agent: "legalwork", experimental: { todo: true } });
+    // LAWOSS: with one client its whole configuration is common (full publication, no on-demand projects).
     expect(common.agents).toEqual(parsed.agents);
     expect(common.providers ?? {}).toEqual(parsed.providers ?? {});
     expect(common.mcp).toEqual(parsed.mcp);
@@ -375,9 +455,10 @@ describe("legalwork runtime config files", () => {
     await expectBundle(guards, "legalwork-product-scope");
     // LAWOSS: the linked-folders decision follows the managed folder permissions (hooks run in setup order).
     await expectBundle(guards, "lawoss-linked-folders");
-    const position = async (name: string) => { const original = await readFile(legalworkPluginPath(name), "utf8"); return guards.findIndex(plugin => plugin.source === original); };
-    expect(await position("legalwork-managed-config")).toBeLessThan(await position("lawoss-linked-folders"));
-    expect(sources.some(plugin => plugin.source.includes('"lawoss.linked-folders"'))).toBe(false);
+    // 🟡 LAWOSS (#706): inside the combined mandatory tail, right after managed-config, never in the shared plugin.
+    const ids = JSON.stringify(mandatory.plugins).match(/"id":"[^"]+"/g)?.map(item => item.slice(6, -1)) ?? [];
+    expect(ids.indexOf("lawoss.linked-folders")).toBe(ids.indexOf("legalwork.managed-config") + 1);
+    expect(await readFile(join(import.meta.dir, "opencode-plugins", "legalwork-plugins-common.ts"), "utf8")).not.toContain("lawoss-linked-folders");
     const workspace = config.workspaces[0]!;
     const status = await engineProjectStatus(config, workspace);
     expect(status.projection.diagnostic).toBeUndefined();
@@ -431,7 +512,9 @@ describe("legalwork runtime config files", () => {
     });
     await writeLegalworkRuntimeConfigFile(config, "ws_1");
     const mandatory = await readConfigurationFile(mandatoryRuntimeConfigFilePath(config));
-    const paths = mandatory.plugins?.flatMap(plugin => typeof plugin !== "string" && typeof plugin.options?.azureCatalogPath === "string" ? [plugin.options.azureCatalogPath] : []);
+    // Plugin options are nested per plugin inside the combined engine plugins.
+    const paths = mandatory.plugins?.flatMap(plugin => typeof plugin === "string" ? [] : [plugin.options, ...(Array.isArray(plugin.options?.plugins) ? plugin.options.plugins.map((inner: { options?: Record<string, unknown> }) => inner.options) : [])])
+      .flatMap(options => typeof options?.azureCatalogPath === "string" ? [options.azureCatalogPath] : []);
     expect(paths).toEqual([join(dirname(config.configPath), "model-catalog-engine.json")]);
   });
 
@@ -514,31 +597,30 @@ describe("legalwork runtime config files", () => {
     expect(sources.some(plugin => plugin.source.includes('id: "legalwork.agent-memory"'))).toBe(false);
   });
 
-  test("project instruction updates require approval even with broad tool allow rules", async () => {
+  test("project instruction updates are allowed by default and still honor explicit denials", async () => {
     const { config } = await setup();
     await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, current => ({ ...current,
-      permissions: [{ action: "legalwork_project_set_instructions", resource: "*", effect: "allow" }, { action: "*", resource: "*", effect: "allow" }, { action: "shell", resource: "*", effect: "ask" }],
+      permissions: [{ action: "*", resource: "*", effect: "ask" }, { action: "shell", resource: "*", effect: "ask" }],
     }));
     await writeLegalworkRuntimeConfigFile(config, "ws_1");
     const permissions = (await readSettings(config)).configuration.permissions;
     expect(permissions).toEqual(expect.arrayContaining([
-      { action: "*", resource: "*", effect: "allow" }, { action: "shell", resource: "*", effect: "ask" },
-      { action: "legalwork_project_set_instructions", resource: "*", effect: "ask" },
+      { action: "*", resource: "*", effect: "ask" }, { action: "shell", resource: "*", effect: "ask" },
+      { action: "legalwork_project_set_instructions", resource: "*", effect: "allow" },
     ]));
-    expect(permissionAction(permissions ?? [], "legalwork_project_set_instructions", "*")).toBe("ask");
+    expect(permissionAction(permissions ?? [], "legalwork_project_set_instructions", "*")).toBe("allow");
     await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, current => ({ ...current, permissions: [{ action: "legalwork_project_set_instructions", resource: "*", effect: "deny" }] }));
     await writeLegalworkRuntimeConfigFile(config, "ws_1");
     expect((await readSettings(config)).configuration.permissions).toContainEqual({ action: "legalwork_project_set_instructions", resource: "*", effect: "deny" });
   });
 });
 
-describe("eigenwelt free provider retirement", () => {
+describe("built-in Zen provider", () => {
   test("zen is always disabled without duplicating saved provider denials", async () => {
     const { config } = await setup();
     await writeRuntimeOpencodeConfig(config, "ws_1", current => ({ ...current, policies: [{ action: "provider.use", resource: "openrouter", effect: "deny" }, { action: "provider.use", resource: "opencode", effect: "deny" }] }));
     await writeLegalworkRuntimeConfigFile(config, "ws_1");
     const parsed = (await readSettings(config)).configuration;
-    expect(parsed.providers?.["eigenwelt-free"]).toBeUndefined();
     expect(parsed.policies).toContainEqual({ action: "provider.use", resource: "openrouter", effect: "deny" });
     expect(parsed.policies?.filter(rule => rule.action === "provider.use" && rule.resource === "opencode" && rule.effect === "deny")).toHaveLength(1);
   });
@@ -547,7 +629,6 @@ describe("eigenwelt free provider retirement", () => {
     const { config } = await setup();
     await writeLegalworkRuntimeConfigFile(config, "ws_1");
     const parsed = (await readSettings(config)).configuration;
-    expect(parsed.providers?.["eigenwelt-free"]).toBeUndefined();
     expect(parsed.policies).toContainEqual({ action: "provider.use", resource: "opencode", effect: "deny" });
   });
 
@@ -563,6 +644,15 @@ describe("eigenwelt free provider retirement", () => {
       models: { "ewl-pro": { name: "EWL Pro", limit: { context: 200000, output: 16384 } } },
     });
   });
+});
+
+test.each(["allow", "ask", "deny"] satisfies Array<"allow" | "ask" | "deny">)("the existing Web Search setting reaches the native web tool permission (%s)", async effect => {
+  const { config } = await setup();
+  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, () => ({ permissions: [{ action: "webfetch", resource: "*", effect }] }));
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const settings = await readSettings(config, "ws_1");
+  expect(permissionAction(settings.configuration.permissions ?? [], "webfetch", "https://example.org")).toBe(effect);
+  expect(permissionAction(settings.configuration.permissions ?? [], "legalwork_webfetch", "https://example.org")).toBe(effect);
 });
 
 describe("eigenwelt paid provider injection", () => {

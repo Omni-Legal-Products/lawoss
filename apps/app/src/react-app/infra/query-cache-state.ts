@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { hashKey, notifyManager } from "@tanstack/react-query";
+import { notifyManager } from "@tanstack/react-query";
 
 import { getReactQueryClient } from "./query-client";
 
@@ -9,15 +9,16 @@ import { getReactQueryClient } from "./query-client";
  */
 export function useQueryCacheState<T>(queryKey: readonly unknown[] | null, fallback: T): T {
   const queryClient = getReactQueryClient();
-  const queryHash = queryKey ? hashKey(queryKey) : null;
-  // Stable across renders and listening to this query only: a streaming update must not wake every other reader.
-  const subscribe = useCallback((callback: () => void) => {
+  const queryCache = queryClient.getQueryCache();
+  const queryHash = queryKey ? queryClient.defaultQueryOptions({ queryKey }).queryHash : null;
+  const subscribe = useCallback((onChange: () => void) => {
     if (queryHash === null) return () => {};
-    const notify = notifyManager.batchCalls(callback);
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryHash === queryHash) notify();
+    const notify = notifyManager.batchCalls(onChange);
+    return queryCache.subscribe(event => {
+      if (event.query.queryHash === queryHash &&
+          (event.type === "added" || event.type === "updated" || event.type === "removed")) notify();
     });
-  }, [queryClient, queryHash]);
+  }, [queryCache, queryHash]);
   return useSyncExternalStore(
     subscribe,
     () => (queryKey ? queryClient.getQueryData<T>(queryKey) ?? fallback : fallback),

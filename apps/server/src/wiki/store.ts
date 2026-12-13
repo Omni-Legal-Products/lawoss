@@ -9,17 +9,20 @@ import { homedir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { WikiGraphResponse, WikiAsset, WikiCreateInput, WikiDocument, WikiEntry, WikiEntryOperation, WikiPage, WikiRegistration, WikiRevision, WikiSnapshot, WikiSyncStatus, WikiTrashEntry, WikiUpdateInput } from "@legalwork/types/wiki";
-import type { ServerConfig } from "../types.js";
+import type { ServerConfig, WorkspaceInfo } from "../types.js";
 import { ApiError } from "../errors.js";
 import { publishRegisteredEngineProjects } from "../project-engine-registration.js";
 import { workspaceIdForPath } from "../workspaces.js";
-import { markdownData, markdownWithData, parseWikiPage, resolveWikiLinks } from "./markdown.js";
+import { WikiSearchReader } from "./search-reader.js";
+import { markdownData, markdownWithData, parseWikiPage, resolveWikiLinks, wikiLinkResolver } from "./markdown.js";
 import { createWikiStarterFiles } from "./templates.js";
 import { legalResearchWikiFiles } from "./legal-research-template.js";
 import { wikiSuggestionContent } from "./suggestion-schema.js";
 import { WikiGraphIndex } from "./graph.js";
 import { patchWikiProperties, type WikiPropertiesPatch } from "./properties.js";
 import { assertWikiFoldersIndependent, canonicalFolderPath } from "./workspace-safety.js";
+import { canonicalFilePath } from "../file-write-lock.js";
+import { localProjectIdForContent, markLocalProjectPublished, prepareLocalProject, projectHome, recoverLocalProject } from "../project-storage.js";
 
 export const WIKI_MAX_PAGE_BYTES = 2 * 1024 * 1024;
 export const WIKI_MAX_ASSET_BYTES = 100 * 1024 * 1024;
@@ -102,6 +105,29 @@ async function openSqlite(path: string): Promise<Sqlite> {
 }
 
 /** Portable authored files live in the wiki. Registration, cache and durable history stay on this host. */
+const WIKI_SEARCH_LIMIT = 500;
+const rankedHitSchema = z.object({ rowid: z.number(), path: z.string(), score: z.number() });
+/** Like FTS5 snippet(): about 48 words around the first match of any search term, " … " where text was cut. */
+export function searchExcerpt(tokens: string[]) {
+  const word = "[\\p{L}\\p{N}_]", escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = tokens.map(token => token.startsWith('"')
+    ? token.slice(1, -1).match(/[\p{L}\p{N}_]+/gu)?.map(escape).join(`${word.replace("[", "[^")}+`) ?? ""
+    : escape(token)).filter(Boolean);
+  const match = patterns.length ? new RegExp(`(?<!${word})(?:${patterns.join("|")})`, "iu") : null;
+  return (text: string) => {
+    const at = match ? Math.max(0, text.search(match)) : 0;
+    const words = /\S+/g, recent: number[] = [];
+    let skipped = 0, after = 0, end = text.length;
+    // Ten words before the match lie well within the 2,000 characters before it.
+    words.lastIndex = Math.max(0, at - 2000); if (words.lastIndex) skipped = 1;
+    for (let found = words.exec(text); found; found = words.exec(text)) {
+      if (found.index < at) { recent.push(found.index); if (recent.length > 10) { recent.shift(); skipped++; } continue; }
+      if (++after > 38) { end = found.index; break; }
+    }
+    const start = skipped ? recent[0] ?? at : 0;
+    return `${start > 0 ? " … " : ""}${text.slice(start, end).trim()}${end < text.length ? " … " : ""}`;
+  };
+}
 export class WikiStore {
   readonly path: string;
   readonly baseDir: string;
@@ -122,7 +148,7 @@ export class WikiStore {
       const databasePath = join(this.baseDir, "wiki-state.sqlite");
       const db = await openSqlite(databasePath);
       await chmod(databasePath, 0o600);
-      db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+      db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA cache_size=-32768;
         CREATE TABLE IF NOT EXISTS wiki_pages (wiki TEXT NOT NULL,path TEXT NOT NULL,content TEXT NOT NULL,revision TEXT NOT NULL,mtime REAL NOT NULL,ctime REAL NOT NULL,size INTEGER NOT NULL,updatedAt REAL NOT NULL,warning TEXT, PRIMARY KEY(wiki,path));
         CREATE VIRTUAL TABLE IF NOT EXISTS wiki_search USING fts5(wiki UNINDEXED,path UNINDEXED,title,body);
         CREATE TABLE IF NOT EXISTS wiki_history (id TEXT PRIMARY KEY,wiki TEXT NOT NULL,path TEXT NOT NULL,createdAt REAL NOT NULL,action TEXT NOT NULL,size INTEGER NOT NULL,content TEXT NOT NULL,revision TEXT NOT NULL);
@@ -140,25 +166,38 @@ export class WikiStore {
   }
   async close(): Promise<void> { if (this.database) (await this.database).close(); this.database = undefined; this.indexes.clear(); for (const state of this.graphs.values()) state.watcher?.close(); this.graphs.clear(); this.inventoryRevisions.clear(); }
 
-  private registerWorkspace(wiki: WikiRegistration): boolean {
+  private async registerWorkspace(wiki: WikiRegistration, migrate = false): Promise<boolean> {
     let changed = false;
-    if (!this.config.workspaces.some((workspace) => workspace.id === wiki.workspaceId)) {
-      this.config.workspaces.push({ id: wiki.workspaceId, name: wiki.name, path: wiki.root, preset: "wiki", workspaceType: "local" });
+    const existing = this.config.workspaces.find(workspace => workspace.id === wiki.workspaceId);
+    let workspace: WorkspaceInfo = existing ?? { id: wiki.workspaceId, name: wiki.name, path: wiki.root, preset: "wiki", workspaceType: "local" };
+    if (this.config.projectsDirectory && !workspace.contentPath) {
+      const recovered = await recoverLocalProject(this.config, workspace);
+      if (recovered && recovered.contentPath !== wiki.root) throw new ApiError(409, "wiki_workspace_mismatch", "This wiki's saved engine home belongs to another content folder.");
+      // A wiki created in its own project home ("<home>/files") has nothing to
+      // move: register it as local at once, so the next launch does not run
+      // the legacy project storage migration for it.
+      const ownHome = !recovered && resolve(workspace.path) === join(await canonicalFilePath(projectHome(this.config, workspace.id)), "files");
+      workspace = recovered ?? (migrate || ownHome ? await prepareLocalProject(this.config, workspace) : workspace);
+    }
+    if (workspace !== existing) {
+      this.config.workspaces = [...this.config.workspaces.filter(item => item.id !== wiki.workspaceId), workspace];
       changed = true;
     }
-    if (!this.config.authorizedRoots.includes(wiki.root)) { this.config.authorizedRoots.push(wiki.root); changed = true; }
+    if (migrate) await markLocalProjectPublished(workspace);
+    for (const root of [wiki.root, workspace.path]) if (!this.config.authorizedRoots.includes(root)) { this.config.authorizedRoots.push(root); changed = true; }
     return changed;
   }
-  async list(): Promise<WikiRegistration[]> {
+  async list(options: { publish?: boolean; registrationsOnly?: boolean } = {}): Promise<WikiRegistration[]> {
     try {
       const content = await readFile(this.path, "utf8");
       const { data, warning } = markdownData(content);
       if (warning) throw new Error(warning);
       const items = z.array(registrationSchema).parse(data.wikis ?? []);
+      if (options.registrationsOnly) return items;
       await assertWikiFoldersIndependent(items, this.config.workspaces);
       let changed = false;
-      for (const wiki of items) changed = this.registerWorkspace(wiki) || changed;
-      if (changed) await publishRegisteredEngineProjects(this.config);
+      for (const wiki of items) changed = await this.registerWorkspace(wiki) || changed;
+      if (changed && options.publish !== false) await publishRegisteredEngineProjects(this.config);
       return items;
     } catch (error) {
       if (missing(error)) return [];
@@ -235,7 +274,7 @@ export class WikiStore {
       const db = await this.db();
       const state = z.object({ version: z.number(), language: z.enum(["en", "de"]), country: z.string().nullable() }).optional().parse(db.all("SELECT version,language,country FROM wiki_research_structure WHERE wiki=?", [wiki.id])[0]);
       const selectedCountry = state?.country ?? (country && country !== "OTHER" ? country : null);
-      if (state?.version === 4 && state.country === selectedCountry) return false;
+      if (state?.version === 5 && state.country === selectedCountry) return false;
       let home: string | null = null;
       try { home = (await this.fileBytes(wiki, "Wiki.md", WIKI_MAX_PAGE_BYTES)).toString("utf8"); }
       catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; }
@@ -243,6 +282,8 @@ export class WikiStore {
       const v2Homes = ["9b78dfe1fc86986db1fb92a5560e11ce012810259dadb5c3a3b9e497533183dd", "f5a01b52b4912cb939bc28dcfa16dd85964e72f4c5e1d288b86119c29ce4a1c9"];
       const oldGuidance = ["013136d4667fbe48c934248d60d4dd6754e2b037d8657c55bd6e7d54040ba595", "a38a59365f2b6d2617319c1769e9f70d8d8f4ce3cd8e5e75f317e0700df74e4e", "ff10dee3f9a6e874f208c0aba57ac4a6cf78177b2239b71e283e31751e12f590", "788f0b91014493602655583b7e84feb41124f6bc1856414836bb4a53f7156b1c", "5c1ee4ad003553434edb7db9e95686e543c09604a672fda1a8867b6424d15087"];
       oldGuidance.push("21ed39fe63f7ef8e75f3ee81899cae8e954e22271f65f9a9744d81cde7ea5c29", "00cfce34e240ed11f8eae77e8b07775171ec6047d1088027cb362ec433d58b57");
+      oldGuidance.push("d2fff89d49ccf6bd4b68815fc0f4bab7079f514ea79b411ea70312cf232752a8", "5df903152bbaa9ae8aecc41b1b0d910d045b146ccb9b3b393a8ec453e3bd2edb");
+      v2Homes.push("522e585b3e8a72fb00fc618ceb1aed23cf13c7757e52579375bb5b259e3719d0", "d75e95321dd7185f1cccef7a5427bf09de6981a1131e87a3b3ac616c9031937c");
       const seededLanguage = home ? markdownData(home).data.research_language : undefined;
       const locale = state?.language ?? (home && hash(home) === oldHome.de || seededLanguage === "de" ? "de" : home && hash(home) === oldHome.en || seededLanguage === "en" ? "en" : language);
       const seed = legalResearchWikiFiles(locale, selectedCountry ?? undefined);
@@ -250,7 +291,7 @@ export class WikiStore {
       let changed = false;
       for (const [path, source] of Object.entries(seed.files)) {
         // A country chosen after first launch adds its landing pages only.
-        if (state && state.version >= 2 && Object.hasOwn(initialFiles, path) && (state.version === 4 || !["Wiki.md", "AGENTS.md"].includes(path))) continue;
+        if (state && state.version >= 2 && Object.hasOwn(initialFiles, path) && (state.version >= 5 || !["Wiki.md", "AGENTS.md"].includes(path))) continue;
         let current: string | null = null;
         try { current = (await this.fileBytes(wiki, path, WIKI_MAX_PAGE_BYTES)).toString("utf8"); }
         catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; }
@@ -262,7 +303,7 @@ export class WikiStore {
         await this.writePage(wiki.id, path, content, current === null ? "" : hash(current), "write");
         changed = true;
       }
-      db.run("INSERT OR REPLACE INTO wiki_research_structure(wiki,version,language,country) VALUES(?,4,?,?)", [wiki.id, locale, selectedCountry]);
+      db.run("INSERT OR REPLACE INTO wiki_research_structure(wiki,version,language,country) VALUES(?,5,?,?)", [wiki.id, locale, selectedCountry]);
       return changed;
     });
   }
@@ -271,7 +312,10 @@ export class WikiStore {
       const name = input.name.trim();
       if (!name || name.length > 200) throw new ApiError(400, "invalid_wiki_name", "Give the wiki a name of at most 200 characters.");
       const items = await this.list(), newId = randomUUID();
-      const root = resolve(input.root?.trim() || join(this.baseDir, "wikis", newId));
+      if (this.config.projectStorageMigrating) throw new ApiError(503, "project_storage_migrating", "Wiki storage is being upgraded. Retry when startup finishes.");
+      const defaultWorkspaceId = `ws_${newId.replaceAll("-", "")}`;
+      const defaultRoot = this.config.projectsDirectory ? join(projectHome(this.config, defaultWorkspaceId), "files") : join(this.baseDir, "wikis", newId);
+      const root = resolve(input.root?.trim() || defaultRoot);
       if (root === this.baseDir || this.baseDir.startsWith(`${root}${sep}`)) throw new ApiError(400, "invalid_wiki_root", "Choose a content folder outside the LegalWork configuration files.");
       if (items.some((wiki) => root === wiki.root || root.startsWith(`${wiki.root}${sep}`) || wiki.root.startsWith(`${root}${sep}`))) {
         throw new ApiError(409, "wiki_root_registered", "This folder, or a containing folder, is already a wiki.");
@@ -290,7 +334,8 @@ export class WikiStore {
       const id = knownFolder?.id ?? newId;
       db.run("INSERT OR REPLACE INTO wiki_folders(root,id) VALUES(?,?)", [canonicalRoot, id]);
       const purpose = seed?.purpose ?? (!input.attach && input.template === "legal-research" ? "legal-research" : undefined);
-      const wiki: WikiRegistration = { id, name, requireAgentApproval: seed?.requireAgentApproval ?? true, root: canonicalRoot, workspaceId: workspaceIdForPath(canonicalRoot), allowInProjects: true, sync: input.sync ?? null, ...(purpose ? { purpose } : {}) };
+      const retainedWorkspaceId = this.config.projectsDirectory ? await localProjectIdForContent(this.config, canonicalRoot) : undefined;
+      const wiki: WikiRegistration = { id, name, requireAgentApproval: seed?.requireAgentApproval ?? true, root: canonicalRoot, workspaceId: retainedWorkspaceId ?? (!input.root?.trim() && this.config.projectsDirectory ? defaultWorkspaceId : workspaceIdForPath(canonicalRoot)), allowInProjects: true, sync: input.sync ?? null, ...(purpose ? { purpose } : {}) };
       for (const [path, content] of Object.entries(seed ? seed.files : input.attach ? {} : createWikiStarterFiles(input.template ?? "blank", name, input))) {
         const target = await this.safePath(wiki, path, true);
         try { await writeFile(target, path === "Wiki.md" ? markdownWithData(content, { name }) : content, { flag: "wx" }); }
@@ -300,7 +345,7 @@ export class WikiStore {
       if (!seed && purpose === "legal-research") {
         db.run("INSERT OR REPLACE INTO wiki_research_structure(wiki,version,language,country) VALUES(?,3,?,?)", [wiki.id, input.language ?? "en", input.country && input.country !== "OTHER" ? input.country : null]);
       }
-      this.registerWorkspace(wiki);
+      await this.registerWorkspace(wiki, true);
       await publishRegisteredEngineProjects(this.config);
       return wiki;
     });
@@ -362,7 +407,7 @@ export class WikiStore {
         throw new ApiError(409, "wiki_root_registered", "This folder, or a containing folder, is already a wiki.");
       await assertWikiFoldersIndependent([...items, entry.wiki], this.config.workspaces);
       await this.saveRegistrations([...items, entry.wiki], deleted.filter(item => item.wiki.id !== id));
-      this.registerWorkspace(entry.wiki);
+      await this.registerWorkspace(entry.wiki, true);
       await publishRegisteredEngineProjects(this.config);
       return entry.wiki;
     });
@@ -562,7 +607,11 @@ export class WikiStore {
     return inventory;
   }
   /** Graph polling refreshes changed files, not full rich snapshots. Explicit snapshots still reconcile. */
-  async graph(id: string, since?: string, revisionOnly = false): Promise<WikiGraphResponse> {
+  /**
+   * `periodic: false`: with a working file watcher, apply the changes it reported but skip the timed full rescan; the wiki
+   * pane's revision poll keeps doing that. Search and the wiki list use it so they never wait for a rescan.
+   */
+  async graph(id: string, since?: string, revisionOnly = false, { periodic = true }: { periodic?: boolean } = {}): Promise<WikiGraphResponse> {
     return serial(`${this.path}:${id}`, async () => {
       const wiki = await this.get(id);
       await this.safeRoot(wiki.root);
@@ -586,7 +635,7 @@ export class WikiStore {
       const configuration = JSON.stringify(wiki);
       if (state.configuration !== configuration) { state.configuration = configuration; state.contentRevision = randomUUID(); }
       const scanInterval = state.watcher ? 60_000 : 5_000;
-      if (state.reconcile || Date.now() - state.lastScan >= scanInterval) {
+      if (state.reconcile || ((periodic || !state.watcher) && Date.now() - state.lastScan >= scanInterval)) {
         state.reconcile = false;
         state.changed.clear();
         try { await this.refresh(id); state.lastScan = Date.now(); }
@@ -636,29 +685,81 @@ export class WikiStore {
       const index = await this.index(id), pages = resolveWikiLinks([...index.values()].map((row) => row.page));
       for (const row of index.values()) if (row.warning) warnings.push(`${row.path}: ${row.warning}`);
       const syncStatus: WikiSyncStatus = { state: wiki.sync ? "idle" : "local", lastSyncedAt: null, error: null, conflicts: [] };
-      const isDefaultLocation = wiki.root === await canonicalFolderPath(join(this.baseDir, "wikis", wiki.id));
-      return { wiki: { ...wiki, isDefaultLocation, writable: !this.config.readOnly, pageCount: pages.length, totalBytes: files.reduce((total, file) => total + file.size, 0), syncStatus }, pages, assets: files.filter((file) => !isMarkdown(file.path)), folders, warnings };
+      const workspace = this.config.workspaces.find(item => item.id === wiki.workspaceId);
+      const isDefaultLocation = wiki.root === await canonicalFolderPath(join(this.baseDir, "wikis", wiki.id)) || Boolean(workspace?.contentPath && wiki.root === join(workspace.path, "files"));
+      return { wiki: { ...wiki, engineDirectory: workspace?.path || wiki.root, isDefaultLocation, writable: !this.config.readOnly, pageCount: pages.length, totalBytes: files.reduce((total, file) => total + file.size, 0), syncStatus }, pages, assets: files.filter((file) => !isMarkdown(file.path)), folders, warnings };
     });
   }
   async indexedPages(id: string) {
     await this.graph(id, undefined, true);
     return [...(await this.index(id)).values()].map(row => row.page);
   }
-  async search(id: string, query: string, type?: string, match: "all" | "any" = "all") {
+  /**
+   * The wiki list only needs each wiki's summary. Reuse the last snapshot while the wiki's content
+   * revision (file watcher and periodic reconcile, see graph()), its registration and its project are
+   * unchanged, instead of walking every file of every wiki on each list request.
+   */
+  async listedSnapshot(id: string): Promise<WikiSnapshot> {
+    const key = async () => {
+      const wiki = await this.get(id), revision = await this.graph(id, undefined, true, { periodic: false });
+      return JSON.stringify([revision.kind === "unchanged" ? revision.revision : null, wiki, this.config.workspaces.find(item => item.id === wiki.workspaceId) ?? null, this.config.readOnly]);
+    };
+    const before = await key(), cached = this.listedSnapshots.get(id);
+    if (cached?.key === before) return cached.snapshot;
     const snapshot = await this.snapshot(id);
-    if (!query.trim()) return snapshot.pages.filter((page) => !type || page.type === type);
+    this.listedSnapshots.set(id, { key: await key(), snapshot });
+    return snapshot;
+  }
+  private readonly listedSnapshots = new Map<string, { key: string; snapshot: WikiSnapshot }>();
+  /**
+   * Full-text search over the index kept by graph() (watcher + periodic reconcile), not a fresh
+   * snapshot. SQLite ranks the hits and stops at the result limit; excerpts are cut only for the
+   * returned pages, which is where most of the time went with short prefixes in large wikis.
+   */
+  /** Indexed pages and a link resolver for them, rebuilt only when the wiki's content revision changes. */
+  private async searchablePages(id: string) {
+    const graph = await this.graph(id, undefined, true, { periodic: false }), revision = graph.kind === "unchanged" ? graph.revision : null;
+    const cached = this.searchable.get(id);
+    if (cached && revision && cached.revision === revision) return cached;
+    const pages = [...(await this.index(id)).values()].map(row => row.page), entry = { revision, pages, resolve: wikiLinkResolver(pages) };
+    this.searchable.set(id, entry);
+    return entry;
+  }
+  private searchReader: WikiSearchReader | undefined;
+  /** Ranking runs in a worker thread; if that is unavailable, on the main connection as before. */
+  private async searchRows(db: Sqlite, sql: string, params: string[]) {
+    this.searchReader ??= new WikiSearchReader(join(this.baseDir, "wiki-state.sqlite"), (query, values) => db.all(query, values.map(String)));
+    try { return await this.searchReader.all(sql, params); }
+    catch { return db.all(sql, params); }
+  }
+  private readonly searchable = new Map<string, { revision: string | null; pages: WikiPage[]; resolve: (page: WikiPage) => WikiPage }>();
+  async search(id: string, query: string, type?: string, match: "all" | "any" = "all") {
+    const { pages: indexed, resolve } = await this.searchablePages(id);
+    if (!query.trim()) return indexed.filter((page) => !type || page.type === type).map(resolve);
     // Quoted phrases stay together; other words match prefixes. Never execute raw FTS syntax.
     const tokens = query.match(/"[^"]+"|[\p{L}\p{N}_]+/gu)?.slice(0, 30) ?? [];
     const terms = tokens.map(term => term.startsWith('"') ? `"${term.slice(1, -1).replace(/"/g, '""')}"` : `"${term}"*`).join(match === "any" ? " OR " : " AND ");
     if (!terms) return [];
     const db = await this.db();
-    const pages = new Map(snapshot.pages.filter(page => !type || page.type === type).map(page => [page.path, page]));
-    return db.all("SELECT path, bm25(wiki_search, 0, 0, 8, 1) AS score, snippet(wiki_search, 3, '', '', ' … ', 48) AS excerpt FROM wiki_search WHERE wiki=? AND wiki_search MATCH ? ORDER BY score", [id, terms])
-      .flatMap(row => {
-        const hit = z.object({ path: z.string(), score: z.number(), excerpt: z.string() }).parse(row);
-        const page = pages.get(hit.path);
-        return page ? [{ ...page, score: hit.score, excerpt: hit.excerpt }] : [];
-      }).slice(0, 500);
+    const candidates = new Map(indexed.filter(page => !type || page.type === type).map(page => [page.path, page]));
+    // Over-fetch a little: the search table can hold a page the index no longer has.
+    const ranked = (await this.searchRows(db, `SELECT rowid, path, bm25(wiki_search, 0, 0, 8, 1) AS score FROM wiki_search WHERE wiki=? AND wiki_search MATCH ? ORDER BY score${type ? "" : ` LIMIT ${WIKI_SEARCH_LIMIT * 2}`}`, [id, terms]))
+      .map(row => rankedHitSchema.parse(row))
+      .filter(hit => candidates.has(hit.path)).slice(0, WIKI_SEARCH_LIMIT);
+    if (!ranked.length) return [];
+    // FTS5 snippet() walks every matching token of a page: seconds for a short prefix in a 2 MB page.
+    // The excerpt is cut around the first match in the indexed text instead.
+    const index = await this.index(id), excerpt = searchExcerpt(tokens);
+    // Up to 500 pages with links and excerpts: build them in slices so the window and other requests get turns.
+    const results: (WikiPage & { score: number; excerpt: string })[] = [];
+    for (let start = 0; start < ranked.length; start += 100) {
+      if (start) await new Promise(resolve => setImmediate(resolve));
+      for (const hit of ranked.slice(start, start + 100)) {
+        const page = candidates.get(hit.path);
+        if (page) results.push({ ...resolve(page), score: hit.score, excerpt: excerpt(index.get(hit.path)?.content ?? "") });
+      }
+    }
+    return results;
   }
   async read(id: string, path: string): Promise<WikiDocument> {
     wikiPath(path);

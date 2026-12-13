@@ -5,11 +5,10 @@ import type { ProjectFileSource } from "@legalwork/types/project-files";
 /** @jsxImportSource react */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentInfo as Agent } from "@opencode/client";
-import { AppWindowMac, ArrowUp, AudioLines, Blend, ChevronDown, ChevronRight, FileText, Paperclip, Plug, Plus, Settings, Square, Terminal, X, Zap } from "lucide-react";
+import { AppWindowMac, AudioLines, Blend, ChevronDown, ChevronRight, FileText, Paperclip, Plug, Plus, Settings, Square, Terminal, X, Zap } from "lucide-react";
 import fuzzysort from "fuzzysort";
 import { toast } from "@/components/ui/sonner";
 import { IconTile } from "@/react-app/design-system/surface";
-import "@/components/chat/session-surfaces.css";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -35,6 +34,8 @@ import { t } from "@/i18n";
 import { FusionModelMultiSelect } from "@/components/fusion-model-multi-select";
 import { ModelBehaviorSelect } from "@/components/model-behavior-select";
 import { ModelSelect } from "@/components/model-select";
+import { ComposerSendButton, ComposerSurface } from "./composer-surface";
+import { OwDotTicker } from "@/react-app/shell/dot-ticker";
 import { LexicalPromptEditor, type LexicalPromptEditorHandle } from "./editor";
 import { listRunningAppsForMention } from "./app-mentions";
 import { createPluginComposerMention, encodeComposerMentionValue, type ComposerMentionKind } from "./mention-encoding";
@@ -64,6 +65,9 @@ type ComposerProps = {
   assistantName?: string;
   active?: boolean;
   draft: string;
+  suggestion?: string;
+  onAcceptSuggestion?: (text: string) => boolean;
+  onDismissSuggestion?: () => void;
   mentions: Record<string, ComposerMentionKind>;
   onDraftChange: (value: string) => void;
   onSend: () => void | Promise<void>;
@@ -74,6 +78,8 @@ type ComposerProps = {
   disabled: boolean;
   inputDisabled?: boolean;
   modelUnavailable?: boolean;
+  /** The AI engine is still starting: typing works, the send button waits. */
+  engineStarting?: boolean;
   /** The notice above the composer already explains the dead selection. */
   modelUnavailableLabelHidden?: boolean;
   statusLabel: string;
@@ -206,7 +212,7 @@ function isImageAttachment(attachment: ComposerAttachment) {
 }
 
 export function ReactSessionComposer(props: ComposerProps) {
-  let fileInput: HTMLInputElement | undefined;
+  const fileInput = useRef<HTMLInputElement>(null);
   const [commands, setCommands] = useState<SlashCommandOption[]>([]);
   const [commandsLoading, setCommandsLoading] = useState(false);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -600,6 +606,10 @@ export function ReactSessionComposer(props: ComposerProps) {
     };
   }, [props.onDraftChange]);
 
+  const suggestion = !props.draft && !props.attachments.length && !props.pastedText.length &&
+    !props.busy && !props.disabled && !props.queuedCount && !props.uploading && !dictation.active &&
+    !toolMenuOpen && !activeMenu ? props.suggestion : undefined;
+
   const handleKeyDownCapture: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
     if (dictation.active) return;
     if (event.target instanceof Element && event.target.closest("[data-message-queue]")) return;
@@ -615,6 +625,14 @@ export function ReactSessionComposer(props: ComposerProps) {
     // Escape can still close menus. First press arms a confirmation prompt
     // for 3s; a second Escape within that window stops the agent.
     const anyMenuOpen = toolMenuOpen || Boolean(activeMenu);
+    if (suggestion && !imeActive && event.target instanceof HTMLElement && event.target.isContentEditable &&
+      event.target.closest("[data-lexical-editor='true']")?.textContent === "" &&
+      (event.key === "Escape" || (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey))) {
+      if (event.key === "Tab" && !props.onAcceptSuggestion?.(suggestion)) return;
+      event.preventDefault();
+      if (event.key === "Escape") props.onDismissSuggestion?.();
+      return;
+    }
     if (event.key === "Escape" && props.busy && !anyMenuOpen) {
       event.preventDefault();
       if (escapeArmed) {
@@ -832,11 +850,11 @@ export function ReactSessionComposer(props: ComposerProps) {
       <div className="lw-session-column">
         {props.queueAccessory}
         {/* Main composer panel */}
-        <div
+        <ComposerSurface
           data-workspace-file-intake="composer"
-          className={`lw-composer relative overflow-visible rounded-[22px] border ${
+          className={`${
             props.fusionEnabled ? "fusion-rainbow-border border-transparent" : "border-dls-border"
-          } ${panelRoundedClass}`}
+          } ${panelRoundedClass} ${props.assistantName ? "" : "shadow-sm"}`}
         >
           {props.topAccessory ? <div className="relative z-10">{props.topAccessory}</div> : null}
 
@@ -909,7 +927,7 @@ export function ReactSessionComposer(props: ComposerProps) {
             </div>
           ) : null}
 
-          <div className={props.assistantName ? "flex items-end gap-1.5 p-2" : "px-4 pt-4 pb-3 sm:px-5"} data-assistant-composer={props.assistantName ? "" : undefined}>
+          <div className={props.assistantName ? "flex items-end gap-1.5 p-2" : "px-4 pt-3 pb-2 sm:px-5"} data-assistant-composer={props.assistantName ? "" : undefined}>
             {/* Editor */}
             <LexicalPromptEditor
               ref={editorRef}
@@ -920,6 +938,7 @@ export function ReactSessionComposer(props: ComposerProps) {
               submitDisabled={props.disabled || dictation.active}
               compact={Boolean(props.assistantName)}
               placeholder={props.assistantName ? t("assistant.message_placeholder", { name: props.assistantName }) : t("composer.placeholder")}
+              suggestion={suggestion}
               ariaLabel={props.assistantName ? t("assistant.message_placeholder", { name: props.assistantName }) : undefined}
               onChange={props.onDraftChange}
               onSubmit={handleEditorSubmit}
@@ -1050,12 +1069,10 @@ export function ReactSessionComposer(props: ComposerProps) {
 
             {/* Action row — attachments, quick actions, model controls, and send */}
             {dictation.active ? <ComposerDictationBar dictation={dictation} sendDisabled={props.disabled || props.inputDisabled || props.uploading || !props.onSendDictation} /> : (
-            <div className={props.assistantName ? "contents" : "mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-[var(--lw-border-subtle)] pt-2"}>
+            <div className={props.assistantName ? "contents" : "mt-2 flex flex-wrap items-center justify-between gap-2"}>
               <div className={props.assistantName ? "contents" : "flex min-w-0 flex-1 flex-wrap items-center gap-1.5"}>
                 <input
-                  ref={(element) => {
-                    fileInput = element ?? undefined;
-                  }}
+                  ref={fileInput}
                   type="file"
                   multiple
                   className="hidden"
@@ -1069,7 +1086,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                   <DropdownMenuTrigger disabled={!props.attachmentsEnabled} className="lw-composer-control inline-flex h-9 w-9 items-center justify-center text-gray-10 hover:bg-gray-3 disabled:opacity-60" aria-label={t("composer.attach_files")} title={props.attachmentsDisabledReason ?? t("composer.attach_files")}><Plus size={16} /></DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
                     <DropdownMenuItem onClick={props.onPickProjectFiles}><FileText size={16} />{t("wiki.project_files")}</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => fileInput?.click()}><Paperclip size={16} />{t("wiki.project_upload")}</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => fileInput.current?.click()}><Paperclip size={16} />{t("wiki.project_upload")}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu> : <>
                 <button
@@ -1079,7 +1096,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                   }`}
                   onClick={() => {
                     if (!props.attachmentsEnabled) return;
-                    fileInput?.click();
+                    fileInput.current?.click();
                   }}
                   disabled={!props.attachmentsEnabled}
                   title={props.attachmentsDisabledReason ?? t("composer.attach_files")}
@@ -1254,6 +1271,11 @@ export function ReactSessionComposer(props: ComposerProps) {
                     {props.realtimeVoiceActive ? <X size={16} /> : <AudioLines size={17} />}
                   </button>
                 ) : null}
+                {props.engineStarting ? (
+                  <span className="flex items-center gap-1.5 self-center pr-1 text-[12px] font-medium text-gray-10" role="status" data-engine-starting="true">
+                    <OwDotTicker size="sm" />{t("composer.engine_starting")}
+                  </span>
+                ) : null}
                 {props.busy ? (
                   <>
                     {escapeArmed ? (
@@ -1271,43 +1293,30 @@ export function ReactSessionComposer(props: ComposerProps) {
                       <Square size={12} fill="currentColor" />
                       {!props.assistantName && <span>{t("composer.stop")}</span>}
                     </button>
-                    <button
-                      type="button"
+                    <ComposerSendButton
                       onClick={canSend ? props.onSend : undefined}
                       disabled={!canSend || props.disabled}
-                      className={`lw-composer-send inline-flex h-9 items-center justify-center gap-2 ${props.assistantName ? "w-9 rounded-full" : "rounded-xl px-4"} text-[13px] font-medium ${
-                        canSend ? "bg-[var(--dls-accent)] text-[var(--dls-accent-fg)] hover:bg-[var(--dls-accent-hover)]" : "bg-gray-4 text-gray-10"
-                      }`}
+                      iconOnly={Boolean(props.assistantName)}
+                      queued
+                      highlighted={canSend}
                       title={t("composer.queue_hint")}
-                      aria-label={t("composer.add_to_queue")}
-                    >
-                      <ArrowUp size={15} />
-                      {!props.assistantName && <span>{t("composer.add_to_queue")}</span>}
-                    </button>
+                      label={t("composer.add_to_queue")}
+                    />
                   </>
                 ) : (
-                  <button
-                    type="button"
+                  <ComposerSendButton
                     onClick={canSend ? props.onSend : undefined}
                     disabled={props.disabled || !canSend}
-                    className={`lw-composer-send inline-flex h-9 max-h-9 items-center justify-center gap-2 ${props.assistantName ? "w-9 rounded-full" : "rounded-xl px-4"} text-[13px] font-medium ${
-                      !canSend || props.disabled
-                        ? "bg-gray-4 text-gray-10"
-                        : "bg-[var(--dls-accent)] text-[var(--dls-accent-fg)] hover:bg-[var(--dls-accent-hover)]"
-                    }`}
-                    title={t(props.assistantName ? "assistant.send_message" : "composer.run_task")}
-                    aria-label={t(props.assistantName ? "assistant.send_message" : "composer.run_task")}
-                  >
-                    <ArrowUp size={15} />
-                    {!props.assistantName && <span>{t("composer.run_task")}</span>}
-                  </button>
+                    iconOnly={Boolean(props.assistantName)}
+                    label={t(props.assistantName ? "assistant.send_message" : "composer.run_task")}
+                  />
                 )}
               </div>
             </div>
             )}
             <ComposerDictationError dictation={dictation} />
           </div>
-        </div>
+        </ComposerSurface>
 
       </div>
       <Dialog open={Boolean(previewPastedText)} onOpenChange={(open) => { if (!open) setPreviewPastedLabel(null); }}>

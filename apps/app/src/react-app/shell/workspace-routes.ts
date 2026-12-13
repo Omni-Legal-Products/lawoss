@@ -2,7 +2,7 @@ import { isProjectView, type ProjectView } from "../domains/session/panel/projec
 import type { SettingsTab } from "../../app/types";
 
 export type ComposerToolSection = "workflows" | "skills" | "integrations";
-export type ComposerSettingsSection = ComposerToolSection | "plugins" | "connectors" | "providers";
+export type ComposerSettingsSection = ComposerToolSection | "plugins" | "connectors" | "providers" | "account";
 
 export function composerSettingsPath(section: ComposerSettingsSection) {
   switch (section) {
@@ -12,6 +12,7 @@ export function composerSettingsPath(section: ComposerSettingsSection) {
     case "connectors": return "/settings/extensions/mcp";
     case "skills": return "/settings/workflows/skills";
     case "providers": return "/settings/ai";
+    case "account": return "/settings/account";
   }
 }
 
@@ -22,6 +23,18 @@ export function homeRoute(projectId?: string | null) {
 
 export function homeProjectIdFromSearch(search: string) {
   return new URLSearchParams(search).get("project")?.trim() || null;
+}
+
+/** Home owns its project selection. A legacy chat URL needs a known session owner. */
+export function workdayProjectForRoute(pathname: string, context: {
+  homeProjectId?: string | null;
+  routeWorkspaceId?: string | null;
+  chatOwnerId?: string | null;
+}): string | null {
+  if (context.homeProjectId !== undefined) return context.homeProjectId;
+  if (pathname.startsWith("/workspace/") && !sessionMainPage(pathname)) return context.routeWorkspaceId ?? null;
+  if (/^\/session\/[^/]+\/?$/.test(pathname)) return context.chatOwnerId ?? null;
+  return null;
 }
 
 export function workspaceSessionRoute(workspaceId: string, sessionId?: string | null) {
@@ -112,7 +125,7 @@ export function workspaceViewRoute(workspaceId: string, view: ProjectView) {
 export function projectViewFromPath(pathname: string): ProjectView | undefined {
   const match = /^\/workspace\/[^/]+\/([^/]+)\/?$/.exec(pathname);
   const view = match?.[1] === "project" ? "home" : match?.[1];
-  return isProjectView(view) ? view : undefined;
+  return isProjectView(view) && view !== "back-office" ? view : undefined;
 }
 
 /** Routed main panes are derived synchronously so content and sidebar cannot disagree. */
@@ -120,6 +133,7 @@ export function sessionMainPage(pathname: string) {
   if (pathname.startsWith("/wikis/")) return "wikis";
   switch (pathname) {
     case "/projects": return "projects";
+    case "/requests": return "requests";
     case "/tasks": return "tasks";
     case "/scheduled": return "scheduled";
     case "/calendar": return "calendar";

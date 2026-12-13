@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadModelAsset } from "./models.js";
+import { assetReady, downloadModelAsset } from "./models.js";
 
 const roots: string[] = [];
 const stopServers: Array<() => Promise<void>> = [];
@@ -13,7 +13,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 const bytes = Buffer.from("verified-model-fixture");
-const asset = { name: "model.onnx", bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+const asset = { name: "model.onnx", url: "https://example.invalid/model", bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 
 async function modelEndpoint(reply: (response: ServerResponse) => void) {
   let requests = 0;
@@ -42,7 +42,7 @@ test("model downloads stay isolated from engine requests and reuse verified asse
   expect(await readFile(path)).toEqual(bytes);
   await downloadModelAsset(download.asset, path, new AbortController().signal);
   expect(download.requests()).toBe(1);
-  expect(await readdir(root)).toEqual([asset.name]);
+  expect((await readdir(root)).sort()).toEqual([asset.name, `${asset.name}.verified.json`]);
 });
 
 test("a host download transport receives the bounded abort signal and verified assets are reused", async () => {
@@ -76,4 +76,37 @@ test("corruption, over-limit streams and cancellation cannot publish a model", a
   await expect(downloadModelAsset(download.asset, path, controller.signal)).rejects.toThrow();
   expect(download.requests()).toBe(2);
   expect(await readdir(root)).toEqual([]);
+});
+
+test("file transfer reports byte progress and mid-transfer cancellation keeps no partial model", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ocr-progress-")); roots.push(root);
+  const events: number[] = [];
+  const transport = async () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(bytes.subarray(0, 5)); controller.enqueue(bytes.subarray(5)); controller.close(); },
+  }));
+  const path = join(root, asset.name);
+  await downloadModelAsset(asset, path, new AbortController().signal, transport, (received, total) => {
+    expect(total).toBe(bytes.length); events.push(received);
+  });
+  expect(events).toEqual([0, 5, bytes.length]);
+  await rm(path);
+  const controller = new AbortController();
+  await expect(downloadModelAsset(asset, path, controller.signal, transport, received => {
+    if (received > 0) controller.abort();
+  })).rejects.toThrow();
+  expect(await readdir(root)).toEqual([]);
+});
+
+test("a verified model keeps its receipt across restarts and any change to the file forces a new check", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ocr-receipt-")); roots.push(root);
+  const path = join(root, asset.name);
+  await writeFile(path, bytes);
+  expect(await assetReady(path, asset)).toBe(true);
+  const receipt = JSON.parse(await readFile(`${path}.verified.json`, "utf8"));
+  expect(receipt.sha256).toBe(asset.sha256);
+  // Same size, other bytes, other modification time: the receipt no longer matches, the bytes are hashed again.
+  await writeFile(path, Buffer.alloc(bytes.length, 1));
+  const later = new Date((await stat(path)).mtimeMs + 5_000);
+  await utimes(path, later, later);
+  expect(await assetReady(path, asset)).toBe(false);
 });

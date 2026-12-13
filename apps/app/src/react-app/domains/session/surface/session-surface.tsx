@@ -1,4 +1,3 @@
-import { assistantHasVisibleContent } from "@/components/chat/assistant-chat-presentation";
 import { lawossSlashCommands } from "@/lawoss/chat/slash-commands";
 import { readMcpStatuses } from "@/react-app/domains/connections/native-mcp";
 import { browserPasswordRequest } from "@legalwork/types/browser-password-request";
@@ -13,12 +12,15 @@ import { BackgroundTabStack } from "../background/background-tab-stack";
 import { MarkdownStreamLinks } from "../artifacts/markdown-stream-links";
 import { useProjectFiles } from "../../workspace/project-file-context";
 import type { QueueInput } from "@legalwork/types/session-queue";
-import { AssistantHistory } from "./assistant-history";
+import { AssistantHistory, AssistantDateDivider, AssistantBlankDay } from "./assistant-history";
+import { useSessionHistory } from "./use-session-history";
+import { HISTORY_BATCH_SIZE, messagesAfter } from "./history-window";
 import { assistantBubbleMessages, assistantIsWriting } from "./assistant-bubbles";
 import { canPreviewAssistantSend, assistantOutgoingIsQueued, addAssistantOutgoingMessage, assistantOutgoingScope, mergeAssistantOutgoingMessages, rememberAcceptedSteeringMessages, removeAssistantOutgoingMessage, useAssistantOutgoingMessages } from "./assistant-outgoing-messages";
 import { AssistantOnboardingConversation, type AssistantOnboardingControls } from "./assistant-onboarding-conversation";
 import { useSearchNavigation } from "@/react-app/shell/search-navigation";
 import { SessionSandbox } from "./session-sandbox";
+import { SessionCostProvider } from "./session-costs";
 /** @jsxImportSource react */
 import { ProviderLimitMessage } from "@/react-app/domains/connections/usage-control/provider-limit-message";
 import { SubscriptionEndedMessage } from "@/react-app/domains/connections/usage-control/subscription-ended-message";
@@ -27,8 +29,11 @@ import { hasAssistantReplyAfter } from "@/react-app/domains/connections/usage-co
 import { eigenweltUsageLimitFromError, isProviderUsageLimitError, parseProviderUsageLimit, providerFromUsageLimitError } from "@/app/lib/provider-usage-limit";
 import { SYNTHETIC_SESSION_ERROR_MESSAGE_PREFIX } from "@/app/types";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { scopesOf } from "@legalwork/types/sync-events";
+import { onSyncPoke, useSyncEventsLive } from "@/react-app/kernel/sync-events";
+import { getReactQueryClient } from "@/react-app/infra/query-client";
 import type { UIMessage } from "ai";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import type { SessionStatus } from "@opencode/client";
 import { TriangleAlert } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -91,6 +96,7 @@ import {
 } from "@/app/lib/app-inspector";
 import { useControlAction, type LegalworkControlAction } from "@/react-app/shell/control/control-provider";
 import { ReactSessionComposer } from "./composer/composer";
+import { useEngineStarting } from "@/react-app/shell/engine-readiness";
 import { buildComposerDraft } from "./composer/composer-draft";
 import { TodoPanel } from "./todo-panel";
 import { planBarVisible } from "@/lawoss/chat/plan-bar";
@@ -115,7 +121,7 @@ import { SessionDebugPanel } from "./debug-panel";
 import { deriveRenderedSessionMessages, resolveRenderedSessionSnapshot } from "./session-render-state";
 import { useLocal } from "@/react-app/kernel/local-provider";
 import { useRecorderStore } from "@/react-app/domains/recorder/recorder-store";
-import { parseWorkspaceAttachmentMention, createWorkspaceAttachmentMention, uploadWorkspaceAttachment } from "./composer/workspace-attachment";
+import { parseWorkspaceAttachmentMention, createWorkspaceAttachmentMention, uploadWorkspaceAttachment, referenceWorkspaceFile } from "./composer/workspace-attachment";
 import { deriveSessionRenderModel } from "@/react-app/domains/session/sync/transition-controller";
 import { useSessionScrollController } from "./scroll-controller";
 import { PendingStatus } from "@/components/chat/pending-status";
@@ -128,14 +134,18 @@ import { QueuedMessagesPanel } from "@/react-app/domains/session/modals/queued-m
 import { deriveOpenTargets, resolvePathOpenTarget, selectAutoOpenTarget, type OpenTarget } from "@/react-app/domains/session/artifacts/open-target";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
 import {
+  keepLiveRetry,
   seedSessionState,
   seedTodoState,
   captureRunOutcome,
+  acceptPromptSuggestion,
+  dismissPromptSuggestion,
+  promptSuggestionKey,
+  type PromptSuggestion,
   snapshotKey as reactSnapshotKey,
   statusKey as reactStatusKey,
   transcriptKey as reactTranscriptKey,
 } from "@/react-app/domains/session/sync/session-sync";
-import { resolveForkBoundaryId } from "@/react-app/domains/session/sync/transcript-reconcile";
 import {
   getComposerAttachments,
   getComposerDraft,
@@ -176,6 +186,13 @@ type SessionError = {
 export type SessionSurfaceProps = {
   /** Only the focused chat handles window-wide composer and voice events. */
   active?: boolean;
+  timekeeping?: {
+    date?: string;
+    history?: LegalworkServerClient["mainAssistantHistory"];
+    model?: ModelRef & { workspaceId?: string };
+    modelChanged: (model: ModelRef, confirm?: boolean) => void;
+    context: string;
+  };
   assistantDate?: string;
   assistantName?: string;
   assistantHeader?: ReactNode;
@@ -198,7 +215,7 @@ export type SessionSurfaceProps = {
   selectedModel: ModelRef;
   /** Open the connect-AI flow from the notice above the composer. */
   onConnectAi?: (action: ConnectAiAction) => void;
-  onChooseAiPlan?: (plan: "plus" | "pro") => Promise<void>;
+  onChooseAiPlan?: (plan: "plus" | "pro" | "max") => Promise<void>;
   /**
    * The route lays the plan screen over the app whenever no model is usable,
    * so the notice above the composer only covers what that screen leaves
@@ -563,13 +580,16 @@ export function SessionSurface(props: SessionSurfaceProps) {
 
   const local = useLocal();
   const { config: shellConfig } = useShellConfig();
+  // While the engine starts its model list is empty; that is not a missing model.
+  const engineStarting = useEngineStarting();
+  const modelUnavailable = !engineStarting && Boolean(props.modelUnavailable);
   // No model connected at all (free tier retired): offer trial / BYO inline.
   const noModelNoticeVisible = !props.selectedModel.providerID;
   // The selection points at a provider that is no longer connected and
   // nothing else is; refined below once the trial state is known.
   const lockedOutCandidate =
     !noModelNoticeVisible &&
-    Boolean(props.modelUnavailable) &&
+    modelUnavailable &&
     (props.providerConnectedCount ?? 0) === 0;
   const eigenweltEntitlementsQuery = useEigenweltEntitlements({
     client: props.client,
@@ -641,7 +661,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const onboardingNeeded = Boolean(props.assistantOnboarding?.state.needed);
   const showOnboarding = props.assistantOnboarding && (onboardingNeeded || props.assistantOnboarding.state.sessionId === props.sessionId);
   const modelSendBlocked =
-    Boolean(props.modelUnavailable) ||
+    modelUnavailable ||
     noModelNoticeVisible ||
     subscriptionEndedNoticeVisible ||
     lockedOutNoticeVisible ||
@@ -740,7 +760,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     queryKey: ["office-recorder-live-transcript", props.workspaceId],
     queryFn: () => props.client.getRecorderLiveTranscript(props.workspaceId),
     enabled: officeAddinRuntime,
-    refetchInterval: officeAddinRuntime ? 1_000 : false,
+    // Re-read when the pane is used (focus) and after its own toggles, not every second.
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const officeRecorderStatus = officeRecorderQuery.data;
@@ -823,11 +844,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const [error, setError] = useState<SessionError | null>(null);
   const [sending, setSending] = useState(false);
   const [showDelayedLoading, setShowDelayedLoading] = useState(false);
-  const [awaitingAssistantBaseline, setAwaitingAssistantBaseline] = useState<number | null>(null);
+  const [awaitingAssistantBaseline, setAwaitingAssistantBaseline] = useState<string | null>(null);
   const [voiceJob, setVoiceJob] = useState<(VoiceOpenCodeJobSnapshot & {
     workspaceId: string;
     sessionId: string;
-    baseline: number;
+    baseline: string;
     observedRun: boolean;
   }) | null>(null);
   const voiceJobRef = useRef(voiceJob);
@@ -855,13 +876,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
   );
   const searchTarget = useSearchNavigation(state => state.target);
   const searchMessageId = searchTarget?.kind === "sessions" && searchTarget.id === props.sessionId && searchTarget.workspaceId === props.workspaceId ? searchTarget.messageId : undefined;
-  const fullHistorySession = useRef<string | null>(null);
-  if (searchMessageId) fullHistorySession.current = props.sessionId;
   const snapshotQuery = useQuery<LegalworkSessionSnapshot>({
     queryKey: snapshotQueryKey,
     queryFn: async ({ signal }) => {
       const startedAt = Date.now();
-      const snapshot = (await props.client.getSessionSnapshot(props.workspaceId, props.sessionId, fullHistorySession.current === props.sessionId ? { signal } : { limit: 140, signal })).item;
+      const snapshot = (await props.client.getSessionSnapshot(props.workspaceId, props.sessionId, { fileReferences: true, page: true, limit: HISTORY_BATCH_SIZE, signal })).item;
       seedTodoState(props.workspaceId, props.sessionId, snapshot.todos, startedAt);
       return snapshot;
     },
@@ -871,7 +890,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const currentSnapshot = snapshotQuery.data?.session.id === props.sessionId ? snapshotQuery.data : null;
   const transcriptState = useSharedQueryState<UIMessage[]>(transcriptQueryKey, EMPTY_TRANSCRIPT);
   // SSE can miss the initial busy event (especially after a workspace switch).
-  // Reconcile the visible session with the engine, independently of transcript snapshots.
+  // Reconcile the visible session with the engine, independently of transcript snapshots:
+  // once when it is shown, every 2 s while it runs, and when the server announces a run
+  // change of this chat. An idle chat is not polled while the server's announcements are live.
+  // Background tabs rely on the event stream and the session inbox instead of one poll each.
   const statusQuery = useQuery<SessionStatus>({
     queryKey: statusQueryKey,
     queryFn: async () => {
@@ -880,14 +902,33 @@ export function SessionSurface(props: SessionSurfaceProps) {
       queryClient.setQueryData(["subagent-run-status", props.client.baseUrl, props.workspaceId], { started: startedAt, statuses });
       const activity = useSessionActivityStore.getState().recordsByWorkspaceId[props.workspaceId]?.[props.sessionId];
       // A prompt submitted while this request was in flight supersedes its idle result.
-      if (activity?.runActive && activity.updatedAt > startedAt) return { type: "busy" };
-      const status = statuses[props.sessionId] ?? IDLE_STATUS;
+      if (activity?.runActive && activity.updatedAt > startedAt)
+        return keepLiveRetry(queryClient.getQueryData<SessionStatus>(statusQueryKey), { type: "busy" });
+      const polled = statuses[props.sessionId] ?? IDLE_STATUS;
+      // The engine's active list only says "running". Keep the retry countdown
+      // from the event stream until the next attempt starts.
+      const status = keepLiveRetry(queryClient.getQueryData<SessionStatus>(statusQueryKey), polled);
       useSessionActivityStore.getState().setRunStatus(props.workspaceId, props.sessionId, status);
       return status;
     },
-    refetchInterval: 2_000,
+    // The pane hears run status on the engine's event stream (the Office pane re-reads only on
+    // focus). Polled every 2 s only while the chat runs; idle, the scoped "sessions" announcement
+    // re-reads it, and without the sync line every 10 s. A surface that is not active does not poll.
+    refetchInterval: query => {
+      if (props.active === false || officeAddinRuntime) return false;
+      const running = query.state.data?.type === "busy" || query.state.data?.type === "retry"
+        || useSessionActivityStore.getState().recordsByWorkspaceId[props.workspaceId]?.[props.sessionId]?.runActive === true;
+      return running ? 2_000 : useSyncEventsLive.getState().live ? false : 10_000;
+    },
     refetchOnWindowFocus: "always",
   });
+  useEffect(() => {
+    if (props.active === false) return;
+    return onSyncPoke(poke => {
+      const sessions = scopesOf(poke, "session");
+      if (sessions && (sessions.length === 0 || sessions.some(scope => scope.sessionId === props.sessionId))) void getReactQueryClient().invalidateQueries({ queryKey: statusQueryKey, exact: true });
+    });
+  }, [props.active, props.sessionId, statusQueryKey]);
   const statusState = statusQuery.data ?? currentSnapshot?.status ?? IDLE_STATUS;
 
   useEffect(() => {
@@ -969,7 +1010,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     currentSnapshot,
     cachedRendered: rendered,
   });
-  const sendBlocked=(onboardingNeeded && props.assistantOnboarding?.state.step === "avatar") || modelSendBlocked || snapshot?.historyProvenance?.undo?.status==="unresolved";
+  // The send button waits while the engine starts; typing stays possible and the draft is kept.
+  const sendBlocked=(onboardingNeeded && props.assistantOnboarding?.state.step === "avatar") || modelSendBlocked || engineStarting || snapshot?.historyProvenance?.undo?.status==="unresolved";
   const liveStatus = statusState ?? snapshot?.status ?? IDLE_STATUS;
   const activityRunning = sessionActivityStatus !== "idle" && sessionActivityStatus !== "error";
   const chatStreaming = sending || activityRunning || liveStatus.type === "busy" || liveStatus.type === "retry";
@@ -996,6 +1038,9 @@ export function SessionSurface(props: SessionSurfaceProps) {
     () => deriveRenderedSessionMessages({ transcriptState, snapshot }),
     [snapshot, transcriptState],
   );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const history = useSessionHistory({ client: props.client, workspaceId: props.workspaceId, sessionId: props.sessionId, snapshot, live: renderedMessages, containerRef: scrollRef, assistantDate: props.timekeeping?.date ?? props.assistantDate, dailyHistory: props.timekeeping?.history, preload: Boolean(props.assistantDate), virtual: !props.assistantDate });
   const subscriptionEndedAccessoryVisible = subscriptionEndedNoticeVisible &&
     !isSubscriptionRecoveryError(error?.message ?? "") &&
     !renderedMessages.some(message => message.id.startsWith(SYNTHETIC_SESSION_ERROR_MESSAGE_PREFIX) &&
@@ -1004,9 +1049,19 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const outgoingMessages = useAssistantOutgoingMessages(state => state.entries);
   const outgoingScope = assistantOutgoingScope(props.client.baseUrl, props.workspaceId, props.sessionId);
   const displayedMessages = useMemo(() => mergeAssistantOutgoingMessages(
-    props.assistantDate ? assistantBubbleMessages(renderedMessages, snapshot, chatStreaming) : renderedMessages,
+    props.assistantDate ? assistantBubbleMessages(history.messages, snapshot, chatStreaming) : history.messages,
     outgoingMessages, outgoingScope, sharedQueue.state,
-  ), [props.assistantDate, renderedMessages, snapshot, chatStreaming, outgoingMessages, outgoingScope, sharedQueue.state]);
+  ), [props.assistantDate, history.messages, snapshot, chatStreaming, outgoingMessages, outgoingScope, sharedQueue.state]);
+  const pastSections = history.sections.filter(section => section.sessionId !== props.sessionId);
+  const pastMessageIds = new Set(pastSections.flatMap(section => section.messages.map(message => message.id)));
+  const dailyDate = props.timekeeping?.date ?? props.assistantDate;
+  const currentDisplayedMessages = dailyDate ? displayedMessages.filter(message => !pastMessageIds.has(message.id)) : displayedMessages;
+  // A new assistant day opens on a viewport-tall blank. It stays blank while
+  // older days load above it, so scrolling up reveals them continuously.
+  const blankAssistantDay = Boolean(props.assistantDate) && currentDisplayedMessages.length === 0 && !showOnboarding &&
+    (!history.browsing || history.sections.some(section => section.sessionId === props.sessionId));
+  // Today's messages sit at the bottom, where they stay once earlier days load above them.
+  const assistantBottomAligned = Boolean(props.assistantDate) && !showOnboarding && currentDisplayedMessages.length > 0;
   useEffect(() => {
     const confirmed = new Set(renderedMessages.map(message => message.id));
     rememberAcceptedSteeringMessages(outgoingScope, sharedQueue.state, confirmed);
@@ -1017,7 +1072,13 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const queryClient = useQueryClient();
   // Optimistic remount results can omit the last settled no-data load error.
   const snapshotLoadError = snapshotQuery.error ?? queryClient.getQueryState(snapshotQueryKey)?.error;
-  const openTargets = useMemo(() => deriveOpenTargets(renderedMessages), [renderedMessages]);
+  const { data: promptSuggestion } = useQuery<PromptSuggestion | null>({
+    queryKey: promptSuggestionKey(props.workspaceId, props.sessionId),
+    queryFn: skipToken,
+    subscribed: props.active !== false && !onboardingNeeded,
+    gcTime: Infinity,
+  });
+  const openTargets = useMemo(() => deriveOpenTargets(history.messages), [history.messages]);
   const openTargetsFingerprint = useMemo(
     () => openTargets.map((target) => `${target.kind}:${target.value}:${target.confidence}`).join("|"),
     [openTargets],
@@ -1026,8 +1087,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const pendingSessionLoad = !snapshot && snapshotQuery.isLoading && displayedMessages.length === 0;
   const assistantOutputAfterAwaitStart = useMemo(() => {
     if (awaitingAssistantBaseline === null) return false;
-    return renderedMessages
-      .slice(awaitingAssistantBaseline)
+    return messagesAfter(renderedMessages, awaitingAssistantBaseline)
       .some(messageHasVisibleAssistantOutput);
   }, [awaitingAssistantBaseline, renderedMessages]);
   const showAssistantWaitState = awaitingAssistantBaseline !== null && !assistantOutputAfterAwaitStart;
@@ -1110,12 +1170,12 @@ export function SessionSurface(props: SessionSurfaceProps) {
     if (assistantOutputAfterAwaitStart) {
       return;
     }
-    if (sending || liveStatus.type !== "idle" || renderedMessages.length <= awaitingAssistantBaseline) return;
+    if (sending || liveStatus.type !== "idle" || messagesAfter(renderedMessages, awaitingAssistantBaseline).length === 0) return;
     const id = window.setTimeout(() => {
       setAwaitingAssistantBaseline(null);
     }, 1200);
     return () => window.clearTimeout(id);
-  }, [assistantOutputAfterAwaitStart, awaitingAssistantBaseline, liveStatus.type, renderedMessages.length, sending]);
+  }, [assistantOutputAfterAwaitStart, awaitingAssistantBaseline, liveStatus.type, renderedMessages, sending]);
 
   const model = deriveSessionRenderModel({
     intendedSessionId: props.sessionId,
@@ -1143,16 +1203,25 @@ export function SessionSurface(props: SessionSurfaceProps) {
       if (!attachment?.source) continue;
       if (!projectFiles) throw new Error(t("project_files.source_unavailable"));
       const source = attachment.source;
-      const saved = await projectFiles.readSaved(source);
-      const reference = await uploadWorkspaceAttachment(props.client, props.workspaceId, new File([saved.data], saved.filename, { type: saved.contentType ?? "application/octet-stream" }), `${saved.filename} · ${saved.projectName}`);
-      const versioned = `${reference}&${new URLSearchParams({ origin: saved.projectName, version: saved.version, originProject: source.projectId, originPath: source.path })}`;
-      resolved = resolved.replaceAll(token, `@${encodeComposerMentionValue(versioned)}`);
-      delete prepared[value]; prepared[versioned] = "upload";
+      let reference: string;
+      if (projectFiles.canReference(source, props.client, props.workspaceId)) {
+        reference = await referenceWorkspaceFile(props.client, props.workspaceId, source.path);
+      } else {
+        const saved = await projectFiles.readSaved(source);
+        const copy = await uploadWorkspaceAttachment(props.client, props.workspaceId, new File([saved.data], saved.filename, { type: saved.contentType ?? "application/octet-stream" }), `${saved.filename} · ${saved.projectName}`);
+        reference = `${copy}&${new URLSearchParams({ origin: saved.projectName, version: saved.version, originProject: source.projectId, originPath: source.path })}`;
+      }
+      resolved = resolved.replaceAll(token, `@${encodeComposerMentionValue(reference)}`);
+      delete prepared[value]; prepared[reference] = "upload";
     }
     const result = { signature, draft: buildDraft(resolved, nextAttachments, prepared), mentions: prepared };
     preparedProjectDraft.current = result;
     return result;
   };
+
+  const handleDismissPromptSuggestion = useCallback(() => {
+    dismissPromptSuggestion(props.workspaceId, props.sessionId);
+  }, [props.workspaceId, props.sessionId]);
 
   const handleComposerDraftChange = useCallback((value: string) => {
     setComposerDraft(props.sessionId, value);
@@ -1168,12 +1237,13 @@ export function SessionSurface(props: SessionSurfaceProps) {
 
   // Send an idle-session prompt. Busy-session input is queued below.
   const sendDraft = useCallback(async (nextDraft: ComposerDraft, draftAttachments: ComposerAttachment[]) => {
+    handleDismissPromptSuggestion();
     setError(null);
     // Record the prompt for Up/Down recall in the composer (#2012).
     appendComposerHistory(props.sessionId, nextDraft.text);
     useSessionActivityStore.getState().setRunStatus(props.workspaceId, props.sessionId, { type: "busy" });
     setSending(true);
-    setAwaitingAssistantBaseline(renderedMessages.length);
+    setAwaitingAssistantBaseline(renderedMessages.at(-1)?.id ?? "");
     try {
       await props.onSendDraft(nextDraft, props.sessionId);
       draftAttachments.forEach(revokeAttachmentPreview);
@@ -1192,7 +1262,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       setSending(false);
       throw nextError;
     }
-  }, [appendComposerHistory, props.onSendDraft, props.sessionId, props.workspaceId, renderedMessages.length, setComposerDraft]);
+  }, [appendComposerHistory, handleDismissPromptSuggestion, props.onSendDraft, props.sessionId, props.workspaceId, renderedMessages, setComposerDraft]);
 
   const clearComposer = useCallback(() => {
     clearComposerSession(props.sessionId);
@@ -1210,6 +1280,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const queueDraft = async (text: string) => {
     if (props.assistantOnboarding?.state.needed && props.assistantOnboarding.state.step === "avatar") return;
     if ((!text && attachments.length === 0) || queueSubmitting.current) return;
+    handleDismissPromptSuggestion();
     queueSubmitting.current = true; setQueueSaving(true);
     const editor = useComposerStateStore.getState().sessions[props.sessionId] ?? { draft: text, attachments, mentions, pasteParts };
     let outgoingId: string | undefined;
@@ -1219,7 +1290,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
         outgoingId = sharedQueue.reserve(localDraft, editor);
         if (canPreviewAssistantSend(sharedQueue.state, chatStreaming, Boolean(editor.queuedDraftId), outgoingMessages.some(item => item.scope === outgoingScope), localDraft)) {
           addAssistantOutgoingMessage(outgoingScope, outgoingId, localDraft);
-          sessionScroll.scrollToBottom("auto");
+          if (props.assistantDate) sessionScroll.scrollToBottom("auto");
+          else sessionScroll.followOwnSend();
         }
         const prepared = await prepareProjectAttachments(text, attachments);
         if (useAssistantOutgoingMessages.getState().entries.some(entry => entry.queueId === outgoingId))
@@ -1325,12 +1397,12 @@ export function SessionSurface(props: SessionSurfaceProps) {
       status: "queued" as const,
       workspaceId: props.workspaceId,
       sessionId: props.sessionId,
-      baseline: renderedMessages.length,
+      baseline: renderedMessages.at(-1)?.id ?? "",
       observedRun: false,
     };
     voiceJobRef.current = job;
     setVoiceJob(job);
-    setAwaitingAssistantBaseline(renderedMessages.length);
+    setAwaitingAssistantBaseline(renderedMessages.at(-1)?.id ?? "");
     useSessionActivityStore.getState().setRunStatus(props.workspaceId, props.sessionId, { type: "busy" });
 
     // Work selected by the voice conversation enters the same canonical
@@ -1357,7 +1429,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
     })();
 
     return { jobId };
-  }, [chatStreaming, opencodeClient, props.selectedAgent, props.selectedModel, props.sessionId, props.workspaceId, props.workspaceRoot, renderedMessages.length]);
+  }, [chatStreaming, opencodeClient, props.selectedAgent, props.selectedModel, props.sessionId, props.workspaceId, props.workspaceRoot, renderedMessages]);
 
   useEffect(() => {
     voiceJobRef.current = voiceJob;
@@ -1380,7 +1452,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
         return failed;
       }
 
-      const jobMessages = renderedMessages.slice(current.baseline);
+      const jobMessages = messagesAfter(renderedMessages, current.baseline);
       const observedRun = current.observedRun || effectiveActivityStatus !== "idle" || jobMessages.length > 0;
 
       let status: VoiceOpenCodeJobSnapshot["status"] = current.status;
@@ -1409,7 +1481,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       || !current.observedRun
       || effectiveActivityStatus !== "idle"
     ) return;
-    const jobMessages = renderedMessages.slice(current.baseline);
+    const jobMessages = messagesAfter(renderedMessages, current.baseline);
     if (messagesHaveRunningTool(jobMessages)) return;
     const canonicalResult = jobMessages
       .map(assistantCanonicalText)
@@ -1432,7 +1504,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
   }, [effectiveActivityStatus, renderedMessages]);
 
   const voiceActivity = useMemo(() => (
-    voiceJob ? collectVoiceActivity(renderedMessages.slice(voiceJob.baseline)) : []
+    voiceJob ? collectVoiceActivity(messagesAfter(renderedMessages, voiceJob.baseline)) : []
   ), [renderedMessages, voiceJob]);
 
   const handleDismissError = useCallback(() => {
@@ -1452,7 +1524,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
 
   const [pendingAttachmentUploads, setPendingAttachmentUploads] = useState(0);
 
-  const handleAttachFiles = async (files: File[]) => {
+  const handleAttachFiles = async (files: (File | { path: string; name: string })[]) => {
     if (!props.attachmentsEnabled) {
       toast.warning(props.attachmentsDisabledReason ?? "Attachments are unavailable.");
       return;
@@ -1461,7 +1533,9 @@ export function SessionSurface(props: SessionSurfaceProps) {
     for (const file of files) {
       const notification = toast.info(`Attaching ${file.name}…`, { duration: Infinity });
       try {
-        const reference = await uploadWorkspaceAttachment(props.client, props.workspaceId, file);
+        const reference = "arrayBuffer" in file
+          ? await uploadWorkspaceAttachment(props.client, props.workspaceId, file)
+          : await referenceWorkspaceFile(props.client, props.workspaceId, file.path);
         const state = useComposerStateStore.getState();
         const currentDraft = getComposerDraft(state, props.sessionId);
         const currentMentions = getComposerMentions(state, props.sessionId);
@@ -1490,6 +1564,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
   };
 
   const handleInsertMention = (kind: ComposerMentionKind, value: string) => {
+    if (kind === "file") {
+      if (props.attachmentsEnabled) setComposerDraft(props.sessionId, draft.replace(/@([^\s@]*)$/, ""));
+      void handleAttachFiles([{ path: value, name: value.split(/[\\/]/).pop() || value }]);
+      return;
+    }
     // @agent mentions switch the session agent instead of inserting an agent
     // part. Agent parts are treated as *subagent* (task tool) calls by the
     // engine, which silently fails for primary agents and left every reply
@@ -1880,14 +1959,18 @@ export function SessionSurface(props: SessionSurfaceProps) {
     }
   };
 
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+  const emptyWelcome = !props.assistantDate && displayedMessages.length === 0 && effectiveActivityStatus === "idle";
   const sessionScroll = useSessionScrollController({
+    emptyWelcome,
     selectedSessionId: props.sessionId,
     renderedMessages: displayedMessages,
     containerRef: scrollRef,
     contentRef,
   });
+  const jumpToLatest = useCallback(() => {
+    if (history.endsLive) sessionScroll.jumpToLatest("auto");
+    else history.latest(() => sessionScroll.jumpToLatest("auto"));
+  }, [history.endsLive, history.latest, sessionScroll.jumpToLatest]);
 
   const onboardingStep = props.assistantOnboarding?.state.step;
   useEffect(() => {
@@ -1896,19 +1979,19 @@ export function SessionSurface(props: SessionSurfaceProps) {
     return () => cancelAnimationFrame(frame);
   }, [onboardingNeeded, onboardingStep, sessionScroll.jumpToMessage]);
 
-  const searchMessagePresent = Boolean(searchMessageId && renderedMessages.some(message => message.id === searchMessageId));
+  const searchMessagePresent = Boolean(searchMessageId && history.messages.some(message => message.id === searchMessageId));
   useEffect(() => {
-    if (!searchMessageId || searchMessagePresent) return;
+    if (!searchMessageId || searchMessagePresent || !snapshot) return;
     let cancelled = false;
-    void snapshotQuery.refetch().then(result => {
+    void history.find(searchMessageId).then(found => {
       if (cancelled) return;
-      if (result.error || !result.data?.messages.some(message => message.info.id === searchMessageId)) {
+      if (!found) {
         toast.error(t("content_search.message_unavailable"));
         useSearchNavigation.getState().setTarget(null);
       }
-    });
+    }).catch(() => { if (!cancelled) toast.error(t("content_search.message_unavailable")); });
     return () => { cancelled = true; };
-  }, [searchMessageId, searchMessagePresent, snapshotQuery.refetch]);
+  }, [searchMessageId, searchMessagePresent, Boolean(snapshot), history.find]);
   useEffect(() => {
     if (!searchMessageId || !searchMessagePresent) return;
     const frame = requestAnimationFrame(() => {
@@ -1920,9 +2003,9 @@ export function SessionSurface(props: SessionSurfaceProps) {
   // Sending a message is an explicit "take me to the latest": jump to the
   // bottom and re-arm follow mode regardless of any prior manual scrolling
   // (awaitingAssistantBaseline is set exactly once per send).
-  const scrollToBottomOnSend = sessionScroll.scrollToBottom;
+  const scrollToBottomOnSend = jumpToLatest;
   useEffect(() => {
-    if (awaitingAssistantBaseline !== null) scrollToBottomOnSend("auto");
+    if (awaitingAssistantBaseline !== null) scrollToBottomOnSend();
   }, [awaitingAssistantBaseline, scrollToBottomOnSend]);
 
   const handleMessageListDispatchAction = useCallback((action: DispatchAction) => {
@@ -1948,8 +2031,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const handleForkAtMessage = useCallback((messageId: string) => {
     // OpenCode's fork copies messages strictly before the given id, so pass
     // the next real message to make the branch include the clicked message.
-    props.onForkAtMessage?.(resolveForkBoundaryId(renderedMessages, messageId), props.sessionId);
-  }, [props.onForkAtMessage, props.sessionId, renderedMessages]);
+    void history.forkBoundary(messageId).then(boundary => {
+      props.onForkAtMessage?.(boundary, props.sessionId);
+    }).catch(() => toast.error(t("session.branch_failed")));
+  }, [props.onForkAtMessage, props.sessionId, history.forkBoundary]);
 
   const handleEditUserMessage = useCallback((messageId: string, text: string) => {
     void (async () => {
@@ -1983,10 +2068,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
     description: "Scroll the visible session transcript to the newest messages and composer area.",
     sideEffect: "none",
     execute: () => {
-      sessionScroll.jumpToLatest("smooth");
+      jumpToLatest();
       return { ok: true, position: "bottom" };
     },
-  }), [sessionScroll.jumpToLatest]);
+  }), [jumpToLatest]);
   useControlAction(sessionScrollBottomControlAction);
 
   const sessionLatestMessageControlAction = useMemo<LegalworkControlAction>(() => ({
@@ -2014,9 +2099,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
 
   return (
     <DevProfiler id="SessionSurface">
+    <SessionCostProvider client={props.client} workspaceId={props.workspaceId} sessionId={props.sessionId} busy={chatStreaming}>
     <div className="lw-session-typography relative flex h-full min-h-0 flex-col" data-assistant-chat={props.assistantDate ? "" : undefined}>
-      {chatWorkspace === "wiki" && <WikiProjectFilesDialog open={projectPickerOpen} onOpenChange={setProjectPickerOpen} client={props.client} wikiId={chatWiki?.id} workspaceId={props.workspaceId} sessionId={props.sessionId} />}
       <SessionSandbox key={`${props.workspaceId}:${props.sessionId}`} client={props.client} workspaceId={props.workspaceId} sessionId={props.sessionId} />
+      {chatWorkspace === "wiki" && <WikiProjectFilesDialog open={projectPickerOpen} onOpenChange={setProjectPickerOpen} client={props.client} wikiId={chatWiki?.id} workspaceId={props.workspaceId} sessionId={props.sessionId} />}
       <SessionSubagents key={`subagents:${props.workspaceId}:${props.sessionId}`} workspaceId={props.workspaceId} workspaceRoot={props.workspaceRoot} sessionId={props.sessionId} client={opencodeClient} serverClient={props.client} waiting={props.pendingInteractionSessionIds} onOpen={props.onOpenInteractionSession} />
       <MarkdownStreamLinks workspaceId={props.workspaceId} sessionId={props.sessionId} onOpen={target => props.onOpenTarget?.(target, undefined, props.sessionId)} />
       {fusionAvailable ? <FusionIntroDialog open={fusionIntroOpen} onOpenChange={setFusionIntroOpen} /> : null}
@@ -2038,6 +2124,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
           aria-hidden={props.realtimeVoiceActive || undefined}
           onWheel={(event) => {
             sessionScroll.markScrollGesture(event.target);
+            const nested = event.target instanceof Element ? event.target.closest("[data-scrollable]") : null;
+            if (nested && nested !== event.currentTarget) return;
+            if (event.deltaY < 0 && event.currentTarget.scrollTop < 1) void history.load("older");
+            if (event.deltaY > 0 && history.browsing && event.currentTarget.scrollHeight - event.currentTarget.clientHeight - event.currentTarget.scrollTop < 1) void history.load("newer");
           }}
           onTouchStart={(event) => {
             sessionScroll.markScrollGesture(event.target);
@@ -2049,22 +2139,23 @@ export function SessionSurface(props: SessionSurfaceProps) {
             if (event.target !== event.currentTarget) return;
             sessionScroll.markScrollGesture(event.currentTarget);
           }}
-          onScroll={sessionScroll.handleScroll}
+          onScroll={(event) => { sessionScroll.handleScroll(event); if (history.onScroll()) jumpToLatest(); }}
           className={cn(
             "lw-session-transcript absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-4 md:px-8",
             props.assistantDate && "[&_[data-user-message-bubble]]:bg-blue-3",
             props.realtimeVoiceActive && "pointer-events-none",
           )}
         >
-          <div ref={contentRef} className="lw-session-column">
+          <div ref={contentRef} className={cn("lw-session-column", emptyWelcome && "flex min-h-full flex-col justify-center", assistantBottomAligned && "flex min-h-full flex-col")}>
             {(snapshot || renderedMessages.length > 0) && snapshotLoadError instanceof LegalworkServerError && snapshotLoadError.code === "session_revert_boundary_unresolved" ? (
               <div role="alert" className="mx-auto mb-4 max-w-xl rounded-3xl border border-red-6/40 bg-red-3/20 px-6 py-5 text-sm text-red-11">
                 {t("session.load_failed")}
               </div>
             ) : null}
-            {props.assistantDate && <AssistantHistory key={props.sessionId} client={props.client} workspaceId={props.workspaceId} sessionId={props.sessionId} date={props.assistantDate} hasCurrentContent={showOnboarding || assistantHasVisibleContent(displayedMessages)} scrollRef={scrollRef} onOpenTarget={props.onOpenTarget} onboarding={props.assistantOnboarding?.state} />}
-            <div className={cn(props.assistantDate && displayedMessages.length === 0 && !showOnboarding && "min-h-[calc(100dvh-12rem)]")}>
-            {showOnboarding && props.assistantOnboarding && <AssistantOnboardingConversation workspaceId={props.workspaceId} state={props.assistantOnboarding.state} onIcon={props.assistantOnboarding.onIcon} onAvatarQuestionComplete={() => { sessionScroll.jumpToMessage("assistant-onboarding-avatar"); }} />}
+            {history.loading && <div role="status" className="pointer-events-none sticky top-0 z-10 h-0 overflow-visible text-center"><span className="inline-block rounded-full bg-background/90 px-3 py-1 text-xs text-muted-foreground">{t("assistant.loading_history")}</span></div>}
+            {history.error && <div className="sticky top-0 z-10 h-0 overflow-visible text-center"><button type="button" className="rounded-full bg-background px-3 py-1 text-xs text-muted-foreground" onClick={history.retry}>{t("assistant.history_failed")} · {t("scheduled.retry")}</button></div>}
+            <div className={cn(blankAssistantDay && !pastSections.length && "min-h-[calc(100dvh-12rem)]", assistantBottomAligned && "mt-auto")}>
+            {showOnboarding && !pastSections.length && props.assistantOnboarding && <AssistantOnboardingConversation workspaceId={props.workspaceId} state={props.assistantOnboarding.state} onIcon={props.assistantOnboarding.onIcon} onAvatarQuestionComplete={() => { sessionScroll.jumpToMessage("assistant-onboarding-avatar"); }} />}
             {pendingSessionLoad ? (showDelayedLoading ? (
               <div className="px-6 py-16">
                 <div className="mx-auto max-w-sm rounded-3xl border border-dls-border bg-dls-hover/60 px-8 py-10 text-center">
@@ -2126,12 +2217,16 @@ export function SessionSurface(props: SessionSurfaceProps) {
                       onRevertToUserMessage={handleRevertToUserMessage}
                       onForkAtMessage={handleForkAtMessage}
                       onEditUserMessage={handleEditUserMessage}
+                      onChooseModel={props.modelSelectorLocked ? undefined : () => props.onModelPickerOpenChange(true)}
                     >
+                      {dailyDate && <AssistantHistory assistantChat={Boolean(props.assistantDate)} client={props.client} workspaceId={props.workspaceId} sections={pastSections} onboarding={props.assistantOnboarding?.state} />}
+                      {dailyDate && pastSections.length > 0 && <AssistantDateDivider date={dailyDate} />}
                       <MessageList
                         showWelcome={!props.assistantDate}
                         onOpenAiSettings={openAiSettings /* 🟡 LAWOSS #502 */}
+                        welcomeVariant={snapshot?.session.metadata?.legalworkSupport === true ? "support" : undefined}
                         eigenweltPlan={eigenweltPlan}
-                        renderUsageLimit={(error, messageId) => {
+                        renderUsageLimit={(error, messageId, scope) => {
                           // LAWOSS: ponuka plánov Eigenweltu pri limite (aj vlastného kľúča) sa neukazuje; ostane bežná chybová správa.
                           if (isCommercialSurfaceHidden("ai-plans")) return null;
                           const subscriptionRecovery = renderSubscriptionRecovery(error,
@@ -2145,16 +2240,19 @@ export function SessionSurface(props: SessionSurfaceProps) {
                             workspaceId={props.workspaceId}
                             plan={eigenweltPlan}
                             providerId={provider || (legacyBudget ? "eigenwelt" : props.selectedModel.providerID)}
+                            scope={props.selectedModel.providerID === "eigenwelt" ? undefined : scope}
                             limit={parseProviderUsageLimit(error)?.limit ?? (props.selectedModel.providerID === "eigenwelt" ? eigenweltUsageLimitFromError(error) : null)}
                             onChoosePlan={props.onChooseAiPlan}
                             resolved={messageId ? hasAssistantReplyAfter(renderedMessages, messageId) : false}
                           />;
                         }}
-                        messages={displayedMessages}
+                        messages={currentDisplayedMessages}
+                        scrollRef={props.assistantDate ? undefined : scrollRef}
                         assistantTyping={Boolean(props.assistantDate) && assistantIsWriting(renderedMessages, snapshot, chatStreaming)}
                         status={props.assistantDate && (props.activePermission || props.activeQuestion) ? "ready" : status}
                         retryStatus={props.assistantDate && (props.activePermission || props.activeQuestion) ? null : retryStatusForDisplay}
                       />
+                      {blankAssistantDay && pastSections.length > 0 && <AssistantBlankDay />}
                     </MessageListProvider>
                   </EnvironmentVariableProvider>
                 </OpenTargetProvider>
@@ -2183,7 +2281,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
           <SessionScrollOverlay
             sessionId={props.sessionId}
             isStreaming={chatStreaming}
-            onJumpToLatest={sessionScroll.jumpToLatest}
+            onJumpToLatest={jumpToLatest}
             onJumpToStartOfMessage={sessionScroll.jumpToStartOfMessage}
           />
         )}
@@ -2211,6 +2309,9 @@ export function SessionSurface(props: SessionSurfaceProps) {
           assistantName={props.assistantDate ? props.assistantName ?? t("assistant.title") : undefined}
           active={props.active}
           draft={draft}
+          suggestion={props.active !== false && !onboardingNeeded && !props.activePermission && !props.activeQuestion ? promptSuggestion?.text ?? undefined : undefined}
+          onAcceptSuggestion={(text) => acceptPromptSuggestion(props.workspaceId, props.sessionId, text)}
+          onDismissSuggestion={handleDismissPromptSuggestion}
           mentions={mentions}
           onDraftChange={handleComposerDraftChange}
         onSend={handleSend}
@@ -2220,7 +2321,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
         queuedCount={queuedDrafts.length}
         disabled={model.transitionState !== "idle" || sendBlocked || queueSaving}
         inputDisabled={model.transitionState !== "idle"}
-        modelUnavailable={Boolean(props.modelUnavailable)}
+        modelUnavailable={modelUnavailable}
+        engineStarting={engineStarting}
         modelUnavailableLabelHidden={lockedOutNoticeVisible}
         statusLabel={statusLabel(snapshot ?? undefined, chatStreaming)}
         modelPickerOpen={props.modelPickerOpen}
@@ -2343,6 +2445,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       {/* Error display moved inline into the session conversation area */}
       {props.developerMode ? <SessionDebugPanel model={model} snapshot={snapshot} /> : null}
     </div>
+    </SessionCostProvider>
     </DevProfiler>
   );
 }

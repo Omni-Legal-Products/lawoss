@@ -215,7 +215,11 @@ try {
   let engineRequest = createNativeEngineClient(serverInfo, workspaces[0].id, nativeFetch);
   // LAWOSS v2: instance-free engine identity (`GET /api/info`), never a location-bound probe.
   const healthResponse = await engineRequest('/info');
-  assert.equal(healthResponse.status, 200, 'Owned workspace engine /api/info must authenticate');
+  // Closed diagnostic: only a server error code of [a-z_] (never a message or body) names the refusal.
+  const refusal = healthResponse.status === 200 ? '' : await healthResponse.json().then(body => typeof body?.code === 'string' && /^[a-z_]{1,64}$/.test(body.code) ? body.code : 'other', () => 'unparsed');
+  const registered = refusal ? await nativeFetch(new URL('/workspaces', serverInfo.baseUrl).href, { headers: { authorization: 'Bearer ' + (serverInfo.ownerToken || serverInfo.clientToken) } })
+    .then(response => response.json()).then(body => Array.isArray(body?.workspaces) ? `registered=${body.workspaces.some(w => w?.id === workspaces[0].id)} count=${body.workspaces.length}` : 'registered=unknown', () => 'registered=unknown') : '';
+  assert.equal(healthResponse.status, 200, `Owned workspace engine /api/info must authenticate (${refusal || 'ok'} ${registered})`);
   const health = await healthResponse.json();
   const initialEngineIdentity = await verifyNativeEngineRuntime(preparedEngine, liveEngine.opencodeBinPath, health);
   const engineIdentities = [{ phase: 'initial', ...initialEngineIdentity }];
@@ -527,7 +531,7 @@ try {
     await until(async()=>{const text=await panelText();return text.includes('Chat run ended; separate checks')&&text.includes('Format and sources verified')},'renderer completed binding and current output verification');
     const terminalBinding=await cdp.evaluate(`JSON.parse(localStorage.getItem('lawoss.document-generations.v1')??'[]').map(x=>x[1]).find(b=>b.workspaceId===${JSON.stringify(workspace.id)}&&b.transport==='protected-documents-v1')`);
     assert.equal(terminalBinding.nativeRunObserved,true,'Production native SSE busy status was consumed');
-    assert.ok(terminalBinding.nativeRevision>=2,'Native live lifecycle revision includes busy/idle');
+    assert.ok(terminalBinding.nativeRevision>=2,`Native live lifecycle revision includes busy/idle (case ${index+1} revision=${Number(terminalBinding.nativeRevision??-1)} phase=${String(terminalBinding.phase).slice(0,16)})`);
     assert.equal(terminalBinding.phase,'completed');
     await hashes(entry,workspace);
     const sibling=workspaces[(index+1)%workspaces.length];

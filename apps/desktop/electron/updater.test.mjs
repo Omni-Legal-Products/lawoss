@@ -156,8 +156,8 @@ describe("downloadUpdateReady", () => {
 
 it("keeps Windows installer architectures separate on every update feed", () => {
   for (const url of [STABLE_FEED, GITHUB_TAG_FEED, "https://example.test/alpha"]) { // 🟡 LAWOSS: feedy forku
-    assert.deepEqual(electronUpdaterFeedConfig(url, "win32", "arm64"), { provider: "generic", url, channel: "latest-arm64" });
-    assert.deepEqual(electronUpdaterFeedConfig(url, "win32", "x64"), { provider: "generic", url });
+    assert.deepEqual(electronUpdaterFeedConfig(url, "win32", "arm64"), { provider: "generic", url, useMultipleRangeRequest: false, channel: "latest-arm64" });
+    assert.deepEqual(electronUpdaterFeedConfig(url, "win32", "x64"), { provider: "generic", url, useMultipleRangeRequest: false });
     assert.deepEqual(electronUpdaterFeedConfig(url, "darwin", "arm64"), { provider: "generic", url });
   }
 });

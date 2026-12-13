@@ -1,8 +1,8 @@
 // Build this shared runtime boundary to plain JavaScript for the unpacked server.
 // Consumers must never depend on workspace TypeScript being installed at runtime.
 export { NATIVE_SUBSCRIPTION_MARKER } from "../../../lawoss/providers/chatgpt-subscription.mjs";
-export { inferNativeDefaultVariant } from "@legalwork/types/native-model-display";
-export { isInternalSession, LEGALMEMORY_INTERNAL_SESSION } from "@legalwork/types/session-visibility";
+export { inferNativeDefaultVariant, RETIRED_FREE_PROVIDER_IDS } from "@legalwork/types/native-model-display";
+export { isInternalSession, LEGALMEMORY_INTERNAL_SESSION, WORKDAY_INTERNAL_SESSION, isTimekeepingProject, TIMEKEEPING_PROJECT_PRESET_PREFIX } from "@legalwork/types/session-visibility";
 export { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 export { LegalMemoryPermissionsSchema, LegalMemoryPermissionSchema, LegalMemoryPermissionReplySchema } from "@legalwork/types/legalmemory";
 export { ScheduledTaskMessageSchema } from "@legalwork/types/scheduled-tasks";
@@ -19,3 +19,6 @@ export { legalResearchProviders, legalResearchCountries, researchDatabaseSetupSc
 export { researchLawAreas, researchJurisdictionLabel } from "@legalwork/types/legal-research-wiki";
 // LAWOSS #410: one list of local model-server templates for the app and the server.
 export { isLocalRuntimeEndpoint, LOCAL_RUNTIME_BASE_URLS } from "@legalwork/types/local-runtime-endpoints";
+export { EIGENWELT_BOOTSTRAP_PLATFORM_URL, EIGENWELT_DEPLOYMENTS, EIGENWELT_LEGACY_GATEWAY_URL } from "@legalwork/types/eigenwelt-deployment";
+export type { EigenweltDeploymentRegion } from "@legalwork/types/eigenwelt-deployment";
+export { legacyClientRequestsPage, clientRequestsPage, requestAssignmentsPage, clientRequestDetail, requestAttachment, requestStatus, requestReply } from "@legalwork/types/client-requests";

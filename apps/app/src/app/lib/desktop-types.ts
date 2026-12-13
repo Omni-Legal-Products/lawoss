@@ -25,11 +25,7 @@ export type {
   OpencodeConfigFile,
   OpencodeExecutionEnvEntry,
   OpencodeExecutionSnapshot,
-  LegalworkDockerCleanupResult,
   LegalworkServerInfo,
-  OrchestratorDetachedHost,
-  SandboxDebugProbeResult,
-  SandboxDoctorResult,
   UpdaterEnvironment,
   WorkspaceCreateInput,
   WorkspaceExportSummary,
@@ -54,6 +50,7 @@ export type BrowserPanelTab = {
   label: string;
   url: string;
   favicon: string | null;
+  preview?: string | null;
   status: "loading" | "ready";
   canGoBack: boolean;
   canGoForward: boolean;

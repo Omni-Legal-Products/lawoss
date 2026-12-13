@@ -220,7 +220,7 @@ jobs:
           version: 11.4.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.4
       # LAWOSS testy appky importujú aj zdrojáky servera (napr. zod), preto celý
       # workspace bez install skriptov; balenie ani podpisovanie tu nebeží.
       - name: Install source test and typecheck dependencies
@@ -385,7 +385,7 @@ jobs:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.4
       - name: Verify runtime artifact provenance
         env:
           RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}

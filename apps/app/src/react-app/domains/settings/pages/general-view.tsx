@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import type { AssistantIcon } from "@legalwork/types/main-assistant";
 import {
   ArrowRight,
   Bell,
@@ -9,6 +10,8 @@ import {
   KeyRound,
   Layout,
   Mic,
+  Timer,
+  ReceiptText,
   Puzzle,
   RefreshCcw,
   ShieldCheck,
@@ -25,15 +28,16 @@ import { currentUiMode, useUiMode } from "@/lawoss/lite/ui-mode";
 import { isSettingsTabVisible } from "@/lawoss/lite/visibility";
 import type { SettingsTab } from "../../../../app/types";
 import { IconTile, Surface } from "@/react-app/design-system/surface";
-import { AssistantFlowerIcon } from "../../session/sidebar/assistant-appearance";
+import { AssistantAvatar } from "../../session/sidebar/assistant-appearance";
 
 export type GeneralSettingsViewProps = {
+  assistantIcon?: AssistantIcon;
   onNavigateTab: (tab: SettingsTab) => void;
   developerMode: boolean;
 };
 
 type SettingsIcon = ComponentType<{ size?: number; className?: string }>;
-type SettingsItem = { tab: SettingsTab; icon: SettingsIcon; title: string; desc: string };
+type SettingsItem = { tab: SettingsTab; icon?: SettingsIcon; title: string; desc: string };
 
 const workspaceItems = (): SettingsItem[] => [
   { tab: "permissions", icon: FolderLock, title: t("settings.tab_permissions"), desc: `${t("settings.tab_description_permissions")}.` },
@@ -48,10 +52,12 @@ const globalItems = (): SettingsItem[] => [
     desc: t("settings.tab_description_account"),
   },
   { tab: "ai", icon: Zap, title: t("settings.tab_ai"), desc: t("settings.tab_description_ai") },
-  { tab: "assistant", icon: AssistantFlowerIcon, title: t("assistant.title"), desc: t("assistant.settings_description") },
+  { tab: "assistant", title: t("assistant.title"), desc: t("assistant.settings_description") },
   { tab: "notifications", icon: Bell, title: t("settings.tab_notifications"), desc: t("settings.tab_description_notifications") },
   { tab: "tabular-review", icon: TableProperties, title: t("review.title"), desc: t("review.defaults_scope") },
   { tab: "skills", icon: Blocks, title: t("settings.tab_skills"), desc: t("lawoss.integrations.skills_description") },
+  { tab: "time-tracking", icon: Timer, title: t("timesheets.workspace_title"), desc: t("timeWorkspace.settingsDescription") },
+  { tab: "billing", icon: ReceiptText, title: t("timesheets.settings"), desc: t("timesheets.review_rules") },
   { tab: "extensions", icon: Puzzle, title: t("sidebar.integrations"), desc: `${t("settings.tab_description_extensions")}.` },
   {
     tab: "personalisation",
@@ -96,7 +102,7 @@ function resolveGlobalItems(): SettingsItem[] {
   return withDesktopItems.filter((item) => !HIDDEN_SETTINGS_TABS.has(item.tab) && isSettingsTabVisible(item.tab, currentUiMode()));
 }
 
-function SettingsRow(props: { icon: SettingsIcon; title: string; desc: string; onClick: () => void }) {
+function SettingsRow(props: { icon: ReactNode; title: string; desc: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -104,7 +110,7 @@ function SettingsRow(props: { icon: SettingsIcon; title: string; desc: string; o
       className="group flex w-full items-center gap-3.5 px-5 py-3.5 text-left transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
     >
       <IconTile size="sm" variant="inset">
-        <props.icon size={17} />
+        {props.icon}
       </IconTile>
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-foreground">{props.title}</div>
@@ -118,7 +124,7 @@ function SettingsRow(props: { icon: SettingsIcon; title: string; desc: string; o
   );
 }
 
-function SettingsGroup(props: { label: string; items: SettingsItem[]; onNavigateTab: (tab: SettingsTab) => void }) {
+function SettingsGroup(props: { label: string; items: SettingsItem[]; assistantIcon?: AssistantIcon; onNavigateTab: (tab: SettingsTab) => void }) {
   if (props.items.length === 0) return null; // LAWOSS-lite: prázdná skupina bez nadpisu
   return (
     <section className="space-y-2.5">
@@ -127,7 +133,7 @@ function SettingsGroup(props: { label: string; items: SettingsItem[]; onNavigate
         {props.items.map((item) => (
           <SettingsRow
             key={item.tab}
-            icon={item.icon}
+            icon={item.icon ? <item.icon size={17} /> : <AssistantAvatar icon={props.assistantIcon} className="size-[17px]" />}
             title={item.title}
             desc={item.desc}
             onClick={() => props.onNavigateTab(item.tab)}
@@ -143,7 +149,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
   return (
     <div className="w-full max-w-3xl space-y-9">
       <SettingsGroup label={t("settings.group_workspace")} items={workspaceItems().filter((item) => isSettingsTabVisible(item.tab, currentUiMode()))} onNavigateTab={props.onNavigateTab} />
-      <SettingsGroup label={t("settings.group_global")} items={resolveGlobalItems()} onNavigateTab={props.onNavigateTab} />
+      <SettingsGroup label={t("settings.group_global")} items={resolveGlobalItems()} assistantIcon={props.assistantIcon} onNavigateTab={props.onNavigateTab} />
       {currentUiMode() === "lite" ? null : ( // LAWOSS-lite: patička mluví o workspace
         <p className="px-1 text-[11px] text-muted-foreground/70">
           {t("settings.tab_description_general")}

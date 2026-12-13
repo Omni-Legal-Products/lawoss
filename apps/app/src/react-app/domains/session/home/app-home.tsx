@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 import "./app-home.css";
 import { appendDictatedText, useComposerDictation } from "../surface/composer/use-composer-dictation";
 import { ComposerDictationBar, ComposerDictationButton, ComposerDictationError } from "../surface/composer/composer-dictation";
+import { useEngineStarting } from "@/react-app/shell/engine-readiness";
+import { OwDotTicker } from "@/react-app/shell/dot-ticker";
 
 export type AppHomeProps = {
   workspaces: WorkspaceInfo[];
@@ -75,7 +77,9 @@ export function AppHome(props: AppHomeProps) {
   // 🟡 LAWOSS: Asistent je platená plocha Eigenwelt; bez vybraného klienta Domov žiada zvoliť alebo pridať klienta.
   const assistantHidden = isCommercialSurfaceHidden("assistant");
   const busy = props.disabled || sending || dictation.active;
-  const canSend = !busy && Boolean(text.trim());
+  // While the AI engine starts, typing works and the send button waits.
+  const engineStarting = useEngineStarting();
+  const canSend = !busy && !engineStarting && Boolean(text.trim());
   const mentions = Object.fromEntries(attachments.map(({ value, kind }) => [value, kind]));
   const focusPrompt = () => root.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
   useEffect(() => {
@@ -90,7 +94,7 @@ export function AppHome(props: AppHomeProps) {
     requestAnimationFrame(focusPrompt);
   };
   const sendText = async (message: string) => {
-    if (props.disabled || !message.trim() || sendingRef.current) return;
+    if (props.disabled || engineStarting || !message.trim() || sendingRef.current) return;
     // 🟡 LAWOSS (MČ 10. 11. 2026): bez zvoleného klienta sa nič neodošle ani nezaloží. Predtým vznikol klient
     // pomenovaný prvými slovami správy v ~/Documents/LegalWork/Projects, mimo priečinka Klienti praxe.
     if (assistantHidden && !project) { setError({ kind: "client-required" }); return; }
@@ -142,6 +146,7 @@ export function AppHome(props: AppHomeProps) {
         {props.selectedModel ? <ModelBehaviorSelect value={props.modelVariant} label={props.modelVariantLabel} options={props.modelBehaviorOptions} onChange={props.onModelVariantChange} disabled={busy} /> : null}
       </> : <Button type="button" variant="ghost" disabled={busy} onClick={props.onConnect}>{t("task_suggestions.connect_provider")}</Button>}
       <ComposerDictationButton dictation={dictation} disabled={busy} />
+      {engineStarting && <span className="flex items-center gap-1.5 text-[12px] font-medium text-gray-10" role="status" data-engine-starting="true"><OwDotTicker size="sm" />{t("composer.engine_starting")}</span>}
       <Button type="button" size="icon" className="lw-home-send" disabled={!canSend} onClick={() => void send()} aria-label={t("home.send")}><ArrowUp size={20} /></Button>
     </div>
   </div>}<ComposerDictationError dictation={dictation} /></>;

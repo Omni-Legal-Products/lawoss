@@ -60,13 +60,13 @@ test('removed frozen engine experiments leave no job, module or workflow referen
 });
 
 // LAWOSS v2: engine 2.1.4 dostane heslo cez OPENCODE_PASSWORD (bez OPENCODE_SERVER_*); poistky LAWOSS idú po
-// options.env a heslo posledné. Prostredie aj snímka sú filtrované cez withoutServerCredentials.
+// options.env a heslo posledné. Od v0.3.26 upstream pridal OPENCODE_PROJECT_TOOL_OUTPUT. Prostredie aj snímka sú filtrované cez withoutServerCredentials.
 function assertManagedCredentialBoundary(managed) {
   assert.match(managed,/const lawossEnv = lawossEngineEnv\(options\.inheritEnvironment === false \? \{\} : process\.env\);/);
   assert.match(managed,/const env: Record<string, string \| undefined> = withoutServerCredentials\(\{ \.\.\.\(options\.inheritEnvironment === false \? \{\} : process\.env\), \.\.\.options\.env \}\);/);
-  assert.match(managed,/Object\.assign\(env, \{\s+\.\.\.serviceEnv,(?:\s+\/\/[^\n]*)*\s+OPENCODE_DISABLE_FFF: "true",(?:\s+\/\/[^\n]*)*\s+NODE_USE_SYSTEM_CA: "1",\s+\.\.\.lawossEnv,\s+\.\.\.\(options\.service \? \{\} : \{ OPENCODE_PASSWORD: password \}\),\s+\}\);/);
+  assert.match(managed,/Object\.assign\(env, \{\s+\.\.\.serviceEnv,(?:\s+\/\/[^\n]*)*\s+OPENCODE_DISABLE_FFF: "true",(?:\s+\/\/[^\n]*)*\s+OPENCODE_PROJECT_TOOL_OUTPUT: "1",(?:\s+\/\/[^\n]*)*\s+NODE_USE_SYSTEM_CA: "1",\s+\.\.\.lawossEnv,\s+\.\.\.\(options\.service \? \{\} : \{ OPENCODE_PASSWORD: password \}\),\s+\}\);/);
   assert.match(managed,/delete env\.OPENCODE_SERVER_USERNAME;\s+delete env\.OPENCODE_SERVER_PASSWORD;/);
-  assert.match(managed,/Object\.entries\(withoutServerCredentials\(\{\s+\.\.\.\(options\.env \?\? \{\}\),\s+\.\.\.serviceEnv,\s+OPENCODE_DISABLE_FFF: "true",\s+NODE_USE_SYSTEM_CA: "1",\s+\.\.\.lawossEnv,\s+\.\.\.\(options\.service \? \{\} : \{ OPENCODE_PASSWORD: password \}\),\s+\}\)\)/);
+  assert.match(managed,/Object\.entries\(withoutServerCredentials\(\{\s+\.\.\.\(options\.env \?\? \{\}\),\s+\.\.\.serviceEnv,\s+OPENCODE_DISABLE_FFF: "true",\s+OPENCODE_PROJECT_TOOL_OUTPUT: "1",\s+NODE_USE_SYSTEM_CA: "1",\s+\.\.\.lawossEnv,\s+\.\.\.\(options\.service \? \{\} : \{ OPENCODE_PASSWORD: password \}\),\s+\}\)\)/);
   assert.match(managed,/spawn\(command, args, \{\s+cwd: options.cwd,\s+env,/);
 }
 test('source propagation retains reserved filters and current-dev credential stripping',async()=>{

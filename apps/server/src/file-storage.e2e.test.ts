@@ -1,3 +1,4 @@
+import { workdayChatReader } from "./time-capture/workday-chat.test-support.js";
 import { nativePluginTools } from "./opencode-plugins/native-plugin-test-support.js";
 const LegalWorkStorageTools = (context = {}) => nativePluginTools({ ...LegalWorkStorageToolsDefinition,
   setup: ctx => LegalWorkStorageToolsDefinition.setup(new Proxy(ctx, { get(target, property, receiver) {
@@ -27,6 +28,9 @@ import {
   type StorageTransferEvent,
 } from "@legalwork/types/file-storage";
 import { serverSentEvents } from "@legalwork/types/sync-events";
+import { captureProfile } from "./time-capture/profile.js";
+import { backOfficeAccess } from "./back-office/access.js";
+import { dayInZone } from "./calendar/dates.js";
 import { startServer } from "./server.js";
 import type { ServerConfig } from "./types.js";
 import { withStorage } from "./file-storage/service.js";
@@ -125,6 +129,30 @@ afterAll(async () => {
   Object.assign(process.env, priorEnv);
 });
 
+// LAWOSS v0.3.26: poverenie agenta (engine) nesmie volať hostiteľské ani vlastnícke trasy (bezpečnostná oprava LAWOSS, server.ts wiki_agent_endpoint_denied); evidencia času je skrytá.
+test.skip("time tracking records explicit storage writes without counting reads or failed overwrites", async () => {
+  const dav = webdavFixture();
+  const id = await connect(storageInputSchema.parse({ name: "Test file account", config: { kind: "webdav", endpoint: dav.endpoint + "/first" } }));
+  try {
+    const name = "Time-tracking-fixture.txt", bytes = (text: string) => Buffer.from(text).toString("base64");
+    expect((await api("POST", "/" + id + "/file", { path: name, dataBase64: bytes("private contents") })).status).toBe(201);
+    const first = fileSchema.parse(await (await api("GET", "/" + id + "/file?path=" + name)).json());
+    expect((await api("PUT", "/" + id + "/file", { path: name, version: first.version, dataBase64: bytes("private edit") })).status).toBe(200);
+    expect((await api("PUT", "/" + id + "/file", { path: name, version: first.version, dataBase64: bytes("failed edit") })).status).toBe(409);
+    const owner = await captureProfile(config, await backOfficeAccess(config));
+    const date = dayInZone(new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const readDay = await workdayChatReader(config, owner.profileId, server.port);
+    await readDay(date);
+    const journal = JSON.parse(await readFile(join(owner.path + ".day-log", date + ".json"), "utf8"));
+    expect(journal.observations.filter((row: { proposal: { narrative: string } }) => row.proposal.narrative === name)
+      .map((row: { proposal: { changeSummary: string } }) => row.proposal.changeSummary).sort()).toEqual(["Saved " + name, "Uploaded " + name]);
+    expect(JSON.stringify(journal)).not.toContain("private contents");
+  } finally {
+    await api("DELETE", "/" + id);
+    await dav.server.stop(true);
+  }
+});
+
 test("storage_read_file reads Office and PDF sources without a viewer or sandbox and preserves pagination", async () => {
   const dav = webdavFixture();
   const docx = Buffer.from(zipSync({ "word/document.xml": strToU8('<w:document><w:body><w:p><w:t>Client: Alder Ltd.</w:t></w:p><w:tbl><w:tr><w:tc><w:p><w:t>Matter: acquisition.</w:t></w:p></w:tc></w:tr></w:tbl></w:body></w:document>') }));
@@ -151,11 +179,12 @@ test("storage_read_file reads Office and PDF sources without a viewer or sandbox
     expect(rest.source_hash).toBe(first.source_hash);
     const pdfFirst = await read("source.pdf", { max_chars: 24 });
     const pdfRest = await read("source.pdf", { offset: pdfFirst.next_offset });
+    expect(pdfFirst.attached).toBe(false);
     expect(pdfFirst.text + pdfRest.text).toContain("[Page 1]\nClient consent");
     expect(pdfFirst.next_offset).toBe(24);
     expect(pdfRest).not.toHaveProperty("next_offset");
     await plugin.runtime.hook("session", "model.request", { sessionID: agentContext.sessionID, agent: "build", kind: "primary", model: { providerID: "fixture", id: "pdf" } });
-    const visual = await plugin.tool.storage_read_file.executeResult({ connection_id: id, path: "source.pdf" }, agentContext);
+    const visual = await plugin.tool.storage_read_file.executeResult({ connection_id: id, path: "source.pdf", attach: true }, agentContext);
     const attachment = typeof visual.content === "string" ? undefined : visual.content?.find(part => part.type === "file");
     expect(attachment?.mime).toBe("application/pdf");
     expect(attachment?.uri).toBe(`data:application/pdf;base64,${dav.files.get("first/source.pdf")!.toString("base64")}`);
@@ -188,8 +217,14 @@ describe("storage API access and validation", () => {
       const plugin = await LegalWorkStorageTools();
       const context = { directory: temporary, sessionID };
       const transfer = (input: Record<string, unknown>) => plugin.tool.storage_transfer.execute(input, context).then(parseToolJson);
-      expect(parseToolJson(await plugin.tool.storage_create_folder.execute({ connection_id: first, path: "Archive" }, context))).toMatchObject({ result: { ok: true } });
+      expect(parseToolJson(await plugin.tool.storage_create_folder.execute({ connection_id: first, parent_path: "", name: "Archive" }, context))).toMatchObject({ path: "Archive", result: { ok: true } });
       expect(dav.folders.has("first/Archive")).toBe(true);
+      expect(parseToolJson(await plugin.tool.storage_create_folder.execute({ connection_id: first, path: "Legacy folder" }, context))).toMatchObject({ result: { ok: true } });
+      expect(dav.folders.has("first/Legacy folder")).toBe(true);
+      await expect(plugin.tool.storage_create_folder.execute({ connection_id: first, path: "Archive", name: "Wrong folder" }, context)).rejects.toThrow("Use parent_path and name together");
+      expect(dav.folders.has("first/Wrong folder")).toBe(false);
+      expect((await api("POST", `/${first}/folders`, { path: "Ignored-name regression", name: "Wrong folder" })).status).toBe(400);
+      expect(dav.folders.has("first/Ignored-name regression")).toBe(false);
       const file = { connection_id: first, path: "note.txt", kind: "file", destination_connection_id: first, destination_path: "Archive", mode: "move" };
       expect(await transfer(file)).toMatchObject({ result: { ok: true, path: "Archive/note.txt" } });
       expect(dav.files.has("first/note.txt")).toBe(false);

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { opencodeEngineSelection } from "@legalwork/opencode-release/selection";
+import { HOST_MODULES } from "../../server/scripts/host-modules.mjs";
 const opencodeRelease = createRequire(import.meta.url)("@legalwork/opencode-release/release.json");
 const regression = fileURLToPath(new URL("./packaged-startup-regression.mjs", import.meta.url));
 
@@ -17,6 +18,14 @@ async function packagedArchiveFor(target) {
   const resources = path.resolve(path.dirname(target), process.platform === "darwin" ? "../Resources" : "resources");
   const source = await mkdtemp(path.join(tmpdir(), "packaged-archive-src-"));
   await writeFile(path.join(source, "package.json"), "{}");
+  // LAWOSS v0.3.26: skript overuje aj moduly servera, ktoré desktop načíta podľa cesty (HOST_MODULES), a koffi
+  // pre vrstvu Windows API. Syntetický archív ich dostane ako prázdne moduly.
+  for (const module of HOST_MODULES) {
+    await mkdir(path.dirname(path.join(source, "server", "dist", module)), { recursive: true });
+    await writeFile(path.join(source, "server", "dist", module), "");
+  }
+  await mkdir(path.join(source, "node_modules", "koffi"), { recursive: true });
+  await writeFile(path.join(source, "node_modules", "koffi", "package.json"), "{}");
   await mkdir(resources, { recursive: true });
   // @electron/asar je závislosť electron-builderu, rovnako ako v check-packaged-server-imports.mjs.
   const require = createRequire(import.meta.url);
@@ -111,11 +120,12 @@ assert.equal(process.argv.includes("--use-mock-keychain"), ${process.platform ==
 const orphan = spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { stdio: ["ignore", "inherit", "inherit"] });
 writeFileSync(process.env.CLEANUP_TEST_PID_FILE, String(orphan.pid));
 // Upstream v0.3.0 overí aj server a engine zabalenej appky; fixture odpovedá syntetickými trasami.
+// LAWOSS v0.3.26: skript overí aj, že natívny engine používa registrovaný domov (opencode.directory).
 const workspace = process.env.LEGALWORK_WORKSPACES;
 const key = path.resolve(workspace).replace(/\\\\/g, "/").toLowerCase();
 const server = http.createServer((request, response) => {
   response.setHeader("content-type", "application/json");
-  if (request.url === "/workspaces") return response.end(JSON.stringify({ items: [{ id: "package-test", path: workspace }] }));
+  if (request.url === "/workspaces") return response.end(JSON.stringify({ items: [{ id: "package-test", path: workspace, opencode: { directory: workspace } }] }));
   if (request.url === "/workspace/package-test/opencode/api/info") return response.end(JSON.stringify({ version: ${JSON.stringify(opencodeEngineSelection.version)} }));
   response.end(JSON.stringify({ ok: true, actions: [] }));
 });

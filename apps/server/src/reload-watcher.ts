@@ -6,6 +6,7 @@ import type { ReloadEventStore } from "./events.js";
 import { createConcurrencyLimiter } from "./lawoss/concurrency-limiter.js";
 import { computeReloadFingerprint, fingerprintedReloadReasons } from "./reload-fingerprint.js";
 import type { ReloadReason, ReloadTrigger, ServerConfig, WorkspaceInfo } from "./types.js";
+import { activeEngineProjects } from "./legalwork-runtime-config.js";
 
 type LogLevel = "info" | "warn" | "error";
 
@@ -19,6 +20,7 @@ type DirectoryTreeWatcher = {
 };
 
 type WorkspaceReloadWatcher = {
+  root: string;
   refreshBaseline: (reasons?: ReloadReason[]) => Promise<void>;
   close: () => void;
 };
@@ -73,8 +75,7 @@ export function startReloadWatchers(input: {
   debounceMs?: number;
   reconcileDelayMs?: number;
   fingerprint?: typeof computeReloadFingerprint;
-}): { close: () => void; refreshWorkspace: (workspaceId: string, reasons?: ReloadReason[]) => Promise<void>;
-  withWorkspaceBootstrap: <T>(workspaceId: string, work: () => Promise<T>) => Promise<T> } {
+}) {
   const { config, reloadEvents } = input;
   const logger = input.logger ?? null;
   const debounceMs = typeof input.debounceMs === "number" ? input.debounceMs : 750;
@@ -83,18 +84,31 @@ export function startReloadWatchers(input: {
 
   const workspaceWatchers = new Map<string, WorkspaceReloadWatcher>();
 
-  for (const workspace of config.workspaces) {
-    try {
-      const watcher = startWorkspaceReloadWatcher({ workspace, reloadEvents, logger, debounceMs, reconcileDelayMs, fingerprint, bootstrap: workspaceBootstrapScope(config, workspace) });
-      workspaceWatchers.set(workspace.id, watcher);
-    } catch (error) {
-      logger?.log("warn", "Reload watcher failed to start", {
-        workspaceId: workspace.id,
-        workspacePath: workspace.path,
-        error: error instanceof Error ? error.message : String(error),
-      });
+  function syncWorkspaces() {
+    // On demand, only projects in use are watched; a project gets its watcher
+    // when it is first used (onEngineProjectActivated).
+    const watched = activeEngineProjects(config);
+    const roots = new Map(watched.map(workspace => [workspace.id, resolve(workspace.path)]));
+    for (const [id, watcher] of workspaceWatchers) {
+      if (roots.get(id) === watcher.root) continue;
+      watcher.close();
+      workspaceWatchers.delete(id);
+    }
+    for (const workspace of watched) {
+      if (workspaceWatchers.has(workspace.id)) continue;
+      try {
+        const watcher = startWorkspaceReloadWatcher({ workspace, reloadEvents, logger, debounceMs, reconcileDelayMs, fingerprint, bootstrap: workspaceBootstrapScope(config, workspace) });
+        workspaceWatchers.set(workspace.id, watcher);
+      } catch (error) {
+        logger?.log("warn", "Reload watcher failed to start", {
+          workspaceId: workspace.id,
+          workspacePath: workspace.path,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
+  syncWorkspaces();
 
   if (config.workspaces.length) {
     logger?.log("info", `Reload watcher enabled (${config.workspaces.length})`, {
@@ -103,6 +117,7 @@ export function startReloadWatchers(input: {
   }
 
   return {
+    syncWorkspaces,
     close: () => {
       for (const watcher of workspaceWatchers.values()) {
         try {
@@ -116,7 +131,7 @@ export function startReloadWatchers(input: {
     refreshWorkspace: async (workspaceId: string, reasons?: ReloadReason[]) => {
       await workspaceWatchers.get(workspaceId)?.refreshBaseline(reasons);
     },
-    withWorkspaceBootstrap: async (workspaceId, work) => {
+    withWorkspaceBootstrap: async <T,>(workspaceId: string, work: () => Promise<T>): Promise<T> => {
       const workspace = config.workspaces.find(item => item.id === workspaceId);
       if (!workspace) return work();
       // Ownership precedes both writes and watcher creation. A project-sync
@@ -235,6 +250,7 @@ function startWorkspaceReloadWatcher(input: {
   };
 
   const checkReason = async (reason: ReloadReason, trigger?: ReloadTrigger) => {
+    await initialized;
     if (closed) return;
     if (!fingerprintedReloadReasons.includes(reason)) return;
     const bundled = bootstrapReasons.includes(reason);
@@ -468,13 +484,15 @@ function startWorkspaceReloadWatcher(input: {
   for (const tree of trees) {
     tree.scheduleRescan();
   }
-  void refreshBaseline();
+  const initialized = refreshBaseline();
 
   // Triggerless checks keep any pending named trigger; fingerprints gate emission.
   watcherReconcilers.add(reconcile);
   reconcileAfterWatcherRegistration(reconcileDelayMs);
 
-  return { close: closeAll, refreshBaseline };
+  // An explicit refresh is a readiness barrier: the initial background scan
+  // must not overwrite a fingerprint after its caller starts changing files.
+  return { root, close: closeAll, refreshBaseline: async (reasons?: ReloadReason[]) => { await initialized; await refreshBaseline(reasons); } };
 }
 
 function createDirectoryTreeWatcher(input: {

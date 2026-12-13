@@ -6,6 +6,7 @@ const NATIVE_MENU_OPEN_SESSION_WINDOW_EVENT = "legalwork:native-menu:open-sessio
 const NATIVE_MENU_TOGGLE_SIDEBAR_EVENT = "legalwork:native-menu:toggle-sidebar";
 const NATIVE_MENU_CHECK_UPDATES_EVENT = "legalwork:native-menu:check-updates";
 const NATIVE_MENU_ZOOM_EVENT = "legalwork:native-menu:zoom";
+const NATIVE_MENU_SELECT_TAB_EVENT = "legalwork:native-menu:select-tab";
 const DESKTOP_NOTIFICATION_CLICK_EVENT = "legalwork:desktop-notification-click";
 // 🟡 LAWOSS: Pomocník › Nahlásiť chybu alebo nápad otvorí okno hlásenia v appke.
 const LAWOSS_ALPHA_REPORT_OPEN_EVENT = "lawoss:alpha-report:open";
@@ -88,7 +89,28 @@ contextBridge.exposeInMainWorld("__LEGALWORK_ELECTRON__", {
       ipcRenderer.removeListener("legalwork:app-error", handler);
     };
   },
+  /** Whether the local server process stopped for good (the window then asks to restart LegalWork). */
+  serverProcess: {
+    status() {
+      return ipcRenderer.invoke("legalwork:server-process:status");
+    },
+    onStatus(callback) {
+      const channel = "legalwork:server-process:status";
+      const handler = (_event, status) => callback(status);
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
+  },
+  onSupportTicketConfirmation(callback) {
+    const channel = "legalwork:support-ticket:confirmation";
+    const handler = (_event, confirmation) => callback(confirmation);
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.removeListener(channel, handler);
+  },
   shell: {
+    openSupportPhone(phone) {
+      return ipcRenderer.invoke("legalwork:shell:openSupportPhone", phone);
+    },
     openExternal(url) {
       return ipcRenderer.invoke("legalwork:shell:openExternal", url);
     },
@@ -97,6 +119,10 @@ contextBridge.exposeInMainWorld("__LEGALWORK_ELECTRON__", {
     },
   },
   system: {
+    workdayDesktopStatus() { return ipcRenderer.invoke("legalwork:system:workdayDesktopStatus"); },
+    requestWorkdayDesktopPermission() { return ipcRenderer.invoke("legalwork:system:requestWorkdayDesktopPermission"); },
+    sampleWorkdayDesktopActivity() { return ipcRenderer.invoke("legalwork:system:sampleWorkdayDesktopActivity"); },
+    keepRunningInBackground(keep) { return ipcRenderer.invoke("legalwork:window:keepRunningInBackground", keep === true); },
     getArchitectureInfo() {
       return ipcRenderer.invoke("legalwork:system:architecture");
     },
@@ -284,6 +310,11 @@ ipcRenderer.on(NATIVE_MENU_CHECK_UPDATES_EVENT, () => {
 ipcRenderer.on(NATIVE_MENU_ZOOM_EVENT, (_event, action) => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(NATIVE_MENU_ZOOM_EVENT, { detail: action }));
+});
+
+ipcRenderer.on(NATIVE_MENU_SELECT_TAB_EVENT, (_event, number) => {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(NATIVE_MENU_SELECT_TAB_EVENT, { detail: number }));
 });
 
 // A system notification the page asked for was clicked (see
