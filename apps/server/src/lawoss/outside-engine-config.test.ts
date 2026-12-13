@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { outsideDelivery, parseOutsideClientsMap, scanOutsideSkills, shareableConfiguration, withOutsideAgentSkeletons } from "./outside-engine-config.js";
+import { outsideDelivery, parseOutsideClientsMap, refreshOutsideEngineLocation, scanOutsideSkills, shareableConfiguration, withOutsideAgentSkeletons } from "./outside-engine-config.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
@@ -75,4 +75,24 @@ test("kostra agenta, ktorého má každý klient inak: len spoločné polia, nik
   expect(withOutsideAgentSkeletons(shared, [{ agents: { iba: { system: "x" } } }, {}])).toBe(shared);
   // Doručenie klientovi outside: plný agent sa líši od kostry, preto ho plugin dostane celý.
   expect(outsideDelivery(a, withOutsideAgentSkeletons(shared, [a, b])).agents.map(([id]) => id)).toEqual(["legalwork", "plan", "iba", "vypnuty"]);
+});
+
+test("refreshOutsideEngineLocation prijme samostatný aj kombinovaný plugin a inak odmietne", async () => {
+  for (const pluginId of ["lawoss.outside-config", "legalwork.plugins.mandatory-tail"]) {
+    const rpcCalls: unknown[] = [];
+    const client = {
+      plugin: { list: async () => ({ data: [{ id: pluginId, state: { status: "active" } }] }) },
+      rpc: { call: async (input: unknown) => { rpcCalls.push(input); return { refreshed: true }; } },
+    } as unknown as Parameters<typeof refreshOutsideEngineLocation>[0];
+    await refreshOutsideEngineLocation(client, true, "/tmp/client");
+    expect(rpcCalls).toEqual([{ rpcID: "lawoss.outside-config", method: "refresh", input: {}, location: { directory: "/tmp/client" } }]);
+  }
+
+  const blockedCalls: unknown[] = [];
+  const missingClient = {
+    plugin: { list: async () => ({ data: [{ id: "legalwork.plugins.mandatory-tail", state: { status: "failed" } }] }) },
+    rpc: { call: async (input: unknown) => { blockedCalls.push(input); return { refreshed: true }; } },
+  } as unknown as Parameters<typeof refreshOutsideEngineLocation>[0];
+  await expect(refreshOutsideEngineLocation(missingClient, true, "/tmp/client")).rejects.toThrow("not loaded in the engine");
+  expect(blockedCalls).toEqual([]);
 });

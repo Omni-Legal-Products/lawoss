@@ -160,11 +160,13 @@ export async function scanOutsideSkills(root: string): Promise<OutsideSkill[]> {
  * settings explicitly (`lawoss.outside-config`). Inside clients rely on the engine's native file watching as before.
  * An RPC of a plugin that is not active would wait instead of failing, so the plugin state is checked first.
  */
+const OUTSIDE_CONFIG_PLUGIN_IDS = new Set([outsideConfigRpc.id, "legalwork.plugins.mandatory-tail"]);
+
 export async function refreshOutsideEngineLocation(client: OpenCodeClient, outside: boolean, directory: string): Promise<void> {
   if (!outside) return;
   const location = { directory };
   const plugins = (await client.plugin.list({ location })).data;
-  if (!plugins.some((plugin) => plugin.id === outsideConfigRpc.id && plugin.state.status === "active"))
+  if (!plugins.some((plugin) => typeof plugin.id === "string" && OUTSIDE_CONFIG_PLUGIN_IDS.has(plugin.id) && plugin.state.status === "active"))
     throw new ApiError(503, "outside_settings_unavailable", "The settings of this client are not loaded in the engine. Reload the engine and try again.");
   await client.rpc.call({ rpcID: outsideConfigRpc.id, method: "refresh", input: {}, location });
 }
