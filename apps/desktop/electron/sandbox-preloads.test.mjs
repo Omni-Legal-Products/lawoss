@@ -86,13 +86,13 @@ test("project copies exchange native picker paths for an opaque main-process cap
   const selected = {};
   nativeFilePaths.set(selected, "/selected/Agreement.txt");
   assert.equal(await bridge.files.copyIntoProject("workspace-1", [selected], "Documents"), "ok");
-  assert.deepEqual(messages, [
+  assert.deepEqual(structuredClone(messages), [
     ["legalwork:files:authorize-copy", { workspaceId: "workspace-1", paths: ["/selected/Agreement.txt"], folder: "Documents" }],
     ["legalwork:desktop", "workspaceCopyFiles", { capability: "ok" }],
   ]);
   await assert.rejects(bridge.files.copyIntoProject("workspace-1", [{}], "Documents"), /Native files are required/);
   const forged = [{}];
-  forged.map = () => ["/unselected/Secrets.txt"];
+  Object.defineProperty(forged, "map", { value: () => ["/unselected/Secrets.txt"] });
   await assert.rejects(bridge.files.copyIntoProject("workspace-1", forged, "Documents"), /Native files are required/);
   assert.equal(messages.length, 2);
 });
