@@ -2,7 +2,7 @@
  * LAWOSS: konektory (MCP) doplnkov z LAWOSS Marketplace podľa mena servera. Konektory ich bez toho ukazovali ako
  * „slovlex · Vlastný konektor“ a chat krok `slovlex_get_law` ako „Čítanie súborov“ (test inštalácie 3. 11. 2026).
  * Kľúče sú mená serverov z `.mcp.json` doplnkov v lawoss-marketplace na `ref` snapshotu; meno doplnku sa od mena
- * servera môže líšiť (`fs-opendata-mcp` → `fs_opendata_mcp`, `cz-agents` má osem serverov `cz_*`).
+ * servera môže líšiť (`fs-opendata-mcp` → `fs_opendata_mcp`, `cz-agents` má sedem serverov `cz_*`).
  */
 import { currentLocale, type Language } from "@/i18n";
 import { MARKETPLACE_SNAPSHOT } from "./catalog";
@@ -26,7 +26,6 @@ const SERVER_PLUGINS: Readonly<Record<string, string>> = {
   cz_ares: "cz-agents",
   cz_cnb: "cz-agents",
   cz_sanctions: "cz-agents",
-  cz_isir: "cz-agents",
   cz_adis: "cz-agents",
   cz_dd: "cz-agents",
   cz_realestate: "cz-agents",
@@ -34,7 +33,7 @@ const SERVER_PLUGINS: Readonly<Record<string, string>> = {
 };
 
 const REGISTER_NAMES: Readonly<Record<string, string>> = {
-  cz_ares: "ARES", cz_cnb: "ČNB", cz_adis: "ADIS", cz_isir: "ISIR",
+  cz_ares: "ARES", cz_cnb: "ČNB", cz_adis: "ADIS",
   cz_sanctions: "CZ Sanctions", cz_dd: "CZ Due Diligence",
   cz_realestate: "CZ Real Estate", "cz_eu-registry": "EU Registry",
 };

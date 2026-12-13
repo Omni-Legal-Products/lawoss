@@ -14,7 +14,8 @@ describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
   test("názov a popis v jazyku appky, cudzí server ani vlastnosť objektu nie je doplnok", () => {
     expect(marketplaceConnector("slovlex", "sk")?.title).toBe("Slov-Lex");
     expect(marketplaceConnector("fs_opendata_mcp", "en")?.plugin).toBe("fs-opendata-mcp");
-    expect(marketplaceConnector("cz_isir", "cs")?.plugin).toBe("cz-agents");
+    expect(marketplaceConnector("cz_ares", "cs")?.plugin).toBe("cz-agents");
+    expect(marketplaceConnector("cz_isir", "cs")).toBeNull();
     for (const name of ["moj-konektor", "toString", "__proto__", "fs-opendata-mcp"]) expect(marketplaceConnector(name, "sk")).toBeNull();
   });
 
