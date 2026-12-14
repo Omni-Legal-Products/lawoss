@@ -96,11 +96,12 @@ test("the selected profile is checked through a fresh authenticated desktop stre
     const first = client.listLawossDocumentProfiles("owner", input);
     const second = client.listLawossDocumentProfiles("owner", input);
     pending.push(first, second);
+    await Promise.resolve();
     expect(paths).toEqual([path]);
     const generation = readDocumentGenerationProfile(client, "owner", input, "");
     pending.push(generation);
-    expect(paths).toEqual([path, path]);
     expect((await generation).profiles.targetFingerprint).toBe(fingerprint(3));
+    expect(paths).toEqual([path, path, path]);
     const third = client.listLawossDocumentProfiles("owner", input);
     pending.push(third);
     release.resolve();
