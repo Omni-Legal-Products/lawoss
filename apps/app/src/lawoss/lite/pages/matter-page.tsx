@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { MatterTitleEditor } from "../matter-title-editor";
+import { MatterSlovenskoSk } from "../../domains/integrations/matter-slovensko-sk"; // LAWOSS #722
 import { writeMatterTitle } from "../matter-title";
 import { saveCaseStage, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
@@ -207,6 +208,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
   return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
+    slovenskoSkAction={sourceReady && connection && scope && target ? <MatterSlovenskoSk connection={connection} scope={scope} target={target} /> : null}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
     onFiles={(files) => void onFiles(files)} saved={saved} modelGap={modelGap} sourceReady={sourceReady}
@@ -218,7 +220,9 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, slovenskoSkAction }: {
+  /** LAWOSS #722: schránka slovensko.sk pri spise. */
+  slovenskoSkAction?: ReactNode;
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -378,6 +382,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
           {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
+        {slovenskoSkAction}
       </header>
 
       {/* Stavy ostávajú viditeľné aj v úzkej karte vedľa chatu, kde sa pole chatu neukazuje. */}
