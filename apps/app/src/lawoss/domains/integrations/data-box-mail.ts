@@ -2,38 +2,17 @@
  * LAWOSS: pošta datovej schránky v appke, bez Reactu. Odpovede servera (`/lawoss/datove-schranky/:box/posta`) sa tu
  * zúžia na polia, ktoré stránka ukazuje; odpoveď na správu sa tu predvyplní podľa obálky.
  */
+import type { DataBoxEnvelopeFields, DataBoxLegalTitle } from "@legalwork/types/data-box-mail";
 import type { MessageType } from "./data-box-message";
 
 export type Direction = "prijate" | "odeslane";
 export type ProcessState = "nevyrizeno" | "vyrizuje-se" | "vyrizeno";
 export type LocalState = { read: boolean; process: ProcessState };
-export type LegalTitle = { law: string | null; year: string | null; sect: string | null; par: string | null; point: string | null };
 
-export type MailEnvelope = {
+export type MailEnvelope = DataBoxEnvelopeFields & {
   id: string;
-  annotation: string | null;
-  senderName: string | null;
   senderBoxId: string | null;
-  senderAddress: string | null;
-  senderType: number | null;
-  recipientName: string | null;
   recipientBoxId: string | null;
-  recipientAddress: string | null;
-  senderRefNumber: string | null;
-  senderIdent: string | null;
-  recipientRefNumber: string | null;
-  recipientIdent: string | null;
-  toHands: string | null;
-  personalDelivery: boolean | null;
-  allowSubstDelivery: boolean | null;
-  legalTitle: LegalTitle | null;
-  deliveryTime: string | null;
-  acceptanceTime: string | null;
-  status: number | null;
-  statusText: string | null;
-  messageType: string | null;
-  largeVolume: boolean;
-  attachmentSizeKb: number | null;
 };
 export type MailRow = MailEnvelope & { local: LocalState };
 export type MailFile = { index: number; name: string; mimeType: string | null; metaType: string | null; size: number };
@@ -57,7 +36,7 @@ export function parseLocal(value: unknown): LocalState {
   return { read: value.read === true, process };
 }
 
-function legalTitle(value: unknown): LegalTitle | null {
+function legalTitle(value: unknown): DataBoxLegalTitle | null {
   if (!record(value)) return null;
   return { law: text(value.law), year: text(value.year), sect: text(value.sect), par: text(value.par), point: text(value.point) };
 }
@@ -168,7 +147,7 @@ const MESSAGE_TYPE_KEYS: ReadonlyMap<string, (typeof MESSAGE_TYPE_ENTRIES)[numbe
 export const messageTypeKey = (type: string | null) => MESSAGE_TYPE_KEYS.get(type ?? "V") ?? null;
 
 /** „§ 42 odst. 1 písm. a) zákona č. 99/1963 Sb.“; null when the message names no legal basis. */
-export function legalTitleText(title: LegalTitle | null): string | null {
+export function legalTitleText(title: DataBoxLegalTitle | null): string | null {
   if (!title || (!title.law && !title.sect)) return null;
   return [title.sect && `§ ${title.sect}`, title.par && `odst. ${title.par}`, title.point && `písm. ${title.point}`,
     title.law && `zákona č. ${title.law}${title.year ? `/${title.year}` : ""} Sb.`].filter(Boolean).join(" ");
