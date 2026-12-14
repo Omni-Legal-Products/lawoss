@@ -98,3 +98,14 @@ test("files without slovensko.sk origin, links, paths and missing files are refu
   expect(await importDownload({ folder: downloads, name: "cudzie.pdf", root, matter: "neexistuje", readWhereFroms }).catch((error: unknown) => error instanceof ApiError && error.code))
     .toBe("slovensko_sk_matter_not_found");
 });
+
+test("the shared save refuses unsafe names and oversized bytes, so another caller (the Chrome extension) cannot widen it", async () => {
+  const { root } = await setup();
+  const { saveDownloadedFile, MAX_DOWNLOAD_BYTES } = await import("./downloads.js");
+  const code = (name: string, bytes = Buffer.from("x")) => saveDownloadedFile({ root, matter: "2026-001", name, bytes, sourceHost: "schranka.slovensko.sk" })
+    .then(result => result.status, (error: unknown) => (error instanceof ApiError ? error.code : String(error)));
+  expect(await code("../VSTUPY.md")).toBe("slovensko_sk_download_refused");
+  expect(await code("stiahnute.md")).toBe("slovensko_sk_download_refused");
+  expect(await code("velky.pdf", Buffer.alloc(MAX_DOWNLOAD_BYTES + 1))).toBe("slovensko_sk_download_refused");
+  expect(await code("ok.pdf")).toBe("imported");
+});
