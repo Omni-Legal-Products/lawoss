@@ -19,6 +19,7 @@ describe("LegalWork capabilities knowledge plugin", () => {
     expect(guidance).toContain("local-first desktop app");
     expect(guidance).toContain("workspace-relative path");
     expect(guidance).toContain("Sign with Chevron7");
+    expect(guidance).toContain("Sign with Autogram");
     expect(guidance).toContain("separate signature validator");
     expect(guidance).toContain("visible stamp alone provides no cryptographic evidence");
   });
