@@ -1,13 +1,8 @@
-import { stopNativeChild } from '../../../lawoss/testing/isir/native/owned-process.mjs';
-import { validateLiveIdentity } from './release-acceptance-macos.mjs';
-import { execFileSync, spawn } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { runNativeAcceptance } from './release-acceptance-native.mjs';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
-import { createInterface } from 'node:readline/promises';
-import { REQUIRED_NATIVE_SCENARIOS, sha256 } from '../../../scripts/release/release-evidence.mjs';
 
 const VERIFY_SCRIPT = resolve(fileURLToPath(new URL('../../../scripts/release/verify-windows-signature.ps1', import.meta.url)));
 const EXPECTED_PUBLISHER = 'the Software s.r.o.';
@@ -72,179 +67,40 @@ public static class LawossWindowCapture {
     powershell(['-Command', script], { timeout: 30000 });
 }
 
-async function launchOwnedApp({ installedApp, profileRoot, build, timeoutMs = 90000 }) {
-    const executable = await realpath(installedApp);
-    if (!executable.toLowerCase().endsWith('.exe'))
-        throw new Error('Windows acceptance requires the packaged LAWOSS.exe');
-    const root = await realpath(profileRoot);
-    const userdata = join(root, 'userdata');
-    const runtime = join(root, 'runtime');
-    const workspace = join(root, 'workspace');
-    const home = join(root, 'home');
-    const config = join(root, 'config');
-    const data = join(root, 'data');
-    const cache = join(root, 'cache');
-    for (const path of [userdata, runtime, workspace, home, config, data, cache, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')])
-        await mkdir(path, { recursive: true });
-    const discoveryPath = join(userdata, 'legalwork-ui-control.json');
-    await rm(discoveryPath, { force: true });
-    const inherited = Object.fromEntries(['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TMP', 'TEMP', 'PATHEXT', 'ComSpec', 'COMSPEC', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'USERNAME', 'USERDOMAIN'].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
-    const child = spawn(executable, [], {
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: false,
-        env: {
-            ...inherited,
-            HOME: home,
-            USERPROFILE: home,
-            APPDATA: join(home, 'AppData', 'Roaming'),
-            LOCALAPPDATA: join(home, 'AppData', 'Local'),
-            XDG_CONFIG_HOME: config,
-            XDG_DATA_HOME: data,
-            XDG_CACHE_HOME: cache,
-            NODE_OPTIONS: '',
-            ELECTRON_RUN_AS_NODE: '',
-            LEGALWORK_DEV_MODE: '0',
-            LEGALWORK_ELECTRON_USERDATA: userdata,
-            LEGALWORK_DATA_DIR: runtime,
-            LEGALWORK_SERVER_CONFIG: join(runtime, 'server.json'),
-            LEGALWORK_RUNTIME_DB: join(runtime, 'runtime.db'),
-            OPENCODE_DB: join(runtime, 'opencode.db'),
-            LEGALWORK_WORKSPACES: workspace,
-            LEGALWORK_WORD_ADDIN: '0',
+const windows = {
+    label: 'Windows',
+    hostPlatform: 'win32',
+    scratchPrefix: 'lawoss-native-acceptance-win-',
+    signatureMethod: 'authenticode-and-installer-exe',
+    windowSourcePattern: /^window:(\d+):/,
+    screenshotFileOptions: {},
+    verifyAsset: verifyWindowsInstaller,
+    captureOwnedWindow,
+    launch: {
+        assertExecutable(executable) {
+            if (!executable.toLowerCase().endsWith('.exe'))
+                throw new Error('Windows acceptance requires the packaged LAWOSS.exe');
         },
-    });
-    let launchError;
-    child.once('error', error => { launchError = error; });
-    child.stdout.resume();
-    child.stderr.resume();
-    const closed = new Promise(resolveClosed => child.once('close', resolveClosed));
-    async function stop() {
-        await stopNativeChild(child, 5_000);
-        await Promise.race([closed, delay(5_000, undefined, { ref: false })]);
-    }
-    const appRoot = await realpath(dirname(executable));
-    const expected = {
-        build,
-        pid: child.pid,
-        userData: userdata,
-        executable,
-        rendererRoot: join(appRoot, 'resources', 'app-dist'),
-    };
-    let discovery;
-    async function request(path) {
-        const response = await fetch(`${discovery.baseUrl}${path}`, {
-            headers: { authorization: `Bearer ${discovery.token}` },
-            signal: AbortSignal.timeout(5000),
-        });
-        if (!response.ok)
-            throw new Error('Shipping UI control request failed');
-        return response.json();
-    }
-    async function observe() {
-        const identity = await request('/build-info');
-        identity.snapshot = await request('/snapshot');
-        validateLiveIdentity(identity, expected);
-        return identity;
-    }
-    try {
-        const deadline = Date.now() + timeoutMs;
-        while (Date.now() < deadline) {
-            if (launchError)
-                throw launchError;
-            if (child.exitCode !== null || child.signalCode !== null)
-                throw new Error('Installed app exited before native readiness');
-            try {
-                discovery = JSON.parse(await readFile(discoveryPath, 'utf8'));
-                if (typeof discovery.token !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(discovery.baseUrl))
-                    throw new Error('Invalid owned discovery');
-                const identity = await observe();
-                return { stop, observe, identity, pid: child.pid };
-            }
-            catch { /* Discovery and renderer may not yet be ready. The original deadline remains. */ }
-            await delay(200);
-        }
-        throw new Error('Native readiness timeout or live IPC identity mismatch');
-    }
-    catch (error) {
-        await stop();
-        throw error;
-    }
-}
-
-const instructions = {
-    onboarding: 'Complete Ty → AI (skip permitted) → Folder on synthetic data. Verify an ordinary folder and existing OKF without the historical OKF-choice screen.',
-    'native-picker': 'Open the real native folder picker, cancel it, reopen it, select the synthetic folder, and verify the visible selected folder.',
-    okf: 'Create a synthetic client and matter through preview/apply and inspect the resulting OKF files and native view.',
-    restart: 'After the measured restart, verify the same synthetic client, matter, selected folder, and settings.',
-    memory: 'Record synthetic matter memory, start a new conversation, and verify it uses that matter memory.',
-    'client-isolation': 'Use three synthetic clients. Verify a client session cannot access a different client and moving between clients preserves the office overview.',
-    'practice-overview': 'Verify all clients, a read failure and recovery, changed workspace, and date rollover using the approved practice acceptance procedure.',
-    'deadline-cz': 'Run the approved CZ delivery → calculation → human confirmation → OKF → ICS journey, then change the candidate and verify invalidation.',
-    'deadline-sk': 'Run the approved SK delivery → calculation → human confirmation → OKF → ICS journey and verify repeated export is idempotent.',
-    'cloud-policy-cz': 'Run the approved CZ policy journey for the actual configured service, including revocation and all supported protected-context paths. Missing account or legal gate is blocked.',
-    'cloud-policy-sk': 'Run the approved SK policy journey, source LegalWork disabled/enabled and a test provider. Missing account or unsupported route is blocked.',
+        inheritedEnv: ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TMP', 'TEMP', 'PATHEXT', 'ComSpec', 'COMSPEC', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'USERNAME', 'USERDOMAIN'],
+        spawnOptions: { windowsHide: false },
+        mkdirOptions: {},
+        profileLayout: root => {
+            const home = join(root, 'home');
+            return {
+                dirs: [home, join(root, 'config'), join(root, 'data'), join(root, 'cache'), join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')],
+                env: {
+                    HOME: home,
+                    USERPROFILE: home,
+                    APPDATA: join(home, 'AppData', 'Roaming'),
+                    LOCALAPPDATA: join(home, 'AppData', 'Local'),
+                    XDG_CONFIG_HOME: join(root, 'config'),
+                    XDG_DATA_HOME: join(root, 'data'),
+                    XDG_CACHE_HOME: join(root, 'cache'),
+                },
+            };
+        },
+    },
 };
 
-/** Real Windows adapter. Manual judgments stay explicit and are captured alongside live native observations. */
-export async function runWindowsAcceptance({ installedApp, asset, evidence, profileKind, profileRoot, manual = false, evidenceUrl, operator, timeoutMs }) {
-    if (process.platform !== 'win32' || evidence.build.platform !== 'win32' || process.arch !== evidence.build.arch)
-        throw new Error('Windows target host is unavailable');
-    const scratch = await mkdtemp(join(tmpdir(), 'lawoss-native-acceptance-win-'));
-    let app, reader;
-    try {
-        await verifyWindowsInstaller({ asset: resolve(asset), scratch });
-        app = await launchOwnedApp({ installedApp: resolve(installedApp), profileRoot, build: evidence.build, timeoutMs });
-        const observations = [{ scenario: 'startup', pid: app.pid, route: app.identity.snapshot.route, build: app.identity.build }];
-        const scenarios = [];
-        const attachments = [];
-        const canPrompt = manual && process.stdin.isTTY && process.stdout.isTTY && typeof operator === 'string' && operator.trim() && /^https:\/\//.test(evidenceUrl ?? '');
-        if (canPrompt)
-            reader = createInterface({ input: process.stdin, output: process.stdout });
-        for (const scenario of REQUIRED_NATIVE_SCENARIOS) {
-            if (scenario === 'restart') {
-                await app.stop();
-                app = null;
-                app = await launchOwnedApp({ installedApp: resolve(installedApp), profileRoot, build: evidence.build, timeoutMs });
-            }
-            let status = 'blocked';
-            if (reader) {
-                const answer = await reader.question(`\n${scenario}: ${instructions[scenario]}\nRecord pass, fail, or blocked after performing the steps: `);
-                status = ['pass', 'fail', 'blocked'].includes(answer.trim()) ? answer.trim() : 'blocked';
-            }
-            const live = await app.observe();
-            observations.push({ scenario, pid: app.pid, route: live.snapshot.route, build: live.build });
-            if (status === 'pass') {
-                const source = /^window:(\d+):/.exec(live.windowSourceId ?? '');
-                if (!source)
-                    throw new Error('Owned native window capture unavailable');
-                const screenshot = join(scratch, `${scenario}.png`);
-                captureOwnedWindow(source[1], screenshot);
-                const output = join(profileRoot, `acceptance-${profileKind}-${scenario}-${Date.now()}.png`);
-                const bytes = await readFile(screenshot);
-                await writeFile(output, bytes, { flag: 'wx' });
-                attachments.push({ scenario, path: output, sha256: sha256(bytes) });
-            }
-            scenarios.push({ scenario, status, method: reader ? 'operator-native-ui' : 'native-preflight-only', operator: reader ? operator : null, evidenceUrl: status === 'pass' ? evidenceUrl : null });
-        }
-        return {
-            build: evidence.build,
-            profileKind,
-            assetSha256: sha256(await readFile(asset)),
-            legalworkDevMode: false,
-            scenarios,
-            observations,
-            attachments,
-            signature: { status: 'verified', method: 'authenticode-and-installer-exe' },
-        };
-    }
-    finally {
-        reader?.close();
-        try {
-            await app?.stop();
-        }
-        finally {
-            await rm(scratch, { recursive: true, force: true });
-        }
-    }
-}
+/** Real Windows adapter. The shared launch and scenario loop live in release-acceptance-native.mjs. */
+export const runWindowsAcceptance = options => runNativeAcceptance(windows, options);
