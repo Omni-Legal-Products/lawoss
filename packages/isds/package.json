@@ -19,6 +19,7 @@
     "smoke": "bun scripts/smoke.ts"
   },
   "dependencies": {
+    "@legalwork/types": "workspace:*",
     "fast-xml-parser": "5.11.1"
   },
   "devDependencies": {

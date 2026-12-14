@@ -40,6 +40,7 @@
     "./provider-usage-limit": "./src/provider-usage-limit.ts",
     "./eigenwelt-checkout": "./src/eigenwelt-checkout.ts",
     "./systemone": "./src/systemone.ts",
+    "./data-box-mail": "./src/data-box-mail.ts",
     "./ocr": "./src/ocr.ts",
     "./document-structure": "./src/document-structure.ts",
     "./reviews": "./src/reviews.ts",
