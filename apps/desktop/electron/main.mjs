@@ -78,7 +78,8 @@ import { windowAppearanceOptions, windowsTitleBarOverlay } from "./window-chrome
 import { createStartupGate, keepStorageFlushed, rendererLoadedOrTimeout, startupMark } from "./startup-sequence.mjs";
 import { createHttpRequests } from "./http-requests.mjs";
 import { createEventStreams } from "./event-streams.mjs";
-import { BROWSER_PRELOAD_CHANNELS, createBrowserPanel } from "./browser-panel.mjs";
+import { BROWSER_PRELOAD_CHANNELS, BROWSER_SESSION_PARTITION, createBrowserPanel } from "./browser-panel.mjs";
+import { installUpvsGuard } from "./lawoss-upvs-guard.mjs"; // 🟡 LAWOSS nápad 86
 import { resolveBrowserProject } from "./browser-project.mjs";
 import { requireBrowserNetwork } from "./browser-network-policy.mjs";
 import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app-url.mjs";
@@ -3573,6 +3574,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     startupMark("app-ready");
     void chromeExtension.start(); // 🟡 LAWOSS #727
+    // 🟡 LAWOSS nápad 86: agent ovláda zdieľaný prehliadač, slovensko.sk (ÚPVS) v ňom zostáva zablokované.
+    installUpvsGuard(session.fromPartition(BROWSER_SESSION_PARTITION), { notify: () => {
+      const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+      if (Notification.isSupported()) void showNativeNotification(new Notification({ title: copy.upvsBlockedTitle, body: copy.upvsBlockedBody }));
+    } });
     void workdayRecordings.flush();
     setInterval(() => { void workdayRecordings.flush(); }, 60_000).unref();
     if (app.isPackaged) {

@@ -12,6 +12,19 @@ Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloa
 
 Testy: `node --test lawoss/chrome-extension/lib.test.mjs apps/desktop/electron/lawoss-chrome-bridge.test.mjs`, `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`, `bun test tests/lawoss-chrome-extension-card.test.tsx` v `apps/app`.
 
+## slovensko.sk zablokované vo vstavanom prehliadači (nápad 86, 2026-12-14)
+
+Zdieľanú reláciu `persist:legalwork-browser` ovláda aj agent, a to podľa sieťovej politiky chatu, nie podľa domény. Nový `apps/desktop/electron/lawoss-upvs-guard.mjs` v nej ruší každú požiadavku na `slovensko.sk`, `upvs.gov.sk`, `upvsfix.gov.sk` a `upvsfixnew.gov.sk` (aj subdomény) ešte pred odoslaním (`onBeforeSendHeaders`) a zmaže ich uložené cookies. Pri zablokovanej stránke systémové upozornenie, najviac raz za minútu. Electron drží jeden poslucháč na udalosť a reláciu, preto test zlyhá, ak `onBeforeSendHeaders` zaregistruje iný modul.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/browser-panel.mjs` | `export` pred `BROWSER_SESSION_PARTITION` (1 slovo). |
+| `apps/desktop/electron/main.mjs` | Import a `installUpvsGuard(...)` na začiatku `whenReady` (+1 import, 5 riadkov, `🟡 LAWOSS nápad 86`). |
+| `apps/desktop/electron/native-locale.mjs` | `upvsBlockedTitle`, `upvsBlockedBody` v en/cs/sk/de. |
+| `apps/desktop/package.json` | `electron/lawoss-upvs-guard.test.mjs` v `test`. |
+
+Testy: `node --test apps/desktop/electron/lawoss-upvs-guard.test.mjs apps/desktop/electron/native-locale.test.mjs`.
+
 ## Podpis PDF na Windows cez Autogram (2026-12-14)
 
 Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako náprotivok Chevron7 na Macu. Oficiálny Autogram (slovensko-digital) zobrazí dokument, vyberie certifikát (eID) a pýta PIN. Hostiteľ pošle presne potvrdený PDF na jeho lokálne HTTP API (`127.0.0.1:37200`, `POST /sign`, `PAdES_BASELINE_B`), Autogram podľa potreby spustí cez `autogram://go` a uloží vrátenú kópiu ako `<názov>_signed.pdf` (create-only, originál sa neprepisuje). Kópia sa uloží len vtedy, keď začína presne odoslanými bajtmi (prírastková aktualizácia PAdES). Odpoveď s identitou podpisujúceho sa nikam neukladá ani nezapisuje do logu.
