@@ -780,6 +780,9 @@ importers:
         specifier: ^4.3.6
         version: 4.3.6
     devDependencies:
+      '@legalwork/isds':
+        specifier: workspace:*
+        version: link:../../packages/isds
       '@legalwork/openui':
         specifier: workspace:*
         version: link:../../packages/openui
