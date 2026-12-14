@@ -106,7 +106,7 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.downloads_title": "Stiahnuté zo slovensko.sk",
   "lawoss.slovensko_sk.downloads_hint": "Súbory, ktoré ste za posledných 30 dní stiahli zo schránky slovensko.sk v Safari alebo inom prehliadači. Podpis a podanie ostávajú v prehliadači.",
   "lawoss.slovensko_sk.downloads_empty": "V priečinku Stiahnuté nie je žiadny nedávny súbor zo slovensko.sk.",
-  "lawoss.slovensko_sk.download_save": "Uložiť do spisu",
+  "lawoss.slovensko_sk.download_save": "Uložiť do tohto prípadu",
   "lawoss.slovensko_sk.error_download_missing": "Súbor už v priečinku Stiahnuté nie je.",
   "lawoss.slovensko_sk.error_download_refused": "Tento súbor sa nedá uložiť: nie je stiahnutý zo slovensko.sk alebo má viac ako 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
@@ -162,7 +162,7 @@ export const slovenskoSkCs = {
   "lawoss.slovensko_sk.downloads_title": "Staženo ze slovensko.sk",
   "lawoss.slovensko_sk.downloads_hint": "Soubory, které jste za posledních 30 dní stáhli ze schránky slovensko.sk v Safari nebo jiném prohlížeči. Podpis a podání zůstávají v prohlížeči.",
   "lawoss.slovensko_sk.downloads_empty": "Ve složce Stažené soubory není žádný nedávný soubor ze slovensko.sk.",
-  "lawoss.slovensko_sk.download_save": "Uložit do spisu",
+  "lawoss.slovensko_sk.download_save": "Uložit do tohoto případu",
   "lawoss.slovensko_sk.error_download_missing": "Soubor už ve složce Stažené soubory není.",
   "lawoss.slovensko_sk.error_download_refused": "Tento soubor nelze uložit: není stažený ze slovensko.sk nebo má více než 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
