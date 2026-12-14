@@ -51,7 +51,7 @@ export const slovenskoSkEn = {
 
 export const slovenskoSkSk = {
   "lawoss.slovensko_sk.title": "Schránka slovensko.sk",
-  "lawoss.slovensko_sk.description": "Čítajte správy z elektronickej schránky na slovensko.sk a importujte ich do spisu. LAWOSS len číta: správy nepresúva ani nemaže, nepreberá doručenky a nepodáva.",
+  "lawoss.slovensko_sk.description": "Čítajte správy z elektronickej schránky na slovensko.sk a importujte ich do prípadu. LAWOSS len číta: správy nepresúva ani nemaže, nepreberá doručenky a nepodáva.",
   "lawoss.slovensko_sk.gateway_hint": "Appka sa pripája cez bránu kompatibilnú so slovensko-sk-api, ktorú prevádzkuje integrátor, s ktorým máte zmluvu (napr. Slovensko.Digital alebo vlastná brána kancelárie). U NASES je registrovaná brána, nie LAWOSS.",
   "lawoss.slovensko_sk.storage_hint": "Súkromný kľúč ostáva šifrovaný v tomto počítači a asistent ho nikdy nevidí.",
   "lawoss.slovensko_sk.delivery_hint": "Doručenky tu nikdy nepreberáme. Prevezmite ich sami na slovensko.sk; od tej chvíle môžu plynúť lehoty.",
@@ -75,7 +75,7 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.removed": "Schránka je odpojená.",
   "lawoss.slovensko_sk.remove": "Odpojiť",
   "lawoss.slovensko_sk.remove_title": "Odpojiť {name}?",
-  "lawoss.slovensko_sk.remove_detail": "Appka zabudne adresu brány aj kľúč. Už importované správy v spisoch ostanú.",
+  "lawoss.slovensko_sk.remove_detail": "Appka zabudne adresu brány aj kľúč. Už importované správy v prípadoch ostanú.",
   "lawoss.slovensko_sk.fix_only": "Táto alfa sa pripája len k testovaciemu prostrediu UPVS FIX.",
   "lawoss.slovensko_sk.error_auth": "Brána odmietla kľúč alebo identitu. Overte technický účet, identitu obo a kľúč u svojho integrátora.",
   "lawoss.slovensko_sk.error_unavailable": "Brána alebo slovensko.sk teraz nie je dostupná. Skúste to neskôr.",
@@ -83,7 +83,7 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.error_input": "Skontrolujte údaje: adresa https, technický účet, obo ako UUID a súkromný kľúč RSA.",
   "lawoss.slovensko_sk.error_exists": "Táto schránka je už cez túto bránu pripojená.",
   "lawoss.slovensko_sk.error_limit": "Pripojiť sa dá najviac 10 schránok.",
-  "lawoss.slovensko_sk.error_matter": "Priečinok spisu sa nenašiel alebo jeho pracovný profil nie je platný.",
+  "lawoss.slovensko_sk.error_matter": "Priečinok prípadu sa nenašiel alebo jeho pracovný profil nie je platný.",
   "lawoss.slovensko_sk.error_generic": "Akcia zlyhala. Skúste to znova.",
   "lawoss.slovensko_sk.load_failed": "Pripojené schránky sa nepodarilo načítať.",
   "lawoss.slovensko_sk.open": "Schránka slovensko.sk",
@@ -93,10 +93,10 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.loading": "Načítava sa…",
   "lawoss.slovensko_sk.inbox_empty": "Doručené správy sú prázdne.",
   "lawoss.slovensko_sk.no_inbox": "Schránka nemá priečinok doručených správ.",
-  "lawoss.slovensko_sk.import": "Importovať do tohto spisu",
+  "lawoss.slovensko_sk.import": "Importovať do tohto prípadu",
   "lawoss.slovensko_sk.imported": "Importované ako {id}. Nájdete ho v priečinku na zatriedenie.",
-  "lawoss.slovensko_sk.already_imported": "Už je v tomto spise ako {id}.",
-  "lawoss.slovensko_sk.case_changed": "Spis sa zmenil. Otvorte ho znova a skúste to ešte raz.",
+  "lawoss.slovensko_sk.already_imported": "Už je v tomto prípade ako {id}.",
+  "lawoss.slovensko_sk.case_changed": "Prípad sa zmenil. Otvorte ho znova a skúste to ešte raz.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkCs = {
@@ -151,7 +151,7 @@ export const slovenskoSkCs = {
 
 export const slovenskoSkDe = {
   "lawoss.slovensko_sk.title": "Postfach slovensko.sk",
-  "lawoss.slovensko_sk.description": "Lesen Sie Nachrichten aus Ihrem slowakischen elektronischen Postfach (elektronická schránka) auf slovensko.sk und importieren Sie sie in eine Akte. LAWOSS liest nur: Es verschiebt oder löscht keine Nachrichten, nimmt keine Zustellscheine an und reicht nichts ein.",
+  "lawoss.slovensko_sk.description": "Lesen Sie Nachrichten aus Ihrem slowakischen elektronischen Postfach (elektronická schránka) auf slovensko.sk und importieren Sie sie in einen Fall. LAWOSS liest nur: Es verschiebt oder löscht keine Nachrichten, nimmt keine Zustellscheine an und reicht nichts ein.",
   "lawoss.slovensko_sk.gateway_hint": "Die App verbindet sich über ein mit slovensko-sk-api kompatibles Gateway eines Integrators, mit dem Sie einen Vertrag haben (z. B. Slovensko.Digital oder ein eigenes Gateway der Kanzlei). Bei NASES ist das Gateway registriert, nicht LAWOSS.",
   "lawoss.slovensko_sk.storage_hint": "Der private Schlüssel bleibt verschlüsselt auf diesem Computer und wird dem Assistenten nie gezeigt.",
   "lawoss.slovensko_sk.delivery_hint": "Zustellscheine werden hier nie angenommen. Nehmen Sie sie selbst auf slovensko.sk an; ab dann können Fristen laufen.",
@@ -175,7 +175,7 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.removed": "Postfach getrennt.",
   "lawoss.slovensko_sk.remove": "Trennen",
   "lawoss.slovensko_sk.remove_title": "{name} trennen?",
-  "lawoss.slovensko_sk.remove_detail": "Die App vergisst Gateway-Adresse und Schlüssel. Bereits importierte Nachrichten bleiben in den Akten.",
+  "lawoss.slovensko_sk.remove_detail": "Die App vergisst Gateway-Adresse und Schlüssel. Bereits importierte Nachrichten bleiben in den Fällen.",
   "lawoss.slovensko_sk.fix_only": "Diese Alpha verbindet sich nur mit der Testumgebung UPVS FIX.",
   "lawoss.slovensko_sk.error_auth": "Das Gateway hat Schlüssel oder Identität abgelehnt. Prüfen Sie technisches Konto, obo-Identität und Schlüssel mit Ihrem Integrator.",
   "lawoss.slovensko_sk.error_unavailable": "Das Gateway oder slovensko.sk ist gerade nicht erreichbar. Versuchen Sie es später.",
@@ -183,7 +183,7 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.error_input": "Prüfen Sie die Angaben: https-Adresse, technisches Konto, obo als UUID und ein privater RSA-Schlüssel.",
   "lawoss.slovensko_sk.error_exists": "Dieses Postfach ist über dieses Gateway bereits verbunden.",
   "lawoss.slovensko_sk.error_limit": "Höchstens 10 Postfächer können verbunden werden.",
-  "lawoss.slovensko_sk.error_matter": "Der Aktenordner wurde nicht gefunden oder sein Arbeitsprofil ist ungültig.",
+  "lawoss.slovensko_sk.error_matter": "Der Ordner des Falls wurde nicht gefunden oder sein Arbeitsprofil ist ungültig.",
   "lawoss.slovensko_sk.error_generic": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut.",
   "lawoss.slovensko_sk.load_failed": "Die verbundenen Postfächer konnten nicht geladen werden.",
   "lawoss.slovensko_sk.open": "Postfach slovensko.sk",
@@ -193,8 +193,8 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.loading": "Wird geladen…",
   "lawoss.slovensko_sk.inbox_empty": "Der Posteingang ist leer.",
   "lawoss.slovensko_sk.no_inbox": "Das Postfach hat keinen Posteingang.",
-  "lawoss.slovensko_sk.import": "In diese Akte importieren",
+  "lawoss.slovensko_sk.import": "In diesen Fall importieren",
   "lawoss.slovensko_sk.imported": "Als {id} importiert. Sie finden es im Ordner für eingehende Dokumente.",
-  "lawoss.slovensko_sk.already_imported": "Bereits als {id} in dieser Akte.",
-  "lawoss.slovensko_sk.case_changed": "Die Akte hat sich geändert. Öffnen Sie sie erneut und versuchen Sie es noch einmal.",
+  "lawoss.slovensko_sk.already_imported": "Bereits als {id} in diesem Fall.",
+  "lawoss.slovensko_sk.case_changed": "Der Fall hat sich geändert. Öffnen Sie ihn erneut und versuchen Sie es noch einmal.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
