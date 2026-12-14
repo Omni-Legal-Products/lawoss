@@ -3,7 +3,7 @@ import type { CatalogUpsertItem, OpenCommentaryDb } from "./db.js";
 import { parseLawRepository } from "./parser.js";
 import { extractMarkdownFromTarGz } from "./tar.js";
 
-const ALLOWED_HOSTS = new Set(["open-commentary.com", "codeload.github.com", "raw.githubusercontent.com"]);
+const ALLOWED_HOSTS = new Set(["open-commentary.com", "codeload.github.com"]);
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 const REPO_NAME_RE = /^[A-Za-z0-9._-]+$/;
 const BRANCH_RE = /^[A-Za-z0-9._/-]+$/;
