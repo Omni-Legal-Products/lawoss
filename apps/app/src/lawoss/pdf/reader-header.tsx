@@ -2,13 +2,13 @@ import type { ReactNode } from "react";
 import { Download, Ellipsis, ExternalLink, Feather, FolderOpen, Maximize2, Minimize2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
-import type { useChevron7FileAction } from "@/lawoss/domains/integrations/chevron7-file-action";
+import type { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import "./reader.css";
 
 type ReaderHeaderProps = {
   title: string;
   size?: string;
-  signing: ReturnType<typeof useChevron7FileAction>;
+  signing: ReturnType<typeof usePdfSigningAction>;
   expanded: boolean;
   toggleExpanded: () => void;
   download?: () => void;
