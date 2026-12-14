@@ -1,0 +1,65 @@
+{
+  "name": {
+    "message": "LAWOSS for slovensko.sk"
+  },
+  "description": {
+    "message": "Saves attachments you download from slovensko.sk into a LAWOSS case and prepares files for filing. It neither reads nor controls the portal."
+  },
+  "actionTitle": {
+    "message": "Open the LAWOSS panel"
+  },
+  "reminder": {
+    "message": "You confirm the delivery receipt yourself in the portal. Deadlines run from that confirmation (or after the 15-day storage period). LAWOSS does not read the mailbox."
+  },
+  "connected": {
+    "message": "Connected to LAWOSS"
+  },
+  "disconnected": {
+    "message": "LAWOSS is not running or the connection is off. Turn it on in LAWOSS under Settings > Integrations > Chrome extension."
+  },
+  "recentHeading": {
+    "message": "Downloaded from slovensko.sk"
+  },
+  "empty": {
+    "message": "Nothing yet. Download an attachment in the portal as usual and it appears here."
+  },
+  "save": {
+    "message": "Save to case"
+  },
+  "working": {
+    "message": "Continue in LAWOSS…"
+  },
+  "saved": {
+    "message": "Saved as $ID$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "IN-001"
+      }
+    }
+  },
+  "cancelled": {
+    "message": "Cancelled"
+  },
+  "busy": {
+    "message": "LAWOSS is handling another request"
+  },
+  "failed": {
+    "message": "Failed"
+  },
+  "refresh": {
+    "message": "Refresh"
+  },
+  "filingHeading": {
+    "message": "Filing"
+  },
+  "filingHelp": {
+    "message": "Choose files from the case. You can sign PDFs in Chevron7. LAWOSS then opens the folder in Finder and you upload the files in the portal yourself."
+  },
+  "filingButton": {
+    "message": "Prepare from case"
+  },
+  "prepared": {
+    "message": "Ready, the folder is open in Finder"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "name": {
+    "message": "LAWOSS pro slovensko.sk"
+  },
+  "description": {
+    "message": "Uloží přílohy stažené ze slovensko.sk do případu LAWOSS a připraví soubory k podání. Portál nečte ani neovládá."
+  },
+  "actionTitle": {
+    "message": "Otevřít panel LAWOSS"
+  },
+  "reminder": {
+    "message": "Doručenku potvrzujete vy v portálu. Od jejího potvrzení (nebo po 15 dnech úložní lhůty) běží lhůty. LAWOSS schránku nečte."
+  },
+  "connected": {
+    "message": "Propojeno s LAWOSS"
+  },
+  "disconnected": {
+    "message": "LAWOSS neběží nebo propojení není zapnuté. Zapněte ho v LAWOSS v Nastavení > Integrace > Rozšíření pro Chrome."
+  },
+  "recentHeading": {
+    "message": "Staženo ze slovensko.sk"
+  },
+  "empty": {
+    "message": "Zatím nic. Přílohu stáhněte v portálu jako obvykle a objeví se tady."
+  },
+  "save": {
+    "message": "Uložit do případu"
+  },
+  "working": {
+    "message": "Pokračujte v LAWOSS…"
+  },
+  "saved": {
+    "message": "Uloženo jako $ID$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "IN-001"
+      }
+    }
+  },
+  "cancelled": {
+    "message": "Zrušeno"
+  },
+  "busy": {
+    "message": "LAWOSS právě zpracovává jiný požadavek"
+  },
+  "failed": {
+    "message": "Nepodařilo se"
+  },
+  "refresh": {
+    "message": "Obnovit"
+  },
+  "filingHeading": {
+    "message": "Podání"
+  },
+  "filingHelp": {
+    "message": "Vyberte soubory z případu. PDF můžete podepsat v Chevron7. LAWOSS pak otevře složku ve Finderu a soubory nahrajete v portálu sami."
+  },
+  "filingButton": {
+    "message": "Připravit z případu"
+  },
+  "prepared": {
+    "message": "Připraveno, složka je otevřená ve Finderu"
+  }
+}

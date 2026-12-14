@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAWOSS</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon-32.png" alt="" width="24" height="24">
+    <strong>LAWOSS</strong>
+    <span id="status" role="status"></span>
+  </header>
+  <p class="reminder" data-i18n="reminder"></p>
+  <section aria-labelledby="recent-heading">
+    <div class="row">
+      <h2 id="recent-heading" data-i18n="recentHeading"></h2>
+      <button type="button" id="refresh" class="ghost" data-i18n="refresh"></button>
+    </div>
+    <ul id="recent"></ul>
+    <p id="empty" class="muted" data-i18n="empty" hidden></p>
+  </section>
+  <section aria-labelledby="filing-heading">
+    <h2 id="filing-heading" data-i18n="filingHeading"></h2>
+    <p class="muted" data-i18n="filingHelp"></p>
+    <button type="button" id="filing" data-i18n="filingButton"></button>
+    <p id="filing-result" role="status" class="muted"></p>
+  </section>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

@@ -369,6 +369,8 @@ export type Chevron7Status = {
   signingAvailable?: boolean;
 };
 export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
+// 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ, len macOS).
+export type LawossChromeExtensionStatus = { supported: boolean; enabled: boolean; listening: boolean; extensionId: string; extensionPath: string };
 
 // ---------------------------------------------------------------------------
 // The command map
@@ -543,6 +545,9 @@ export type DesktopCommandMap = {
   // LAWOSS: installation status and an explicitly selected workspace PDF.
   chevron7Status: { args: []; result: Chevron7Status };
   chevron7SignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: Chevron7SignResult };
+  lawossChromeExtensionStatus: { args: []; result: LawossChromeExtensionStatus | null };
+  lawossChromeExtensionSetEnabled: { args: [enabled: boolean]; result: LawossChromeExtensionStatus | null };
+  lawossChromeExtensionReveal: { args: []; result: boolean };
 
   // Dialogs
   pickDirectory: {
