@@ -25,8 +25,9 @@ async function fakeAutogram(onSign) {
       onSign(JSON.parse(Buffer.concat(chunks).toString("utf8")), res);
     });
   });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { port: server.address().port, requests, close: () => new Promise(resolve => server.close(resolve)) };
+  await new Promise(resolve => server.listen({ port: 0, host: "127.0.0.1" }, () => resolve(undefined)));
+  const address = /** @type {import("node:net").AddressInfo} */ (server.address());
+  return { port: address.port, requests, close: () => new Promise(resolve => server.close(resolve)) };
 }
 
 function respondSigned(body, res) {
@@ -161,6 +162,7 @@ test("a stopped Autogram is started through its protocol and a missing one is re
 
 test("duplicate requests are refused while one is waiting for the PIN", async () => {
   const dir = await workspace();
+  /** @type {(() => void) | undefined} */
   let finish;
   const autogram = await fakeAutogram((body, res) => { finish = () => respondSigned(body, res); });
   const bridge = createAutogramSigning({ platform: "win32", port: autogram.port, hosts: ["127.0.0.1"] });
@@ -169,7 +171,7 @@ test("duplicate requests are refused while one is waiting for the PIN", async ()
     const first = bridge.sign(input);
     while (!finish) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal((await bridge.sign(input)).status, "busy");
-    finish();
+    finish?.();
     assert.equal((await first).status, "signed");
   } finally {
     bridge.dispose();
@@ -180,6 +182,7 @@ test("duplicate requests are refused while one is waiting for the PIN", async ()
 
 test("quitting LAWOSS interrupts a pending signature without writing", async () => {
   const dir = await workspace();
+  /** @type {import("node:http").ServerResponse | undefined} */
   let pending;
   const autogram = await fakeAutogram((_body, res) => { pending = res; });
   const bridge = createAutogramSigning({ platform: "win32", port: autogram.port, hosts: ["127.0.0.1"] });

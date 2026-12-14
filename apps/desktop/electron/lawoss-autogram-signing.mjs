@@ -122,6 +122,10 @@ export function createAutogramSigning(options, dependencies = {}) {
       const server = await findServer();
       return { installed: Boolean(server) || Boolean(protocolApp()), running: Boolean(server), version: server?.version };
     },
+    /**
+     * @param {{ relativePath: unknown, resolveWorkspace: () => Promise<string | null>, confirmFile: (file: string) => Promise<boolean> }} request
+     * @returns {Promise<{ status: "signed" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "too-large" | "failed" | "interrupted", relativePath?: string }>}
+     */
     async sign({ relativePath, resolveWorkspace, confirmFile }) {
       if (disposed || platform !== "win32") return { status: "unavailable" };
       if (busy) return { status: "busy" };
@@ -130,6 +134,7 @@ export function createAutogramSigning(options, dependencies = {}) {
       const { signal } = controller;
       try {
         const root = await resolveWorkspace();
+        if (!root) return { status: "invalid-file" };
         const selected = await selectedPdf(root, relativePath);
         if (!selected) return { status: "invalid-file" };
         if ((await stat(selected.file)).size > AUTOGRAM_MAX_PDF_BYTES) return { status: "too-large" };
