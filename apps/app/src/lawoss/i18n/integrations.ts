@@ -1084,7 +1084,7 @@ export const integrationsDe = {
   "lawoss.integrations.autogram_sign.unknown": "Der Status von Autogram ist nicht verfügbar.",
   "lawoss.integrations.autogram_sign.signed": "Signierte Kopie als {file} gespeichert. LAWOSS hat die Signatur nicht geprüft.",
   "lawoss.integrations.autogram_sign.unavailable": "Autogram wurde nicht gestartet. Installieren oder öffnen Sie Autogram und versuchen Sie es erneut.",
-  "lawoss.integrations.autogram_sign.busy": "Warte auf Autogram…",
+  "lawoss.integrations.autogram_sign.busy": "Warten auf Autogram…",
   "lawoss.integrations.autogram_sign.interrupted": "Das Signieren wurde unterbrochen. Es wurde nichts gespeichert.",
   "lawoss.integrations.autogram_sign.too_large": "Dieses PDF ist für die Signatur über Autogram zu groß (Grenze 50 MB).",
   "lawoss.integrations.autogram_sign.failed": "Autogram hat keine signierte Kopie dieses PDF zurückgegeben. Es wurde nichts gespeichert.",
