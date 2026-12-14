@@ -36,7 +36,9 @@ export function createChromeExtension({ app, dialog, shell, getMainWindow, focus
     signingAvailable: async () => Boolean(await signer?.available().catch(() => false)),
     signPdf: input => signer ? signer.sign(input) : Promise.resolve({ status: "unavailable" }),
   });
-  const bridge = createChromeBridge({
+  // Most vzniká lenivo: main.mjs prepisuje userData (testovacie profily) až po vytvorení tohto objektu.
+  let created = null;
+  const bridge = () => created ??= createChromeBridge({
     platform: process.platform, dataDir: path.join(app.getPath("userData"), "chrome-bridge"), home: os.homedir(), version: app.getVersion(),
     node: nodeExecutable, hostSource: () => readFile(path.join(here, "lawoss-chrome-host.mjs"), "utf8"),
     handle: async request => {
@@ -46,10 +48,10 @@ export function createChromeExtension({ app, dialog, shell, getMainWindow, focus
   });
   const directory = chromeExtensionDirectory(app.isPackaged, process.resourcesPath);
   return {
-    async status() { return { ...await bridge.status(), extensionPath: directory }; },
-    async setEnabled(enabled) { await (enabled === true ? bridge.enable() : bridge.disable()); return this.status(); },
+    async status() { return { ...await bridge().status(), extensionPath: directory }; },
+    async setEnabled(enabled) { await (enabled === true ? bridge().enable() : bridge().disable()); return this.status(); },
     reveal() { shell.showItemInFolder(path.join(directory, "manifest.json")); return true; },
-    start: () => bridge.start().catch(error => { console.warn("[chrome-extension] bridge did not start", error); return false; }),
-    dispose: () => bridge.dispose(),
+    start: () => bridge().start().catch(error => { console.warn("[chrome-extension] bridge did not start", error); return false; }),
+    dispose: () => created?.dispose() ?? Promise.resolve(),
   };
 }
