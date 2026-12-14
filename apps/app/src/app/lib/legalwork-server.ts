@@ -2006,6 +2006,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     setLawossOcr: (enabled: boolean) => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     // LAWOSS: „YOLO Mode", validated by lawoss/domains/yolo/yolo-mode.tsx.
     lawossYolo: () => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, timeoutMs: timeouts.config }),
+    // 🟡 LAWOSS #722: schránka slovensko.sk, validated by lawoss/domains/integrations/slovensko-sk.ts. 120 s covers a gateway round trip and the import.
+    lawossSlovenskoSkRequest: (method: "GET" | "POST" | "DELETE", suffix = "", body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/slovensko-sk${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 120_000 }),
+    hasSlovenskoSkHostAccess: Boolean(hostToken),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
