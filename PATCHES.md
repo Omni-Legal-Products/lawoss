@@ -1,5 +1,23 @@
 # LAWOSS downstream patches
 
+## Podpis PDF na Windows cez Autogram (2026-12-14)
+
+Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako náprotivok Chevron7 na Macu. Oficiálny Autogram (slovensko-digital) zobrazí dokument, vyberie certifikát (eID) a pýta PIN. Hostiteľ pošle presne potvrdený PDF na jeho lokálne HTTP API (`127.0.0.1:37200`, `POST /sign`, `PAdES_BASELINE_B`), Autogram podľa potreby spustí cez `autogram://go` a uloží vrátenú kópiu ako `<názov>_signed.pdf` (create-only, originál sa neprepisuje). Kópia sa uloží len vtedy, keď začína presne odoslanými bajtmi (prírastková aktualizácia PAdES). Odpoveď s identitou podpisujúceho sa nikam neukladá ani nezapisuje do logu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | +1 import, inštancia `autogramSigning` (protokol cez `app.getApplicationNameForProtocol`, spustenie `shell.openExternal`), `dispose()` pri `will-quit` a v `before-quit`, handlery `autogramSigningStatus` a `autogramSignPdf` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
+| `apps/desktop/electron/native-locale.mjs` | `autogramConfirm`, `autogramDetail` (en, cs, sk, de). |
+| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs`, `lawoss/testing/isir/native/native-entry.test.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
+| `apps/desktop/package.json` | Test `electron/lawoss-autogram-signing.test.mjs` v zozname. |
+| `packages/types/src/desktop-ipc.ts` | Typy `AutogramSigningStatus`, `AutogramSignResult` a 2 záznamy v `DesktopCommandMap`. |
+| `apps/app/src/react-app/domains/session/{artifacts/artifact-panel,panel/workspace-entry-menu}.tsx` | `useChevron7FileAction` → `usePdfSigningAction` (1 import, 1 volanie). |
+| nové `apps/desktop/electron/lawoss-autogram-signing.mjs`, `apps/app/src/lawoss/domains/integrations/{autogram-file-action,pdf-signing-action}.ts` (LAWOSS); `lawoss-chevron7-signing.mjs` exportuje `selectedPdf` | Logika podpisu a akcia v UI; Chevron7 na macOS, Autogram na Windows. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` (+ test) | 1 pevná veta o akcii Sign with Autogram na Windows (bez živého stavu, cache promptu sa nemení medzi ťahmi). |
+| `apps/app/src/lawoss/i18n/integrations.ts`, `lawoss/user-guide/{sk,cs}/{integracie,klienti-a-pripady}.md` | Texty `lawoss.integrations.autogram_sign.*` a postup v príručke. |
+
+Testy: `apps/desktop/electron/lawoss-autogram-signing.test.mjs` (syntetický Autogram na náhodnom porte), `apps/app/tests/lawoss-autogram-sign-action.test.ts`. Overenie na reálnom Windows s eID je samostatná brána.
+
 ## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
 
 Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompatibilnej so slovensko-sk-api, účty v `OAuthVault`, import správy do `IN-00N` a `VSTUPY.md`, trasy len s host tokenom pod `/lawoss/slovensko-sk`.

@@ -106,7 +106,7 @@ export async function signingWorkspaceRoot(request, windowUrl, state, server) {
   return root;
 }
 
-async function selectedPdf(root, relativePath) {
+export async function selectedPdf(root, relativePath) {
   if (typeof root !== "string" || !path.isAbsolute(root) || typeof relativePath !== "string" ||
       relativePath.length > 4096 || path.extname(relativePath).toLowerCase() !== ".pdf" ||
       /[\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(relativePath) || /^[a-z][a-z\d+.-]*:/i.test(relativePath) ||
