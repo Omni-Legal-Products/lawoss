@@ -1,8 +1,8 @@
 # LAWOSS downstream patches
 
-## Open Commentary — lokálny index SQLite FTS5 a nástroj agenta (spec 0023, 2026-12-15)
+## Open Commentary — lokálny index SQLite FTS5, čítačka /komentare, živé overenie a OpenUI karta (spec 0023, 2026-12-15)
 
-Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `open-commentary.com` / `codeload.github.com` jedným tarballom (`fflate`), parsuje paragrafy a indexuje ich v lokálnej SQLite FTS5 cache (`<baseDir>/cache/open-commentary.sqlite`, 0 PII, LRU 250 MB) a priamo overuje aktuálne znenie proti e-Sbírke a Slov-Lexu. Natívny read-only plugin `lawoss-open-commentary-tools` poskytuje agentovi nástroj `lawoss_open_commentary`.
+Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `open-commentary.com` / `codeload.github.com` jedným tarballom (`fflate`), parsuje paragrafy a indexuje ich v lokálnej SQLite FTS5 cache (`<baseDir>/cache/open-commentary.sqlite`, 0 PII, LRU 250 MB) a priamo overuje aktuálne znenie proti e-Sbírke a Slov-Lexu. Natívny read-only plugin `lawoss-open-commentary-tools` poskytuje agentovi nástroj `lawoss_open_commentary`. V UI pribudla trojpanelová čítačka `apps/app/src/lawoss/domains/commentary/` na ceste `/komentare` (v ľavom paneli hneď pod Pamäťou), živé porovnanie vedľa seba + odovzdanie do chatu cez `requestHomePrefill`, a OpenUI karta `CommentaryExcerpt` v `packages/openui/src/lawoss/`.
 
 | Súbor | Zmena |
 |---|---|
@@ -11,8 +11,13 @@ Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `ope
 | `apps/server/src/wiki/agent-access.ts` | Pridané read-only `GET /lawoss/commentary/*` do `GLOBAL_TOOL_ROUTES` pre agentný nástroj (`🟡 LAWOSS spec 0023`). |
 | `apps/server/src/lawoss/engine-plugin-names.ts` | Pridaný `lawoss-open-commentary-tools` do `LAWOSS_PLUGIN_NAMES`. |
 | `apps/server/src/opencode-plugins/legalwork-plugins-common.ts` (+ `combined-plugins.test.ts`, `engine-plugin-inventory.test.ts`) | Zaradenie `lawoss-open-commentary-tools` do spoločného kombinovaného pluginu. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Pridaná metóda `lawossCommentaryRequest` k existujúcim `lawoss*` volaniam servera (`🟡 LAWOSS spec 0023`). |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Rozšírenie o slovník `lawoss/i18n/commentary.ts`. |
+| `packages/openui/src/{catalog.ts,catalog.test.tsx,runtime.tsx,styles.css}` | Registrácia komponentu `CommentaryExcerpt`, jeho testu šablóny a štýlov do OpenUI katalógu a runtime. |
 
-Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary src/opencode-plugins/lawoss-open-commentary-tools.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts`.
+Testy:
+- Server: `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary src/opencode-plugins/lawoss-open-commentary-tools.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts`
+- OpenUI & App: `pnpm --filter @legalwork/openui test`, `pnpm --filter legalwork-app exec bun test tests/lawoss-commentary-model.test.ts tests/lawoss-commentary-page.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-native-sidebar.test.tsx`, `pnpm --filter legalwork-app test:i18n`.
 
 ## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
 

@@ -1,0 +1,118 @@
+.lw-ce-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--openui-border-default, rgba(28, 25, 23, 0.12));
+  background: var(--openui-foreground, rgba(255, 255, 255, 0.8));
+}
+
+.lw-ce-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lw-ce-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--openui-text-neutral-secondary, #57534e);
+}
+
+.lw-ce-jur {
+  font-weight: 700;
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(185, 141, 63, 0.16);
+  color: #8a6423;
+}
+
+.lw-ce-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.lw-ce-badge[data-tone="verified"] {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.lw-ce-badge[data-tone="amended"] {
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+}
+
+.lw-ce-badge[data-tone="unverified"] {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.lw-ce-title {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 600;
+}
+
+.lw-ce-summary {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.lw-ce-points {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.lw-ce-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lw-ce-ref-btn,
+.lw-ce-ref-tag {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--openui-border-default, rgba(28, 25, 23, 0.14));
+  background: transparent;
+}
+
+.lw-ce-ref-btn {
+  cursor: pointer;
+}
+
+.lw-ce-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--openui-border-default, rgba(28, 25, 23, 0.08));
+  font-size: 0.74rem;
+  color: var(--openui-text-neutral-secondary, #78716c);
+}
+
+.lw-ce-links {
+  display: flex;
+  gap: 10px;
+}
+
+.lw-ce-link {
+  color: #8a6423;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

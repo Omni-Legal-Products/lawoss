@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { BrainCircuit, CalendarClock, CalendarDays, Search, UserPlus } from "lucide-react";
+import { BookOpen, BrainCircuit, CalendarClock, CalendarDays, Search, UserPlus } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { t } from "@/i18n";
@@ -7,7 +7,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { isMacPlatform } from "@/app/utils";
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { useClientNav } from "./client-nav";
-import { LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
+import { COMMENTARY_PATH, LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -67,6 +67,12 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
       <span>{t("lawoss.lite.nav_memory", locale)}</span>
     </SidebarMenuButton>
   </SidebarMenuItem>;
+  const commentaryRow = <SidebarMenuItem>
+    <SidebarMenuButton isActive={!props.activePane && pathname === COMMENTARY_PATH} className={ROW_CLASS} render={<NavLink to={COMMENTARY_PATH} end data-lawoss-lite-nav="commentary" />}>
+      <BookOpen strokeWidth={1.5} />
+      <span>{t("lawoss.commentary.nav_title", locale)}</span>
+    </SidebarMenuButton>
+  </SidebarMenuItem>;
   if (props.mode === "lite") {
     const deadlinesActive = !props.activePane && pathname === LEHOTY_PATH && !new URLSearchParams(search).has("klient");
     const shortcut = isMacPlatform() ? "⌘K" : "Ctrl K";
@@ -83,6 +89,7 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
         </SidebarMenuButton>
       </SidebarMenuItem>
       {memoryRow}
+      {commentaryRow}
       <SidebarMenuItem>
         <SidebarMenuButton className={ROW_CLASS} aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? "Meta+k" : "Control+k"} data-lawoss-lite-nav="search" onClick={props.onOpenSearch} disabled={!props.onOpenSearch}>
           <Search strokeWidth={1.5} />
@@ -103,6 +110,7 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
         <span>{t("lawoss.lite.add_client", locale)}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
+    {commentaryRow}
   </LiteNavGroup>;
 }
 

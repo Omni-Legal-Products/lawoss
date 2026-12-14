@@ -2010,6 +2010,20 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     lawossSlovenskoSkRequest: (method: "GET" | "POST" | "DELETE", suffix = "", body?: unknown) =>
       requestJson<unknown>(baseUrl, `/lawoss/slovensko-sk${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 120_000 }),
     hasSlovenskoSkHostAccess: Boolean(hostToken),
+    // 🟡 LAWOSS spec 0023: Open Commentary (SQLite FTS5 cache + živé overenie e-Sbírka / Slov-Lex).
+    lawossCommentaryRequest: <T,>(
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      suffix: string,
+      options: { body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
+    ) =>
+      requestJson<T>(baseUrl, `/lawoss/commentary${suffix}`, {
+        token,
+        hostToken,
+        method,
+        ...(options.body === undefined ? {} : { body: options.body }),
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? 60_000,
+      }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
