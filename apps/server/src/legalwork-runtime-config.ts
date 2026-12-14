@@ -91,6 +91,7 @@ import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, w
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
 import { lawossToolDenialRules } from "./lawoss/hidden-upstream-tools.js";
+import { hasDataBoxAccounts } from "./lawoss/datove-schranky/store.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
 import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
@@ -394,6 +395,8 @@ export async function buildLegalworkRuntimeSettings(
     if (policies.slice().reverse().find(rule => rule.action === "provider.use" && permissionPatternMatches(resource, rule.resource))?.effect !== "deny")
       policies.push({ action: "provider.use", resource, effect: "deny" });
   }
+  // LAWOSS: datové schránky: nástroje len s pripojenou schránkou (lawoss/datove-schranky/store.ts).
+  const loadDataBoxTools = config && await hasDataBoxAccounts(config);
   const connectors = config ? await allowedMemberConnectors(config, { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) }) : { ...sharedMcp, ...runtimeMcpMap(runtimeConfig) };
   // The firm activates this built-in connection for all its workspaces.
   delete connectors[firmMcpName];
@@ -449,6 +452,8 @@ export async function buildLegalworkRuntimeSettings(
       // The shared LegalWork plugins as one engine plugin (combined-plugins.ts).
       // 🟡 LAWOSS (#706): with the LAWOSS plugins and wiki or the dataset views (legalwork-plugins-common.ts).
       combined["legalwork-plugins-common"],
+      // LAWOSS: nástroje datových schránok sú samostatný plugin (nie v spoločnom kombinovanom), len s pripojenou schránkou.
+      ...(loadDataBoxTools ? [await bundledPluginSpec(legalworkPluginPath("lawoss-datove-schranky-tools"), config)] : []),
       // The member's own plugins, unless the firm allows none.
       ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig).map(plugin => !workspace ? plugin : typeof plugin === "string" ? relocatedSupportReference(workspace, plugin) : { ...plugin, package: relocatedSupportReference(workspace, plugin.package) })),
       ...(config?.agentSandboxEnabled ? [combined["legalwork-plugins-sandbox"]] : []),

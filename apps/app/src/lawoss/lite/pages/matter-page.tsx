@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { MatterDataBoxComposer } from "../../domains/integrations/matter-data-box-composer";
 import { MatterTitleEditor } from "../matter-title-editor";
 import { writeMatterTitle } from "../matter-title";
 import { saveCaseStage, type StageValues } from "../matter-status";
@@ -206,6 +207,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
 
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
   return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
+    dataBoxAction={sourceReady && connection && scope && target ? <MatterDataBoxComposer connection={connection} scope={scope} target={target} /> : null}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
@@ -218,7 +220,8 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, dataBoxAction }: {
+  dataBoxAction?: ReactNode;
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -378,6 +381,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
           {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
+        {dataBoxAction}
       </header>
 
       {/* Stavy ostávajú viditeľné aj v úzkej karte vedľa chatu, kde sa pole chatu neukazuje. */}

@@ -206,6 +206,8 @@ export interface ServerConfig {
   managedEngineStarting?: boolean;
   managedEngineStatus?: "starting" | "migrating" | "ready" | "error";
   waitForManagedEngineEndpoint?: () => Promise<void>;
+  /** Captured with the current host connection. Waits only for its lifecycle-owned replacement. */
+  waitForManagedEngineReplacement?: (signal: AbortSignal) => Promise<boolean>;
   /** Host-only: settles when the managed engine this process starts is published (or failed to start). */
   managedEngineStartup?: Promise<void>;
   /** Host-only coordinator state; never accepted from project/client config. */

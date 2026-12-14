@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdtemp, rm, realpath, rename, mkdir, access } from 'node:fs/promises';
 import { publishNativeQuitAcceptance, readNativeQuitAcceptance } from './quit-acceptance.mjs';
 import { connectRenderer } from './cdp.mjs';
+import { createNativeDiagnostics } from './diagnostics.mjs';
 import { observeNativeEngineFetch, ENGINE_FETCH_PREFIX } from './engine-fetch.mjs';
 import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
@@ -184,7 +185,8 @@ test('actual driver launch binds a fresh nonce and expected child without mutati
   const driver=await readFile(new URL('../../../../scripts/test-isir-native.mjs',import.meta.url),'utf8');
   const launchSource=driver.match(/const launch = \(command, args, cwd, label\) => \{[\s\S]*?\n\};/)[0];
   const calls=[],env={ONLY_SYNTHETIC:'1'},children=[];
-  const run=vm.runInNewContext(`(()=>{${launchSource};return launch;})()`,{randomBytes,env,root:'/synthetic-owned',children,process:{platform:'darwin'},spawn:(command,args,options)=>{
+  const diagnostics=createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  const run=vm.runInNewContext(`(()=>{${launchSource};return launch;})()`,{randomBytes,env,diagnostics,syntheticCredentials:true,root:'/synthetic-owned',children,process:{platform:'darwin'},spawn:(command,args,options)=>{
     calls.push({command,args,options});return {pid:700000+calls.length,stdout:new EventEmitter(),stderr:new EventEmitter(),on(){}};
   }});
   const first=run('synthetic',[],'/owned','electron'),second=run('synthetic',[],'/owned','electron-relaunch'),other=run('synthetic',[],'/owned','vite');
@@ -192,6 +194,13 @@ test('actual driver launch binds a fresh nonce and expected child without mutati
   for(const [index,child] of [first,second].entries()){
     assert.equal(child.isirNativeQuitAcceptance.pid,child.pid);assert.equal(child.isirNativeQuitAcceptance.root,'/synthetic-owned');
     assert.equal(calls[index].options.env.LAWOSS_ISIR_NATIVE_QUIT_NONCE,child.isirNativeQuitAcceptance.nonce);
+    assert.equal(calls[index].options.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS,'1');
   }
   assert.deepEqual(env,{ONLY_SYNTHETIC:'1'});assert.equal(calls[2].options.env,env);assert.equal(other.isirNativeQuitAcceptance,undefined);
+  first.stderr.emit('data',Buffer.from('[managed-opencode] engine exited after startup (code 10, signal null)\n'));
+  second.stderr.emit('data',Buffer.from('[managed-opencode] engine exited after startup (code 11, signal null)\n'));
+  second.stdout.emit('data',Buffer.from('[managed-opencode] engine exited after startup (code 12, signal null)\n'));
+  diagnostics.failure(new Error('synthetic'));
+  diagnostics.captureManagedEngineLifecycle(children[1]);
+  assert.equal(diagnostics.hostErrors().managedEngineLifecycle.lastExit.code,11);
 });
