@@ -38,6 +38,15 @@ async function withConnection(settings: Parameters<typeof writeLegalworkServerSe
 }
 
 describe("native catalog rendering", () => {
+  test("the Slovak section features the Civil Code comparison once, at the top", () => {
+    const html = renderToStaticMarkup(<NativeCatalog {...props} />);
+    const slovak = html.split('data-lawoss-category="sk"')[1]?.split('data-lawoss-category="cz"')[0];
+    expect(slovak?.match(/data-lawoss-entry="([^"]+)"/)?.[1]).toBe("oz-2027-prechod");
+    const firstCard = slovak?.split("</article>")[0];
+    expect(firstCard?.includes(">Featured<")).toBe(true);
+    expect(html.match(/>Featured</g)).toHaveLength(1);
+  });
+
   test("collaborator connection keeps the catalog and workspace workflows without global host actions", async () => {
     await withConnection({ urlOverride: "http://127.0.0.1:18797", token: "synthetic-collaborator" }, async () => {
       const marketplaceApi = await loadMarketplaceApi();

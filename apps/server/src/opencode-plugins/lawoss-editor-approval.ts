@@ -27,7 +27,7 @@ export const EDITOR_WRITE_PERMISSION = "edit";
 
 /** Editor operations that only read; every other operation of a format saves the file and asks first. */
 const READ_ONLY: Record<"docx" | "xlsx" | "pptx" | "md", readonly string[]> = {
-  docx: ["read_document", "read_selection", "find_text", "read_changes", "read_comments", "inspect_document"],
+  docx: ["read_document", "read_selection", "find_text", "read_changes", "read_comments", "inspect_document", "preview"],
   xlsx: ["read"],
   pptx: ["read", "read_presentation", "preview"],
   md: ["read"],

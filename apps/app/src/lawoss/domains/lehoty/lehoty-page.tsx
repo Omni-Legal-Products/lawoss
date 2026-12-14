@@ -73,7 +73,7 @@ function LiteDeadlines({ data, scope, clientId, title }: { data: OkfReadResult; 
   const now = today();
   const workspacesKey = JSON.stringify(connection?.workspaces.map((w) => [w.id, w.path, w.displayNameResolved]) ?? []);
   const derived = useMemo(() => liteDeadlines({ data, scope, clientId, nav, appTasks: rawAppTasks, workspaces: connection?.workspaces ?? [], todayIso: now }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- workspacesKey nesie obsah connection.workspaces.
+    // workspacesKey nesie obsah connection.workspaces.
     [data, scope, clientId, nav, rawAppTasks, workspacesKey, now]);
   const filtered = derived.filtered;
   return <LehotyDashboard title={title} locale={locale} todayIso={now} rows={derived.rows} undated={undatedTasks(derived.model.tasks)} events={derived.events}

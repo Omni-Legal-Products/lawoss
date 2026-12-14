@@ -14,6 +14,7 @@ export interface RequestContext {
   reloadEvents: ReloadEventStore;
   tokens: TokenService;
   actor?: Actor;
+  agentAccess?: Awaited<ReturnType<typeof import("../wiki/agent-access.js").authenticateWikiAgentRequest>>;
 }
 
 export interface Route {

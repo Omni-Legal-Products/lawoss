@@ -4,7 +4,8 @@ const placeholders = value => [...value.matchAll(/\{(\w+)\}/g)].map(match => mat
 // Deliberately distinctive words, not shared Czech/Slovak vocabulary or character heuristics.
 const SLOVAK_COPY = /(?<!\p{L})(?:priečin(?:ok|ka|ku|ky|kov)|súbor(?:y|ov|u)?|používateľ(?:a|ov)?|načítať|zobraziť|skúsiť|uložiť|zrušiť|otvoriť|odstrániť|ďalšie|všetky|nepodarilo sa)(?!\p{L})/iu;
 
-export function presentationLocaleFailures(catalogs) {
+/** `hidden(name, language, key)`: LAWOSS keys of hidden features that may stay untranslated (see i18n-check.ts). */
+export function presentationLocaleFailures(catalogs, hidden = () => false) {
   const errors = [];
   for (const [name, locales] of Object.entries(catalogs)) {
     const source = locales.en;
@@ -13,7 +14,7 @@ export function presentationLocaleFailures(catalogs) {
       for (const [key, english] of Object.entries(source)) {
         const prefix = `${name}.${language}.${key}`;
         const value = dictionary[key];
-        if (typeof value !== "string") { errors.push(`${prefix}: missing`); continue; }
+        if (typeof value !== "string") { if (!hidden(name, language, key)) errors.push(`${prefix}: missing`); continue; }
         if (!value.trim()) errors.push(`${prefix}: empty`);
         if (placeholders(value) !== placeholders(english)) errors.push(`${prefix}: placeholders differ from English`);
         if (language === "cs" && SLOVAK_COPY.test(value.replace(/\{\w+\}/g, ""))) errors.push(`${prefix}: Slovak copy in Czech presentation`);

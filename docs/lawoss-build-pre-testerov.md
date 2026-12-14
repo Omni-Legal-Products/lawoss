@@ -16,7 +16,31 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `426965eb5` má na Macu verziu `0.2.1-alpha.31.g426965e` a na Windowse `0.2.1-alpha.33.g426965e`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `0efbdd928` (Mac `0.2.1-alpha.30`, Windows `0.2.1-alpha.32`) pribudlo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `dae6938c0` má na Macu verziu `0.2.1-alpha.40.gdae6938` a na Windowse `0.2.1-alpha.42.gdae6938`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `2ca0534e7` (Mac `0.2.1-alpha.39`, Windows `0.2.1-alpha.41`) sa zmenilo:
+
+- **Nová stránka Pamäť.** V bočnom paneli bežného režimu, pod Lehotami a úlohami, ukazuje, čo LAWOSS o vašej praxi vie: pamäť kancelárie (pravidlá, poučenia, právne pramene), pamäť klientov a pamäť ich prípadov, kto záznam overil a posledné zápisy. Stránka len číta. Nič nezapisuje ani nemaže a údaje klientov a prípadov ostávajú tam, kde boli. Lehoty, úlohy a stav veci na nej zámerne nie sú, tie nájdete v Dnes, Lehotách a úlohách a na karte prípadu.
+- **Rýchlejšie otvorenie klienta.** Engine načíta svoje doplnky spolu v piatich balíkoch namiesto približne 36 samostatných, takže príprava klienta alebo prípadu pri prvom otvorení by mala trvať kratšie.
+- **Vyčerpaný limit predplatného ChatGPT** appka hlási kartou „Dosiahnutý limit spotreby“ s tlačidlom Poskytovatelia AI. Doteraz písala, že model požiadavku odmietol.
+- **Veľké výsledky konektorov bez otázky na externý priečinok.** Keď konektor (napríklad Slov-Lex) vráti veľký výsledok, asistent ho prečíta bez opakovanej otázky na prístup mimo priečinka klienta. Vaše vlastné pravidlá pre externé priečinky majú naďalej prednosť.
+- **Nový prípad dostane hneď `BRAIN.md` a `memory/`.** Prípad založený sprievodcom alebo z chatu má súbory pamäte spisu od začiatku. Prípady založené staršou alfou ich nedostanú automaticky; na skúšku založte nový prípad.
+- **OZ 2027 v slovenskom Marketplace na prvom mieste.** Skill OZ 2027 má v slovenskej sekcii LAWOSS Marketplace označenie Vybrané.
+
+Z alfy `2ca0534e7` ostáva:
+
+- **Nový skill OZ 2027 v LAWOSS Marketplace.** Skill **OZ 2027 · porovnanie a použiteľné právo** (verzia 0.2.2 alebo novšia, LAWOSS Marketplace v0.3.5) porovná slovenskú úpravu podľa doterajšieho Občianskeho zákonníka a nového OZ (č. 260/2026 Z. z., účinnosť od 1. 7. 2027). Má dva režimy. **A** porovná inštitút aj bez prípadu: znenia, rozdiely a praktický dopad. **B** pri konkrétnej zmluve alebo udalosti určí, ktorá úprava sa použije a za akých podmienok, a uvedie chýbajúce údaje. Výsledok sa zobrazí ako report LAWOSS so závermi, párovými zneniami a prameňmi a dá sa uložiť a znova otvoriť. Skill potrebuje nainštalovaný a zapnutý konektor **Slov-Lex** z LAWOSS Marketplace (**Nastavenia → Integrácie**). Ak je Slov-Lex vypnutý, skill overí znenie na oficiálnom webe Slov-Lex a v prameňoch ho označí ako náhradný zdroj. Report nie je právne stanovisko, znenia a závery si overte.
+- **Základ LegalWork v0.3.26.** Appka prevzala opravy a vylepšenia upstreamu od v0.3.10: rýchlejší štart a načítanie dlhých rozhovorov, chybové karty s možnosťou opakovania v rozhovore, návrhy ďalších otázok, prílohy z projektu a PDF do 1 GiB. Back Office, evidencia času, žiadosti a podpora z upstreamu sú v LAWOSS skryté. Spisy ostávajú v priečinku klienta.
+
+Z alfy `e82e30787` ostáva:
+
+- **Anthropic sa pripája len API kľúčom.** Prihlásenie predplatným Claude Pro/Max appka už neponúka, lebo podmienky Anthropic ho aplikáciám tretích strán nedovoľujú. Kľúč vytvoríte v Claude Console. Predplatné Claude Max, Ultra alebo Team zahŕňa mesačné API kredity, ktoré sa čerpajú kľúčom z prepojenej Console organizácie. Ak ste sa predtým prihlásili predplatným, pripojte Anthropic znova kľúčom.
+
+Z alfy `aa38d1db0` ostáva:
+
+- **Zápis do pamäte obnoví aj prehľady.** Keď schválite zápis do pamäte prípadu alebo kancelárie, appka v tom istom kroku obnoví aj `index.md`, `log.md` a `_STATUS.md`. Karta schválenia ukazuje, ktoré z týchto súborov sa zmenia.
+- **Bezpečnejšia pamäť kancelárie.** Pamäť kancelárie spoľahlivejšie odmietne osobné údaje klienta, aj keď sú zamaskované neviditeľnými alebo podobne vyzerajúcimi znakmi. Text z pamäte už v prehľadoch nevytvorí odkaz ani nadpis. Jurisdikcia prípadu sa berie len z hlavičky karty. Priečinok `Office/` alebo `_kancelaria/` je kanceláriou len vtedy, keď obsahuje `okf.config` alebo `memory/`.
+- **LAWOSS Marketplace:** Judikáty 1.3.1 vyhľadávajú aj rozhodnutia Najvyššieho správneho súdu SR podľa ustanovenia zákona, Slov-Lex 1.1.6.
+
+Z alfy `426965eb5` ostáva:
 
 - **Označenie obsahu vytvoreného AI (AI Act, čl. 50 ods. 2).** Nový dokument Word alebo Markdown, ktorý vytvorí asistent, nesie strojovo čitateľné označenie v metadátach. V texte dokumentu sa nič nemení. Podrobnosti sú v [dokumente o označovaní](lawoss-ai-oznacovanie-obsahu.md).
 
@@ -109,7 +133,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `426965eb5` aj predchádzajúce `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `dae6938c0` aj predchádzajúce `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -172,11 +196,12 @@ Do hlásenia nikdy nevkladajte API kľúče, heslá ani údaje skutočných klie
 Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa časti 7.
 
 - **Nepodpísané inštalátory.** macOS Gatekeeper aj Windows SmartScreen pri prvom spustení varujú. Postup je v časti 2. Podpis a notarizácia prídu v neskoršej verzii.
-- **Prihlásenie predplatným Claude (Pro/Max) môže zlyhať.** Anthropic výmenu kódu odmieta (HTTP 429). Appka namiesto surovej chyby ukáže radu. Pripojte Anthropic API kľúčom alebo iného poskytovateľa.
+- **Prihlásenie predplatným Claude (Pro/Max) appka od 8. 12. 2026 neponúka.** Podmienky Anthropic ho aplikáciám tretích strán nedovoľujú. Pripojte Anthropic API kľúčom z Claude Console; predplatné Max, Ultra a Team zahŕňa mesačné API kredity, ktoré sa čerpajú týmto kľúčom.
 - **Gemini cez OpenRouter môže zlyhať.** Skúste iný model alebo poskytovateľa.
 - **Prípady zaevidované staršou alfou sa nezlúčia.** Ak ste rovnaký priečinok zaevidovali v alfe `bd7737a99` alebo staršej, prípad môže mať kartu v `Spisy/spis-…` aj v priečinku s dokumentmi. Na skúšku novej verzie pripojte čerstvú kópiu klienta.
 - **Šablóny kariet pre trestné, rodinné, občianske a správne veci** ešte nie sú. Karta takej veci ukáže len zúčastnené osoby. Sumy karta prípadu zatiaľ neukazuje.
 - **Chránený režim ISIR na Windows x64** môže pri čakaní na pripravenosť virtuálneho stroja doraziť na časový limit ([issue 384](https://github.com/Omni-Legal-Products/lawoss/issues/384)).
+- **OZ 2027: report závisí od modelu.** Pri GPT-6.2 Sol sa report LAWOSS v teste zobrazil v režime A aj B. Slabší model (napríklad GPT-5.6 Luna) pri krátkej otázke na konkrétnu zmluvu niekedy odpovie len textom. Vecný záver je aj tak uvedený; report si vyžiadate vetou „Zobraz výsledok ako report LAWOSS.“
 - **Dátumy v syntetických dátach** sú z októbra 2026, preto sa niektoré úlohy ukážu po lehote (časť 3).
 
 ## Pre technických testerov
@@ -187,13 +212,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `426965eb5` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `dae6938c0` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.31.g426965e.dmg` | 862320718 | `23fbe5f61ca39eb10b780b120103f6fc1e5590802efbf58b72cff24e23495af5` |
-| `lawoss-win-x64-0.2.1-alpha.33.g426965e.exe` | 812322469 | `60511464b44a32e87d1b05f1ac3165c60dabbf5783966c7e501a6c34af1987d7` |
-| `lawoss-win-arm64-0.2.1-alpha.33.g426965e.exe` | 768762492 | `4e660cf3a459c37f926f4569df0f45d7135c7f75575c17cc699c3c85f983b6d1` |
+| `lawoss-mac-arm64-0.2.1-alpha.40.gdae6938.dmg` | 719846355 | `7cac45c0acb559ddcfd52c02785fc53d413528e61f0fc6af9e6bcf21563800a8` |
+| `lawoss-win-x64-0.2.1-alpha.42.gdae6938.exe` | 669111177 | `62142ac5aed0edc7514283c6628b1ea1ad35935428339e686b6a1af2b841470e` |
+| `lawoss-win-arm64-0.2.1-alpha.42.gdae6938.exe` | 637420644 | `39b52cb92f506b79d0942a63eb28facb46517b826deb3ab35092bc3e0176527b` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -265,7 +290,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 426965eb5](https://github.com/Omni-Legal-Products/lawoss/tree/426965eb5578515afdb90225966b951fd4d6b9b7).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit dae6938c0](https://github.com/Omni-Legal-Products/lawoss/tree/dae6938c0a726184a2f36e5a6ad485274edc55b6).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -274,7 +299,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach 426965eb5578515afdb90225966b951fd4d6b9b7
+git switch --detach dae6938c0a726184a2f36e5a6ad485274edc55b6
 pnpm install --frozen-lockfile
 ```
 
@@ -320,9 +345,9 @@ Doplnok k časti „Ako pripojiť model“ v D1.
   model nevyberie; zvoľte ho dole v okne chatu.
 - Chyba `No endpoints found that support tool use` znamená, že vybraný model
   alebo jeho endpoint nevie volať nástroje. Vyberte iný model.
-- Anthropic: odporúčané je pripojenie API kľúčom. Pri prihlásení cez Claude
-  Pro/Max appka upozorní na spotrebiteľské podmienky Anthropic; túto cestu sme
-  neoverili. Kľúč nevkladajte do rozhovoru, snímok obrazovky ani hlásení.
+- Anthropic: pripája sa len API kľúčom z Claude Console. Prihlásenie cez Claude
+  Pro/Max appka neponúka (podmienky Anthropic). Kľúč nevkladajte do rozhovoru,
+  snímok obrazovky ani hlásení.
 - Jazyk prepnete v hlavičke rozhovoru alebo v Nastaveniach; obe miesta zdieľajú
   jednu voľbu. Na výber je slovenčina, čeština, angličtina a nemčina, predvolený
   je jazyk systému.

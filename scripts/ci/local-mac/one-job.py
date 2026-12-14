@@ -23,10 +23,19 @@ BASE = "dev"
 PACKAGING = ".github/workflows/ci-desktop-packaging.yml"
 LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": PACKAGING, "package": PACKAGING,
          "ram": PACKAGING, "isir": PACKAGING}
-PUSH_BRANCH = re.compile(r"ci/local-macos/pr-([1-9][0-9]*)/([0-9a-f]{40})")
+PUSH_BRANCH = re.compile(r"ci/local-macos/pr-(0|[1-9][0-9]*)/([0-9a-f]{40})")
+# Vetva pr-0 je nočný beh nad commitom, ktorý už je v dev (serve-pr.py --nightly, nightly.sh).
+NIGHTLY = 0
 PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and launch (macos-15)",
                   "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)",
                   "ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
+# Operator-dispatched alpha from the reviewed dev tip (alpha-macos-aarch64.yml, input isolated_macos).
+ALPHA = ".github/workflows/alpha-macos-aarch64.yml"
+ALPHA_JOB_NAMES = {"alpha": "Build + Publish alpha (aarch64-apple-darwin)",
+                   "alpharuntime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)"}
+# File that directly defines each alpha lane's job (the runner group decides on it).
+ALPHA_DEFINITIONS = {"alpha": ALPHA, "alpharuntime": ".github/workflows/sandbox-runtime.yml"}
+ALPHA_TIMEOUT = 4 * 3600
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
 NET_HASH = "2ea5572268f814317bc3944d1352032f1f4dafe00bfe453eefc64e9dc32627a3"
@@ -34,6 +43,7 @@ TART = "/opt/homebrew/bin/tart"
 TIMEOUT = 7200
 WORKFLOWS = {
     "macos-local-probe.yml", "ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml",
+    "alpha-macos-aarch64.yml",
 }
 BLOCK = "in 0.0.0.0/0,out @host,out @peers,out 100.64.0.0/10,out 169.254.0.0/16"
 PREPARE = r"""
@@ -100,13 +110,16 @@ def check_locked_push(branch, sha):
     require(match and match[2] == sha, "Expected the dedicated branch for the reviewed SHA")
     root = f"repos/{REPO}"
     number = int(match[1])
-    pr = api(f"{root}/pulls/{number}")
-    require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
-            and pr["base"]["repo"]["full_name"] == REPO and pr["head"]["repo"]["full_name"] == REPO
-            and pr["head"]["sha"] == sha and pr["head"]["ref"] != branch,
-            "Expected an open same-repository PR into dev with this exact head")
-    require(api(f"{root}/compare/{BASE}...{sha}")["behind_by"] == 0,
-            "PR branch does not contain the current base branch")
+    if number == NIGHTLY:
+        check_on_dev(sha)
+    else:
+        pr = api(f"{root}/pulls/{number}")
+        require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
+                and pr["base"]["repo"]["full_name"] == REPO and pr["head"]["repo"]["full_name"] == REPO
+                and pr["head"]["sha"] == sha and pr["head"]["ref"] != branch,
+                "Expected an open same-repository PR into dev with this exact head")
+        require(api(f"{root}/compare/{BASE}...{sha}")["behind_by"] == 0,
+                "PR branch does not contain the current base branch")
     protection = api(f"{root}/branches/{quote(branch, safe='')}/protection")
     require(all(protection.get(key, {}).get("enabled") is True for key in ("lock_branch", "enforce_admins"))
             and not any(protection.get(key, {}).get("enabled") for key in ("allow_force_pushes", "allow_deletions")),
@@ -115,6 +128,18 @@ def check_locked_push(branch, sha):
     ref = api(f"{root}/git/ref/heads/{branch}")
     require(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
             "Locked branch does not point at the reviewed commit")
+
+
+def check_on_dev(sha):
+    """Nočný beh smie obslúžiť len commit, ktorý už prešiel review a je v histórii dev."""
+    require(api(f"repos/{REPO}/compare/{BASE}...{sha}").get("ahead_by") == 0,
+            "The nightly check serves only a commit that is already on dev")
+
+
+def check_dev_tip(sha):
+    ref = api(f"repos/{REPO}/git/ref/heads/{BASE}")
+    require(ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
+            "An isolated alpha builds only the reviewed current dev tip")
 
 
 def admit(job, run, sha):
@@ -129,6 +154,13 @@ def admit(job, run, sha):
     lane = labels[0][len(prefix):]
     if lane == "probe":
         require(run["event"] == "workflow_dispatch", "Probe requires an operator dispatch")
+    elif lane in ALPHA_JOB_NAMES:
+        require(run["event"] == "workflow_dispatch" and run["path"] == ALPHA and run.get("head_branch") == BASE
+                and run["head_sha"] == sha and job.get("name") == ALPHA_JOB_NAMES[lane] and job["labels"] == labels
+                and job.get("run_attempt") == run["run_attempt"],
+                "Unexpected alpha dispatch, job, labels, attempt or SHA")
+        require(run["actor"]["id"] == api("user")["id"], "Only the operator who dispatched the alpha may serve its job")
+        check_dev_tip(sha)
     else:
         # Workflows route macOS only from the push that creates the locked PR branch. A pull_request job
         # cannot reach this workflow-restricted group (its workflow ref is refs/pull/N/merge).
@@ -147,7 +179,11 @@ def group_for_job(run=None, sha=None, lane=None):
     require(group["restricted_to_workflows"] and group["visibility"] == "selected" and refs,
             "Missing workflow or repository restrictions")
     alias = None
-    if run and run["event"] == "push":
+    if run and lane in ALPHA_JOB_NAMES:
+        check_dev_tip(sha)
+        require(f"{REPO}/{ALPHA_DEFINITIONS[lane]}@refs/heads/{BASE}" in refs,
+                "Group does not allow the alpha job definition on dev")
+    elif run and run["event"] == "push":
         branch = run["head_branch"]
         check_locked_push(branch, sha)
         alias = f"refs/heads/{branch}"
@@ -221,7 +257,8 @@ def work(job_id, sha):
         print(f"Starting isolated runner {vm} for {job['html_url']}", flush=True)
         # The host GitHub credential never enters the guest. Only the one-job configuration crosses stdin.
         subprocess.run([TART, "exec", "-i", vm, "/bin/bash", "-c", START],
-                       input=jit.pop("encoded_jit_config") + "\n", text=True, check=True, timeout=TIMEOUT)
+                       input=jit.pop("encoded_jit_config") + "\n", text=True, check=True,
+                       timeout=ALPHA_TIMEOUT if lane in ALPHA_JOB_NAMES else TIMEOUT)
         # Runner exit can precede publication of its final GitHub job receipt.
         end = time.monotonic() + 60
         result = api(job_path)

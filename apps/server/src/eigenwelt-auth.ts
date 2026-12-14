@@ -8,8 +8,8 @@ import { EIGENWELT_SIGN_IN_TIMEOUT_MS } from "./eigenwelt-checkout.js";
  * dance so the desktop app never sees Clerk configuration and the engine
  * needs no auth plugin:
  *
- *   1. startEigenweltSignIn() binds a loopback port from a fixed,
- *      pre-registered list, generates PKCE verifier+challenge and a random
+ *   1. startEigenweltSignIn() binds a loopback port from the account's own
+ *      sign-in ports (loopback-ports.ts), generates PKCE verifier+challenge and a random
  *      `state`, and returns the platform interstitial URL
  *      (https://platform.eigenweltlabs.com/desktop/connect) for the app to open.
  *   2. The interstitial runs under the user's normal web session: sign-in if
@@ -31,6 +31,8 @@ import { EIGENWELT_SIGN_IN_TIMEOUT_MS } from "./eigenwelt-checkout.js";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
+import { listenOnLoopback, loopbackPortCandidates, LoopbackPortsBusyError } from "./loopback-ports.js";
+
 import {
   readRuntimeOpencodeConfig,
   writeRuntimeOpencodeConfig,
@@ -40,9 +42,12 @@ import { nativeGatewayModelControls, nativeProviderModels, type OpenCodeModelCon
 import type { ServerConfig } from "./types.js";
 import { EIGENWELT_ACCOUNT_DISABLED_MESSAGE, eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 
-/** Pre-registered as exact redirect URIs on the Clerk OAuth application —
- * loopback ports cannot be random. Keep in sync with the platform. */
-export const EIGENWELT_LOOPBACK_PORTS = [43117, 43118, 43119] as const;
+/** The ports this account's sign-ins try, in order. Clerk accepts any loopback
+ * port (RFC 8252); the platform accepts LOOPBACK_CALLBACK_RANGE. On a shared
+ * Windows host each account starts on a port of its own. */
+export function eigenweltSignInPorts(): number[] {
+  return loopbackPortCandidates("eigenweltSignIn");
+}
 
 const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
 
@@ -52,39 +57,8 @@ export class EigenweltSignInTimeoutError extends Error {
   }
 }
 
-export function eigenweltPlatformUrl(): string {
-  return (process.env.EIGENWELT_PLATFORM_URL ?? "https://platform.eigenweltlabs.com").replace(/\/+$/, "");
-}
-
-/**
- * Accept only the configured Eigenwelt platform origin. The OAuth payload is
- * relayed through the app before persistence, so treating its URL as arbitrary
- * would turn later server-side hub calls into an SSRF primitive.
- */
-export function validateEigenweltPlatformUrl(value: string): string {
-  const configured = eigenweltPlatformUrl();
-  let expected: URL;
-  let candidate: URL;
-  try {
-    expected = new URL(configured);
-    candidate = new URL(value.trim());
-  } catch {
-    throw new Error("Invalid Eigenwelt platform URL.");
-  }
-  const expectedPath = expected.pathname.replace(/\/+$/, "") || "/";
-  const candidatePath = candidate.pathname.replace(/\/+$/, "") || "/";
-  if (
-    candidate.origin !== expected.origin ||
-    candidatePath !== expectedPath ||
-    candidate.username ||
-    candidate.password ||
-    candidate.search ||
-    candidate.hash
-  ) {
-    throw new Error("The Eigenwelt platform URL does not match this LegalWork installation.");
-  }
-  return configured;
-}
+import { eigenweltPlatformUrl, validateEigenweltDataUrl, validateEigenweltPlatformUrl, eigenweltCallbackPlatform } from "./eigenwelt-endpoints.js";
+export { eigenweltPlatformUrl, validateEigenweltPlatformUrl } from "./eigenwelt-endpoints.js";
 
 export type EigenweltManifestModel = OpenCodeModelConfig & {
   id: string;
@@ -149,8 +123,8 @@ export type EigenweltUsage = {
  * treat "no entitlements" as the free/legacy tier and not break.
  */
 export type EigenweltEntitlements = {
-  /** The plan id doubles as its marketed name: "plus" (€29) or "pro" (€69). */
-  plan: "sync" | "plus" | "pro" | null;
+  /** Stable plan ID; usage and billing depend on the firm's purchased offer. */
+  plan: "sync" | "plus" | "pro" | "max" | null;
   subscriptionStatus: string | null;
   /**
    * ISO timestamp when the 7-day trial ends (or ended — compare against now);
@@ -163,14 +137,7 @@ export type EigenweltEntitlements = {
   usage: EigenweltUsage;
 };
 
-export type EigenweltAccountIdentity = {
-  userId: string;
-  userName: string | null;
-  userEmail: string | null;
-  orgId: string;
-  orgName: string;
-  orgRole?: string | null;
-};
+export type EigenweltAccountIdentity = import("@legalwork/types/desktop-ipc").EigenweltAccountIdentity;
 
 /**
  * Paid-models check. The platform emits the `premium_models` feature ONLY when
@@ -184,6 +151,13 @@ export function eigenweltHasPremiumModels(
 ): boolean {
   return entitlements?.features.includes("premium_models") ?? false;
 }
+
+/**
+ * Where the firm's synced data lives when that is its own data service, and
+ * the short-lived data token for it (sign-in and every refresh bring both).
+ * Absent for firms whose data Eigenwelt hosts.
+ */
+export type EigenweltDataAccess = { url: string; token: string; expiresAt: number };
 
 export type EigenweltSignInPayload = {
   preferredAiProvider?: "openai" | "other";
@@ -204,6 +178,8 @@ export type EigenweltSignInPayload = {
   refreshToken?: string;
   /** Platform origin for hub/billing links, e.g. https://platform.eigenweltlabs.com. */
   platformURL?: string;
+  /** The firm's own data service, when its data lives there. Secret token. */
+  dataAccess?: EigenweltDataAccess;
 };
 
 export type EigenweltManifest = {
@@ -267,6 +243,7 @@ const ENTITLEMENT_FEATURES = new Set([
   "org_management",
   "premium_models",
   "intake",
+  "client_mcp",
 ]);
 
 function toFiniteNumber(value: unknown, fallback = 0): number {
@@ -281,7 +258,7 @@ function toFiniteNumber(value: unknown, fallback = 0): number {
 export function parseEigenweltEntitlements(value: unknown): EigenweltEntitlements | undefined {
   if (!isRecord(value)) return undefined;
   const plan =
-    value.plan === "sync" || value.plan === "plus" || value.plan === "pro" ? value.plan : null;
+    value.plan === "sync" || value.plan === "plus" || value.plan === "pro" || value.plan === "max" ? value.plan : null;
   const subscriptionStatus = typeof value.subscriptionStatus === "string" ? value.subscriptionStatus : null;
   const trialEndsAt =
     typeof value.trialEndsAt === "string" && Number.isFinite(Date.parse(value.trialEndsAt))
@@ -343,6 +320,18 @@ export function parseEigenweltEntitlements(value: unknown): EigenweltEntitlement
   };
 }
 
+/**
+ * The optional `data` block of sign-in and refresh: where the firm's own data
+ * service is and a data token for it. Anything malformed or not HTTPS counts
+ * as absent, so the platform stays the destination.
+ */
+export function parseEigenweltDataAccess(value: unknown): EigenweltDataAccess | null {
+  if (!isRecord(value) || typeof value.url !== "string" || typeof value.token !== "string" || !value.token ||
+    typeof value.expiresAt !== "number" || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) return null;
+  try { return { url: validateEigenweltDataUrl(value.url), token: value.token, expiresAt: value.expiresAt }; }
+  catch { return null; }
+}
+
 export function parseEigenweltAccountIdentity(value: unknown): EigenweltAccountIdentity | undefined {
   if (!isRecord(value)) return undefined;
   const userId = typeof value.userId === "string" ? value.userId.trim() : "";
@@ -362,39 +351,38 @@ export function parseEigenweltAccountIdentity(value: unknown): EigenweltAccountI
 
 type LoopbackHandler = (req: IncomingMessage, res: ServerResponse, port: number) => void;
 
-function listenOnLoopback(port: number, handler: LoopbackHandler): Promise<Server | null> {
-  return new Promise<Server | null>((resolve) => {
-    const candidate = createServer((req, res) => handler(req, res, port));
-    candidate.once("error", () => resolve(null));
-    candidate.listen(port, "127.0.0.1", () => resolve(candidate));
-  });
-}
-
 async function bindLoopback(handler: LoopbackHandler): Promise<{ server: Server; port: number }> {
-  for (const port of EIGENWELT_LOOPBACK_PORTS) {
-    const server = await listenOnLoopback(port, handler);
-    if (server) return { server, port };
-  }
+  let port = 0;
+  const server = createServer((req, res) => handler(req, res, port));
+  const bind = async (ports: readonly number[]) => {
+    try {
+      port = await listenOnLoopback(server, ports);
+      return true;
+    } catch (error) {
+      if (error instanceof LoopbackPortsBusyError) return false;
+      throw error;
+    }
+  };
+  if (await bind(eigenweltSignInPorts())) return { server, port };
   // Every port is taken. This server's own unfinished sign-ins give theirs
   // up, oldest first; the new sign-in takes the first port that frees.
-  for (const [port, loopback] of [...openLoopbacks]) {
+  for (const [openPort, loopback] of [...openLoopbacks]) {
     if (!loopback.replaceable()) continue;
     await loopback.replace();
-    const server = await listenOnLoopback(port, handler);
-    if (server) return { server, port };
+    if (await bind([openPort])) return { server, port };
   }
-  // Only another program can still hold them, typically another LegalWork
-  // app in the middle of its own sign-in.
+  // Only other programs can still hold them: on a shared computer, typically
+  // other people's LegalWork in the middle of their own sign-ins.
   throw new Error(
-    `Sign-in ports are busy (${EIGENWELT_LOOPBACK_PORTS.join(", ")}). Another LegalWork app is signing in to Eigenwelt. Finish or close that sign-in and try again.`,
+    "Sign-in ports are busy. Other LegalWork sign-ins on this computer are using them. Finish or close any open sign-in and try again.",
   );
 }
 
 /** The plans the platform's checkout sells (model-api's PlanId). */
-export type EigenweltSignInPlan = "sync" | "plus" | "pro";
+export type EigenweltSignInPlan = "sync" | "plus" | "pro" | "max";
 
 export function isEigenweltSignInPlan(value: unknown): value is EigenweltSignInPlan {
-  return value === "sync" || value === "plus" || value === "pro";
+  return value === "sync" || value === "plus" || value === "pro" || value === "max";
 }
 
 /**
@@ -432,7 +420,7 @@ export async function startEigenweltSignIn(opts?: {
   // Set once a valid browser callback arrived: the exchange is running, so a
   // newer sign-in must not replace this one.
   let exchanging = false;
-  let callbackExchange: { code: string; result: Promise<{ ok: true } | { ok: false; message: string }> } | null = null;
+  let callbackExchange: { code: string; platform: string; result: Promise<{ ok: true } | { ok: false; message: string }> } | null = null;
   const settleOk = (payload: EigenweltSignInPayload) => {
     if (settled) return;
     settled = true;
@@ -447,13 +435,15 @@ export async function startEigenweltSignIn(opts?: {
   const exchange = async (
     code: string,
     port: number,
+    exchangePlatform: string,
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
     const fail = (message: string) => {
       settleErr(new Error(message));
       return { ok: false as const, message };
     };
     try {
-      const response = await fetch(`${platform}/api/desktop/exchange`, {
+      const response = await fetch(`${exchangePlatform}/api/desktop/exchange`, {
+        redirect: "error", signal: AbortSignal.timeout(30_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ state, code, verifier, port }),
@@ -505,8 +495,12 @@ export async function startEigenweltSignIn(opts?: {
         delivered.refreshToken = payload.refreshToken;
       }
       if (typeof payload.platformURL === "string" && payload.platformURL.trim()) {
-        delivered.platformURL = payload.platformURL.replace(/\/+$/, "");
+        delivered.platformURL = validateEigenweltPlatformUrl(payload.platformURL);
+        if (delivered.platformURL !== exchangePlatform) return fail("Eigenwelt sign-in returned a different deployment.");
       }
+      if (!delivered.platformURL && exchangePlatform !== eigenweltPlatformUrl()) delivered.platformURL = exchangePlatform;
+      const dataAccess = parseEigenweltDataAccess("data" in payload ? payload.data : undefined);
+      if (dataAccess) delivered.dataAccess = dataAccess;
       settleOk(delivered);
       return { ok: true };
     } catch {
@@ -522,13 +516,14 @@ export async function startEigenweltSignIn(opts?: {
     }
     const code = url.searchParams.get("code");
     const receivedState = url.searchParams.get("state");
-    if (!code || receivedState !== state) {
+    const exchangePlatform = eigenweltCallbackPlatform(state, receivedState);
+    if (!code || !exchangePlatform) {
       res.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid callback.");
       return;
     }
     // Answer the browser only once the exchange settled — the old
     // "You're connected" page lied whenever the exchange then failed.
-    if (callbackExchange && callbackExchange.code !== code) {
+    if (callbackExchange && (callbackExchange.code !== code || callbackExchange.platform !== exchangePlatform)) {
       res.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid callback.");
       return;
     }
@@ -536,7 +531,7 @@ export async function startEigenweltSignIn(opts?: {
     // Browser reloads and duplicate redirects share the same exchange. An
     // OAuth code and platform state are single-use; a second exchange could
     // otherwise turn a successful connection into a failure.
-    callbackExchange ??= { code, result: exchange(code, boundPort) };
+    callbackExchange ??= { code, platform: exchangePlatform, result: exchange(code, boundPort, exchangePlatform) };
     const result = callbackExchange.result;
     void (async () => {
       const outcome = await result;
@@ -581,6 +576,7 @@ export async function startEigenweltSignIn(opts?: {
 
   const authorizeUrl = new URL(`${platform}/desktop/connect`);
   authorizeUrl.searchParams.set("state", state);
+  authorizeUrl.searchParams.set("routing_version", "1");
   authorizeUrl.searchParams.set("port", String(port));
   authorizeUrl.searchParams.set("code_challenge", challenge);
   // The platform's middleware routes a signed-out handshake to sign-up by
@@ -643,16 +639,18 @@ export async function waitForEigenweltSignIn(
  * or a legacy sign-in without tokens) it is the whole public catalog.
  */
 export async function fetchEigenweltManifest(options?: {
+  platformURL?: string | null;
   platformToken?: string | null;
 }): Promise<EigenweltManifest> {
   // LAWOSS: bez povoleného účtu sa manifest nesťahuje (lawoss/commercial-services.ts).
   if (!eigenweltAccountEnabled()) throw new Error(EIGENWELT_ACCOUNT_DISABLED_MESSAGE);
-  const platform = eigenweltPlatformUrl();
+  const platform = options?.platformURL ? validateEigenweltPlatformUrl(options.platformURL) : eigenweltPlatformUrl();
   const token = options?.platformToken?.trim() || null;
   const url = token ? `${platform}/api/desktop/models` : `${platform}/api/public/models`;
   let response: Response;
   try {
     response = await fetch(url, {
+      redirect: "error", signal: AbortSignal.timeout(30_000),
       headers: {
         Accept: "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

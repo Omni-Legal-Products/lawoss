@@ -1,3 +1,5 @@
+import { relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { OpenCode, type OpenCodeClient, type SessionInfo, type SessionListInput, type SessionMessageInfo } from "@opencode/client";
 import { canonicalFilePath } from "./file-write-lock.js";
 import { sameProjectDirectory } from "./workspace-path-match.js";
@@ -16,11 +18,28 @@ import { protectedEngineFetch } from "./lawoss/protected-ai/dispatch.js";
 // LAWOSS: the server config of each client this module made, for the chat ownership check below.
 const engineClientConfigs = new WeakMap<OpenCodeClient, ServerConfig>();
 
+/** Cancel this caller's wait without cancelling another caller's publication. */
+function abortableAdmission<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
+  if (!signal) return operation();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void Promise.resolve().then(operation).then(value => {
+      signal.removeEventListener("abort", abort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    });
+  });
+}
+
 /** The native v2 client returns domain values directly and throws on failure.
  * Location is explicit on location-scoped operations; a session routes through
  * its saved location. Never change a process-global default for another project. */
 /** 🟡 LAWOSS: `duringActivation` pre požiadavky pluginu počas aktivácie lokality (routes/native-command-definitions.ts). */
-export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move" } = {}): OpenCodeClient {
+export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move"; fileReferences?: boolean } = {}): OpenCodeClient {
   const { baseUrl, authHeader } = resolveWorkspaceOpencodeConnection(config, workspace);
   if (!baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available for this project.");
   // LAWOSS: a protected document chat of this client is answered by its own runtime, and its
@@ -33,25 +52,46 @@ export function createEngineClient(config: ServerConfig, workspace: WorkspaceInf
       // LAWOSS: AI hranice for every server-internal model route too (titles, schedules,
       // delegations, dispatch, queue, reviews), before any project or MCP admission.
       await requireGovernedEngineDispatch(config, workspace.id, method, url.pathname + url.search);
+      if (options.fileReferences && method === "GET" && /^\/api\/session\/[^/]+\/message$/.test(url.pathname)) {
+        url.searchParams.set("files", "references");
+        request = request instanceof Request ? new Request(url, request) : url;
+      }
+      const signal = init?.signal ?? (request instanceof Request ? request.signal : undefined) ?? undefined;
       const passive = method === "GET" && (url.pathname === "/api/info" || url.pathname === "/api/event" || /^\/api\/session\/[^/]+$/.test(url.pathname))
         || method === "POST" && (/^\/api\/session\/[^/]+\/interrupt$/.test(url.pathname) || /\/legalwork\.commands\/cancel$/.test(url.pathname));
       if (!passive) {
-        await awaitRegisteredEngineProjects(config);
+        // Chat lists and transcripts are read from saved history and load no
+        // project; anything else in the project publishes its configuration first.
+        const historyRead = method === "GET" && /^\/api\/session(?:\/[^/]+\/message)?$/.test(url.pathname);
+        await abortableAdmission(() => awaitRegisteredEngineProjects(config, historyRead ? undefined : workspace), signal);
         // Reconnect only reads or updates existing chat location metadata. The
         // old directory is necessarily missing until its host transaction commits.
         const recoveryMetadata = (options.folderRecovery === "list" && method === "GET" && url.pathname === "/api/session")
           || (options.folderRecovery === "move" && method === "POST" && /^\/api\/session\/[^/]+\/move$/.test(url.pathname));
-        if (!recoveryMetadata) await assertEngineProjectReady(config, workspace);
+        if (!recoveryMetadata) await abortableAdmission(() => assertEngineProjectReady(config, workspace), signal);
       }
       assertManagedHistoryReadable(config, method, url.pathname);
       let response: Response;
       const sessionID = method === "POST" ? url.pathname.match(/^\/api\/session\/([^/]+)\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/)?.[1] : undefined;
       const perform = async () => {
-        const result = await fetch(request, init);
+        // Editable queues and restored drafts retain their original source URI.
+        // Translate only relocated support files at delivery; saved history and
+        // already-admitted native inbox items retain their immutable payloads.
+        let forwarded = init;
+        if (workspace.previousPath && method === "POST" && /\/(?:prompt|command)$/.test(url.pathname) && typeof init?.body === "string") {
+          const payload: unknown = JSON.parse(init.body);
+          if (payload && typeof payload === "object" && "files" in payload && Array.isArray(payload.files)) {
+            for (const file of payload.files) if (file && typeof file === "object" && typeof file.uri === "string" && file.uri.startsWith("file:")) {
+              const suffix = relative(workspace.previousPath, fileURLToPath(file.uri));
+              if (/^(?:\.opencode|\.legalwork)(?:[\\/]|$)/.test(suffix)) file.uri = pathToFileURL(resolve(workspace.path, suffix)).href;
+            }
+            forwarded = { ...init, body: JSON.stringify(payload) };
+          }
+        }
+        const result = await fetch(request, forwarded);
         await config.observeManagedEngineResponse?.({ method, path: url.pathname, directory: url.searchParams.get("location[directory]") || workspaceEngineLocation(workspace).directory }, result);
         return result;
       };
-      const signal = init?.signal ?? (request instanceof Request ? request.signal : undefined);
       // LAWOSS (RAM 2 GB, #367): a server request that builds a location (its plugins and MCP) goes through the MCP budget.
       const releaseMcp = await config.lawossEngineMcpAdmission?.({ method, path: url.pathname,
         directory: url.searchParams.get("location[directory]") || workspaceEngineLocation(workspace).directory, ...(sessionID ? { sessionID } : {}),
@@ -97,8 +137,8 @@ export function workspaceEngineLocation(workspace: WorkspaceInfo): { directory: 
 }
 
 /** A session ID alone is never proof that a caller can access its project. */
-export async function getWorkspaceEngineSession(client: OpenCodeClient, workspace: WorkspaceInfo, sessionID: string): Promise<SessionInfo> {
-  const session = await client.session.get({ sessionID }).catch(error => { throw findApiError(error) ?? error; });
+export async function getWorkspaceEngineSession(client: OpenCodeClient, workspace: WorkspaceInfo, sessionID: string, signal?: AbortSignal): Promise<SessionInfo> {
+  const session = await client.session.get({ sessionID }, { signal }).catch(error => { throw findApiError(error) ?? error; });
   // LAWOSS: a case chat in a case subfolder belongs to its client; a chat of a client nested in
   // this one does not (lawoss/session-ownership.ts). A client without a known config keeps the exact match.
   const config = engineClientConfigs.get(client);
@@ -123,13 +163,13 @@ export async function getWorkspaceEngineSessionOrNull(client: OpenCodeClient, wo
 
 /** Native lists are paginated. An omitted application limit means all pages,
  * not the engine's first page. A supplied UI page size never caps model context. */
-export async function listEngineSessions(client: OpenCodeClient, input: SessionListInput = {}, options: { signal?: AbortSignal } = {}): Promise<SessionInfo[]> {
+export async function listEngineSessions(client: OpenCodeClient, input: SessionListInput = {}, options?: Parameters<OpenCodeClient["session"]["list"]>[1]): Promise<SessionInfo[]> {
   const result: SessionInfo[] = [];
   const seen = new Set<string>();
   let cursor = input.cursor;
   do {
-    // LAWOSS: a caller that leaves cancels every page read upstream too.
-    const page = await client.session.list({ ...(cursor ? { cursor } : input), ...(input.limit === undefined ? {} : { limit: input.limit - result.length }) }, options.signal ? { signal: options.signal } : undefined);
+    options?.signal?.throwIfAborted();
+    const page = await client.session.list({ ...(cursor ? { cursor } : input), ...(input.limit === undefined ? {} : { limit: input.limit - result.length }) }, options);
     result.push(...page.data);
     if (input.limit !== undefined && result.length >= input.limit) break;
     cursor = page.cursor.next ?? undefined;

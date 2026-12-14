@@ -4,7 +4,25 @@ Open in LegalWork: [Home](legalwork://app/home), [Projects](legalwork://app/proj
 
 ## Folders and workspaces
 
-A workspace ties conversations and agent execution to a working directory or remote worker. Select the working context through **Projects** or the project sidebar. Create a project using a local folder, or use the connection flow for a remote worker. Selecting another workspace changes the files and runtime context used for new work.
+A project ties conversations, files and agent execution together. Select it through **Projects** or the project sidebar. Create a project with your own folder, or let LegalWork create one. Selecting another project changes the context used for new work.
+
+Open a project page from the sidebar, then choose **Open as a tab** in the window title bar to keep it open in your workspace. If you are viewing an individual tabular review, the action opens that review directly.
+
+LegalWork keeps each project's `.opencode` and `.legalwork` folders together in a private local project home. On macOS this is `~/Library/Application Support/com.eigenweltlabs.legalwork/Projects/<project-id>/`; on Windows it is `%LOCALAPPDATA%\com.eigenweltlabs.legalwork\Projects\<project-id>\`. Development installations have their own `.dev` location. These folders include the project's engine settings, saved attachments, working copies and review data.
+
+When you choose an existing folder, your documents stay there. LegalWork remembers that folder separately and shows it in Memory Drive. During upgrade, LegalWork first completes the OpenCode history upgrade. It then moves only `.opencode` and `.legalwork` to the local home; ordinary documents in Documents, cloud folders and network drives stay in place. Existing project and chat identities are kept. The migration verifies copied files and saved chat locations before retiring the old hidden folders, and retains local recovery copies. Retired source snapshots use the `.legalwork-migrated` suffix so another computer upgrading the same shared folder can still recover its original project data. LegalWork runs from the new local home. If the initial copy cannot finish, LegalWork preserves the source and retries when it becomes available. A source changed after cutover is preserved instead of removed. Completed local projects do not contact the source drive during startup.
+
+For a new project without a chosen folder, documents go in the local project's `files` subfolder. There is no separate action to move existing documents into LegalWork. A disconnected document folder prevents reading or saving those documents; already migrated engine data and saved local attachments remain available.
+
+Queued messages and interrupted work stay waiting while saved chats move. The Personal Assistant keeps its existing daily conversation and pending follow-ups until that project's chat migration finishes. Reconnecting an unavailable source lets migration retry.
+
+The agent has access to its local project home and the connected document folder. Additional folders still use **Settings > Permissions** and the existing chat approval controls. Choosing a content folder does not grant access to its parent or neighboring projects. With sandboxing enabled, the local project home is `/workspace` and the connected document folder is shared separately; in normal host mode, tools use their real paths.
+
+The agent receives both folder locations. Its native file tools follow OpenCode's normal rules: relative paths start in the local project home, and the agent uses explicit paths for connected documents. Memory Drive continues to show the document folder. For commands that work on documents, the agent can select that folder as the command's working directory.
+
+Root project instructions and skills in the document folder remain available. Keep editable `AGENTS.md` and `Skills/` in that folder. For instructions in a subfolder of an external connected folder, ask the agent to read that `AGENTS.md` file explicitly. OpenCode configuration inside `.opencode` moves with the engine files. Root-level `opencode.json` and `opencode.jsonc` stay in the document folder and are not copied into the local home; the engine does not automatically load configuration left at an external document root. Existing file restrictions continue to apply to connected documents. Browser downloads appear in the document folder's `Downloads` folder, including downloads transferred from a browser attached to another LegalWork server.
+
+An unavailable synced document folder is not an empty project. LegalWork retains local work while it cannot check the connected folder. Reconnect it before removing the copy normally, or explicitly choose to discard local changes. Recovery of a retained project home uses its saved document-folder association.
 
 On Windows, you can select a project folder through a mapped drive, such as `P:`, or its network location. LegalWork recognizes both locations as the same folder. When project folders are nested, project actions and instructions use the nearest containing project.
 
@@ -12,13 +30,21 @@ Workspace settings include authorized folders. Global settings include model pro
 
 **Projects** and **Project Home** provide matter details, linked folders and separate pages for files, chats, tasks, calendar, reviews and dashboards. See [Projects and sharing](projects-sharing.md). Sharing a project through the firm is different from the remote-worker connection described below.
 
-Project menus provide the actions available in this context, including renaming and opening another window. Choose **Remove project** and confirm to take a project out of the sidebar. Its saved chats and files on disk remain preserved. A workspace export is not a backup of every cloud account, secret or remote source.
+Project menus provide the actions available in this context, including renaming and opening another window. Choose **Remove project** and confirm to take a project out of the sidebar. The project shows **Removing…** with a loading indicator while the server responds. Its actions and data loading pause during removal, and the row disappears when the server confirms it. If removal fails, the project remains available and LegalWork reports the failed removal. Its saved chats and files on disk remain preserved. A workspace export is not a backup of every cloud account, secret or remote source.
 
 ## Conversations
 
+Long conversations load older messages automatically as you scroll up. LegalWork keeps only a few nearby batches loaded to keep memory use under control. Messages outside that window stay saved and load again when you scroll back. Loading another batch keeps the message you are reading in place. Use **Jump to latest** to return to the newest messages.
+
 In a project, **New Chat** starts a conversation in that project. From the Personal Assistant, it opens a project picker so you can choose where the new conversation belongs. The Assistant conversation stays available. **Cmd/Ctrl+N** follows the same behavior.
 
+**Home** selects the project you most recently worked in for new messages. Visiting the Personal Assistant or Wiki keeps that project remembered. Use the project picker below the composer to choose another project or explicitly send a message to your Assistant. If the remembered project is no longer available, Home selects an available project; with no projects, it uses the Assistant.
+
+Ask “What is in this project?” or “Which files are here?” to get an answer directly in chat. The agent can look up the project’s files, notes, tasks, recordings and chats and summarize what it finds.
+
 The composer accepts a task, file attachments, `@` references and available slash commands. The model selector applies to the conversation. The assistant may ask a question or request permission while working; answer in the supplied controls. You can stop an active response and send a follow-up. Queued messages wait for the running work to reach the next opportunity to handle them. Stopping also cancels document requests that are still waiting to run. An edit already applied may finish saving; Stop does not undo that edit.
+
+After a reply, the current chat model can suggest a short follow-up in the empty message box. Press **Tab** to put the suggestion into your draft, then edit or send it. A suggestion can appear when you clear the draft, even if it arrived while you were typing. Sending a message or pressing **Esc** on a visible suggestion dismisses it.
 
 Questions appear above the composer with numbered choices. Click once to select a choice, or select several when multiple answers are allowed; selected answers have a highlighted border. Use the arrow keys to move through single-choice answers. If **Or type a custom answer** appears, you can enter your own response there. For a single question, double-click a choice, choose **Send** or press Enter in the response field to send your answer.
 
@@ -28,7 +54,27 @@ Choose **Skip** or the **Close** (×) button to decline the question request wit
 
 A background refresh keeps the current chat ready for typing, Run and Dictate. Opening a different chat still waits for that chat to load.
 
-In an idle project, wiki or Assistant chat, a normal message appears immediately while LegalWork confirms delivery. Confirmation updates that same message. If sending fails, the local message is removed and your draft remains available to retry. Messages for busy or paused chats remain in the editable queue until delivered.
+If a background project refresh fails, check the affected project in the sidebar for its connection or loading error. These background errors do not add a warning above your conversation. A failed message or agent response still shows its own error in the chat.
+
+In an idle project, wiki or Assistant chat, a normal message appears immediately while LegalWork confirms delivery. Confirmation updates that same message. If sending fails, the local message is removed and your draft remains available to retry.
+
+If the assistant's reply ends in an error and the queue is empty, send your next message as usual. If messages were already waiting when the reply failed, review them above the composer and choose **Resume queue** when you're ready to send them in order.
+
+When the connection drops or the model provider is busy or unavailable, LegalWork tries again automatically. A card in the chat names the problem, counts down to the next attempt and shows the attempt number. You do not need to do anything while it waits. If the reply then continues, automatically or after you choose **Retry**, the problem shrinks to a short note such as **Connection lost. The reply continued.**
+
+If the reply cannot continue, for example because the automatic attempts ran out, a card stays with a short explanation and **Retry**. **Retry** continues the same request; your message is not sent again. Where another step fixes the cause, the card also offers a button for it:
+
+| Card | What to do |
+| --- | --- |
+| **Connection lost**, **The AI provider is not responding** | Check your internet connection if needed, then choose **Retry**. |
+| **The model is busy** | Choose **Retry** to try the same model again, or **Choose model** to switch to another model and then send your request again. |
+| **The model declined to answer** | The provider's safety filter stopped the answer. Choose **Choose model** to switch models, or rephrase your request. LegalWork does not retry blocked answers automatically. |
+| **This model is not available** | Choose **Choose model** and pick another model, then send your request again. |
+| **Sign-in with the AI provider failed**, **Usage limit reached** | Choose **Open AI Providers** to reconnect the provider or check its plan, then choose **Retry**. You can also choose another model. |
+| **Your Eigenwelt sign-in has expired** | Choose **Open Account** and sign in to Eigenwelt again, then choose **Retry**. |
+| **The model took too long**, **The model rejected the request**, **The answer could not be read** | Choose **Retry**. If it fails again, send your request again, rephrased or split into smaller steps. |
+
+**Choose model** appears only in chats where you can change the model. Click a card, or the short note of an error the reply continued from, to see the provider's original error message, for example when contacting support. Click it again to hide the message. Only the most recent failure offers buttons.
 
 ### Steer with a queued message
 
@@ -48,6 +94,8 @@ Tool activity stays in one compact row while the assistant works through consecu
 
 When the assistant starts a subagent, its row shows progress and opens the child chat when selected. Results such as review cards, draft emails, calculations and dashboard previews appear directly in the conversation, including when you reopen it. Filed tasks and LegalMemory sources also appear with the assistant's answer.
 
+Chat tabs and the **Sessions** overview show the same indicators as the sidebar: a spinner while the assistant works, a pulsing amber dot when it needs your approval or answer, a red dot after an error, and a blue dot for an unread reply. Select a project's **Sessions** to see these indicators beside its conversations. Browsing the overview keeps unread replies marked; open the chat to read the reply and clear its blue dot. Leaving its tab open in the background does not mark it read.
+
 The command palette searches available navigation/actions. File/document tabs keep artifacts beside chat, and the terminal runs commands on the computer running LegalWork. Click the X on a chat tab once to close its view. The conversation remains in Sessions and can be reopened from there. A tab being open does not establish that its unsaved edits are already on disk. When a tool asks for permission or the assistant presents a question, respond in that control; stopping the response does not undo completed file changes.
 
 When asking what was said previously, name the chat or topic and let the assistant read the returned transcript. A chat transcript is a record of that discussion, not independent evidence about a matter. For current matter facts, use the connected source documents.
@@ -58,15 +106,21 @@ Answers display mathematical formulas and monetary calculations with their forma
 
 ## Connected services
 
-Browser pages opened by the agent stay in the chat's preview tiles while it works. Opening or switching between those pages does not change the tab you are viewing. Click a preview tile to open that browser beside the conversation. Close its browser tab to return it to the background while the agent continues working; the agent switching back to that page does not reopen it on your screen.
+Browser pages opened by the agent stay in the chat's preview tiles while it works. Each browser tile refreshes after a new page becomes ready, when loading finishes, and after navigation within a page. On a slow connection, the preview can show a partially loaded page before the completed page arrives. Screenshots taken by the agent also update the tile. Before the first image is available, the tile shows the page title and a browser icon. Opening or switching between those pages does not change the tab you are viewing. Click a preview tile to open that browser beside the conversation. Closing that large browser tab returns it to its preview, including after the agent finishes; the same page remains available to the agent. Use **Close browser tab** on the small preview to close the page itself. While the agent's turn is running, the tile hides immediately and the page closes when the turn finishes. Closing a page keeps the chat and stored website cookies, but discards that page's unsaved state. Links that request a new foreground tab from a browser you have opened appear in the same pane's tab strip. Pages opened by an agent in the background stay in preview tiles.
 
 When a browser task needs a login that is not saved, the assistant can show a **Sign-in details needed** card inline in the conversation. Enter the credentials there and choose **Save and continue**, or choose **Cancel** to stop the login attempt. The password is saved directly to the device vault and is not sent as chat text or an agent form answer. See [browser passwords](settings-privacy.md#browser-passwords) for saving, reuse and management.
+
+After the agent finishes, background browser pages and their preview tiles stay available for 15 minutes without activity. Starting another task or interacting with the browser restarts this time. Pages stay open while the agent is working or waiting for your input, and large browser tabs you have opened stay open until you return them to preview. After the inactivity period, LegalWork releases background pages and removes their previews. The agent can reopen their saved URLs with the stored website cookies; this reloads the page and does not restore unsaved forms or other temporary page state. Save changes on the website before leaving a page in preview.
 
 Reloading the LegalWork window keeps its browser pages and text you have entered open. Closing the app can still discard unsaved website changes; save those changes on the website before quitting.
 
 Connect cloud storage and other services through **Settings > Integrations**. Their account permissions apply separately from local folder permissions. A separately operated LegalWork server uses its own URL and access token and must remain reachable; its credentials and files belong to that server. Adding a remote agent as a workspace is no longer supported. Treat connection tokens as credentials.
 
 ## Keyboard shortcuts
+
+To switch workspace tabs, press **Cmd+1** through **Cmd+8** on macOS (**Ctrl+1** through **Ctrl+8** on Windows/Linux) to select the first through eighth tab from left to right. **Cmd/Ctrl+9** selects the last tab, even when more than nine tabs are open. If that numbered tab does not exist, the current tab stays selected. After you reorder tabs, the shortcuts follow their new order.
+
+In a split workspace, click a tab or its content first; the shortcut switches tabs in that pane. These shortcuts also work while typing in a chat or document, or using the built-in browser. In the desktop app, you can also choose **View > Select Tab > Tab 1–8** or **Last Tab**. **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle forward and backward through the current pane's tabs.
 
 Use Command on macOS and Control elsewhere. In the chat shell: `Cmd/Ctrl+K` opens the command palette, `Cmd/Ctrl+Shift+F` searches sessions, `Cmd/Ctrl+J` toggles the terminal, and `Cmd/Ctrl+T` / `Cmd/Ctrl+Shift+T` moves between session tabs. `Cmd/Ctrl+N` creates a new chat when focus is not inside an editable field. These shortcuts are context-dependent; they are not Office shortcuts.
 

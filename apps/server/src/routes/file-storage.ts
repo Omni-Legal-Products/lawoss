@@ -1,4 +1,8 @@
-import { managedStorageCapability } from "../connectors/broker.js";
+import { beginFileAction } from "../time-capture/routes.js";
+import { readEigenweltConnection } from "../eigenwelt-connection-store.js";
+import { eigenweltConnectionPlatformUrl } from "../eigenwelt-endpoints.js";
+import { resolveWorkspaceFile } from "../project-storage-paths.js";
+import { workspaceFileRoot } from "../project-storage.js";
 import { hasConnectorRuntimeCapability, hasConnectorHostAuthorization } from "../connectors/capability.js";
 import { ConnectorStorageAccounts, isConnectorStorageId } from "../file-storage/connector-accounts.js";
 import { isCloudStorage } from "../file-storage/cloud-drives.js";
@@ -89,7 +93,7 @@ export function registerStorageRoutes({
   const store = new StorageStore(config);
   const team = new TeamStorage(config);
   const accounts = new ConnectorStorageAccounts(config, team);
-  const oauth = new StorageOAuth(oauthVaultPath(config));
+  const oauth = new StorageOAuth(oauthVaultPath(config), async () => eigenweltConnectionPlatformUrl(await readEigenweltConnection(config)));
   // File-server protocols lack conditional writes. Serialize this server's
   // mutations per connection so folder renames cannot interleave with descendant saves.
   const pendingWrites = new Map<string, Promise<unknown>>();
@@ -111,8 +115,10 @@ export function registerStorageRoutes({
     !config.readOnly &&
     (ctx.actor?.type === "host" || ctx.actor?.scope === "owner" || ctx.actor?.scope === "collaborator");
   const lookup = async (workspaceId: string, id: string) => {
-    const item = isTeamStorage(id)
-      ? (await team.list(workspaceId)).connections.find((item) => item.id === id)
+    const shared = isTeamStorage(id) ? await team.list(workspaceId) : null;
+    if (shared?.status.error) throw new ApiError(503, "storage_team_unavailable", shared.status.error);
+    const item = shared
+      ? shared.connections.find((item) => item.id === id)
       : (await personal(workspaceId)).find((item) => item.id === id);
     if (!item)
       throw new ApiError(404, "storage_not_found", "This team connection is unavailable. Refresh Memory Drive.");
@@ -120,7 +126,7 @@ export function registerStorageRoutes({
   };
   const personalOwner = (ctx: RequestContext) => ctx.actor?.type === "host" || ctx.actor?.scope === "owner" || (ctx.actor?.scope === "collaborator" && (hasConnectorRuntimeCapability(config, ctx.request) || hasConnectorHostAuthorization(config, ctx.request)));
   const personalAccess = (ctx: RequestContext, item: { config: import("@legalwork/types/file-storage").StorageConfig; team?: StoredStorage["team"] }) => {
-    if (isCloudStorage(item.config) && !(item.team && item.config.sharingMode === "team") && !personalOwner(ctx)) throw new ApiError(403, "storage_personal_account", "Only the server owner or their managed agent can use personal cloud accounts.");
+    if (isCloudStorage(item.config) && !personalOwner(ctx)) throw new ApiError(403, "storage_personal_account", "Only the server owner or their managed agent can use personal cloud accounts.");
   };
   const projectFolders = registerProjectFolderRoutes({ routes, config, storagePath: store.path, oauth, lookup, resolveWorkspace, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, personalAccess, onChanged: onProjectFoldersChanged, onRenamed: onProjectRenamed });
   const selected = async (ctx: RequestContext, writing = false, storageId = ctx.params.storageId) => {
@@ -237,7 +243,7 @@ export function registerStorageRoutes({
     const shared = await team.list(workspaceId);
     const owner = personalOwner(ctx);
     const candidates = [...(await personal(workspaceId)), ...shared.connections]
-      .filter((item) => item.enabled && item.team?.installed !== false && (owner || !isCloudStorage(item.config) || (item.team && item.config.sharingMode === "team")) && !(isCloudStorage(item.config) && item.config.provider === "sharepoint-files" && !item.config.driveId));
+      .filter((item) => item.enabled && item.team?.installed !== false && (owner || !isCloudStorage(item.config)) && !(isCloudStorage(item.config) && item.config.provider === "sharepoint-files" && !item.config.driveId));
     const connections = await Promise.all(candidates.map(item => accounts.bind(item)));
     const details = await readProjectDetails((await resolveWorkspace(config, workspaceId)).path);
     const linkedRoots = (details.remote?.folders ?? []).filter((folder) => owner || isTeamStorage(folder.connectionId) || !(isConnectorStorageId(folder.connectionId) || (folder.folder.namespace && /^(google-drive|onedrive|onedrive-personal|sharepoint-files):/.test(folder.folder.namespace)))).map((folder) => {
@@ -249,6 +255,7 @@ export function registerStorageRoutes({
     });
     return jsonResponse({
       ...(shared.status.error ? { teamError: shared.status.error } : {}),
+      ...(shared.unavailable ? { unavailableRoots: shared.unavailable.filter(item => owner || !item.ownerOnly).map(item => item.root) } : {}),
       roots: [...linkedRoots, ...connections
         .map((item) => ({
           id: item.id,
@@ -312,12 +319,11 @@ export function registerStorageRoutes({
     if (!parsed.success) throw new ApiError(400, "invalid_storage_configuration", "Check the connection fields.");
     const value = parsed.data;
     if (isCloudStorage(value.config)) {
-      if (value.config.sharingMode === "team") {
-        if (!value.config.accountId) throw new ApiError(400, "storage_account_required", "Choose a connected account to share.");
-        value.secrets.nangoConnectionId = await managedStorageCapability(config, value.config.provider, value.config.accountId);
-      }
+      // Each member signs in with their own account; one account is never shared with the firm.
+      if (value.config.sharingMode === "team")
+        throw new ApiError(400, "storage_shared_account_unsupported", "Members sign in with their own account. A shared team account is not supported.");
       delete value.config.accountId;
-      value.config.sharingMode ??= "member";
+      value.config.sharingMode = "member";
     }
     const saved = await team.request(workspaceId, "POST", "", value);
     team.invalidate(workspaceId);
@@ -484,9 +490,12 @@ export function registerStorageRoutes({
       workspaceId: current.id,
       action: "workspace.file.write",
       summary: `Save local copy ${destination}`,
-      paths: [join(current.path, destination)],
+      paths: [join(workspaceFileRoot(current, destination), destination)],
     });
-    const saved = await keepWorkspaceCopy(current.path, parsed.data.localPath, destination);
+    const location = resolveWorkspaceFile(current, parsed.data.localPath);
+    const capture = await beginFileAction(config, ctx, current.id, destination, "workspace", "Copied");
+    const saved = await keepWorkspaceCopy(location.root, location.relativePath, destination, workspaceFileRoot(current, destination));
+    await capture?.();
     await recordAudit(current.path, {
       id: randomUUID(),
       timestamp: Date.now(),
@@ -527,10 +536,12 @@ export function registerStorageRoutes({
         if (input.mode === "replace" && !input.version)
           throw new ApiError(400, "storage_version_required", "Reload this file before saving changes.");
         const current = await resolveWorkspace(config, ctx.params.id);
+        const capture = await beginFileAction(config, ctx, current.id, path, connection.id, input.mode === "create" ? "Uploaded" : "Saved");
         const staged = await (async () => {
           if (endpoint === "from-workspace") {
             if (!input.localPath) throw new ApiError(400, "invalid_storage_file", "Choose a workspace file.");
-            return snapshotWorkspaceFile(current.path, input.localPath);
+            const location = resolveWorkspaceFile(current, input.localPath);
+            return snapshotWorkspaceFile(location.root, location.relativePath);
           }
           const directory = await mkdtemp(join(tmpdir(), "legalwork-upload-"));
           const target = join(directory, "content");
@@ -557,6 +568,7 @@ export function registerStorageRoutes({
               return { version: saved.version };
             }),
           );
+          await capture?.();
           await recordAudit(current.path, {
             id: randomUUID(),
             timestamp: Date.now(),
@@ -593,6 +605,7 @@ export function registerStorageRoutes({
         throw new ApiError(400, "invalid_storage_file", "File content is not valid base64.");
       const data = Buffer.from(input.dataBase64, "base64");
       ensureFileSize(data.length);
+      const capture = await beginFileAction(config, ctx, ctx.params.id, path, connection.id, method === "POST" ? "Uploaded" : "Saved");
       const result = await serializeWrite(connection.id, () =>
         withStorage(connection, async (adapter) => {
           await adapter.write(
@@ -607,6 +620,7 @@ export function registerStorageRoutes({
           return { version: saved.version };
         }),
       );
+      await capture?.();
       await recordAudit((await resolveWorkspace(config, ctx.params.id)).path, {
         id: randomUUID(),
         timestamp: Date.now(),
@@ -622,8 +636,9 @@ export function registerStorageRoutes({
   addRoute(routes, "POST", `${base}/:storageId/folders`, "client", async (ctx) => {
     const connection = await selected(ctx, true);
     const body = await readJsonBodyLimited(ctx.request, 8 * 1024);
-    if (typeof body.path !== "string") throw new ApiError(400, "invalid_storage_path", "A folder path is required.");
-    const path = storagePath(body.path, false);
+    const parsed = z.object({ path: z.string() }).strict().safeParse(body);
+    if (!parsed.success) throw new ApiError(400, "invalid_storage_path", "Provide only path, including the new folder name.");
+    const path = storagePath(parsed.data.path, false);
     await serializeWrite(connection.id, () => withStorage(connection, (adapter) => adapter.mkdir(path)));
     return jsonResponse({ ok: true }, 201);
   });

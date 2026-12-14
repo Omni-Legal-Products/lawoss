@@ -79,10 +79,9 @@ describe("aiAccessState", () => {
     ).toBe("ready");
   });
 
-  test("own providers without models, and the retired free tiers, do not count", () => {
+  test("own providers without models, and the built-in Zen provider, do not count", () => {
     expect(state({ connectedProviders: [withoutModels("ollama")] })).toBe("new");
     expect(state({ connectedProviders: [withModels("opencode")] })).toBe("new");
-    expect(state({ connectedProviders: [withModels("eigenwelt-free")] })).toBe("new");
   });
 
   test("never signed in: the plans", () => {
@@ -193,9 +192,9 @@ describe("the remembered account", () => {
 describe("the plan catalog", () => {
   test("mirrors the platform's prices and included usage", () => {
     expect(EIGENWELT_PLANS.map((plan) => [plan.id, plan.yearlyPerMonthCents, plan.monthlyCents, plan.includedMonthlyUsageCents])).toEqual([
-      ["sync", 1500, 2000, 0],
-      ["plus", 2900, 3900, 3000],
-      ["pro", 6900, 8900, 7000],
+      ["plus", 3000, 4000, 3000],
+      ["pro", 9000, 10000, 10000],
+      ["max", 19000, 20000, 21000],
     ]);
     expect(isEigenweltPlanId("plus")).toBe(true);
     expect(isEigenweltPlanId("hub")).toBe(false);

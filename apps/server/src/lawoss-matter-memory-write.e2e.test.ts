@@ -91,19 +91,23 @@ test("one card with the text and the target file; declined writes nothing, appro
   const result = JSON.parse(await tools.lawoss_memory_write.execute(input, { ...agent.context, ask: async (card: Card) => { cards.push(card); } }));
   expect(cards).toHaveLength(1);
   const [card] = cards;
-  expect(card).toMatchObject({ permission: "lawoss_file_change", patterns: ["Spisy/M001/memory/M-001.md"], always: [] });
+  // Koord. #121: the case's overviews are refreshed with the record, so the card names them and the permission covers them.
+  const overviews = ["Spisy/M001/memory/index.md", "Spisy/M001/memory/log.md"];
+  expect(card).toMatchObject({ permission: "lawoss_file_change", patterns: ["Spisy/M001/memory/M-001.md", ...overviews], always: [] });
+  expect(card?.metadata.lawossMemory).toMatchObject({ projections: overviews });
   expect(card?.metadata.lawossMemory).toMatchObject({ target: "Spisy/M001/memory/M-001.md", kind: "update", reason: "Pokyn advokáta v chate",
     truth: expect.stringContaining(PREFERENCE), previousTruth: "SYN stav veci 1101", history: ["2026-10-28 — klient preferuje e-mail"] });
   expect(JSON.stringify(card?.metadata)).not.toContain("approved");
   expect(result).toMatchObject({ written: true, target: "Spisy/M001/memory/M-001.md" });
   expect(await readFile(join(case1, "memory", "M-001.md"), "utf8")).toContain(PREFERENCE);
-  expect(await files(client)).toEqual(listed);
+  expect(await files(client)).toEqual([...new Set([...listed, ...overviews])].sort());
+  expect(await readFile(join(case1, "memory", "index.md"), "utf8")).toContain("M-001");
 
   // A new record goes to memory/<id>-<title>.md, also with one card that lists every field it brings.
   const fresh: Card[] = [];
   const created = record("M-010", PREFERENCE).replace("status: active\n", "status: active\ncourt: SYN Okresný súd\nparties: [SYN strana A, SYN strana B]\n");
   await tools.lawoss_memory_write.execute({ record: created, reason: "Nový poznatok" }, { ...agent.context, ask: async (card: Card) => { fresh.push(card); } });
-  expect(fresh.map((card) => card.patterns)).toEqual([["Spisy/M001/memory/M-010-stav-m-010.md"]]);
+  expect(fresh.map((card) => card.patterns)).toEqual([["Spisy/M001/memory/M-010-stav-m-010.md", ...overviews]]);
   expect(fresh[0]?.metadata.lawossMemory).toMatchObject({ kind: "create", title: "Stav M-010", type: "matter" });
   expect(Reflect.get(Object(fresh[0]?.metadata.lawossMemory), "fields")).toEqual(expect.arrayContaining([
     "id: M-010", "type: matter", "description: SYN", "layer: L2", "court: SYN Okresný súd", expect.stringMatching(/^parties: .*SYN strana A.*SYN strana B/)]));
@@ -201,7 +205,7 @@ test("a client-level note and a deadline from the lawyer's instruction: one card
   const ask = async (card: Card) => { cards.push(card); };
   await tools.lawoss_memory_write.execute({ matter: client, record: note, reason: "Pokyn advokáta v chate", scope: "client" }, { ...agent.context, ask });
   expect(cards).toHaveLength(1);
-  expect(cards[0]).toMatchObject({ permission: "lawoss_file_change", patterns: ["memory/CN-001-komunikacia-s-klientom.md"],
+  expect(cards[0]).toMatchObject({ permission: "lawoss_file_change", patterns: ["memory/CN-001-komunikacia-s-klientom.md", "memory/index.md", "memory/log.md"],
     metadata: { lawossMemory: { scope: "client", type: "client_note", truth: "Klient chce komunikovať len e-mailom, nie telefonicky." } } });
   expect(await readFile(join(client, "memory", "CN-001-komunikacia-s-klientom.md"), "utf8")).toContain("len e-mailom");
   // The case chat reads the client's note with the case memory.
@@ -221,7 +225,7 @@ test("a client-level note and a deadline from the lawyer's instruction: one card
   expect(await files(client)).toEqual(before);
   const result = JSON.parse(await tools.lawoss_memory_deadline.execute(input, { ...agent.context, ask }));
   expect(cards).toHaveLength(2);
-  expect(cards[1]).toMatchObject({ permission: "lawoss_file_change", patterns: ["Spisy/M001/memory/T-001-odpoved-protistrane.md", "Spisy/M001/VSTUPY.md"],
+  expect(cards[1]).toMatchObject({ permission: "lawoss_file_change", patterns: ["Spisy/M001/memory/T-001-odpoved-protistrane.md", "Spisy/M001/VSTUPY.md", "Spisy/M001/memory/index.md", "Spisy/M001/memory/log.md"],
     metadata: { lawossMemory: { deadline: { case: "Spor o úhradu dodávok", date: "2026-11-25", what: "Odpoveď protistrane", basis: "lawyer_instruction", register: "Spisy/M001/VSTUPY.md", inputId: "IN-001" } } } });
   expect(result).toMatchObject({ written: true, result: { status: "written", id: "T-001", inputId: "IN-001" } });
   expect(await readFile(join(case1, "VSTUPY.md"), "utf8")).toMatch(/\| IN-001 \| \S+ \| pokyn advokáta v chate \(LAWOSS\): „Pri spore .*“ \| — \| processed \| T-001 \|/);
@@ -229,5 +233,5 @@ test("a client-level note and a deadline from the lawyer's instruction: one card
   expect(task).toContain('deadlines: ["2026-11-25 Odpoveď protistrane"]');
   expect(task).toContain("deadline_basis: lawyer_instruction");
   expect(task).not.toContain("verified");
-  expect(await files(client)).toEqual([...before, "Spisy/M001/VSTUPY.md", "Spisy/M001/memory/T-001-odpoved-protistrane.md"].sort());
+  expect(await files(client)).toEqual([...new Set([...before, "Spisy/M001/VSTUPY.md", "Spisy/M001/memory/T-001-odpoved-protistrane.md", "Spisy/M001/memory/index.md", "Spisy/M001/memory/log.md"])].sort());
 });

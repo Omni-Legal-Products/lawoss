@@ -15,8 +15,6 @@ export const LAWOSS_PLUGIN_NAMES = [
   "lawoss-file-operations",
   "lawoss-memory-tools",
   "lawoss-view-tools",
-  // Prihlásenie Anthropic (Claude Pro/Max, Create an API Key) namiesto npm balíka v1 `opencode-anthropic-auth`.
-  "lawoss-anthropic-auth",
   // Nástroje datových schránok (ISDS); engine ich načíta, len keď je pripojená aspoň jedna schránka.
   "lawoss-datove-schranky-tools",
 ] as const;

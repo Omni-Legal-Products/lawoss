@@ -43,6 +43,9 @@ import {
   audioImportStart,
   audioImportSource,
   audioImportFinish,
+  audioImportStop,
+  audioTranscriptionResume,
+  audioRecordingAudioRead,
   audioRecordingCancel,
   audioRecordingDelete,
   audioRecordingGet,
@@ -87,6 +90,67 @@ import { formatDictationShortcut } from "./dictation-shortcut";
 
 /** PCM chunk size when streaming a decoded file to the worker (~1 s at 16 kHz). */
 const IMPORT_PCM_CHUNK = 16000;
+
+/** URL served by the main-process `lw-recording://` protocol (the saved audio file). */
+export function recordingAudioUrl(recordingId: string): string {
+  return `lw-recording://audio/${encodeURIComponent(recordingId)}`;
+}
+
+type RecorderSet = (partial: Partial<RecorderState>) => void;
+
+/** Load the selected local model and wait until it can take a whole file's PCM. */
+async function readyLocalTranscriber(get: () => RecorderState, set: RecorderSet) {
+  const { modelId, language, bootstrap } = get();
+  const model = bootstrap?.models.find((entry) => entry.id === modelId);
+  if (!model || model.state !== "installed") throw new Error(t("recorder.import_no_model"));
+  // A whole file's PCM would otherwise overflow the worker's pre-ready buffer.
+  const status = await audioTranscriberStart({ modelId, language });
+  if (status.state === "error") throw new Error(status.error ?? t("recorder.transcriber_start_failed"));
+  if (get().transcriber.state !== "ready") {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const state = get().transcriber.state;
+      if (state === "ready") break;
+      if (state === "error") throw new Error(get().transcriber.error ?? t("recorder.transcriber_load_failed"));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
+  return { modelId, language };
+}
+
+/** Stream PCM from fromMs on and wait until the transcript is saved (complete or incomplete). */
+/** Latest scheduler state of an import, kept for the moment the import's recording id becomes known. */
+let lastImportWait: { recordingId: string; wait: NonNullable<NonNullable<RecorderState["importing"]>["wait"]> } | null = null;
+function importWaitFor(recordingId: string) {
+  return lastImportWait?.recordingId === recordingId ? { wait: lastImportWait.wait } : {};
+}
+
+async function transcribePcm(recordingId: string, pcm: Float32Array, fromMs: number, durationMs: number, set: RecorderSet) {
+  const audio = window.__LEGALWORK_ELECTRON__?.audio;
+  for (let offset = Math.floor((fromMs / 1000) * 16000); offset < pcm.length; offset += IMPORT_PCM_CHUNK) {
+    const slice = pcm.slice(offset, Math.min(offset + IMPORT_PCM_CHUNK, pcm.length));
+    audio?.sendPcm?.(recordingId, slice.buffer);
+  }
+  const finalMeta = await audioImportFinish(recordingId, durationMs);
+  const progress = { transcribed: formatClock(finalMeta.transcribedMs ?? 0), total: formatClock(finalMeta.durationMs) };
+  set({ error: finalMeta.status !== "incomplete" ? null
+    : t(finalMeta.incompleteReason === "decode-failed" ? "recorder.transcript_incomplete_memory" : "recorder.transcript_incomplete_saved", progress) });
+}
+
+/** Same rule as the main process: one saved local audio file to transcribe again. */
+export function canResumeTranscription(meta: AudioRecordingMeta): boolean {
+  return meta.status === "incomplete" && meta.transcriptionSource !== "cloud" && !meta.ephemeral
+    && Boolean(meta.audioPath) && !meta.sourceAudioPaths;
+}
+
+/** m:ss or h:mm:ss, like the recording list. */
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
+}
 
 const MODEL_PREF_KEY = "legalwork.recorder.model";
 const LANGUAGE_PREF_KEY = "legalwork.recorder.language";
@@ -154,8 +218,16 @@ export type RecorderState = {
   partials: AudioTranscriptSegment[];
   recordings: AudioRecordingMeta[];
   openedRecording: AudioRecordingDetail | null;
-  /** A file drag-dropped for transcription is being decoded/transcribed. */
-  importing: { fileName: string } | null;
+  /**
+   * A file drag-dropped for transcription (or an incomplete transcript being
+   * resumed) is being decoded/transcribed; progress once the worker reports it.
+   */
+  importing: {
+    fileName: string; recordingId?: string; durationMs?: number; transcribedMs?: number;
+    /** Set by the app's background-work scheduler: waiting for other work, or paused/slowed while the user works. */
+    wait?: { state: "queued" | "running" | "paused" | "throttled"; waitingFor?: string };
+    stopping?: boolean;
+  } | null;
   levels: CaptureLevels;
   overlayVisible: boolean;
   copilotEntries: CopilotEntry[];
@@ -258,6 +330,10 @@ type RecorderActions = {
   startMeetingRecording: (title?: string) => Promise<void>;
   /** Transcribe a dropped/opened audio file locally; adds it to Recordings. */
   importAudioFile: (file: File) => Promise<void>;
+  /** Continue an incomplete local transcript from where it stopped. */
+  resumeTranscription: (recording: AudioRecordingMeta) => Promise<void>;
+  /** Stop the running import early; what is transcribed is kept as an incomplete, resumable transcript. */
+  stopImport: () => Promise<void>;
   deleteRecording: (recordingId: string) => Promise<void>;
   renameRecording: (recordingId: string, title: string) => Promise<void>;
   setRecordingProject: (recordingId: string, projectId: string, linked: boolean) => Promise<void>;
@@ -584,6 +660,20 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
         set({ transcriber: event.status });
         break;
       }
+      case "transcription-progress": {
+        if (state.importing?.recordingId === event.recordingId) {
+          set({ importing: { ...state.importing, transcribedMs: event.transcribedMs } });
+        }
+        break;
+      }
+      case "transcription-wait": {
+        // The first wait state arrives before audioImportStart returns the recording id.
+        lastImportWait = { recordingId: event.recordingId, wait: { state: event.state, ...(event.waitingFor ? { waitingFor: event.waitingFor } : {}) } };
+        if (state.importing?.recordingId === event.recordingId) {
+          set({ importing: { ...state.importing, wait: { state: event.state, ...(event.waitingFor ? { waitingFor: event.waitingFor } : {}) } } });
+        }
+        break;
+      }
       case "transcript-partial": {
         if (state.recording?.id === event.streamId) {
           clearCloudAvailabilityError();
@@ -874,9 +964,10 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
     },
 
     /**
-     * Speaker identification is always on, so pull its models in the
-     * background the first time — recordings then just get labeled without the
-     * user ever setting anything up.
+     * Speaker identification is always on for local transcription, so pull
+     * its models (34 MB) in the background when the user first sets local
+     * transcription up (model download) or records with it, not at every app
+     * start of people who never record locally.
      */
     ensureDiarizationReady: async () => {
       if (get().transcriptionSource === "cloud") return;
@@ -1128,7 +1219,7 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
 
     startSystemDictation: async () => {
       const { systemDictation, recording } = get();
-      if (!systemDictation?.enabled || !systemDictation.registered) return;
+      if (!systemDictation?.enabled) return;
       if (get().finalizing || meetingStartPending || recordingStartPending || get().dictationState === "starting") return;
       // Guard against a runaway restart loop: a start that lands within a beat
       // of the previous dictation ending is usually key bounce. Keep the last
@@ -1235,14 +1326,16 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
     },
 
     /**
-     * Load the selected model in the worker ahead of time so hitting Record
-     * starts transcribing immediately (large models take seconds to load).
+     * Models load on first use (Record, Import, dictation) and unload after an
+     * idle period. While a local model is already loaded, follow a model or
+     * language change so the next start does not wait for the switch.
      */
     prewarm: async () => {
       if (get().transcriptionSource === "cloud") return;
-      const { modelId, language, recording, bootstrap } = get();
-      if (recording) return;
-      const model = bootstrap?.models.find((entry) => entry.id === modelId);
+      const { modelId, language, recording, bootstrap, transcriber } = get();
+      if (recording || (transcriber.state !== "ready" && transcriber.state !== "loading")) return;
+      if (!bootstrap?.models.some((entry) => entry.id === transcriber.modelId)) return;
+      const model = bootstrap.models.find((entry) => entry.id === modelId);
       if (!model || model.state !== "installed") return;
       await audioTranscriberStart({ modelId, language }).catch(() => {});
     },
@@ -1274,6 +1367,7 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
       if (model?.plan === "premium" && !isPremiumEntitled() && !get().unlockedModels.includes(modelId)) {
         return;
       }
+      // 🟡 LAWOSS: modely rozpoznania rečníkov sa nesťahujú popri inom modeli (upstream v0.3.26 ich tu spúšťal).
       try {
         await audioModelDownload(modelId);
         await get().refreshBootstrap();
@@ -1495,7 +1589,7 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
         if (isSystemDictation && stopEpoch !== suspendEpoch) return;
         const meta = await audioRecordingStop(recording.id);
         if (isSystemDictation && stopEpoch !== suspendEpoch) return;
-        const transcriptionError = meta.status === "error" ? meta.error || "Transcription failed." : null;
+        const transcriptionError = meta.status === "error" || meta.status === "incomplete" ? meta.error || "Transcription failed." : null;
         let dictationError: string | null = transcriptionError;
         let dictationCopied = false;
         let recordingsAfterDictation: AudioRecordingMeta[] | null = null;
@@ -1653,48 +1747,45 @@ export const useRecorderStore = create<RecorderState & RecorderActions>((set, ge
 
     importAudioFile: async (file) => {
       if (get().recording || get().importing) return;
-      const { modelId, language, bootstrap } = get();
-      const model = bootstrap?.models.find((entry) => entry.id === modelId);
-      if (!model || model.state !== "installed") {
-        set({ error: t("recorder.import_no_model") });
-        return;
-      }
-
       set({ importing: { fileName: file.name }, error: null });
       let recordingId: string | null = null;
       try {
-        // Load the model and wait until it's ready — a whole file's PCM would
-        // otherwise overflow the worker's pre-ready buffer for long recordings.
-        const status = await audioTranscriberStart({ modelId, language });
-        if (status.state === "error") throw new Error(status.error ?? t("recorder.transcriber_start_failed"));
-        if (get().transcriber.state !== "ready") {
-          const deadline = Date.now() + 60_000;
-          while (Date.now() < deadline) {
-            const state = get().transcriber.state;
-            if (state === "ready") break;
-            if (state === "error") throw new Error(get().transcriber.error ?? t("recorder.transcriber_load_failed"));
-            await new Promise((resolve) => setTimeout(resolve, 150));
-          }
-        }
-
+        const { modelId, language } = await readyLocalTranscriber(get, set);
         const { pcm, durationMs } = await decodeAudioFileToPcm16k(file);
         if (pcm.length === 0) throw new Error(t("recorder.import_decode_failed"));
 
-        const meta = await audioImportStart({ title: file.name, fileName: file.name, language, modelId });
+        const meta = await audioImportStart({ title: file.name, fileName: file.name, language, modelId, durationMs });
         recordingId = meta.id;
+        set({ importing: { fileName: file.name, recordingId: meta.id, durationMs, transcribedMs: 0, ...importWaitFor(meta.id) } });
         await audioImportSource(meta.id, await file.arrayBuffer());
-
-        const audio = window.__LEGALWORK_ELECTRON__?.audio;
-        for (let offset = 0; offset < pcm.length; offset += IMPORT_PCM_CHUNK) {
-          const slice = pcm.slice(offset, Math.min(offset + IMPORT_PCM_CHUNK, pcm.length));
-          audio?.sendPcm?.(meta.id, slice.buffer);
-        }
-        const finalMeta = await audioImportFinish(meta.id, durationMs);
-        set((state) => ({
-          recordings: [finalMeta, ...state.recordings.filter((item) => item.id !== finalMeta.id)],
-        }));
+        await transcribePcm(meta.id, pcm, 0, durationMs, set);
       } catch (error) {
         if (recordingId) await audioRecordingCancel(recordingId).catch(() => {});
+        set({ error: error instanceof Error ? error.message : String(error) });
+      } finally {
+        set({ importing: null });
+        await get().refreshRecordings();
+      }
+    },
+
+    stopImport: async () => {
+      const importing = get().importing;
+      if (!importing?.recordingId || importing.stopping) return;
+      set({ importing: { ...importing, stopping: true } });
+      await audioImportStop(importing.recordingId).catch(() => false);
+    },
+
+    resumeTranscription: async (recording) => {
+      if (get().recording || get().importing) return;
+      set({ importing: { fileName: recording.title, recordingId: recording.id, durationMs: recording.durationMs, transcribedMs: recording.transcribedMs }, error: null });
+      try {
+        await readyLocalTranscriber(get, set);
+        const { pcm, durationMs } = await decodeAudioFileToPcm16k(new Blob([await audioRecordingAudioRead(recording.id)]));
+        const { resumeFromMs } = await audioTranscriptionResume(recording.id);
+        const resumed = get().importing;
+        if (resumed?.recordingId === recording.id && !resumed.wait) set({ importing: { ...resumed, ...importWaitFor(recording.id) } });
+        await transcribePcm(recording.id, pcm, resumeFromMs, durationMs, set);
+      } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) });
       } finally {
         set({ importing: null });

@@ -7,18 +7,51 @@ import { pinManifest } from "./refresh-alpha-feeds.mjs";
 const { parse } = createRequire(new URL("../../apps/desktop/package.json", import.meta.url))("yaml");
 const workflow = (name) => parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
 
-// 🟡 LAWOSS: alfa forku sa spúšťa ručne a zapisuje vlastný pointer (alpha-*.yml); LegalWork Tests bežia aj po merge do dev.
-test.skip("app-affecting dev merges build both alpha workflows without canceling older builds or retesting the sandbox", () => {
+// 🟡 LAWOSS: alfa forku sa spúšťa ručne a zapisuje vlastný pointer (alpha-*.yml); upstream súbeh a producent alfy sa netestujú.
+test.skip("dev merges cancel obsolete alpha runs while manual diagnostics stay isolated", () => {
+  const config = workflow("alpha-macos-aarch64");
+  const concurrency = (event, { signing_test = false, ref = "refs/heads/dev", sha = "old-merge" } = {}) => {
+    const evaluate = (expression) => Function("github", "inputs", "format", `return ${expression};`)(
+      { event_name: event, ref, sha }, { signing_test }, (pattern, value) => pattern.replace("{0}", value));
+    const cancel = config.concurrency["cancel-in-progress"];
+    return {
+      group: config.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => evaluate(expression)),
+      cancel: typeof cancel === "string" ? evaluate(cancel.slice(3, -2)) : cancel,
+    };
+  };
+  const previous = concurrency("push");
+  const latest = concurrency("push", { sha: "new-merge" });
+  assert.equal(latest.group, previous.group);
+  assert.equal(latest.cancel, true);
+
+  const manual = concurrency("workflow_dispatch");
+  assert.equal(manual.group, latest.group);
+  assert.equal(manual.cancel, false);
+  const diagnostic = concurrency("workflow_dispatch", { signing_test: true });
+  assert.notEqual(diagnostic.group, latest.group);
+  assert.equal(diagnostic.cancel, false);
+  assert.notEqual(concurrency("workflow_dispatch", { signing_test: true, ref: "refs/heads/benchmark" }).group, diagnostic.group);
+  const windows = workflow("alpha-windows-x64");
+  assert.notEqual(windows.concurrency.group, latest.group);
+  assert.equal(windows.concurrency["cancel-in-progress"], false);
+});
+
+test.skip("dev merges share one signed producer and publish complete immutable alpha releases", () => {
   for (const name of ["alpha-macos-aarch64", "alpha-windows-x64"]) {
     const config = workflow(name);
-    assert.deepEqual(config.on.push.branches, ["dev"]);
-    assert.equal(config.concurrency["cancel-in-progress"], false);
-    assert.match(config.concurrency.group, /github.sha/);
+    if (name === "alpha-macos-aarch64") assert.deepEqual(config.on.push.branches, ["dev"]);
+    else assert.equal(config.on.push, undefined);
+    assert.doesNotMatch(config.concurrency.group, /github.sha/);
     assert.equal(config.on.workflow_dispatch.inputs.sandbox_tests.default, false);
     assert.match(config.jobs["sandbox-runtime"].with.run_tests, /github.event_name == 'workflow_dispatch'/);
     const job = Object.values(config.jobs).find((job) => job.steps?.some(step => step.name === "Verify packaged startup"));
     assert.equal(config.jobs["opencode-engine"].if, "needs.changes.outputs.alpha == 'true'");
-    assert.equal(config.jobs["sandbox-runtime"].if, "needs.changes.outputs.alpha == 'true'");
+    const selected = (alpha, event, warm) => Function("needs", "github", "inputs", `return ${config.jobs["sandbox-runtime"].if};`)(
+      { changes: { outputs: { alpha } } }, { event_name: event }, { warm_engine_cache: warm });
+    for (const event of ["push", "workflow_dispatch"]) for (const warm of [false, true]) {
+      assert.equal(selected("false", event, warm), false);
+      assert.equal(selected("true", event, warm), !(name === "alpha-macos-aarch64" && event === "workflow_dispatch" && warm));
+    }
     assert.ok(job.steps.some((step) => step.name === "Verify packaged startup"));
     const create = job.steps.find((step) => step.name === "Create immutable alpha prerelease").run;
     assert.match(create, /--draft/);
@@ -28,6 +61,10 @@ test.skip("app-affecting dev merges build both alpha workflows without canceling
     assert.match(publish, /--prerelease --latest=false/);
     assert.ok(!job.steps.some((step) => step.name === "Update alpha updater pointer"));
   }
+  const combined = workflow("alpha-macos-aarch64");
+  assert.ok(combined.jobs["publish-alpha-windows"].needs.includes("opencode-engine"));
+  assert.ok(combined.jobs["publish-alpha-macos-aarch64"].needs.includes("opencode-engine"));
+  assert.equal(Object.keys(combined.jobs).filter(name => name === "opencode-engine").length, 1);
   assert.equal(workflow("ci-tests").on.push, undefined);
   assert.ok(workflow("ci-tests").on.pull_request);
 });

@@ -13,7 +13,7 @@ export function hasAssistantReplyAfter(messages: UIMessage[], messageId: string)
 }
 
 /** Only the refreshed member allowance can resolve a confirmed plan change. */
-export function planChangeRecovery(view: UsageControlView | null, plan: "plus" | "pro", limit?: UsageLimitDetails | null) {
+export function planChangeRecovery(view: UsageControlView | null, plan: "plus" | "pro" | "max", limit?: UsageLimitDetails | null) {
   if (!view?.enabled || view.me.plan !== plan) return "checking";
   return usageIsAvailable(view, limit) ? "ready" : "blocked";
 }
@@ -43,7 +43,7 @@ export type TopUpRecovery = {
 export const CHECKING_TOP_UP: TopUpRecovery = { status: "checking", view: null, refreshFailed: false };
 
 export function isCardTopUpAction(action: UsageControlAction) {
-  return action.action === "topUp" || action.action === "resumeTopUp" || action.action === "cancelTopUp";
+  return action.action === "topUp" || action.action === "quoteTopUp" || action.action === "resumeTopUp" || action.action === "cancelTopUp";
 }
 
 /** A paid operation leaves the pending list only after its verified credit grant is applied.

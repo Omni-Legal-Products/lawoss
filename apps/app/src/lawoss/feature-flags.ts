@@ -16,11 +16,18 @@ export const HIDDEN_SETTINGS_TABS: ReadonlySet<string> = new Set<string>([
   "recorder",
   // Osobný Asistent upstreamu je súčasť predplatného Eigenwelt (CommercialSurface "assistant").
   "assistant",
+  // v0.3.26: evidencia času a fakturačné pravidlá patria k Back Office platformy Eigenwelt.
+  "time-tracking",
+  "billing",
 ]);
 
 /** Navigačné položky, ktoré nepatria do LAWOSS rozhrania. */
 export const HIDDEN_SIDEBAR_ITEMS: ReadonlySet<string> = new Set<string>([
   "navRecorder",
+  // v0.3.26: požiadavky klientov, Back Office a evidencia času sú služby platformy Eigenwelt (firemný server).
+  "navRequests",
+  "navBackOffice",
+  "navTimeTracking",
 ]);
 
 /**
@@ -44,7 +51,8 @@ const UNADOPTED_UPSTREAM_SIDEBAR_ITEMS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** Pohľady projektu v bočnom paneli („+“) a na stránke projektu. */
-const UNADOPTED_UPSTREAM_PROJECT_VIEWS: ReadonlySet<string> = new Set<string>(["calendar", "dashboards"]);
+// v0.3.26: Back Office (fakturácia a správa kancelárie Eigenwelt) alfa neprevzala.
+const UNADOPTED_UPSTREAM_PROJECT_VIEWS: ReadonlySet<string> = new Set<string>(["calendar", "dashboards", "back-office"]);
 
 /** Trasy neprevzatých plôch; platí pre adresu aj pre vzor trasy z `app-root.tsx`. */
 const UNADOPTED_UPSTREAM_ROUTES: readonly RegExp[] = [
@@ -52,6 +60,10 @@ const UNADOPTED_UPSTREAM_ROUTES: readonly RegExp[] = [
   /^\/calendar$/,
   /^\/scheduled$/,
   /^\/workspace\/[^/]+\/(?:calendar|dashboards)$/,
+  // v0.3.26: požiadavky klientov, Back Office a evidencia času (služby Eigenwelt).
+  /^\/requests(?:\/|$)/,
+  /^\/back-office(?:\/|$)/,
+  /^\/time(?:\/|$)/,
 ];
 
 /**
@@ -75,7 +87,8 @@ export const isSkillHiddenByDefault = (name: string): boolean =>
 export const isSidebarItemHidden = (item: string): boolean =>
   HIDDEN_SIDEBAR_ITEMS.has(item) ||
   (ALPHA_HIDE_UNADOPTED_UPSTREAM && UNADOPTED_UPSTREAM_SIDEBAR_ITEMS.has(item)) ||
-  (item === "sectionSharedProjects" && isCommercialSurfaceHidden("shared-projects"));
+  (item === "sectionSharedProjects" && isCommercialSurfaceHidden("shared-projects")) ||
+  (item === "navAssistant" && isCommercialSurfaceHidden("assistant"));
 
 /** Odstráni skryté navigačné položky a poradie zvyšku zachová. */
 export const hideCommercialSidebarItems = <T extends string>(items: T[]): T[] =>
@@ -158,7 +171,8 @@ type CommercialSurface =
   | "wiki-team"
   | "shared-projects"
   | "calendar-subscription"
-  | "assistant";
+  | "assistant"
+  | "support";
 
 const HIDDEN_COMMERCIAL_SURFACES: ReadonlySet<CommercialSurface> = new Set<CommercialSurface>([
   "ai-plans",
@@ -172,6 +186,8 @@ const HIDDEN_COMMERCIAL_SURFACES: ReadonlySet<CommercialSurface> = new Set<Comme
   "calendar-subscription",
   "eigenwelt-trial",
   "assistant",
+  // v0.3.26: hlásenie problému a otázky podpore Eigenwelt (SupportMenu); LAWOSS má vlastné hlásenie z alfy.
+  "support",
 ]);
 
 export const isCommercialSurfaceHidden = (surface: CommercialSurface): boolean =>

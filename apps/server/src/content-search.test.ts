@@ -11,6 +11,7 @@ import { extractCorpusText } from "./corpus/extract.js";
 import { documentMatches } from "./corpus/passages.js";
 import { reviewSourcePage } from "./reviews/source-page.js";
 import type { WorkspaceInfo } from "./types.js";
+import { resolveWorkspaceFile } from "./project-storage-paths.js";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
@@ -123,7 +124,7 @@ test("retry recovers every unreadable file across the background concurrency lim
   for (const name of ["first.png", "second.png", "third.png"]) await writeFile(join(f.root, name), png);
   expect((await settled(f, "escrow")).incomplete).toBe(3);
   f.setFailure(false);
-  await searchFileContents(f.workspace, "escrow", signal(), f.preparation, "owner", true);
+  await searchFileContents(f.workspace, "escrow", signal(), f.preparation, "owner", { retry: true });
   const recovered = await settled(f, "escrow");
   expect(recovered.items).toHaveLength(3);
   expect(recovered.incomplete).toBe(0);
@@ -149,7 +150,7 @@ function gatedExtraction() {
   const waiting: Array<() => void> = [];
   let opened = false;
   contentPreparationLimits.extract = async (...args: Parameters<typeof extractCorpusText>) => {
-    started.push(join(args[0], args[1]));
+    started.push(resolveWorkspaceFile(typeof args[0] === "string" ? { path: args[0] } : args[0], args[1]).path);
     if (!opened) await new Promise<void>((resolve) => waiting.push(resolve));
     return extractCorpusText(...args);
   };

@@ -2,6 +2,9 @@
 // The host supplies model paths. Native libraries and the OCR pipeline ship with the application, never downloaded here.
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
+
+// Compute threads: set by the server from its background-work budget (apps/server/src/background-work/budgets.ts).
+const threads = Math.max(1, Math.floor(Number(process.env.LEGALWORK_OCR_THREADS)) || 1);
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const ort = require("onnxruntime-node");
 const { PaddleOcrService, normalizeInputToRgb } = require("paddleocr");
@@ -24,7 +27,7 @@ async function load() {
   dictionary.push(" ");
   return PaddleOcrService.createInstance({
     ort: { Tensor: ort.Tensor, InferenceSession: { create: buffer => ort.InferenceSession.create(buffer, {
-      executionProviders: ["cpu"], intraOpNumThreads: 4, interOpNumThreads: 1,
+      executionProviders: ["cpu"], intraOpNumThreads: threads, interOpNumThreads: 1,
       // LAWOSS (RAM 2 GB, #367): bez CPU arény vráti ONNX Runtime pamäť po každej strane (layout 1,2 GB → 0,3 GB medzi stranami).
       enableCpuMemArena: false, enableMemPattern: false,
     }) } },

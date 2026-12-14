@@ -27,11 +27,22 @@ test("new sidebars enable pinned projects beside pinned chats", () => {
   expect(config?.chatSectionOrder).toEqual(["navNewChat", "sectionPinned", "sectionPinnedProjects", "sectionSharedProjects", "sectionProjects", "sectionRecent"]);
 });
 
-test("Assistant is visible for existing profiles and its visibility choice survives reload", () => {
+test("Assistant is placed below Home in new and existing navigation orders", () => {
   expect(readConfig(null)?.navAssistant).toBe(true);
-  expect(readConfig({ navNewChat: false })?.navAssistant).toBe(true);
-  expect(readConfig({ navAssistant: false })?.navAssistant).toBe(false);
-  expect(readConfig({ navAssistant: true })?.navAssistant).toBe(true);
+  expect(readConfig(null)?.navOrder.slice(0, 2)).toEqual(["navHome", "navAssistant"]);
+  const savedOrder = ["navProjects", "navCalendar", "navHome", "navTasks", "navScheduled", "navWorkflows", "navRecorder", "navWikis", "navEvaluations"];
+  const config = readConfig({ navOrder: savedOrder });
+  expect(config?.navAssistant).toBe(true);
+  expect(config?.navOrder.filter(key => key !== "navAssistant")).toEqual([...savedOrder, "navTimeTracking", "navBackOffice", "navRequests"]);
+  expect(config?.navOrder.slice(2, 4)).toEqual(["navHome", "navAssistant"]);
+});
+
+test("Assistant keeps its saved position and visibility on reload", () => {
+  const defaults = readConfig(null)?.navOrder ?? [];
+  const savedOrder = [...defaults.filter(key => key !== "navAssistant"), "navAssistant"];
+  const config = readConfig({ navOrder: savedOrder, navAssistant: false });
+  expect(config?.navOrder).toEqual(savedOrder);
+  expect(config?.navAssistant).toBe(false);
 });
 
 test("older sidebar preferences gain pinned projects without reordering saved sections", () => {
@@ -53,10 +64,10 @@ test("the saved visibility and position of pinned projects survive a reload", ()
 
 
 test("older sidebar preferences gain Wiki without changing existing choices", () => {
-  const savedOrder = ["navHome", "navRecorder", "navEvaluations", "navProjects", "navCalendar", "navTasks", "navScheduled", "navWorkflows"];
+  const savedOrder = ["navHome", "navAssistant", "navRecorder", "navEvaluations", "navProjects", "navCalendar", "navTasks", "navScheduled", "navWorkflows"];
   const config = readConfig({ navOrder: savedOrder, navRecorder: false, navTasks: false });
   expect(config?.navWikis).toBe(true);
-  expect(config?.navOrder.filter(key => key !== "navWikis")).toEqual(savedOrder);
+  expect(config?.navOrder.filter(key => key !== "navWikis")).toEqual([...savedOrder, "navTimeTracking", "navBackOffice", "navRequests"]);
   expect(config?.navOrder.indexOf("navWikis")).toBe((config?.navOrder.indexOf("navRecorder") ?? -1) + 1);
   expect(config?.navRecorder).toBe(false);
   expect(config?.navTasks).toBe(false);
@@ -70,4 +81,13 @@ test("the saved Wiki visibility and position survive a reload", () => {
   const config = readConfig({ navOrder: savedOrder, navWikis: false });
   expect(config?.navWikis).toBe(false);
   expect(config?.navOrder).toEqual(savedOrder);
+});
+
+test("Requests keeps its saved position and visibility when the sidebar reopens", () => {
+  const config = readConfig(null);
+  expect(config?.navRequests).toBe(true);
+  const savedOrder = ["navRequests", ...(config?.navOrder.filter(key => key !== "navRequests") ?? [])];
+  const restored = readConfig({ navOrder: savedOrder, navRequests: false });
+  expect(restored?.navOrder).toEqual(savedOrder);
+  expect(restored?.navRequests).toBe(false);
 });

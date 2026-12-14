@@ -1668,6 +1668,129 @@ import { createHash as createHash2 } from "node:crypto";
 import { constants as constants2 } from "node:fs";
 import { lstat as lstat3, open as open2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
+
+// ../okf-pamat/src/brain.ts
+var BRAIN_FILE = "BRAIN.md";
+var STATUS_FILE = "_STATUS.md";
+var OFFICE_DIR = "Office";
+var mem = "memory";
+function brainText(language) {
+  const cz = [
+    "# BRAIN.md — protokol paměti spisu",
+    "",
+    "Vstupní bod pro agenty. Načti úplný kontext paměti, pak originály podle úkolu.",
+    "",
+    "1. `matter.md` (dříve `spis.md`) — karta věci",
+    `2. \`${STATUS_FILE}\` — **Fáze** a **Další krok** nahoře; tabulky mezi markery generuje paměť`,
+    "3. `okf-memory read <spis>` — celý obsah všech typů záznamů věci, klienta a kanceláře včetně revizí",
+    "4. `VSTUPY.md` — nezpracované vstupy pending; chyby čtení a neúplnost předej dál",
+    "5. `memory/index.md` — pomocná mapa, nenahrazuje úplný kontext",
+    "",
+    "## Zápisová disciplína",
+    "",
+    "- Každý záznam má sekci **Truth** (aktuální stav) a **History** (append-only).",
+    "- Změna Truth i věcných metadat musí přidat řádek do History a aktualizovat updated.",
+    "- Před úpravou uchovej Revision ID: sha256 z read; write vyžaduje --if-revision. Při konfliktu načti nový stav a slaď změny, nevyměňuj jen token.",
+    "- Neúplné čtení vrací chybu; sync nesmí přepsat projekce. Chybějící generated ani strojové verified nepotvrzuje lhůtu člověkem.",
+    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidla, poučení) a **L3** (právní prameny)",
+    "  a při **mazání** jen člověk — nástroj bez schválení zápis odmítne.",
+    `- \`${STATUS_FILE}\` mimo markery patří advokátovi. Needituj to.`,
+    "",
+    "## Tři úrovně paměti",
+    "",
+    `- \`${mem}/\` zde ve spisu — obsah věci (L2)`,
+    "- `memory/` u nalezeného klienta — společné subjekty a prověření",
+    `- \`${OFFICE_DIR}/memory/\` — pravidla a poučení (L1) a právní prameny (L3)`,
+    "",
+    "Pramen patří kanceláři, ne spisu: jinak se týž judikát zkopíruje do deseti",
+    "spisů a kontrola úniku běží desetkrát nad týmž textem.",
+    "",
+    "## Jediná paměť věci",
+    "",
+    `Tento adresář (\`${mem}/\`) je **jediné** místo, kam se paměť zapisuje.`,
+    "Najdeš-li ve spisu `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
+    "nebo adresáře `facts/`, `research/`, `strategy/` ze starších nástrojů —",
+    "**staré záznamy paměti čti jako archiv.** Originály a aktuální rešerše zůstávají pracovními podklady. Dvě paměti v jednom spisu",
+    "znamenají dvě pravdy a jedna z nich bude tiše zastaralá.",
+    ""
+  ];
+  const sk = [
+    "# BRAIN.md — protokol pamäte spisu",
+    "",
+    "Vstupný bod pre agentov. Načítaj úplný kontext pamäte, potom originály podľa úlohy.",
+    "",
+    "1. `matter.md` (predtým `spis.md`) — karta veci",
+    `2. \`${STATUS_FILE}\` — **Fáza** a **Ďalší krok** hore; tabuľky medzi markermi generuje pamäť`,
+    "3. `okf-memory read <spis>` — celý obsah všetkých typov záznamov veci, klienta a kancelárie vrátane revízií",
+    "4. `VSTUPY.md` — nespracované vstupy pending; chyby čítania a neúplnosť odovzdaj ďalej",
+    "5. `memory/index.md` — pomocná mapa, nenahrádza úplný kontext",
+    "",
+    "## Zápisová disciplína",
+    "",
+    "- Každý záznam má sekciu **Truth** (aktuálny stav) a **History** (append-only).",
+    "- Zmena Truth aj vecných metadát musí pridať riadok do History a aktualizovať updated.",
+    "- Pred úpravou uchovaj Revision ID: sha256 z read; write vyžaduje --if-revision. Pri konflikte načítaj nový stav a zosúlaď zmeny, nevymieňaj iba token.",
+    "- Neúplné čítanie vracia chybu; sync nesmie prepísať projekcie. Chýbajúce generated ani strojové verified nepotvrdzuje lehotu človekom.",
+    "- Do L2 (spis) zapisuje agent sám. Do **L1** (pravidlá, poučenia) a **L3** (právne pramene)",
+    "  a pri **mazaní** iba človek — nástroj bez schválenia zápis odmietne.",
+    `- \`${STATUS_FILE}\` mimo markerov patrí advokátovi. Needituj to.`,
+    "",
+    "## Tri úrovne pamäte",
+    "",
+    `- \`${mem}/\` tu v spise — obsah veci (L2)`,
+    "- `memory/` u nájdeného klienta — spoločné subjekty a preverenia",
+    `- \`${OFFICE_DIR}/memory/\` — pravidlá a poučenia (L1) a právne pramene (L3)`,
+    "",
+    "Prameň patrí kancelárii, nie spisu: inak sa ten istý judikát skopíruje do",
+    "desiatich spisov a kontrola úniku beží desaťkrát nad tým istým textom.",
+    "",
+    "## Jediná pamäť veci",
+    "",
+    `Tento adresár (\`${mem}/\`) je **jediné** miesto, kam sa pamäť zapisuje.`,
+    "Ak nájdeš v spise `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`",
+    "alebo adresáre `facts/`, `research/`, `strategy/` zo starších nástrojov —",
+    "**staré záznamy pamäte čítaj ako archív.** Originály a aktuálne rešerše zostávajú pracovnými podkladmi. Dve pamäte v jednom spise",
+    "znamenajú dve pravdy a jedna z nich bude ticho zastaraná.",
+    ""
+  ];
+  const en = [
+    "# BRAIN.md — matter memory protocol",
+    "",
+    "Entry point for agents. Read the complete memory context, then original sources relevant to the task.",
+    "",
+    "1. `matter.md` (formerly `spis.md`) — matter card",
+    `2. \`${STATUS_FILE}\` — **Phase** and **Next step** at the top; memory generates tables between markers`,
+    "3. `okf-memory read <matter>` — full records for the matter, client and office, including revision tokens",
+    "4. `VSTUPY.md` — pending inputs; report incomplete reads and errors",
+    "5. `memory/index.md` — navigation only, never a substitute for complete context",
+    "",
+    "## Write discipline",
+    "",
+    "- Each record has **Truth** (current state) and **History** (append-only).",
+    "- Changes to Truth or substantive metadata must append History and update updated.",
+    "- Before editing, retain the Revision ID: sha256 from read; write requires --if-revision. On conflict, read again and reconcile the content, not just the token.",
+    "- Incomplete reads fail; sync must not overwrite projections. Missing generated or machine verified metadata does not establish human confirmation of a deadline.",
+    "- Agents may write L2 (matter). **L1** (rules and lessons), **L3** (legal authorities), and **deletions** require human approval; the tool rejects unapproved writes.",
+    `- Content outside markers in \`${STATUS_FILE}\` belongs to the lawyer. Do not edit it.`,
+    "",
+    "## Three memory layers",
+    "",
+    `- \`${mem}/\` in this matter — matter content (L2)`,
+    "- `memory/` in the identified client directory — shared subjects and screening",
+    `- \`${OFFICE_DIR}/memory/\` — rules and lessons (L1), legal authorities (L3)`,
+    "",
+    "Legal authorities belong to the office, not individual matters; copying them across matters creates duplicates and repeated leak checks.",
+    "",
+    "## One matter memory",
+    "",
+    `This directory (\`${mem}/\`) is the **only** destination for memory writes.`,
+    "Treat legacy `_memory.md`, `lrd.json`, `progress.txt`, `LEARNINGS.md`, or `facts/`, `research/`, `strategy/` memory records as an archive.",
+    "Original documents and current research remain working sources. Two memory stores create two competing versions of the matter.",
+    ""
+  ];
+  return (language === "en" ? en : language === "cz" ? cz : sk).join(`
+`);
+}
 // src/core.ts
 var OKF_VERSION = "0.1";
 var ENTITY_TYPES = ["klient", "spis", "projekt"];
@@ -1774,6 +1897,10 @@ okf_version: "${OKF_VERSION}"
 `);
     push("Spisy/.keep", "");
   }
+  if (input.type === "spis") {
+    push(BRAIN_FILE, brainText(language === "cs" ? "cz" : language));
+    push("memory/.keep", "");
+  }
   if (input.type === "spis" || input.type === "klient") {
     const selected = input.workingProfile;
     const profile = workingProfile(selected?.folders, selected?.roles, selected?.naming, language);
@@ -1785,7 +1912,7 @@ okf_version: "${OKF_VERSION}"
 }
 function validateMarkdown(relativePath, text, isRoot) {
   const base = relativePath.split("/").pop() ?? relativePath;
-  if (base === "log.md")
+  if (base === "log.md" || isRoot && base === BRAIN_FILE)
     return null;
   const fm = parseFrontmatter(text);
   if (base === "index.md") {
@@ -3350,10 +3477,49 @@ import { createHash as createHash4 } from "node:crypto";
 import { basename as basename5, join as join8, relative as relative4, resolve as resolve6, sep as sep5 } from "node:path";
 
 // ../okf-pamat/src/store.ts
-import { existsSync, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename as basename3, dirname as dirname3, join as join6, relative as relative2, resolve as resolve4, sep as sep3 } from "node:path";
 
 // ../okf-pamat/src/validate.ts
+var CONFUSABLES = {
+  "а": "a",
+  "в": "b",
+  "е": "e",
+  "ё": "e",
+  "к": "k",
+  "м": "m",
+  "н": "h",
+  "о": "o",
+  "р": "p",
+  "с": "c",
+  "т": "t",
+  "у": "y",
+  "х": "x",
+  "і": "i",
+  "ї": "i",
+  "ј": "j",
+  "ѕ": "s",
+  "ԁ": "d",
+  "ӏ": "l",
+  "ԛ": "q",
+  "ԝ": "w",
+  "α": "a",
+  "β": "b",
+  "ε": "e",
+  "η": "n",
+  "ι": "i",
+  "κ": "k",
+  "ν": "v",
+  "ο": "o",
+  "ρ": "p",
+  "τ": "t",
+  "υ": "u",
+  "χ": "x",
+  "ω": "w",
+  "ı": "i"
+};
+var CONFUSABLE_PATTERN = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
 var BIRTH_NUMBER_PATTERN = /\b\d{6}\s?\/\s?\d{3,4}\b/;
 var BIRTH_NUMBER_PATTERN_G = new RegExp(BIRTH_NUMBER_PATTERN.source, "g");
 
@@ -3434,23 +3600,32 @@ function readConfiguredLawyerName(officeDir) {
 }
 
 // ../okf-pamat/src/store.ts
-var OFFICE_DIR = "Office";
+var MEMORY_DIR = "memory";
+var OFFICE_DIR2 = "Office";
 var LEGACY_OFFICE_DIR = "_kancelaria";
-var OFFICE_DIRS2 = [OFFICE_DIR, LEGACY_OFFICE_DIR];
+var OFFICE_DIRS2 = [OFFICE_DIR2, LEGACY_OFFICE_DIR];
 function findOfficeDir(startDir, maxUp = 8) {
   let dir = resolve4(startDir);
   if (OFFICE_DIRS2.some((n) => basename3(dir) === n))
     return dir;
+  const home = resolve4(homedir());
   for (let i = 0;i < maxUp; i++) {
-    const candidate = OFFICE_DIRS2.map((n) => join6(dir, n)).find((c) => existsSync(c));
+    const candidate = OFFICE_DIRS2.map((n) => join6(dir, n)).find(isOkfOffice);
     if (candidate)
       return candidate;
+    if (dir === home || lstatSync2(join6(dir, ".obsidian"), { throwIfNoEntry: false })?.isDirectory())
+      return;
     const parent = dirname3(dir);
     if (parent === dir)
       return;
     dir = parent;
   }
   return;
+}
+function isOkfOffice(candidate) {
+  if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() !== true)
+    return false;
+  return lstatSync2(join6(candidate, CONFIG_FILE), { throwIfNoEntry: false }) !== undefined || lstatSync2(join6(candidate, MEMORY_DIR), { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
 // ../okf-pamat/src/workspace-memory-fs.ts
@@ -5923,7 +6098,7 @@ function existingCard2(type, exists) {
 }
 
 // src/fs.ts
-import { existsSync as existsSync3, lstatSync as lstatSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync4, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, lstatSync as lstatSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync4, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { basename as basename8, dirname as dirname11, join as join15, relative as relative9, resolve as resolve13, sep as sep10 } from "node:path";
 import { fileURLToPath } from "node:url";
 function readText(path) {
@@ -5940,7 +6115,7 @@ function officeProfile(dir, language) {
   if (!office || !existsSync3(join15(office, "okf.config")))
     return;
   const path = join15(office, "okf.config");
-  if (!statSync(path).isFile())
+  if (!statSync2(path).isFile())
     return;
   return parseOfficeWorkingProfile(decodeText(readFileSync2(path)), language);
 }
@@ -5962,7 +6137,7 @@ function inheritedJurisdiction(dir) {
   }
   const office = findOfficeDir(dir);
   const path = office ? join15(office, "okf.config") : undefined;
-  const fromOffice = path && existsSync3(path) && statSync(path).isFile() ? known(parseFrontmatter2(decodeText(readFileSync2(path))).get("jurisdiction")) : undefined;
+  const fromOffice = path && existsSync3(path) && statSync2(path).isFile() ? known(parseFrontmatter2(decodeText(readFileSync2(path))).get("jurisdiction")) : undefined;
   return fromOffice ?? known(officeFactsJurisdiction());
 }
 var OFFICE_FACTS_FILE = ".office.json";
@@ -5997,7 +6172,7 @@ function listMarkdown(root) {
   return out.sort();
 }
 function detect(dir, hint) {
-  const isDir = existsSync3(dir) && statSync(dir).isDirectory();
+  const isDir = existsSync3(dir) && statSync2(dir).isDirectory();
   const base = {
     dir,
     isDir,
@@ -6140,13 +6315,13 @@ function realPathInside(realRoot, path) {
   const target = tail.length ? join15(real, ...tail) : real;
   if (!contained(realRoot, target))
     throw new Error(`Cesta vedie mimo priečinka entity (aj cez symbolický odkaz): ${logical}`);
-  if (!tail.length && !statSync(target).isFile())
+  if (!tail.length && !statSync2(target).isFile())
     throw new Error(`Nie je bežný súbor: ${logical}`);
   return target;
 }
 function render(root, selectedLanguage) {
   const realRoot = realpathSync4.native(root);
-  if (!statSync(realRoot).isDirectory())
+  if (!statSync2(realRoot).isDirectory())
     throw new Error(`Nie je priečinok: ${root}`);
   const inside = (name) => realPathInside(realRoot, name);
   const agents = inside("AGENTS.md");

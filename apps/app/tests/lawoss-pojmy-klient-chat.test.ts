@@ -51,8 +51,7 @@ describe("Klient a Chat namiesto projektu a sesie (SK, CS)", () => {
     expect(sk["projects.recent_sessions"]).toBe("Nedávne chaty");
     expect(cs["projects.recent_sessions"]).toBe("Nedávné chaty");
     expect(sk["projects.new_chat"]).toBe("Nový chat");
-    expect(sk["project_chat.untitled_session"]).toBe("Nový chat");
-    expect(cs["project_chat.untitled_session"]).toBe("Nový chat");
+    // v0.3.26: upstream odstránil kľúč `project_chat.untitled_session` (projektový chat), už sa neprekladá.
   });
 
   test("pridať klienta, nie vytvoriť projekt", () => {

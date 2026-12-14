@@ -70,6 +70,14 @@ test("main preload runs with sandbox APIs and preserves native invocation and ev
   unsubscribe();
   ipc.emit("legalwork:audio:event", {}, { kind: "transcript" });
   assert.equal(calls, 1);
+  assert.equal(await bridge.serverProcess.status(), "ok");
+  assert.deepEqual(messages.at(-1), ["legalwork:server-process:status"]);
+  const statuses = [];
+  const stopWatching = bridge.serverProcess.onStatus((status) => statuses.push(status));
+  ipc.emit("legalwork:server-process:status", {}, { stopped: true });
+  stopWatching();
+  ipc.emit("legalwork:server-process:status", {}, { stopped: false });
+  assert.deepEqual(statuses, [{ stopped: true }]);
 });
 
 test("menu and call preloads preserve their sandboxed IPC bridges", () => {
@@ -96,8 +104,13 @@ test("main preload exposes the OS language list from the main process as read-on
 test("dictation preload exposes only its own controls and status subscriptions", () => {
   const { bridge, ipc, messages } = loadPreload("./audio/dictation-hud-preload.cjs", "dictationHud");
   bridge.action("cancel");
+  bridge.action("stopwatch-start", 2, "matter", "Review notes");
   bridge.pointer(true);
-  assert.deepEqual(messages, [["legalwork:dictation-hud:action", "cancel"], ["legalwork:dictation-hud:pointer", true]]);
+  assert.deepEqual(messages, [
+    ["legalwork:dictation-hud:action", "cancel", undefined, undefined, undefined],
+    ["legalwork:dictation-hud:action", "stopwatch-start", 2, "matter", "Review notes"],
+    ["legalwork:dictation-hud:pointer", true],
+  ]);
   const states = [];
   const levels = [];
   bridge.onState((state) => states.push(state));

@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { adoptWikiAgentSecret, wikiAgentSecret } from "./wiki-agent-secret.js";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
+import { realpathSync } from "node:fs";
 import { z } from "zod";
 import type { WikiDocument, WikiVault } from "@legalwork/types/wiki";
 import LegalWorkWikiToolsDefinition from "./legalwork-wiki-tools.js";
@@ -77,6 +78,15 @@ beforeEach(async () => {
     requests.push({ path, method, body, authorization: headers.get("Authorization"),
       agentToken: headers.get("x-legalwork-wiki-agent-token"), sessionId: headers.get("x-legalwork-wiki-agent-session"),
       directory: headers.get("x-legalwork-wiki-agent-directory") });
+    // LAWOSS: the engine always holds the agent secret, so the server's directory classification is modeled here
+    // (server.ts /agent/file-workspace): the wiki whose folder holds the chat, else the project, else none.
+    if (url.pathname === "/agent/file-workspace") {
+      const directory = decodeURIComponent(headers.get("x-legalwork-wiki-agent-directory") ?? "");
+      const inside = (root: string) => { const real = realpathSync(root), path = relative(real, directory); return path === "" || (!path.startsWith("..") && !isAbsolute(path)); };
+      const wiki = wikis.find(item => inside(item.root));
+      if (wiki) return response({ workspaceId: wiki.workspaceId, wiki: { root: wiki.root, engineDirectory: wiki.root } });
+      return response({ workspaceId: inside(projectRoot) ? "project-1" : null, wiki: null });
+    }
     if (url.pathname === "/wikis") return response(malformed ? { items: [{ id: "wrong" }] } : { items: wikis });
     if (url.pathname === "/workspaces") return response({ items: [{ id: "project-1", path: projectRoot }] });
     if (url.pathname === `/wikis/${unavailableWiki}/search`) return response({ code: "offline", message: "Offline" }, 503);
@@ -397,14 +407,13 @@ test("wiki guard covers unmanaged bash and custom tools that read host files", a
 });
 
 
-test("native project tools classify once per turn and don't depend on repeated server calls", async () => {
+test("managed project reads use only the current workspace and reuse it for this turn", async () => {
+  process.env.LEGALWORK_WIKI_AGENT_TOKEN = "runtime-secret";
   const plugin = await LegalWorkWikiTools({ directory: projectRoot });
   await nativeToolBefore(plugin.runtime,"read",{ filePath: "notes.md" },"project-chat");
-  expect(requests.filter(item => item.path === "/wikis")).toHaveLength(1);
-  expect(requests.filter(item => item.path === "/workspaces")).toHaveLength(1);
-  malformed = true;
+
   await nativeToolBefore(plugin.runtime,"write",{ filePath: "notes.md" },"project-chat");
-  expect(requests.filter(item => item.path === "/wikis")).toHaveLength(1);
+  expect(requests.map(item => item.path)).toEqual(["/agent/file-workspace"]);
 });
 
 test("unregistered directories do not fail workspace discovery or retain a negative wiki classification", async () => {
