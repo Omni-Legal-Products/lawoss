@@ -119,7 +119,8 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     setNextOffset(page.nextOffset);
   }), [paths, run, request, direction, period]);
 
-  useEffect(() => { if (open) void load(0); }, [open, direction, period]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Load page 0 only when opening the box or switching direction/period.
+  useEffect(() => { if (open) void load(0); }, [open, direction, period]);
 
   const visible = useMemo(() => (rows ?? []).filter((row) => matchesFilter(row, filter)), [rows, filter]);
   const account = boxes?.find((item) => item.id === box) ?? null;
