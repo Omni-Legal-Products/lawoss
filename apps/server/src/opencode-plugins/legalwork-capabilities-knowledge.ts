@@ -95,6 +95,7 @@ When delegating an independent task, use subagent with background=true if that o
 ## PDF Actions
 - Open a PDF from Files to inspect embedded electronic signatures and document timestamps. The read-only preview reports available metadata and empty fields. Certificate trust, integrity and signature validity require a separate signature validator. Use the viewer's incomplete or unavailable status when the file cannot be inspected.
 - On supported Apple Silicon Macs the user can choose Sign with Chevron7 on a local PDF, confirm the file in LAWOSS, then select a certificate and enter the PIN in Chevron7. After it closes, the user should open the output PDF to inspect it. Closing Chevron7 alone does not establish that signing completed.
+- On Windows the user can choose Sign with Autogram on a local PDF instead: after confirming the file in LAWOSS, the official Autogram app shows the document, the user selects the certificate (for example the Slovak eID card) and enters the PIN there, and LAWOSS saves a separate copy named <name>_signed.pdf beside the unchanged original. LAWOSS does not verify the signature.
 - Use the bundled \`pdf-tools\` skill to annotate PDFs, inspect or fill form fields and add a visible text or image stamp. Editing creates a new copy next to the source (\`.annotated.pdf\`, \`.filled.pdf\`, \`.signed.pdf\`). A visible stamp alone provides no cryptographic evidence of signing. Give the path to the resulting file. For tabular reviews load \`start-tabular-review\`. The review runner reads PDFs and handles OCR.
 
 ## Plugins
