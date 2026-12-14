@@ -104,6 +104,27 @@ export const listMessagesQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+export const cacheQuerySchema = z.strictObject({
+  smer: z.enum(["prijate", "odeslane"]).default("prijate"),
+  dny: z.coerce.number().int().min(0).max(3650).optional(),
+  q: z.string().max(200).optional(),
+  neprectene: z.enum(["1", "true"]).optional(),
+  vyrizeni: z.enum(["nevyrizeno", "vyrizuje-se", "vyrizeno"]).optional(),
+  nezarazene: z.enum(["1", "true"]).optional(),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export const syncBodySchema = z.strictObject({
+  smer: z.enum(["prijate", "odeslane"]).default("prijate"),
+  dny: z.coerce.number().int().min(1).max(365).default(30),
+});
+
+export const contactsQuerySchema = z.strictObject({
+  q: z.string().max(200).default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 export const directionQuerySchema = z.strictObject({ smer: z.enum(["prijate", "odeslane"]).default("prijate") });
 export const attachmentIndexSchema = z.coerce.number().int().min(0).max(10_000);
 export const mailboxStateBodySchema = z.strictObject({

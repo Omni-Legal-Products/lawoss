@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
-  legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseMailDetail, parseMailPage, periodRange, replyDraft, senderTypeKey, type MailEnvelope,
+  legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
+  parseSyncResult, periodRange, replyDraft, senderTypeKey, type MailEnvelope,
 } from "../src/lawoss/domains/integrations/data-box-mail";
 
 const envelope: MailEnvelope = {
@@ -70,4 +71,31 @@ test("mailbox paths encode the box and message and carry the direction", () => {
   expect(paths.list("prijate", { od: "2026-11-08" }, 50)).toBe("/ds-0123456789ab/posta/zpravy?smer=prijate&offset=50&limit=50&od=2026-11-08");
   expect(mailPaths("a/b").session).toBe("/a%2Fb/posta");
   expect(periodRange(30, new Date("2026-12-08T10:00:00Z"))).toEqual({ od: "2026-11-08" });
+});
+
+test("cached mailbox page, sync result, contacts, and new paths parse cleanly", () => {
+  const paths = mailPaths("ds-0123456789ab");
+  expect(paths.sync).toBe("/ds-0123456789ab/posta/sync");
+  expect(paths.clearCache).toBe("/ds-0123456789ab/posta/cache");
+  expect(paths.contacts("soud", 10)).toBe("/ds-0123456789ab/kontakty?q=soud&limit=10");
+  expect(paths.cache({ smer: "prijate", dny: 30, q: "vyzva", neprectene: true, nezarazene: true })).toBe(
+    "/ds-0123456789ab/posta/cache?smer=prijate&offset=0&limit=100&dny=30&q=vyzva&neprectene=1&nezarazene=1",
+  );
+
+  const cached = parseCachedMailPage({
+    messages: [{ ...envelope, hasZfo: true, hasDelivery: true, imported: { workspaceId: "ws1", matterPath: "Spisy/A", inputId: "IN-002" }, local: { read: true, process: "vyrizeno" } }],
+    total: 1,
+    nextOffset: null,
+    syncedAt: 1700000000000,
+    openUntil: null,
+    counts: { total: 1, unread: 0, openProcess: 0, unimported: 0 },
+  });
+  expect(cached.total).toBe(1);
+  expect(cached.syncedAt).toBe(1700000000000);
+  expect(cached.messages[0]).toMatchObject({ hasZfo: true, imported: { inputId: "IN-002" } });
+
+  expect(parseSyncResult({ syncedCount: 4, syncedAt: 1700000001000, openUntil: null })).toEqual({
+    syncedCount: 4, syncedAt: 1700000001000, openUntil: null,
+  });
+  expect(parseContacts({ contacts: [{ id: "soud001", name: "Soud", ic: null, type: "OVM", address: "Praha", publicAuthority: true }, { id: "bad" }] })).toHaveLength(1);
 });

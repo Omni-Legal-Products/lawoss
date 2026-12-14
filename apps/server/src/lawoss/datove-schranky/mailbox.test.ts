@@ -110,6 +110,69 @@ test("the mailbox belongs to the desktop host; an engine or remote client cannot
   try {
     expect((await h.call("POST", posta(box), { actor: REMOTE })).status).toBe(401);
     expect((await h.call("GET", posta(box, "/zpravy"), { actor: REMOTE })).status).toBe(401);
+    expect((await h.call("GET", posta(box, "/cache"), { actor: REMOTE })).status).toBe(401);
+    expect((await h.call("POST", posta(box, "/sync"), { actor: REMOTE, body: { smer: "prijate", dny: 30 } })).status).toBe(401);
+    expect((await h.call("GET", `/lawoss/datove-schranky/${box}/kontakty`, { actor: REMOTE })).status).toBe(401);
     expect(h.dialogs).toEqual([]);
+  } finally { await h.dispose(); }
+});
+
+test("delta-sync caches envelopes and contacts, then offline cache, detail, preview, and zero-download import work without ISDS sign-in", async () => {
+  const { h, box } = await opened();
+  try {
+    const spis = await matter(h);
+    // Before syncing, cache is empty and never signs in.
+    const emptyCache = await h.call("GET", posta(box, "/cache?smer=prijate"));
+    expect(emptyCache.status).toBe(200);
+    expect(emptyCache.json).toMatchObject({ messages: [], total: 0, openUntil: null });
+    expect(signIns(h)).toBe(0);
+
+    // Explicit open + sync fetches envelopes and extracts contacts.
+    await h.call("POST", posta(box));
+    const synced = await h.call("POST", posta(box, "/sync"), { body: { smer: "prijate", dny: 30 } });
+    expect(synced.status).toBe(200);
+    expect(synced.json).toMatchObject({ syncedCount: 1 });
+
+    // Single-flight deduplication on concurrent detail requests.
+    const [d1, d2] = await Promise.all([
+      h.call("GET", posta(box, "/zpravy/9001?smer=prijate")),
+      h.call("GET", posta(box, "/zpravy/9001?smer=prijate")),
+    ]);
+    expect(d1.status).toBe(200);
+    expect(d2.status).toBe(200);
+    expect(h.isds.calls.filter((c) => c.startsWith("downloadSignedMessage"))).toHaveLength(1);
+
+    // Close the mailbox session; offline cache, detail, attachment, contacts, and cached import still work with 0 ISDS calls.
+    await h.call("DELETE", posta(box));
+    const callsBeforeOffline = h.isds.calls.length;
+
+    const cachedList = await h.call("GET", posta(box, "/cache?smer=prijate&q=usneseni"));
+    expect(cachedList.status).toBe(200);
+    expect(cachedList.json).toMatchObject({
+      total: 1,
+      openUntil: null,
+      messages: [{ id: "9001", hasZfo: true, hasDelivery: true, imported: null }],
+    });
+
+    expect((await h.call("GET", posta(box, "/zpravy/9001?smer=prijate"))).status).toBe(200);
+    expect((await h.call("GET", posta(box, "/zpravy/9001/prilohy/1?smer=prijate"))).text).toBe("Poučení");
+    expect((await h.call("GET", `/lawoss/datove-schranky/${box}/kontakty?q=okresni`)).json).toMatchObject({
+      contacts: [{ id: "soud001", name: "Okresní soud Syntetický" }],
+    });
+
+    const imported = await h.call("POST", posta(box, "/zpravy/9001/import"), { body: { workspaceId: "ws_ds", spis, smer: "prijate" } });
+    expect(imported.status).toBe(200);
+    expect(imported.json).toMatchObject({ status: "imported", inputId: "IN-001" });
+    expect(h.isds.calls.length).toBe(callsBeforeOffline);
+
+    const afterImport = await h.call("GET", posta(box, "/cache?smer=prijate"));
+    expect(afterImport.json).toMatchObject({
+      counts: { unimported: 0 },
+      messages: [{ id: "9001", imported: { workspaceId: "ws_ds", matterPath: spis, inputId: "IN-001" } }],
+    });
+
+    // Clear cache.
+    expect(await h.call("DELETE", posta(box, "/cache"))).toMatchObject({ status: 200, json: { cleared: true } });
+    expect((await h.call("GET", posta(box, "/cache?smer=prijate"))).json).toMatchObject({ total: 0 });
   } finally { await h.dispose(); }
 });
