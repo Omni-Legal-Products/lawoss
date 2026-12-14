@@ -46,7 +46,7 @@ export function observeNativeEngineFetch(original, observe, {syntheticCredential
       const record=fields=>{
         if(credentialFailures>=credentialLimit)return;
         credentialFailures++;
-        try {observe({endpoint,request,elapsedMs:Math.max(0,Math.round(performance.now()-started)),...fields});} catch {}
+        try {observe({endpoint,request,elapsedMs:Math.max(0,Math.round(performance.now()-started)),...fields});} catch {/* Observation must never change production fetch. */}
       };
       try {
         const response=await original.apply(this,args);
