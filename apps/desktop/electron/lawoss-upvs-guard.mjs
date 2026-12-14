@@ -28,9 +28,11 @@ export function isUpvsUrl(value) {
 /**
  * Nainštaluje zámok na reláciu prehliadača. `notify` sa volá pri zablokovanej stránke (nie pri podzdrojoch),
  * najviac raz za `quietMs`. Bez `webRequest` sa nespustí: zámok sa nesmie potichu vynechať.
+ * @param {Pick<import("electron").Session, "webRequest" | "cookies"> | Record<string, unknown>} browserSession
+ * @param {{ notify?: (url: string) => void, now?: () => number, quietMs?: number, logger?: { warn?: (...args: unknown[]) => void } }} [options]
  */
 export function installUpvsGuard(browserSession, { notify = () => {}, now = Date.now, quietMs = 60_000, logger = console } = {}) {
-  const webRequest = browserSession?.webRequest;
+  const webRequest = /** @type {import("electron").WebRequest | undefined} */ (browserSession?.webRequest);
   if (typeof webRequest?.onBeforeSendHeaders !== "function") throw new Error("The slovensko.sk guard requires the browser session's webRequest.");
   let lastNotice = -Infinity;
   webRequest.onBeforeSendHeaders({ urls: UPVS_URL_PATTERNS }, (details, callback) => {
@@ -41,11 +43,15 @@ export function installUpvsGuard(browserSession, { notify = () => {}, now = Date
     try { notify(details.url); } catch (error) { logger.warn?.("[lawoss] slovensko.sk notice failed", error); }
   });
   void removeUpvsCookies(browserSession, logger);
-  return () => webRequest.onBeforeSendHeaders(null);
+  return () => webRequest.onBeforeSendHeaders({ urls: UPVS_URL_PATTERNS }, null);
 }
 
+/**
+ * @param {Pick<import("electron").Session, "webRequest" | "cookies"> | Record<string, unknown>} browserSession
+ * @param {{ warn?: (...args: unknown[]) => void }} [logger]
+ */
 export async function removeUpvsCookies(browserSession, logger = console) {
-  const cookies = browserSession?.cookies;
+  const cookies = /** @type {import("electron").Cookies | undefined} */ (browserSession?.cookies);
   if (typeof cookies?.get !== "function") return 0;
   let removed = 0;
   try {

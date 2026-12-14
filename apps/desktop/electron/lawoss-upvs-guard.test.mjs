@@ -13,7 +13,7 @@ function fakeSession(cookieList = []) {
   return {
     state,
     webRequest: { onBeforeSendHeaders(filter, listener) {
-      if (filter === null) { state.filter = state.listener = undefined; return; }
+      if (listener === null) { state.filter = state.listener = undefined; return; }
       state.filter = filter; state.listener = listener;
     } },
     cookies: {
