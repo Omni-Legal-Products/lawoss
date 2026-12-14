@@ -1,7 +1,8 @@
 /** @jsxImportSource react */
 /**
  * LAWOSS: schránka slovensko.sk pri spise (lawoss #722). Advokát otvorí doručené správy pripojenej schránky a vlastným
- * klikom importuje vybranú správu do tohto spisu. Nič sa v schránke nemení; doručenky sa nepreberajú.
+ * klikom importuje vybranú správu do tohto spisu. Nič sa v schránke nemení; doručenky sa nepreberajú. Súbory stiahnuté zo
+ * slovensko.sk v Safari (passkey) uloží do spisu tiež vlastným klikom, bez brány (lawoss #729).
  */
 import { useState } from "react";
 import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
@@ -13,10 +14,11 @@ import { useLocale } from "@/i18n/use-locale";
 import type { OkfConnection } from "../../okf/connection";
 import type { localMatter, OkfScope } from "../../okf/read-model";
 import { revalidateScopeTarget } from "../../okf/scope-target";
-import { inboxOf, mailboxApi, mailboxErrorKey, type MailboxErrorKey, type MailboxRequest, type MailboxView, type MessageRow } from "./slovensko-sk";
+import { inboxOf, mailboxApi, mailboxErrorKey, type DownloadRow, type DownloadsView, type MailboxErrorKey, type MailboxRequest, type MailboxView, type MessageRow } from "./slovensko-sk";
 
 type Target = NonNullable<ReturnType<typeof localMatter>>;
 type Outcome = { messageId: number; text: string };
+type DownloadOutcome = { name: string; text: string };
 type Failure = MailboxErrorKey | "lawoss.slovensko_sk.case_changed";
 
 export function MatterSlovenskoSk({ connection, scope, target }: { connection: OkfConnection; scope: OkfScope; target: Target }) {
@@ -44,6 +46,8 @@ export function MatterSlovenskoSkPanel({ request, workspaceId, matterPath, reval
   const [noInbox, setNoInbox] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [downloads, setDownloads] = useState<DownloadsView | null>(null);
+  const [downloadOutcome, setDownloadOutcome] = useState<DownloadOutcome | null>(null);
 
   const guarded = async (work: () => Promise<void>) => {
     setBusy(true); setError(null);
@@ -57,7 +61,9 @@ export function MatterSlovenskoSkPanel({ request, workspaceId, matterPath, reval
     setMessages(await api.messages(id, inbox.id));
   });
   const openPanel = () => { setOpen(true); void guarded(async () => {
-    const loaded = (await api.load()).mailboxes;
+    const [mailboxAnswer, downloaded] = await Promise.all([api.load(), api.downloads().catch(() => null)]);
+    setDownloads(downloaded);
+    const loaded = mailboxAnswer.mailboxes;
     setMailboxes(loaded);
     const first = loaded[0];
     if (loaded.length === 1 && first) await loadMailbox(first.id);
@@ -67,6 +73,12 @@ export function MatterSlovenskoSkPanel({ request, workspaceId, matterPath, reval
     const result = await api.importMessage(mailboxId, message.id, workspaceId, matterPath);
     setOutcome({ messageId: message.id, text: t(result.status === "imported" ? "lawoss.slovensko_sk.imported" : "lawoss.slovensko_sk.already_imported", { lng: locale, id: result.inputId }) });
   }); };
+
+  const saveDownload = (file: DownloadRow) => void guarded(async () => {
+    await revalidate();
+    const result = await api.importDownload(file.name, workspaceId, matterPath);
+    setDownloadOutcome({ name: file.name, text: t(result.status === "imported" ? "lawoss.slovensko_sk.imported" : "lawoss.slovensko_sk.already_imported", { lng: locale, id: result.inputId }) });
+  });
 
   if (!open) return <Button variant="outline" size="sm" data-lawoss-slovensko-sk="open" onClick={openPanel}>{t("lawoss.slovensko_sk.open", locale)}</Button>;
   return (
@@ -86,6 +98,7 @@ export function MatterSlovenskoSkPanel({ request, workspaceId, matterPath, reval
       {noInbox && <p className="text-sm text-dls-secondary">{t("lawoss.slovensko_sk.no_inbox", locale)}</p>}
       {messages?.length === 0 && <p className="text-sm text-dls-secondary">{t("lawoss.slovensko_sk.inbox_empty", locale)}</p>}
       {messages && messages.length > 0 && <MessageList locale={locale} messages={messages} busy={busy} outcome={outcome} onImport={importMessage} />}
+      {downloads?.supported && <DownloadList locale={locale} files={downloads.downloads} busy={busy} outcome={downloadOutcome} onSave={saveDownload} />}
     </section>
   );
 }
@@ -104,5 +117,27 @@ function MessageList({ locale, messages, busy, outcome, onImport }: { locale: La
         </li>
       ))}
     </ul>
+  );
+}
+
+function DownloadList({ locale, files, busy, outcome, onSave }: { locale: Language; files: readonly DownloadRow[]; busy: boolean; outcome: DownloadOutcome | null; onSave: (file: DownloadRow) => void }) {
+  return (
+    <div className="space-y-2 border-t border-dls-border pt-3" data-lawoss-slovensko-sk="downloads">
+      <h5 className="text-sm font-semibold text-dls-text">{t("lawoss.slovensko_sk.downloads_title", locale)}</h5>
+      <p className="text-xs text-dls-secondary">{t("lawoss.slovensko_sk.downloads_hint", locale)}</p>
+      {files.length === 0 && <p className="text-sm text-dls-secondary">{t("lawoss.slovensko_sk.downloads_empty", locale)}</p>}
+      {files.length > 0 && <ul className="divide-y divide-dls-border">
+        {files.map(file => (
+          <li key={file.name} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="min-w-0">
+              <p className="break-words text-sm text-dls-text">{file.name}</p>
+              <p className="text-xs text-dls-secondary">{new Date(file.modifiedAt).toLocaleString(locale)} · {Math.max(1, Math.round(file.size / 1024))} kB</p>
+              {outcome?.name === file.name && <p role="status" className="text-xs text-dls-secondary">{outcome.text}</p>}
+            </div>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onSave(file)}>{t("lawoss.slovensko_sk.download_save", locale)}</Button>
+          </li>
+        ))}
+      </ul>}
+    </div>
   );
 }

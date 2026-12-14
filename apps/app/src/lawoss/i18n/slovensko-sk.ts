@@ -47,6 +47,12 @@ export const slovenskoSkEn = {
   "lawoss.slovensko_sk.imported": "Imported as {id}. You will find it in the folder for incoming documents.",
   "lawoss.slovensko_sk.already_imported": "Already in this case as {id}.",
   "lawoss.slovensko_sk.case_changed": "The case changed. Reopen it and try again.",
+  "lawoss.slovensko_sk.downloads_title": "Downloaded from slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Files you downloaded from your slovensko.sk mailbox in Safari or another browser in the last 30 days. Signing and filing stay in the browser.",
+  "lawoss.slovensko_sk.downloads_empty": "No recent file from slovensko.sk is in Downloads.",
+  "lawoss.slovensko_sk.download_save": "Save to this case",
+  "lawoss.slovensko_sk.error_download_missing": "The file is no longer in Downloads.",
+  "lawoss.slovensko_sk.error_download_refused": "This file cannot be saved: it is not a file downloaded from slovensko.sk, or it is larger than 50 MB.",
 };
 
 export const slovenskoSkSk = {
@@ -97,6 +103,12 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.imported": "Importované ako {id}. Nájdete ho v priečinku na zatriedenie.",
   "lawoss.slovensko_sk.already_imported": "Už je v tomto prípade ako {id}.",
   "lawoss.slovensko_sk.case_changed": "Prípad sa zmenil. Otvorte ho znova a skúste to ešte raz.",
+  "lawoss.slovensko_sk.downloads_title": "Stiahnuté zo slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Súbory, ktoré ste za posledných 30 dní stiahli zo schránky slovensko.sk v Safari alebo inom prehliadači. Podpis a podanie ostávajú v prehliadači.",
+  "lawoss.slovensko_sk.downloads_empty": "V priečinku Stiahnuté nie je žiadny nedávny súbor zo slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "Uložiť do spisu",
+  "lawoss.slovensko_sk.error_download_missing": "Súbor už v priečinku Stiahnuté nie je.",
+  "lawoss.slovensko_sk.error_download_refused": "Tento súbor sa nedá uložiť: nie je stiahnutý zo slovensko.sk alebo má viac ako 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkCs = {
@@ -147,6 +159,12 @@ export const slovenskoSkCs = {
   "lawoss.slovensko_sk.imported": "Importováno jako {id}. Najdete ho ve složce k zařazení.",
   "lawoss.slovensko_sk.already_imported": "Už je v tomto případu jako {id}.",
   "lawoss.slovensko_sk.case_changed": "Případ se změnil. Otevřete ho znovu a zkuste to ještě jednou.",
+  "lawoss.slovensko_sk.downloads_title": "Staženo ze slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Soubory, které jste za posledních 30 dní stáhli ze schránky slovensko.sk v Safari nebo jiném prohlížeči. Podpis a podání zůstávají v prohlížeči.",
+  "lawoss.slovensko_sk.downloads_empty": "Ve složce Stažené soubory není žádný nedávný soubor ze slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "Uložit do spisu",
+  "lawoss.slovensko_sk.error_download_missing": "Soubor už ve složce Stažené soubory není.",
+  "lawoss.slovensko_sk.error_download_refused": "Tento soubor nelze uložit: není stažený ze slovensko.sk nebo má více než 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkDe = {
@@ -197,4 +215,10 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.imported": "Als {id} importiert. Sie finden es im Ordner für eingehende Dokumente.",
   "lawoss.slovensko_sk.already_imported": "Bereits als {id} in diesem Fall.",
   "lawoss.slovensko_sk.case_changed": "Der Fall hat sich geändert. Öffnen Sie ihn erneut und versuchen Sie es noch einmal.",
+  "lawoss.slovensko_sk.downloads_title": "Von slovensko.sk heruntergeladen",
+  "lawoss.slovensko_sk.downloads_hint": "Dateien, die Sie in den letzten 30 Tagen in Safari oder einem anderen Browser aus Ihrem slovensko.sk-Postfach heruntergeladen haben. Signieren und Einreichen bleiben im Browser.",
+  "lawoss.slovensko_sk.downloads_empty": "Im Ordner Downloads ist keine aktuelle Datei von slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "In diesem Fall speichern",
+  "lawoss.slovensko_sk.error_download_missing": "Die Datei ist nicht mehr im Ordner Downloads.",
+  "lawoss.slovensko_sk.error_download_refused": "Diese Datei kann nicht gespeichert werden: Sie stammt nicht von slovensko.sk oder ist größer als 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;

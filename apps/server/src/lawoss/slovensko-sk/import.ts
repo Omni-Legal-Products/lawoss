@@ -27,17 +27,17 @@ export type MailboxImport =
   | { status: "already_imported"; inputId: string; register: string }
   | { status: "imported"; inputId: string; register: string; folder: string; files: { name: string; sha256: string }[] };
 
-type Matter = { dir: string; shown: string; inbox: string };
+export type Matter = { dir: string; shown: string; inbox: string };
 
 const slash = (path: string) => path.split(sep).join("/");
 const errorCode = (error: unknown) => (error instanceof Error && "code" in error ? error.code : undefined);
-const shownPath = (matter: Matter, ...parts: string[]) => [matter.shown, ...parts].filter(Boolean).join("/");
+export const shownPath = (matter: Matter, ...parts: string[]) => [matter.shown, ...parts].filter(Boolean).join("/");
 
 /** One Markdown line from text the sender wrote: no line breaks, control, bidi or table characters. */
 export const line = (value: string | null | undefined): string =>
   (value ?? "").replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩|`]/g, " ").replace(/\s+/g, " ").trim() || "—";
 
-async function resolveMatter(root: string, child: string): Promise<Matter> {
+export async function resolveMatter(root: string, child: string): Promise<Matter> {
   const dir = await resolveWorkspaceFilePath(root, child === "" ? "." : child, { allowRoot: true });
   if (!(await lstat(dir).catch(() => null))?.isDirectory()) throw new ApiError(404, "slovensko_sk_matter_not_found", "The case folder does not exist.");
   const canonicalRoot = await resolveWorkspaceFilePath(root, ".", { allowRoot: true });
@@ -103,7 +103,7 @@ export function messageNote(account: MailboxAccount, message: EdeskMessage, orig
   ].join("\n");
 }
 
-async function claimInputFolder(inbox: string, firstId: string): Promise<{ id: string; dir: string }> {
+export async function claimInputFolder(inbox: string, firstId: string): Promise<{ id: string; dir: string }> {
   const first = Number(firstId.slice(3));
   for (let number = first; number < first + MAX_FOLDER_ATTEMPTS; number += 1) {
     const id = `IN-${String(number).padStart(3, "0")}`;

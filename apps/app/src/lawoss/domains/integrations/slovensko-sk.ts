@@ -9,6 +9,8 @@ export type MailboxView = { id: string; label: string; environment: MailboxEnvir
 export type FolderView = { id: number; name: string; system: boolean };
 export type MessageRow = { id: number; subject: string; deliveredAt: string };
 export type ImportResult = { status: "imported" | "already_imported"; inputId: string; folder: string | null };
+export type DownloadRow = { name: string; size: number; modifiedAt: string; sourceHost: string };
+export type DownloadsView = { supported: boolean; downloads: DownloadRow[] };
 export type NewMailbox = { label: string; environment: MailboxEnvironment; gatewayUrl: string; sub: string; obo?: string; privateKeyPem: string };
 export type MailboxRequest = (method: "GET" | "POST" | "DELETE", suffix?: string, body?: unknown) => Promise<unknown>;
 
@@ -44,6 +46,14 @@ function parseImport(value: unknown): ImportResult {
   return { status: value.status, inputId: value.inputId, folder: typeof value.folder === "string" ? value.folder : null };
 }
 
+/** Files downloaded from slovensko.sk in a browser (lawoss #729); an unsupported system lists none. */
+export function parseDownloads(value: unknown): DownloadsView {
+  if (!isRecord(value) || value.supported !== true) return { supported: false, downloads: [] };
+  return { supported: true, downloads: list(value, "downloads").flatMap(item =>
+    isRecord(item) && typeof item.name === "string" && typeof item.size === "number" && typeof item.modifiedAt === "string" && typeof item.sourceHost === "string"
+      ? [{ name: item.name, size: item.size, modifiedAt: item.modifiedAt, sourceHost: item.sourceHost }] : []) };
+}
+
 /** The inbox is the system folder UPVS names „Inbox“; without one, the first system folder. */
 export const inboxOf = (folders: readonly FolderView[]): FolderView | null =>
   folders.find(folder => folder.system && folder.name.toLowerCase() === "inbox") ?? folders.find(folder => folder.system) ?? null;
@@ -58,6 +68,8 @@ export const mailboxApi = (request: MailboxRequest) => ({
   messages: async (id: string, folder: number) => parseMessages(await request("GET", `${box(id)}/priecinky/${folder}/spravy?page=1&perPage=50`)),
   importMessage: async (id: string, message: number, workspaceId: string, spis: string) =>
     parseImport(await request("POST", `${box(id)}/spravy/${message}/import`, { workspaceId, spis })),
+  downloads: async () => parseDownloads(await request("GET", "/stiahnute")),
+  importDownload: async (name: string, workspaceId: string, spis: string) => parseImport(await request("POST", "/stiahnute/import", { workspaceId, spis, name })),
 });
 
 /** Static keys only: the i18n audit refuses keys built at run time. */
@@ -77,6 +89,8 @@ const ERROR_KEYS = {
   slovensko_sk_environment_unavailable: "lawoss.slovensko_sk.fix_only",
   slovensko_sk_matter_not_found: "lawoss.slovensko_sk.error_matter",
   slovensko_sk_matter_profile: "lawoss.slovensko_sk.error_matter",
+  slovensko_sk_download_not_found: "lawoss.slovensko_sk.error_download_missing",
+  slovensko_sk_download_refused: "lawoss.slovensko_sk.error_download_refused",
 } as const;
 export type MailboxErrorKey = (typeof ERROR_KEYS)[keyof typeof ERROR_KEYS] | "lawoss.slovensko_sk.error_generic";
 const isKnownCode = (code: string): code is keyof typeof ERROR_KEYS => Object.hasOwn(ERROR_KEYS, code);
