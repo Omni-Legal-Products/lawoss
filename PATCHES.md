@@ -2,15 +2,33 @@
 
 ## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
 
-Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní len na Macu (Chevron7), Autogram po #724.
+Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní Chevron7 na Macu, Autogram na Windows (#724).
 
 | Súbor | Zmena |
 |---|---|
-| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 (import, ~22 riadkov, podpisovač Chevron7 len na `darwin`, `node.exe` na Windows), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `chevron7SignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
+| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 za `autogramSigning` (import, ~34 riadkov, podpisovač Chevron7 na `darwin`, Autogram na `win32`, `node.exe` na Windows), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `autogramSignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
 | `apps/desktop/electron-builder.yml` | `extraResources` `../../lawoss/chrome-extension` → `chrome-extension` (bez testov). |
 | `packages/types/src/desktop-ipc.ts` | Typ `LawossChromeExtensionStatus` a tri kanály `lawossChromeExtension*`. |
 
 Testy: `node --test lawoss/chrome-extension/lib.test.mjs apps/desktop/electron/lawoss-chrome-bridge.test.mjs`, `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`, `bun test tests/lawoss-chrome-extension-card.test.tsx` v `apps/app`.
+
+## Podpis PDF na Windows cez Autogram (2026-12-14)
+
+Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako náprotivok Chevron7 na Macu. Oficiálny Autogram (slovensko-digital) zobrazí dokument, vyberie certifikát (eID) a pýta PIN. Hostiteľ pošle presne potvrdený PDF na jeho lokálne HTTP API (`127.0.0.1:37200`, `POST /sign`, `PAdES_BASELINE_B`), Autogram podľa potreby spustí cez `autogram://go` a uloží vrátenú kópiu ako `<názov>_signed.pdf` (create-only, originál sa neprepisuje). Kópia sa uloží len vtedy, keď začína presne odoslanými bajtmi (prírastková aktualizácia PAdES). Odpoveď s identitou podpisujúceho sa nikam neukladá ani nezapisuje do logu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | +1 import, inštancia `autogramSigning` (protokol cez `app.getApplicationNameForProtocol`, spustenie `shell.openExternal`), `dispose()` pri `will-quit` a v `before-quit`, handlery `autogramSigningStatus` a `autogramSignPdf` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
+| `apps/desktop/electron/native-locale.mjs` | `autogramConfirm`, `autogramDetail` (en, cs, sk, de). |
+| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs`, `lawoss/testing/isir/native/native-entry.test.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
+| `apps/desktop/package.json` | Test `electron/lawoss-autogram-signing.test.mjs` v zozname. |
+| `packages/types/src/desktop-ipc.ts` | Typy `AutogramSigningStatus`, `AutogramSignResult` a 2 záznamy v `DesktopCommandMap`. |
+| `apps/app/src/react-app/domains/session/{artifacts/artifact-panel,panel/workspace-entry-menu}.tsx` | `useChevron7FileAction` → `usePdfSigningAction` (1 import, 1 volanie). |
+| nové `apps/desktop/electron/lawoss-autogram-signing.mjs`, `apps/app/src/lawoss/domains/integrations/{autogram-file-action,pdf-signing-action}.ts` (LAWOSS); `lawoss-chevron7-signing.mjs` exportuje `selectedPdf` | Logika podpisu a akcia v UI; Chevron7 na macOS, Autogram na Windows. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` (+ test) | 1 pevná veta o akcii Sign with Autogram na Windows (bez živého stavu, cache promptu sa nemení medzi ťahmi). |
+| `apps/app/src/lawoss/i18n/integrations.ts`, `lawoss/user-guide/{sk,cs}/{integracie,klienti-a-pripady}.md` | Texty `lawoss.integrations.autogram_sign.*` a postup v príručke. |
+
+Testy: `apps/desktop/electron/lawoss-autogram-signing.test.mjs` (syntetický Autogram na náhodnom porte), `apps/app/tests/lawoss-autogram-sign-action.test.ts`. Overenie na reálnom Windows s eID je samostatná brána.
 
 ## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
 

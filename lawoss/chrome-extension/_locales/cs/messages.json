@@ -54,7 +54,7 @@
     "message": "Podání"
   },
   "filingHelp": {
-    "message": "Vyberte soubory z případu. Na Macu můžete PDF podepsat v Chevron7. LAWOSS pak otevře složku a soubory nahrajete v portálu sami."
+    "message": "Vyberte soubory z případu. PDF můžete podepsat (Chevron7 na Macu, Autogram na Windows). LAWOSS pak otevře složku a soubory nahrajete v portálu sami."
   },
   "filingButton": {
     "message": "Připravit z případu"

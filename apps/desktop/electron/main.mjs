@@ -85,6 +85,7 @@ import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app
 import { createSafeOpen } from "./safe-open.mjs";
 import { createChevron7Signing, signingWorkspaceRoot } from "./lawoss-chevron7-signing.mjs";
 import { createChromeExtension } from "./lawoss-chrome-extension.mjs"; // 🟡 LAWOSS #727
+import { createAutogramSigning } from "./lawoss-autogram-signing.mjs";
 import { getApplicationsForFile } from "./file-applications.mjs";
 import { composeAppleMailDraft, composeOutlookDraft } from "./mail-draft.mjs";
 import { createWorkspaceStore } from "./workspace-store.mjs";
@@ -175,14 +176,30 @@ const APP_ROOT = app.isPackaged ? path.join(process.resourcesPath, "app-dist") :
 const isAppUrl = createAppUrlMatcher({ devServerUrl: APP_START_URL, appRoot: APP_ROOT });
 const uiLocales = createNativeLocaleState(() => preferredSystemLocale(systemLanguageList(app)));
 const chevron7Signing = createChevron7Signing({ platform: process.platform, roots: ["/Applications", path.join(os.homedir(), "Applications")] });
-app.on("will-quit", () => chevron7Signing.dispose());
+// LAWOSS: Windows signing hands the confirmed PDF to the official Autogram over its loopback API.
+const autogramSigning = createAutogramSigning({ platform: process.platform }, {
+  protocolApp: () => app.getApplicationNameForProtocol("autogram://"),
+  launch: url => shell.openExternal(url),
+});
+app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); });
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ len po zapnutí v Nastaveniach).
 const chromeExtension = createChromeExtension({
   app, dialog, shell, getMainWindow: () => mainWindow, readWorkspaceState: () => workspaceStore.readWorkspaceState(),
   serverInfo: () => runtimeManager.legalworkServerInfo(), locale: () => uiLocales.forWindow(mainWindow),
   focusMainWindow: async () => { const win = await createMainWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); app.focus({ steal: true }); },
-  // Podpis PDF pri podaní: Chevron7 na Macu. Na Windows sa po zlúčení #724 (Autogram) doplní jeho podpisovač.
-  signer: process.platform === "darwin" ? {
+  // Podpis PDF pri podaní: Chevron7 na Macu, Autogram na Windows; každý so svojím natívnym potvrdením.
+  signer: process.platform === "win32" ? {
+    available: async () => Boolean((await autogramSigning.status()).installed),
+    sign: ({ root, relativePath }) => autogramSigning.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Autogram", message: copy.autogramConfirm, detail: `${file}\n\n${copy.autogramDetail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : process.platform === "darwin" ? {
     available: async () => Boolean((await chevron7Signing.status()).signingAvailable),
     sign: ({ root, relativePath }) => chevron7Signing.sign({
       relativePath, resolveWorkspace: async () => root,
@@ -3084,6 +3101,30 @@ const desktopCommandHandlers = {
         },
       });
   },
+  "autogramSigningStatus": async () => autogramSigning.status(),
+  "autogramSignPdf": async (event, request) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const frame = event.senderFrame;
+      const trustedWindow = () => window && !window.isDestroyed() && (window === mainWindow || secondaryWindows.has(window)) &&
+        frame && frame === window.webContents.mainFrame && isAppUrl(frame.url);
+      if (!trustedWindow()) return { status: "unavailable" };
+      const copy = nativeCopy(uiLocales.forWindow(window));
+      return autogramSigning.sign({
+        relativePath: request?.relativePath,
+        resolveWorkspace: async () => {
+          const [state, server] = await Promise.all([workspaceStore.readWorkspaceState(), runtimeManager.legalworkServerInfo()]);
+          const url = trustedWindow() ? frame.url : null;
+          const root = await signingWorkspaceRoot(request, url, state, server);
+          return trustedWindow() && frame.url === url ? root : null;
+        },
+        confirmFile: async (file) => {
+          if (!trustedWindow()) return false;
+          const result = await dialog.showMessageBox(window, { type: "question", title: "Autogram", message: copy.autogramConfirm,
+            detail: `${file}\n\n${copy.autogramDetail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true });
+          return result.response === 1 && Boolean(trustedWindow());
+        },
+      });
+  },
   // 🟡 LAWOSS #727: nastavenie rozšírenia Chrome pre slovensko.sk, len z okna appky.
   "lawossChromeExtensionStatus": async (event) => trustedAppSender(event) ? chromeExtension.status() : null,
   "lawossChromeExtensionSetEnabled": async (event, enabled) => trustedAppSender(event) ? chromeExtension.setEnabled(enabled === true) : null,
@@ -3490,6 +3531,7 @@ if (!app.requestSingleInstanceLock()) {
     // Lets the window 'close' handler distinguish quit from close-to-hide.
     appIsQuitting = true;
     chevron7Signing.dispose();
+    autogramSigning.dispose();
     if (runtimeDisposedForQuit) return;
     event.preventDefault();
     if (runtimeDisposeInProgress) return;

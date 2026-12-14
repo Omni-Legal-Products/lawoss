@@ -48,7 +48,7 @@ Na karte **Google Workspace** rozbaľte **Inštalovať skill**, zvoľte rozsah a
 
 ## Podpisovanie PDF na Macu
 
-Karta **Chevron7** v nástrojoch kancelárie ukáže stav inštalácie. Podpis spustíte pri konkrétnom PDF. Postup podpisovania aj čítania podpisov je v časti [Elektronické podpisy v PDF](klienti-a-pripady.md#elektronické-podpisy-v-pdf).
+Karta **Chevron7** v nástrojoch kancelárie ukáže stav inštalácie. Podpis spustíte pri konkrétnom PDF. Postup podpisovania aj čítania podpisov je v časti [Elektronické podpisy v PDF](klienti-a-pripady.md#elektronické-podpisy-v-pdf). Na Windows podpisujete cez oficiálny Autogram, postup je v tej istej časti.
 
 ## Úložisko súborov
 

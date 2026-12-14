@@ -58,4 +58,6 @@ Otevřete PDF v **Souborech**. Nad stránkou rozbalte **Elektronické podpisy** 
 
 Na Macu s Apple Silicon vyberte v náhledu nebo v nabídce místního PDF **Podepsat v Chevron7**. V potvrzovacím okně LAWOSS zkontrolujte soubor, v Chevron7 vyberte certifikát a zadejte PIN. Po návratu otevřete vytvořený soubor v LAWOSS. Pokud úkon v Chevron7 zrušíte, samotné zavření okna nepotvrzuje vytvoření podepsané kopie.
 
+Na Windows vyberte v náhledu nebo v nabídce místního PDF **Podepsat v Autogramu**. Potřebujete nainstalovaný [Autogram](https://github.com/slovensko-digital/autogram/releases/latest) a ovladač ke kartě (např. eObčanka). Po potvrzení v LAWOSS Autogram zobrazí dokument, vyberete certifikát a zadáte PIN. Podepsaná kopie (PAdES) se uloží vedle originálu jako `název_signed.pdf`, originál zůstane beze změny. Pokud Autogram neběží, LAWOSS ho spustí.
+
 Související: [Chaty](chaty.md), [Dnes a lhůty](dnes-a-lehoty.md), [Nastavení](nastavenia.md).
