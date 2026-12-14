@@ -9,8 +9,8 @@ import {
   objectFileName,
   SlovenskoSkFailure,
   type EdeskObject,
-} from './index';
-import { loadSigningKey } from './api-token';
+} from './index.js';
+import { loadSigningKey } from './api-token.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();

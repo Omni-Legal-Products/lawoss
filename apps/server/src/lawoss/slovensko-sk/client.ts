@@ -1,7 +1,7 @@
 import type { KeyObject } from 'node:crypto';
-import { createApiToken, loadSigningKey, validateIdentity, type ApiTokenIdentity } from './api-token';
-import { failureForStatus, SlovenskoSkFailure } from './errors';
-import { parseFolders, parseHeaders, parseMessage, type EdeskFolder, type EdeskHeader, type EdeskMessage } from './model';
+import { createApiToken, loadSigningKey, validateIdentity, type ApiTokenIdentity } from './api-token.js';
+import { failureForStatus, SlovenskoSkFailure } from './errors.js';
+import { parseFolders, parseHeaders, parseMessage, type EdeskFolder, type EdeskHeader, type EdeskMessage } from './model.js';
 
 export type SlovenskoSkClientConfig = {
   /** Base URL of a slovensko-sk-api compatible gateway. HTTPS, or HTTP only on loopback. */

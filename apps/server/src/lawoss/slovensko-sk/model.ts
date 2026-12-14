@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { SlovenskoSkFailure } from './errors';
+import { SlovenskoSkFailure } from './errors.js';
 
 export type EdeskFolder = { readonly id: number; readonly parentId: number | null; readonly name: string; readonly system: boolean };
 
@@ -34,6 +34,8 @@ export type EdeskMessage = EdeskHeader & {
   readonly type: string | null;
   readonly objects: readonly EdeskObject[];
   readonly deliveryNotification: EdeskDeliveryNotification | null;
+  /** The SKTalk message exactly as UPVS delivered it; the authoritative original. */
+  readonly originalXml: string;
   readonly parseError: boolean;
 };
 
@@ -108,6 +110,7 @@ export const parseMessage = (body: unknown): EdeskMessage => {
     type: optionalText(message.type),
     objects: array(message.objects).map(parseObject),
     deliveryNotification: parseDeliveryNotification(message.delivery_notification),
+    originalXml: text(message.original_xml),
     parseError: bool(message.parse_error),
   };
 };

@@ -1,5 +1,5 @@
 import { createPrivateKey, randomUUID, sign, type KeyObject } from 'node:crypto';
-import { SlovenskoSkFailure } from './errors';
+import { SlovenskoSkFailure } from './errors.js';
 
 /** slovensko-sk-api rejects API tokens that expire later than five minutes from now. */
 export const MAX_API_TOKEN_TTL_SECONDS = 300;
