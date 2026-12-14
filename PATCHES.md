@@ -1,5 +1,18 @@
 # LAWOSS downstream patches
 
+## slovensko.sk zablokované vo vstavanom prehliadači (nápad 86, 2026-12-14)
+
+Zdieľanú reláciu `persist:legalwork-browser` ovláda aj agent, a to podľa sieťovej politiky chatu, nie podľa domény. Nový `apps/desktop/electron/lawoss-upvs-guard.mjs` v nej ruší každú požiadavku na `slovensko.sk`, `upvs.gov.sk`, `upvsfix.gov.sk` a `upvsfixnew.gov.sk` (aj subdomény) ešte pred odoslaním (`onBeforeSendHeaders`) a zmaže ich uložené cookies. Pri zablokovanej stránke systémové upozornenie, najviac raz za minútu. Electron drží jeden poslucháč na udalosť a reláciu, preto test zlyhá, ak `onBeforeSendHeaders` zaregistruje iný modul.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/browser-panel.mjs` | `export` pred `BROWSER_SESSION_PARTITION` (1 slovo). |
+| `apps/desktop/electron/main.mjs` | Import a `installUpvsGuard(...)` na začiatku `whenReady` (+1 import, 5 riadkov, `🟡 LAWOSS nápad 86`). |
+| `apps/desktop/electron/native-locale.mjs` | `upvsBlockedTitle`, `upvsBlockedBody` v en/cs/sk/de. |
+| `apps/desktop/package.json` | `electron/lawoss-upvs-guard.test.mjs` v `test`. |
+
+Testy: `node --test apps/desktop/electron/lawoss-upvs-guard.test.mjs apps/desktop/electron/native-locale.test.mjs`.
+
 ## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
 
 Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompatibilnej so slovensko-sk-api, účty v `OAuthVault`, import správy do `IN-00N` a `VSTUPY.md`, trasy len s host tokenom pod `/lawoss/slovensko-sk`.
