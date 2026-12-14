@@ -8,7 +8,7 @@ Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako
 |---|---|
 | `apps/desktop/electron/main.mjs` | +1 import, inštancia `autogramSigning` (protokol cez `app.getApplicationNameForProtocol`, spustenie `shell.openExternal`), `dispose()` pri `will-quit` a v `before-quit`, handlery `autogramSigningStatus` a `autogramSignPdf` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
 | `apps/desktop/electron/native-locale.mjs` | `autogramConfirm`, `autogramDetail` (en, cs, sk, de). |
-| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
+| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs`, `lawoss/testing/isir/native/native-entry.test.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
 | `apps/desktop/package.json` | Test `electron/lawoss-autogram-signing.test.mjs` v zozname. |
 | `packages/types/src/desktop-ipc.ts` | Typy `AutogramSigningStatus`, `AutogramSignResult` a 2 záznamy v `DesktopCommandMap`. |
 | `apps/app/src/react-app/domains/session/{artifacts/artifact-panel,panel/workspace-entry-menu}.tsx` | `useChevron7FileAction` → `usePdfSigningAction` (1 import, 1 volanie). |
