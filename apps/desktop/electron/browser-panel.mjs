@@ -14,7 +14,7 @@ import { installBrowserDownloads } from "./browser-downloads.mjs";
 import { createBrowserIdleSessions } from "./browser-idle.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BROWSER_SESSION_PARTITION = "persist:legalwork-browser";
+export const BROWSER_SESSION_PARTITION = "persist:legalwork-browser";
 const BROWSER_DEFAULT_URL = "about:blank";
 // URL a user-initiated new tab (the "+" button / opening the browser panel)
 // lands on. The agent's programmatic path keeps BROWSER_DEFAULT_URL.

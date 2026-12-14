@@ -1,5 +1,51 @@
 # LAWOSS downstream patches
 
+## slovensko.sk zablokované vo vstavanom prehliadači (nápad 86, 2026-12-14)
+
+Zdieľanú reláciu `persist:legalwork-browser` ovláda aj agent, a to podľa sieťovej politiky chatu, nie podľa domény. Nový `apps/desktop/electron/lawoss-upvs-guard.mjs` v nej ruší každú požiadavku na `slovensko.sk`, `upvs.gov.sk`, `upvsfix.gov.sk` a `upvsfixnew.gov.sk` (aj subdomény) ešte pred odoslaním (`onBeforeSendHeaders`) a zmaže ich uložené cookies. Pri zablokovanej stránke systémové upozornenie, najviac raz za minútu. Electron drží jeden poslucháč na udalosť a reláciu, preto test zlyhá, ak `onBeforeSendHeaders` zaregistruje iný modul.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/browser-panel.mjs` | `export` pred `BROWSER_SESSION_PARTITION` (1 slovo). |
+| `apps/desktop/electron/main.mjs` | Import a `installUpvsGuard(...)` na začiatku `whenReady` (+1 import, 5 riadkov, `🟡 LAWOSS nápad 86`). |
+| `apps/desktop/electron/native-locale.mjs` | `upvsBlockedTitle`, `upvsBlockedBody` v en/cs/sk/de. |
+| `apps/desktop/package.json` | `electron/lawoss-upvs-guard.test.mjs` v `test`. |
+
+Testy: `node --test apps/desktop/electron/lawoss-upvs-guard.test.mjs apps/desktop/electron/native-locale.test.mjs`.
+
+## Podpis PDF na Windows cez Autogram (2026-12-14)
+
+Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako náprotivok Chevron7 na Macu. Oficiálny Autogram (slovensko-digital) zobrazí dokument, vyberie certifikát (eID) a pýta PIN. Hostiteľ pošle presne potvrdený PDF na jeho lokálne HTTP API (`127.0.0.1:37200`, `POST /sign`, `PAdES_BASELINE_B`), Autogram podľa potreby spustí cez `autogram://go` a uloží vrátenú kópiu ako `<názov>_signed.pdf` (create-only, originál sa neprepisuje). Kópia sa uloží len vtedy, keď začína presne odoslanými bajtmi (prírastková aktualizácia PAdES). Odpoveď s identitou podpisujúceho sa nikam neukladá ani nezapisuje do logu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | +1 import, inštancia `autogramSigning` (protokol cez `app.getApplicationNameForProtocol`, spustenie `shell.openExternal`), `dispose()` pri `will-quit` a v `before-quit`, handlery `autogramSigningStatus` a `autogramSignPdf` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
+| `apps/desktop/electron/native-locale.mjs` | `autogramConfirm`, `autogramDetail` (en, cs, sk, de). |
+| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs`, `lawoss/testing/isir/native/native-entry.test.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
+| `apps/desktop/package.json` | Test `electron/lawoss-autogram-signing.test.mjs` v zozname. |
+| `packages/types/src/desktop-ipc.ts` | Typy `AutogramSigningStatus`, `AutogramSignResult` a 2 záznamy v `DesktopCommandMap`. |
+| `apps/app/src/react-app/domains/session/{artifacts/artifact-panel,panel/workspace-entry-menu}.tsx` | `useChevron7FileAction` → `usePdfSigningAction` (1 import, 1 volanie). |
+| nové `apps/desktop/electron/lawoss-autogram-signing.mjs`, `apps/app/src/lawoss/domains/integrations/{autogram-file-action,pdf-signing-action}.ts` (LAWOSS); `lawoss-chevron7-signing.mjs` exportuje `selectedPdf` | Logika podpisu a akcia v UI; Chevron7 na macOS, Autogram na Windows. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` (+ test) | 1 pevná veta o akcii Sign with Autogram na Windows (bez živého stavu, cache promptu sa nemení medzi ťahmi). |
+| `apps/app/src/lawoss/i18n/integrations.ts`, `lawoss/user-guide/{sk,cs}/{integracie,klienti-a-pripady}.md` | Texty `lawoss.integrations.autogram_sign.*` a postup v príručke. |
+
+Testy: `apps/desktop/electron/lawoss-autogram-signing.test.mjs` (syntetický Autogram na náhodnom porte), `apps/app/tests/lawoss-autogram-sign-action.test.ts`. Overenie na reálnom Windows s eID je samostatná brána.
+
+## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
+
+Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompatibilnej so slovensko-sk-api, účty v `OAuthVault`, import správy do `IN-00N` a `VSTUPY.md`, trasy len s host tokenom pod `/lawoss/slovensko-sk`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `registerSlovenskoSkRoutes(...)` za `registerClientSettingsRoutes` (+1 import, 1 riadok, `🟡 LAWOSS #722`). |
+| `apps/app/src/app/lib/legalwork-server.ts` | `lawossSlovenskoSkRequest` a `hasSlovenskoSkHostAccess` za `lawossYolo` (4 riadky). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | `<SlovenskoSkCard>` za `<Chevron7IntegrationCard />` v Integráciách (+1 import, 1 riadok). |
+| `apps/app/src/i18n/locales/{en,de}.ts` (a `sk`, `cs`) | Slovník `lawoss/i18n/slovensko-sk.ts` (+1 import, 1 riadok). |
+
+Nové LAWOSS súbory v appke: `lawoss/domains/integrations/slovensko-sk.ts`, `slovensko-sk-card.tsx`, `matter-slovensko-sk.tsx` a tlačidlo „Schránka slovensko.sk“ v hlavičke spisu (`lawoss/lite/pages/matter-page.tsx`, prop `slovenskoSkAction`).
+
+Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`.
+
 ## Tri nálezy izolovaného testu alfy 2ca0534 (2026-12-11)
 
 1. Vyčerpaný limit predplatného ChatGPT (`subscription_sharing_usage_limit_exceeded`) prišiel z enginu ako `provider.invalid-request`, takže karta písala „Model požiadavku odmietol. Preformulujte požiadavku…“. Text chyby (správa, telo odpovede, kód) sa teraz najprv porovná so vzorom limitov (`QUOTA_PATTERN`, ten istý ako pri opakovaní) a ukáže sa karta „Dosiahnutý limit spotreby“ s tlačidlom Poskytovatelia AI. Len pri chybách poskytovateľa, nie pri `tool.*`.

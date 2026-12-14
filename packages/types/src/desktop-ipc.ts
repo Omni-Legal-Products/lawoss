@@ -370,6 +370,14 @@ export type Chevron7Status = {
 };
 export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
 
+// Windows: the official Autogram (slovensko-digital) owns preview, certificate and PIN.
+export type AutogramSigningStatus = { installed: boolean; running: boolean; version?: string };
+export type AutogramSignResult = {
+  status: "signed" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "too-large" | "failed" | "interrupted";
+  /** Workspace-relative path of the new signed copy. */
+  relativePath?: string;
+};
+
 // ---------------------------------------------------------------------------
 // The command map
 // ---------------------------------------------------------------------------
@@ -543,6 +551,8 @@ export type DesktopCommandMap = {
   // LAWOSS: installation status and an explicitly selected workspace PDF.
   chevron7Status: { args: []; result: Chevron7Status };
   chevron7SignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: Chevron7SignResult };
+  autogramSigningStatus: { args: []; result: AutogramSigningStatus };
+  autogramSignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: AutogramSignResult };
 
   // Dialogs
   pickDirectory: {

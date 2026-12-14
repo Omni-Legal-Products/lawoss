@@ -20,7 +20,8 @@ import { flushSync } from "react-dom";
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "react-router-dom";
-import { chevron7SourceAction, useChevron7FileAction } from "@/lawoss/domains/integrations/chevron7-file-action";
+import { chevron7SourceAction } from "@/lawoss/domains/integrations/chevron7-file-action";
+import { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import { Download, ExternalLink, FolderOpen, X } from "lucide-react";
 
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
@@ -249,7 +250,7 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
   const writableFile = target.kind === "file" && !localReadOnly;
   const navigate = useNavigate();
   const windowProject = useMatch("/workspace/:workspaceId/*")?.params.workspaceId;
-  const signing = useChevron7FileAction(target.kind === "file" && target.preview === "pdf" && target.exists !== false &&
+  const signing = usePdfSigningAction(target.kind === "file" && target.preview === "pdf" && target.exists !== false &&
     !loadFile && !saveActions && !isRemoteWorkspace ? { workspaceId, serverUrl: client.baseUrl, relativePath: target.value } : null,
     chevron7SourceAction(windowProject, workspaceId, target.value, target.name, navigate));
   const isEditableDocument = isBinaryEditor && writableFile && !isRemoteWorkspace;

@@ -109,6 +109,7 @@ import { FileMemoryIntegrationCard } from "@/lawoss/domains/integrations/file-me
 import { AiGuidance } from "@/lawoss/domains/ai/guidance";
 import { IntegrationSourcesCard } from "@/lawoss/domains/integrations/integration-sources-card";
 import { Chevron7IntegrationCard } from "@/lawoss/domains/integrations/chevron7-integration-card";
+import { SlovenskoSkCard } from "@/lawoss/domains/integrations/slovensko-sk-card"; // 🟡 LAWOSS #722
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
@@ -2356,6 +2357,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
               <IntegrationSourcesCard />
               {fileMemoryView}
               <Chevron7IntegrationCard />
+              <SlovenskoSkCard request={legalworkClient?.hasSlovenskoSkHostAccess ? legalworkClient.lawossSlovenskoSkRequest : null} /* 🟡 LAWOSS #722 */ />
             </div>}
             lawossMarketplace={(googleOnly) => (
               <NativeCatalog googleOnly={googleOnly}
