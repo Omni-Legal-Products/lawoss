@@ -1,5 +1,17 @@
 # LAWOSS downstream patches
 
+## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
+
+Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 (import, ~16 riadkov), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `chevron7SignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
+| `apps/desktop/electron-builder.yml` | `extraResources` `../../lawoss/chrome-extension` → `chrome-extension` (bez testov). |
+| `packages/types/src/desktop-ipc.ts` | Typ `LawossChromeExtensionStatus` a tri kanály `lawossChromeExtension*`. |
+
+Testy: `node --test lawoss/chrome-extension/lib.test.mjs apps/desktop/electron/lawoss-chrome-bridge.test.mjs`, `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`, `bun test tests/lawoss-chrome-extension-card.test.tsx` v `apps/app`.
+
 ## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
 
 Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompatibilnej so slovensko-sk-api, účty v `OAuthVault`, import správy do `IN-00N` a `VSTUPY.md`, trasy len s host tokenom pod `/lawoss/slovensko-sk`.

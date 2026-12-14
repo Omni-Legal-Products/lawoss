@@ -47,6 +47,15 @@ export const slovenskoSkEn = {
   "lawoss.slovensko_sk.imported": "Imported as {id}. You will find it in the folder for incoming documents.",
   "lawoss.slovensko_sk.already_imported": "Already in this case as {id}.",
   "lawoss.slovensko_sk.case_changed": "The case changed. Reopen it and try again.",
+  "lawoss.slovensko_sk.chrome_title": "Chrome extension for slovensko.sk",
+  "lawoss.slovensko_sk.chrome_description": "In Chrome, where eID and passkeys work, a LAWOSS side panel saves attachments you download from slovensko.sk into a case and prepares files for filing (Chevron7 signature on Mac). The extension does not read or change the portal and the assistant cannot use it.",
+  "lawoss.slovensko_sk.chrome_install": "Turn it on here, then in Chrome open chrome://extensions, switch on Developer mode, choose Load unpacked and select the extension folder.",
+  "lawoss.slovensko_sk.chrome_enable": "Turn on",
+  "lawoss.slovensko_sk.chrome_disable": "Turn off",
+  "lawoss.slovensko_sk.chrome_reveal": "Show extension folder",
+  "lawoss.slovensko_sk.chrome_on": "On: Chrome can reach LAWOSS while the app is running.",
+  "lawoss.slovensko_sk.chrome_off": "Off: Chrome cannot reach LAWOSS.",
+  "lawoss.slovensko_sk.chrome_failed": "The setting could not be changed.",
 };
 
 export const slovenskoSkSk = {
@@ -97,6 +106,15 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.imported": "Importované ako {id}. Nájdete ho v priečinku na zatriedenie.",
   "lawoss.slovensko_sk.already_imported": "Už je v tomto prípade ako {id}.",
   "lawoss.slovensko_sk.case_changed": "Prípad sa zmenil. Otvorte ho znova a skúste to ešte raz.",
+  "lawoss.slovensko_sk.chrome_title": "Rozšírenie Chrome pre slovensko.sk",
+  "lawoss.slovensko_sk.chrome_description": "V Chrome, kde fungujú eID aj passkeys, bočný panel LAWOSS uloží prílohy stiahnuté zo slovensko.sk do prípadu a pripraví súbory na podanie (na Macu s podpisom v Chevron7). Rozšírenie portál nečíta ani nemení a asistent ho nemôže použiť.",
+  "lawoss.slovensko_sk.chrome_install": "Zapnite ho tu, potom v Chrome otvorte chrome://extensions, zapnite Režim pre vývojárov, zvoľte Načítať rozbalené a vyberte priečinok rozšírenia.",
+  "lawoss.slovensko_sk.chrome_enable": "Zapnúť",
+  "lawoss.slovensko_sk.chrome_disable": "Vypnúť",
+  "lawoss.slovensko_sk.chrome_reveal": "Ukázať priečinok rozšírenia",
+  "lawoss.slovensko_sk.chrome_on": "Zapnuté: Chrome sa s LAWOSS spojí, keď appka beží.",
+  "lawoss.slovensko_sk.chrome_off": "Vypnuté: Chrome sa s LAWOSS nespojí.",
+  "lawoss.slovensko_sk.chrome_failed": "Nastavenie sa nepodarilo zmeniť.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkCs = {
@@ -147,6 +165,15 @@ export const slovenskoSkCs = {
   "lawoss.slovensko_sk.imported": "Importováno jako {id}. Najdete ho ve složce k zařazení.",
   "lawoss.slovensko_sk.already_imported": "Už je v tomto případu jako {id}.",
   "lawoss.slovensko_sk.case_changed": "Případ se změnil. Otevřete ho znovu a zkuste to ještě jednou.",
+  "lawoss.slovensko_sk.chrome_title": "Rozšíření Chrome pro slovensko.sk",
+  "lawoss.slovensko_sk.chrome_description": "V Chrome, kde fungují eID i passkeys, boční panel LAWOSS uloží přílohy stažené ze slovensko.sk do případu a připraví soubory k podání (na Macu s podpisem v Chevron7). Rozšíření portál nečte ani nemění a asistent ho nemůže použít.",
+  "lawoss.slovensko_sk.chrome_install": "Zapněte ho zde, pak v Chrome otevřete chrome://extensions, zapněte Režim pro vývojáře, zvolte Načíst rozbalené a vyberte složku rozšíření.",
+  "lawoss.slovensko_sk.chrome_enable": "Zapnout",
+  "lawoss.slovensko_sk.chrome_disable": "Vypnout",
+  "lawoss.slovensko_sk.chrome_reveal": "Ukázat složku rozšíření",
+  "lawoss.slovensko_sk.chrome_on": "Zapnuto: Chrome se s LAWOSS spojí, když aplikace běží.",
+  "lawoss.slovensko_sk.chrome_off": "Vypnuto: Chrome se s LAWOSS nespojí.",
+  "lawoss.slovensko_sk.chrome_failed": "Nastavení se nepodařilo změnit.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkDe = {
@@ -197,4 +224,13 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.imported": "Als {id} importiert. Sie finden es im Ordner für eingehende Dokumente.",
   "lawoss.slovensko_sk.already_imported": "Bereits als {id} in diesem Fall.",
   "lawoss.slovensko_sk.case_changed": "Der Fall hat sich geändert. Öffnen Sie ihn erneut und versuchen Sie es noch einmal.",
+  "lawoss.slovensko_sk.chrome_title": "Chrome-Erweiterung für slovensko.sk",
+  "lawoss.slovensko_sk.chrome_description": "In Chrome, wo eID und Passkeys funktionieren, speichert ein LAWOSS-Seitenbereich von slovensko.sk heruntergeladene Anhänge in einem Fall und bereitet Dateien für die Einreichung vor (auf dem Mac mit Chevron7-Signatur). Die Erweiterung liest und ändert das Portal nicht, der Assistent kann sie nicht nutzen.",
+  "lawoss.slovensko_sk.chrome_install": "Hier einschalten, dann in Chrome chrome://extensions öffnen, den Entwicklermodus aktivieren, „Entpackte Erweiterung laden“ wählen und den Erweiterungsordner auswählen.",
+  "lawoss.slovensko_sk.chrome_enable": "Einschalten",
+  "lawoss.slovensko_sk.chrome_disable": "Ausschalten",
+  "lawoss.slovensko_sk.chrome_reveal": "Erweiterungsordner zeigen",
+  "lawoss.slovensko_sk.chrome_on": "Ein: Chrome erreicht LAWOSS, solange die App läuft.",
+  "lawoss.slovensko_sk.chrome_off": "Aus: Chrome erreicht LAWOSS nicht.",
+  "lawoss.slovensko_sk.chrome_failed": "Die Einstellung konnte nicht geändert werden.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
