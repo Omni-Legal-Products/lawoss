@@ -1,0 +1,209 @@
+/**
+ * LAWOSS: pošta datovej schránky v appke, bez Reactu. Odpovede servera (`/lawoss/datove-schranky/:box/posta`) sa tu
+ * zúžia na polia, ktoré stránka ukazuje; odpoveď na správu sa tu predvyplní podľa obálky.
+ */
+import type { MessageType } from "./data-box-message";
+
+export type Direction = "prijate" | "odeslane";
+export type ProcessState = "nevyrizeno" | "vyrizuje-se" | "vyrizeno";
+export type LocalState = { read: boolean; process: ProcessState };
+export type LegalTitle = { law: string | null; year: string | null; sect: string | null; par: string | null; point: string | null };
+
+export type MailEnvelope = {
+  id: string;
+  annotation: string | null;
+  senderName: string | null;
+  senderBoxId: string | null;
+  senderAddress: string | null;
+  senderType: number | null;
+  recipientName: string | null;
+  recipientBoxId: string | null;
+  recipientAddress: string | null;
+  senderRefNumber: string | null;
+  senderIdent: string | null;
+  recipientRefNumber: string | null;
+  recipientIdent: string | null;
+  toHands: string | null;
+  personalDelivery: boolean | null;
+  allowSubstDelivery: boolean | null;
+  legalTitle: LegalTitle | null;
+  deliveryTime: string | null;
+  acceptanceTime: string | null;
+  status: number | null;
+  statusText: string | null;
+  messageType: string | null;
+  largeVolume: boolean;
+  attachmentSizeKb: number | null;
+};
+export type MailRow = MailEnvelope & { local: LocalState };
+export type MailFile = { index: number; name: string; mimeType: string | null; metaType: string | null; size: number };
+export type MailDetail = {
+  envelope: MailEnvelope;
+  files: MailFile[];
+  unreadableFiles: string[];
+  events: { time: string | null; description: string | null }[] | null;
+  local: LocalState;
+};
+
+const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+const flag = (value: unknown) => (typeof value === "boolean" ? value : null);
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const PROCESS: readonly ProcessState[] = ["nevyrizeno", "vyrizuje-se", "vyrizeno"];
+
+export function parseLocal(value: unknown): LocalState {
+  if (!record(value)) return { read: false, process: "nevyrizeno" };
+  const process = PROCESS.find((state) => state === value.process) ?? "nevyrizeno";
+  return { read: value.read === true, process };
+}
+
+function legalTitle(value: unknown): LegalTitle | null {
+  if (!record(value)) return null;
+  return { law: text(value.law), year: text(value.year), sect: text(value.sect), par: text(value.par), point: text(value.point) };
+}
+
+export function parseEnvelope(value: unknown): MailEnvelope | null {
+  if (!record(value) || typeof value.id !== "string" || !/^\d{1,20}$/.test(value.id)) return null;
+  return {
+    id: value.id, annotation: text(value.annotation),
+    senderName: text(value.senderName), senderBoxId: text(value.senderBoxId), senderAddress: text(value.senderAddress), senderType: count(value.senderType),
+    recipientName: text(value.recipientName), recipientBoxId: text(value.recipientBoxId), recipientAddress: text(value.recipientAddress),
+    senderRefNumber: text(value.senderRefNumber), senderIdent: text(value.senderIdent),
+    recipientRefNumber: text(value.recipientRefNumber), recipientIdent: text(value.recipientIdent),
+    toHands: text(value.toHands), personalDelivery: flag(value.personalDelivery), allowSubstDelivery: flag(value.allowSubstDelivery),
+    legalTitle: legalTitle(value.legalTitle),
+    deliveryTime: text(value.deliveryTime), acceptanceTime: text(value.acceptanceTime),
+    status: count(value.status), statusText: text(value.statusText), messageType: text(value.messageType),
+    largeVolume: value.largeVolume === true, attachmentSizeKb: count(value.attachmentSizeKb),
+  };
+}
+
+export function parseMailPage(value: unknown): { messages: MailRow[]; nextOffset: number | null } {
+  if (!record(value) || !Array.isArray(value.messages)) throw new Error("Unexpected mailbox list");
+  const messages = value.messages.flatMap((item): MailRow[] => {
+    const envelope = parseEnvelope(item);
+    return envelope && record(item) ? [{ ...envelope, local: parseLocal(item.local) }] : [];
+  });
+  return { messages, nextOffset: count(value.nextOffset) };
+}
+
+export function parseMailDetail(value: unknown): MailDetail {
+  const envelope = record(value) ? parseEnvelope(value.envelope) : null;
+  if (!record(value) || !envelope || !Array.isArray(value.files)) throw new Error("Unexpected mailbox message");
+  const files = value.files.flatMap((file): MailFile[] => record(file) && typeof file.index === "number" && typeof file.name === "string" && typeof file.size === "number"
+    ? [{ index: file.index, name: file.name, mimeType: text(file.mimeType), metaType: text(file.metaType), size: file.size }] : []);
+  const delivery = record(value.delivery) && Array.isArray(value.delivery.events) ? value.delivery.events : null;
+  return {
+    envelope, files,
+    unreadableFiles: Array.isArray(value.unreadableFiles) ? value.unreadableFiles.filter((name): name is string => typeof name === "string") : [],
+    events: delivery ? delivery.flatMap((event) => record(event) ? [{ time: text(event.time), description: text(event.description) }] : []) : null,
+    local: parseLocal(value.local),
+  };
+}
+
+export const parseOpenUntil = (value: unknown): number | null => (record(value) ? count(value.openUntil) : null);
+
+/** Mailbox API paths for one box; every value from the server or the URL is encoded. */
+export const mailPaths = (box: string) => {
+  const base = `/${encodeURIComponent(box)}/posta`;
+  const message = (id: string) => `${base}/zpravy/${encodeURIComponent(id)}`;
+  const query = (direction: Direction) => `?smer=${direction}`;
+  return {
+    session: base,
+    list: (direction: Direction, range: { od?: string; do?: string }, offset: number) =>
+      `${base}/zpravy?${new URLSearchParams({ smer: direction, offset: String(offset), limit: "50", ...(range.od ? { od: range.od } : {}), ...(range.do ? { do: range.do } : {}) })}`,
+    detail: (id: string, direction: Direction) => message(id) + query(direction),
+    attachment: (id: string, direction: Direction, index: number) => `${message(id)}/prilohy/${index}${query(direction)}`,
+    signed: (id: string, direction: Direction) => `${message(id)}/zfo${query(direction)}`,
+    delivery: (id: string, direction: Direction) => `${message(id)}/dorucenka${query(direction)}`,
+    state: (id: string, direction: Direction) => `${message(id)}/stav`,
+    import: (id: string, direction: Direction) => `${message(id)}/import`,
+  };
+};
+
+/** The period presets of the list; ISDS keeps messages 90 days unless the box has a vault. */
+export const PERIODS = [7, 30, 90] as const;
+export function periodRange(days: (typeof PERIODS)[number], today: Date): { od: string } {
+  const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days));
+  return { od: from.toISOString().slice(0, 10) };
+}
+
+/** Quick filter: subject, the other party, its box ID and the reference numbers, ignoring case and diacritics. */
+export function matchesFilter(row: MailEnvelope, query: string): boolean {
+  const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const needle = fold(query.trim());
+  if (!needle) return true;
+  return [row.id, row.annotation, row.senderName, row.senderBoxId, row.recipientName, row.recipientBoxId,
+    row.senderRefNumber, row.senderIdent, row.recipientRefNumber, row.recipientIdent]
+    .some((value) => value !== null && fold(value).includes(needle));
+}
+
+/** dmSenderType as the lawyer reads it; unknown codes stay as their number. */
+const SENDER_TYPE_ENTRIES = [
+  [10, "lawoss.datove_schranky.box_type_ovm"],
+  [20, "lawoss.datove_schranky.box_type_po"],
+  [30, "lawoss.datove_schranky.box_type_pfo"],
+  [40, "lawoss.datove_schranky.box_type_fo"],
+] as const;
+const SENDER_TYPE_KEYS: ReadonlyMap<number, (typeof SENDER_TYPE_ENTRIES)[number][1]> = new Map(SENDER_TYPE_ENTRIES);
+export const senderTypeKey = (type: number | null) => (type === null ? null : SENDER_TYPE_KEYS.get(type) ?? null);
+
+/** dmType of a message: public (none / V), the postal subtypes, and the initiating message whose reply is prepaid. */
+const MESSAGE_TYPE_ENTRIES = [
+  ["V", "lawoss.datove_schranky.type_public"],
+  ["K", "lawoss.datove_schranky.type_postal"],
+  ["I", "lawoss.datove_schranky.type_initiating"],
+  ["A", "lawoss.datove_schranky.type_initiating"],
+  ["O", "lawoss.datove_schranky.type_reply"],
+  ["Y", "lawoss.datove_schranky.type_initiating_used"],
+  ["B", "lawoss.datove_schranky.type_initiating_used"],
+  ["X", "lawoss.datove_schranky.type_initiating_expired"],
+  ["C", "lawoss.datove_schranky.type_initiating_expired"],
+  ["E", "lawoss.datove_schranky.type_credit"],
+  ["G", "lawoss.datove_schranky.type_subsidised"],
+  ["Z", "lawoss.datove_schranky.type_subsidised"],
+  ["D", "lawoss.datove_schranky.type_subsidised"],
+] as const;
+const MESSAGE_TYPE_KEYS: ReadonlyMap<string, (typeof MESSAGE_TYPE_ENTRIES)[number][1]> = new Map(MESSAGE_TYPE_ENTRIES);
+export const messageTypeKey = (type: string | null) => MESSAGE_TYPE_KEYS.get(type ?? "V") ?? null;
+
+/** „§ 42 odst. 1 písm. a) zákona č. 99/1963 Sb.“; null when the message names no legal basis. */
+export function legalTitleText(title: LegalTitle | null): string | null {
+  if (!title || (!title.law && !title.sect)) return null;
+  return [title.sect && `§ ${title.sect}`, title.par && `odst. ${title.par}`, title.point && `písm. ${title.point}`,
+    title.law && `zákona č. ${title.law}${title.year ? `/${title.year}` : ""} Sb.`].filter(Boolean).join(" ");
+}
+
+export type ReplyDraft = {
+  recipient: string;
+  subject: string;
+  refs: { naseCisloJednaci?: string; naseSpisovaZnacka?: string; vaseCisloJednaci?: string; vaseSpisovaZnacka?: string };
+  messageType?: MessageType;
+};
+
+/**
+ * Reply to a received message: back to its sender, „Re:“ once, and the references swapped (their numbers become
+ * „Vaše“, ours stay „Naše“). An initiating postal message (I, A) offers the prepaid reply (O), which ISDS ties to
+ * the initiator's number in „Vaše číslo jednací“.
+ */
+export function replyDraft(message: MailEnvelope): ReplyDraft | null {
+  if (!message.senderBoxId) return null;
+  const subject = message.annotation ?? "";
+  const refs: ReplyDraft["refs"] = {};
+  if (message.senderRefNumber) refs.vaseCisloJednaci = message.senderRefNumber;
+  if (message.senderIdent) refs.vaseSpisovaZnacka = message.senderIdent;
+  if (message.recipientRefNumber) refs.naseCisloJednaci = message.recipientRefNumber;
+  if (message.recipientIdent) refs.naseSpisovaZnacka = message.recipientIdent;
+  return {
+    recipient: message.senderBoxId,
+    subject: (/^re:/i.test(subject) ? subject : `Re: ${subject}`).slice(0, 255),
+    refs,
+    ...(message.messageType === "I" || message.messageType === "A" ? { messageType: "O" as const } : {}),
+  };
+}
+
+export function formatTime(value: string | null, locale: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Prague" }).format(date);
+}
