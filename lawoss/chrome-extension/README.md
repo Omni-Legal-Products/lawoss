@@ -2,7 +2,7 @@
 
 Bočný panel v Chrome pre ručnú prácu advokáta so schránkou slovensko.sk (lawoss #727, návrh 87 v koordinačnom repe).
 
-- **Uložiť do prípadu:** súbor, ktorý advokát sám stiahne zo `*.slovensko.sk`, LAWOSS po výbere prípadu a potvrdení (cesta, veľkosť, SHA-256) skopíruje do priečinka na zatriedenie ako `IN-00N` s riadkom vo `VSTUPY.md`.
+- **Uložiť do prípadu:** súbor, ktorý advokát sám stiahne zo `*.slovensko.sk`, LAWOSS po výbere prípadu a potvrdení (cesta, veľkosť, SHA-256) skopíruje do priečinka na zatriedenie ako `IN-00N` so `stiahnute.md` a riadkom vo `VSTUPY.md` (rovnaký zápis ako pri súboroch zo Stiahnutých v #730; ten istý súbor podľa SHA-256 druhýkrát neuloží).
 - **Pripraviť z prípadu:** advokát vyberie súbory v prípade, PDF môže podpísať (Chevron7 na Macu, Autogram na Windows) a LAWOSS otvorí priečinok vo Finderi alebo v Prieskumníkovi. Do portálu ich nahrá sám.
 
 ## Hranice

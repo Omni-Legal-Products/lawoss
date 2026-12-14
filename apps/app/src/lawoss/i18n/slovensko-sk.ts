@@ -56,6 +56,12 @@ export const slovenskoSkEn = {
   "lawoss.slovensko_sk.chrome_on": "On: Chrome can reach LAWOSS while the app is running.",
   "lawoss.slovensko_sk.chrome_off": "Off: Chrome cannot reach LAWOSS.",
   "lawoss.slovensko_sk.chrome_failed": "The setting could not be changed.",
+  "lawoss.slovensko_sk.downloads_title": "Downloaded from slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Files you downloaded from your slovensko.sk mailbox in Safari or another browser in the last 30 days. Signing and filing stay in the browser.",
+  "lawoss.slovensko_sk.downloads_empty": "No recent file from slovensko.sk is in Downloads.",
+  "lawoss.slovensko_sk.download_save": "Save to this case",
+  "lawoss.slovensko_sk.error_download_missing": "The file is no longer in Downloads.",
+  "lawoss.slovensko_sk.error_download_refused": "This file cannot be saved: it is not a file downloaded from slovensko.sk, or it is larger than 50 MB.",
 };
 
 export const slovenskoSkSk = {
@@ -115,6 +121,12 @@ export const slovenskoSkSk = {
   "lawoss.slovensko_sk.chrome_on": "Zapnuté: Chrome sa s LAWOSS spojí, keď appka beží.",
   "lawoss.slovensko_sk.chrome_off": "Vypnuté: Chrome sa s LAWOSS nespojí.",
   "lawoss.slovensko_sk.chrome_failed": "Nastavenie sa nepodarilo zmeniť.",
+  "lawoss.slovensko_sk.downloads_title": "Stiahnuté zo slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Súbory, ktoré ste za posledných 30 dní stiahli zo schránky slovensko.sk v Safari alebo inom prehliadači. Podpis a podanie ostávajú v prehliadači.",
+  "lawoss.slovensko_sk.downloads_empty": "V priečinku Stiahnuté nie je žiadny nedávny súbor zo slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "Uložiť do tohto prípadu",
+  "lawoss.slovensko_sk.error_download_missing": "Súbor už v priečinku Stiahnuté nie je.",
+  "lawoss.slovensko_sk.error_download_refused": "Tento súbor sa nedá uložiť: nie je stiahnutý zo slovensko.sk alebo má viac ako 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkCs = {
@@ -174,6 +186,12 @@ export const slovenskoSkCs = {
   "lawoss.slovensko_sk.chrome_on": "Zapnuto: Chrome se s LAWOSS spojí, když aplikace běží.",
   "lawoss.slovensko_sk.chrome_off": "Vypnuto: Chrome se s LAWOSS nespojí.",
   "lawoss.slovensko_sk.chrome_failed": "Nastavení se nepodařilo změnit.",
+  "lawoss.slovensko_sk.downloads_title": "Staženo ze slovensko.sk",
+  "lawoss.slovensko_sk.downloads_hint": "Soubory, které jste za posledních 30 dní stáhli ze schránky slovensko.sk v Safari nebo jiném prohlížeči. Podpis a podání zůstávají v prohlížeči.",
+  "lawoss.slovensko_sk.downloads_empty": "Ve složce Stažené soubory není žádný nedávný soubor ze slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "Uložit do tohoto případu",
+  "lawoss.slovensko_sk.error_download_missing": "Soubor už ve složce Stažené soubory není.",
+  "lawoss.slovensko_sk.error_download_refused": "Tento soubor nelze uložit: není stažený ze slovensko.sk nebo má více než 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;
 
 export const slovenskoSkDe = {
@@ -233,4 +251,10 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.chrome_on": "Ein: Chrome erreicht LAWOSS, solange die App läuft.",
   "lawoss.slovensko_sk.chrome_off": "Aus: Chrome erreicht LAWOSS nicht.",
   "lawoss.slovensko_sk.chrome_failed": "Die Einstellung konnte nicht geändert werden.",
+  "lawoss.slovensko_sk.downloads_title": "Von slovensko.sk heruntergeladen",
+  "lawoss.slovensko_sk.downloads_hint": "Dateien, die Sie in den letzten 30 Tagen in Safari oder einem anderen Browser aus Ihrem slovensko.sk-Postfach heruntergeladen haben. Signieren und Einreichen bleiben im Browser.",
+  "lawoss.slovensko_sk.downloads_empty": "Im Ordner Downloads ist keine aktuelle Datei von slovensko.sk.",
+  "lawoss.slovensko_sk.download_save": "In diesem Fall speichern",
+  "lawoss.slovensko_sk.error_download_missing": "Die Datei ist nicht mehr im Ordner Downloads.",
+  "lawoss.slovensko_sk.error_download_refused": "Diese Datei kann nicht gespeichert werden: Sie stammt nicht von slovensko.sk oder ist größer als 50 MB.",
 } satisfies Record<keyof typeof slovenskoSkEn, string>;

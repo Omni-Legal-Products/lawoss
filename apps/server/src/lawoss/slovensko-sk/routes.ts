@@ -1,7 +1,7 @@
 /**
  * LAWOSS: schránka slovensko.sk v appke, fáza 1 len na čítanie (lawoss #722). Všetky trasy volá len hostiteľ appky
  * (host token): advokát pripojí schránku v Nastaveniach, prezerá správy a vlastným klikom ich importuje do spisu.
- * Presun, mazanie, autorizácia doručenky ani podanie tu nie sú.
+ * Presun, mazanie, autorizácia doručenky ani podanie tu nie sú. Prílohy stiahnuté v Safari ukladá `./downloads.ts` (#729).
  */
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
@@ -11,6 +11,7 @@ import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { accountIdSchema, addAccountSchema } from "./account.js";
 import { SlovenskoSkFailure } from "./errors.js";
 import { importDownloadedFile } from "./file-import.js";
+import { defaultDownloadsFolder, importDownload, listMailboxDownloads, type WhereFromsReader } from "./downloads.js";
 import { importMessage } from "./import.js";
 import { decodeObject, type EdeskMessage } from "./model.js";
 import { createMailboxStore, type MailboxStore } from "./store.js";
@@ -28,6 +29,7 @@ const positiveInt = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEG
 const listQuerySchema = z.strictObject({ page: z.coerce.number().int().min(1).max(1_000_000).default(1), perPage: z.coerce.number().int().min(10).max(200).default(50) });
 const importBodySchema = z.strictObject({ workspaceId: z.string().min(1).max(200), spis: z.string().max(1000).default("") });
 const downloadBodySchema = importBodySchema.extend({ path: z.string().min(1).max(4096), sha256: z.string().regex(/^[0-9a-f]{64}$/), host: z.string().min(1).max(253) });
+const downloadImportSchema = importBodySchema.extend({ name: z.string().min(1).max(255) });
 
 /** What the lawyer sees before importing: metadata and hashes, never the decoded bytes. */
 const messageSummary = (message: EdeskMessage) => ({
@@ -48,6 +50,8 @@ export function registerSlovenskoSkRoutes(options: {
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
   /** Test injection only; never sourced from HTTP or configuration. */
   store?: MailboxStore;
+  /** Test injection only: the downloads folder (null: not supported here) and its origin reader. */
+  downloads?: { folder: string | null; readWhereFroms?: WhereFromsReader };
 }): void {
   const { routes, config, jsonResponse } = options;
   const store = options.store ?? createMailboxStore(config);
@@ -66,6 +70,20 @@ export function registerSlovenskoSkRoutes(options: {
   const message = (ctx: RequestContext) => parsed(positiveInt, ctx.params.message);
 
   const base = "/lawoss/slovensko-sk";
+  // Files the lawyer downloaded from slovensko.sk in Safari (lawoss #729); no gateway or mailbox account needed.
+  const downloads = options.downloads ?? { folder: defaultDownloadsFolder() };
+  route("GET", `${base}/stiahnute`, async () => jsonResponse(downloads.folder === null
+    ? { supported: false, downloads: [] }
+    : { supported: true, downloads: await listMailboxDownloads({ folder: downloads.folder, readWhereFroms: downloads.readWhereFroms }) }));
+  route("POST", `${base}/stiahnute/import`, async ctx => {
+    options.ensureWritable(config);
+    if (downloads.folder === null) throw new ApiError(404, "slovensko_sk_download_not_found", "Downloads are not supported on this system.");
+    const folder = downloads.folder;
+    const input = parsed(downloadImportSchema, await options.readJsonBodyLimited(ctx.request, 8 * 1024));
+    const workspace = await options.resolveWorkspace(config, input.workspaceId);
+    return jsonResponse(await oneAtATime(() =>
+      importDownload({ folder, name: input.name, root: workspace.path, matter: input.spis, readWhereFroms: downloads.readWhereFroms })));
+  });
   route("GET", base, async () => jsonResponse({ accounts: await store.list(), environments: store.environments }));
   route("POST", base, async ctx => {
     options.ensureWritable(config);

@@ -23,22 +23,22 @@ async function setup() {
   return { root, client: join(root, "Klient"), file };
 }
 
-test("a confirmed download becomes IN-001 with a note and a pending row", async () => {
+test("a confirmed download goes through the shared core: IN-001, stiahnute.md, one row, duplicates recognized", async () => {
   const { client, file } = await setup();
   const result = await importDownloadedFile({ root: client, matter: "2026-001", path: file, sha256: hash("%PDF-SYN"), host: "www.slovensko.sk" });
   expect(result).toMatchObject({ status: "imported", inputId: "IN-001", register: "2026-001/VSTUPY.md", folder: "2026-001/00_na_zatriedenie/IN-001" });
   const folder = join(client, "2026-001", "00_na_zatriedenie", "IN-001");
-  expect((await readdir(folder)).sort()).toEqual(["SYN uznesenie.pdf", "sprava.md"]);
+  expect((await readdir(folder)).sort()).toEqual(["SYN uznesenie.pdf", "stiahnute.md"]);
   expect(await readFile(join(folder, "SYN uznesenie.pdf"), "utf8")).toBe("%PDF-SYN");
-  const note = await readFile(join(folder, "sprava.md"), "utf8");
+  const note = await readFile(join(folder, "stiahnute.md"), "utf8");
   expect(note).toContain(hash("%PDF-SYN"));
-  expect(note).toContain("doručenky nepotvrdzuje");
+  expect(note).toContain("www.slovensko.sk");
   const register = await readFile(join(client, "2026-001", "VSTUPY.md"), "utf8");
-  expect(register).toMatch(/\| IN-001 \| \S+ \| slovensko\.sk \(Chrome\) \| 00_na_zatriedenie\/IN-001\/SYN uznesenie\.pdf \| pending \| \|/);
+  expect(register).toContain(`schránka slovensko.sk, stiahnuté (SHA-256 ${hash("%PDF-SYN").slice(0, 16)})`);
   expect(await readFile(file, "utf8")).toBe("%PDF-SYN");
 
   const second = await importDownloadedFile({ root: client, matter: "2026-001", path: file, sha256: hash("%PDF-SYN"), host: "nove.slovensko.sk" });
-  expect(second.inputId).toBe("IN-002");
+  expect(second).toMatchObject({ status: "already_imported", inputId: "IN-001" });
 });
 
 test("a changed file, a link, a foreign host or a case outside the client are refused before writing", async () => {
@@ -58,6 +58,8 @@ test("a changed file, a link, a foreign host or a case outside the client are re
 test("download names keep one safe path segment", () => {
   expect(downloadFileName("/Users/x/Downloads/a|b`c.pdf")).toBe("a b c.pdf");
   expect(downloadFileName("../..")).toBe("priloha");
+  expect(downloadFileName("C:\\Users\\x\\Downloads\\.skryty.pdf")).toBe("skryty.pdf");
+  expect(downloadFileName("/x/stiahnute.md")).toBe("priloha");
   expect(downloadFileName(`${"x".repeat(300)}.pdf`)).toHaveLength(180);
   expect(downloadFileName(`${"x".repeat(300)}.pdf`).endsWith(".pdf")).toBe(true);
 });
