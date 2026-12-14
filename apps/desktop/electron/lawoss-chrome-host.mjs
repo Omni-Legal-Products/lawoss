@@ -82,6 +82,7 @@ export async function runHost({ configPath, input = process.stdin, output = proc
   input.on("end", () => { void queue.then(exit); });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const samePath = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   void runHost({ configPath: path.join(path.dirname(fileURLToPath(import.meta.url)), "bridge.json") });
 }

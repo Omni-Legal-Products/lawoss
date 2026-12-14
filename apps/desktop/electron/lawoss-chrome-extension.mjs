@@ -13,7 +13,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const chromeExtensionDirectory = (packaged, resourcesPath) =>
   packaged ? path.join(resourcesPath, "chrome-extension") : path.resolve(here, "../../../lawoss/chrome-extension");
 
-export function createChromeExtension({ app, dialog, shell, getMainWindow, focusMainWindow, readWorkspaceState, serverInfo, chevron7Signing, chevron7Confirm, locale, nodeExecutable }) {
+/**
+ * `signer` je podpisovač PDF pre danú platformu (Chevron7 na Macu, Autogram na Windows) alebo null:
+ * vtedy sa súbory na podanie len ukážu v priečinku.
+ * @param {{ signer?: { available: () => Promise<boolean>, sign: (input: { root: string, relativePath: string }) => Promise<{ status: string }> } | null } & Record<string, any>} deps
+ */
+export function createChromeExtension({ app, dialog, shell, getMainWindow, focusMainWindow, readWorkspaceState, serverInfo, signer = null, locale, nodeExecutable }) {
   const window = () => { const current = getMainWindow(); return current && !current.isDestroyed() ? current : null; };
   const filing = createChromeFilingHandlers({
     home: os.homedir(), locale, window, dialog, shell,
@@ -28,8 +33,8 @@ export function createChromeExtension({ app, dialog, shell, getMainWindow, focus
       if (!response.ok) throw new Error(`The case did not accept the file (${response.status}).`);
       return response.json();
     },
-    signingAvailable: async () => Boolean((await chevron7Signing.status()).signingAvailable),
-    signPdf: ({ root, relativePath }) => chevron7Signing.sign({ relativePath, resolveWorkspace: async () => root, confirmFile: chevron7Confirm }),
+    signingAvailable: async () => Boolean(await signer?.available().catch(() => false)),
+    signPdf: input => signer ? signer.sign(input) : Promise.resolve({ status: "unavailable" }),
   });
   const bridge = createChromeBridge({
     platform: process.platform, dataDir: path.join(app.getPath("userData"), "chrome-bridge"), home: os.homedir(), version: app.getVersion(),

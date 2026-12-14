@@ -54,12 +54,12 @@
     "message": "Filing"
   },
   "filingHelp": {
-    "message": "Choose files from the case. You can sign PDFs in Chevron7. LAWOSS then opens the folder in Finder and you upload the files in the portal yourself."
+    "message": "Choose files from the case. On a Mac you can sign PDFs in Chevron7. LAWOSS then opens the folder and you upload the files in the portal yourself."
   },
   "filingButton": {
     "message": "Prepare from case"
   },
   "prepared": {
-    "message": "Ready, the folder is open in Finder"
+    "message": "Ready, the folder is open"
   }
 }

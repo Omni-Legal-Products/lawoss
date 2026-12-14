@@ -54,12 +54,12 @@
     "message": "Podanie"
   },
   "filingHelp": {
-    "message": "Vyberte súbory z prípadu. PDF môžete podpísať v Chevron7. LAWOSS potom otvorí priečinok vo Finderi a súbory nahráte v portáli sami."
+    "message": "Vyberte súbory z prípadu. Na Macu môžete PDF podpísať v Chevron7. LAWOSS potom otvorí priečinok a súbory nahráte v portáli sami."
   },
   "filingButton": {
     "message": "Pripraviť z prípadu"
   },
   "prepared": {
-    "message": "Pripravené, priečinok je otvorený vo Finderi"
+    "message": "Pripravené, priečinok je otvorený"
   }
 }

@@ -179,15 +179,24 @@ app.on("will-quit", () => chevron7Signing.dispose());
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ len po zapnutí v Nastaveniach).
 const chromeExtension = createChromeExtension({
   app, dialog, shell, getMainWindow: () => mainWindow, readWorkspaceState: () => workspaceStore.readWorkspaceState(),
-  serverInfo: () => runtimeManager.legalworkServerInfo(), chevron7Signing, locale: () => uiLocales.forWindow(mainWindow),
+  serverInfo: () => runtimeManager.legalworkServerInfo(), locale: () => uiLocales.forWindow(mainWindow),
   focusMainWindow: async () => { const win = await createMainWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); app.focus({ steal: true }); },
-  chevron7Confirm: async file => {
-    const copy = nativeCopy(uiLocales.forWindow(mainWindow));
-    /** @type {Electron.MessageBoxOptions} */
-    const options = { type: "question", title: "Chevron7", message: copy.chevron7Confirm, detail: `${file}\n\n${copy.chevron7Detail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
-    return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
-  },
-  nodeExecutable: () => app.isPackaged ? { node: path.join(bundledNodeDirectory(process.resourcesPath), "node") } : { node: process.execPath, runAsNode: true },
+  // Podpis PDF pri podaní: Chevron7 na Macu. Na Windows sa po zlúčení #724 (Autogram) doplní jeho podpisovač.
+  signer: process.platform === "darwin" ? {
+    available: async () => Boolean((await chevron7Signing.status()).signingAvailable),
+    sign: ({ root, relativePath }) => chevron7Signing.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Chevron7", message: copy.chevron7Confirm, detail: `${file}\n\n${copy.chevron7Detail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : null,
+  nodeExecutable: () => app.isPackaged
+    ? { node: path.join(bundledNodeDirectory(process.resourcesPath), process.platform === "win32" ? "node.exe" : "node") }
+    : { node: process.execPath, runAsNode: true },
 });
 app.on("will-quit", () => { void chromeExtension.dispose(); });
 const trustedAppSender = event => Boolean(event?.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url));

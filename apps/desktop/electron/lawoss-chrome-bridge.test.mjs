@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHROME_ORIGIN, createChromeBridge, hostManifest, launcherScript, nativeHostManifestPaths } from "./lawoss-chrome-bridge.mjs";
+import { CHROME_ORIGIN, createChromeBridge, hostManifest, launcherScript, nativeHostManifestPaths, socketPath, WINDOWS_REGISTRY_KEYS } from "./lawoss-chrome-bridge.mjs";
 import { acceptedRequest, frame, takeFrames } from "./lawoss-chrome-host.mjs";
 import { checkedDownload, createChromeFilingHandlers, fileSha256, matterFor } from "./lawoss-chrome-filing.mjs";
 
@@ -60,6 +60,56 @@ test("launcher quoting, manifest and accepted commands", () => {
   assert.throws(() => takeFrames(Buffer.from([0xff, 0xff, 0xff, 0x7f])));
 });
 
+test("Windows launcher is a .cmd with escaped percent signs and the bundled node.exe; the bridge uses a random named pipe", () => {
+  assert.equal(launcherScript({ node: "C:\\Program Files\\LAWOSS\\resources\\node\\node.exe" }, "C:\\Users\\A%B\\host.mjs", "win32"),
+    "@echo off\r\n\"C:\\Program Files\\LAWOSS\\resources\\node\\node.exe\" \"C:\\Users\\A%%B\\host.mjs\" %*\r\n");
+  assert.match(launcherScript({ node: "e.exe", runAsNode: true }, "h", "win32"), /^@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"e.exe"/);
+  const pipe = socketPath("C:\\data", "C:\\tmp", "win32");
+  assert.match(pipe, /^\\\\\.\\pipe\\lawoss-chrome-[0-9a-f]{24}$/);
+  assert.notEqual(pipe, socketPath("C:\\data", "C:\\tmp", "win32"));
+  assert.deepEqual(WINDOWS_REGISTRY_KEYS, [
+    "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\sk.lawoss.slovensko_sk",
+    "HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\sk.lawoss.slovensko_sk",
+    "HKCU\\Software\\Chromium\\NativeMessagingHosts\\sk.lawoss.slovensko_sk",
+  ]);
+});
+
+test("on Windows enabling registers our manifest in HKCU for Chrome, Edge and Chromium and disabling removes only our keys", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "lw-chr-win-"));
+  // Mimo Windows vznikne „rúra“ ako relatívny Unix socket v pracovnom priečinku; preto dočasný priečinok.
+  const cwd = process.cwd();
+  process.chdir(root);
+  t.after(async () => { process.chdir(cwd); await rm(root, { recursive: true, force: true }); });
+  const keys = new Map();
+  const registry = { get: async key => keys.get(key) ?? null, set: async (key, value) => { keys.set(key, value); }, remove: async key => { keys.delete(key); } };
+  const dataDir = path.join(root, "data");
+  const bridge = createChromeBridge({
+    platform: "win32", dataDir, home: root, registry, version: "0.0.0-syn",
+    node: () => ({ node: "C:\\LAWOSS\\node.exe" }), hostSource: async () => "// host", handle: async () => ({ status: "saved" }),
+  });
+  t.after(() => bridge.dispose());
+  assert.deepEqual(await bridge.enable(), { supported: true, enabled: true, listening: true, extensionId: "mijokdkhlcagmgedbdkpbnlpfggnpbod" });
+  const manifest = path.join(dataDir, "sk.lawoss.slovensko_sk.json");
+  assert.deepEqual([...keys.values()], [manifest, manifest, manifest]);
+  const written = JSON.parse(await readFile(manifest, "utf8"));
+  assert.equal(written.path, path.join(dataDir, "lawoss-chrome-host.cmd"));
+  assert.deepEqual(written.allowed_origins, [CHROME_ORIGIN]);
+  assert.match(await readFile(written.path, "utf8"), /^@echo off\r\n"C:\\LAWOSS\\node\.exe" ".*host\.mjs" %\*\r\n$/);
+  const config = JSON.parse(await readFile(path.join(dataDir, "bridge.json"), "utf8"));
+  assert.match(config.socket, /^\\\\\.\\pipe\\lawoss-chrome-/);
+  assert.deepEqual(await rawSocket(config.socket, JSON.stringify({ token: config.token, request: { command: "status" } })), { status: "ready", app: "LAWOSS", version: "0.0.0-syn" });
+  // Druhé zapnutie ponechá meno rúry aj token.
+  await bridge.dispose();
+  const again = createChromeBridge({ platform: "win32", dataDir, home: root, registry, node: () => ({ node: "n.exe" }), hostSource: async () => "", handle: async () => ({}) });
+  t.after(() => again.dispose());
+  assert.equal(await again.start(), true);
+  assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, "bridge.json"), "utf8")), config);
+  keys.set(WINDOWS_REGISTRY_KEYS[1], "C:\\Someone\\else.json");
+  assert.equal((await again.disable()).enabled, false);
+  assert.deepEqual([...keys.entries()], [[WINDOWS_REGISTRY_KEYS[1], "C:\\Someone\\else.json"]]);
+  await assert.rejects(readFile(manifest));
+});
+
 test("enabling registers only for our extension; Chrome reaches the app only with our origin and token", { skip: process.platform === "win32" }, async t => {
   const { home, bridge, calls } = await fixture(t);
   assert.equal((await bridge.status()).enabled, false);
@@ -102,7 +152,7 @@ test("a second request while the lawyer is answering a dialog is refused as busy
 });
 
 test("other platforms never register a host", async () => {
-  const bridge = createChromeBridge({ platform: "win32", dataDir: "/nonexistent", home: "/nonexistent", node: () => ({ node: "x" }), hostSource: async () => "", handle: async () => ({}) });
+  const bridge = createChromeBridge({ platform: "linux", dataDir: "/nonexistent", home: "/nonexistent", node: () => ({ node: "x" }), hostSource: async () => "", handle: async () => ({}) });
   assert.deepEqual(await bridge.enable(), { supported: false, enabled: false, listening: false, extensionId: "mijokdkhlcagmgedbdkpbnlpfggnpbod" });
 });
 
@@ -114,6 +164,8 @@ async function office(t) {
   await mkdir(path.join(client, "2026-001"), { recursive: true });
   await mkdir(path.join(home, "Downloads"), { recursive: true });
   await mkdir(path.join(home, "Library"), { recursive: true });
+  await mkdir(path.join(home, "AppData", "Local"), { recursive: true });
+  await writeFile(path.join(home, "AppData", "Local", "x.pdf"), "%PDF");
   const download = path.join(home, "Downloads", "SYN uznesenie.pdf");
   await writeFile(download, "%PDF-SYN");
   await writeFile(path.join(home, "Library", "x.pdf"), "%PDF");
@@ -127,7 +179,10 @@ test("downloads must be real files in the home folder from slovensko.sk; the dee
   const ok = await checkedDownload({ path: download, host: "www.slovensko.sk" }, home);
   assert.equal(ok?.size, 8);
   assert.equal(await checkedDownload({ path: download, host: "example.com" }, home), null);
-  assert.equal(await checkedDownload({ path: path.join(home, "Library", "x.pdf"), host: "www.slovensko.sk" }, home), null);
+  assert.equal(await checkedDownload({ path: path.join(home, "Library", "x.pdf"), host: "www.slovensko.sk" }, home, "darwin"), null);
+  // Na Windows sú dáta appiek v AppData.
+  assert.equal(await checkedDownload({ path: path.join(home, "AppData", "Local", "x.pdf"), host: "www.slovensko.sk" }, home, "win32"), null);
+  assert.equal((await checkedDownload({ path: download, host: "www.slovensko.sk" }, home, "win32"))?.size, 8);
   assert.equal(await checkedDownload({ path: "Downloads/SYN uznesenie.pdf", host: "www.slovensko.sk" }, home), null);
   await writeFile(path.join(root, "outside.pdf"), "x");
   assert.equal(await checkedDownload({ path: path.join(root, "outside.pdf"), host: "www.slovensko.sk" }, home), null);
@@ -167,7 +222,7 @@ test("saving asks for the case, shows the hash and stores only after confirmatio
   assert.deepEqual(await handlers.handle({ command: "saveToMatter", download: { path: download, host: "evil.example" } }), { status: "invalid" });
 });
 
-test("filing signs chosen PDFs through Chevron7 and reveals the folder; files outside a client are refused", async t => {
+test("filing signs chosen PDFs (Chevron7 or Autogram) and reveals the folder; files outside a client are refused", async t => {
   const { home, client, workspaces } = await office(t);
   const signed = [], revealed = [];
   const pdf = path.join(client, "2026-001", "SYN podanie.pdf");
@@ -182,4 +237,10 @@ test("filing signs chosen PDFs through Chevron7 and reveals the folder; files ou
   assert.deepEqual(revealed, [pdf]);
   assert.deepEqual(await handlers.handle({ command: "prepareForFiling" }), { status: "cancelled" });
   assert.equal(revealed.length, 1);
+  const autogram = createChromeFilingHandlers({
+    home, locale: () => "sk", window: () => null, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [pdf] }), showMessageBox: async () => ({ response: 0 }) },
+    shell: { showItemInFolder() {} }, workspaces: async () => workspaces, saveDownload: async () => ({}),
+    signingAvailable: async () => true, signPdf: async () => ({ status: "signed", relativePath: "2026-001/SYN podanie_signed.pdf" }),
+  });
+  assert.deepEqual(await autogram.handle({ command: "prepareForFiling" }), { status: "prepared", count: 1, signed: 1 });
 });

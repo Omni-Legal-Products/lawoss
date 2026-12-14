@@ -6,7 +6,7 @@ import type { LawossChromeExtensionStatus } from "@legalwork/types/desktop-ipc";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
-import { isDesktopRuntime, isMacPlatform } from "@/app/utils";
+import { isDesktopRuntime, isMacPlatform, isWindowsPlatform } from "@/app/utils";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { Surface } from "@/react-app/design-system/surface";
@@ -42,7 +42,7 @@ export function ChromeExtensionPanel({ locale, status, busy, failed, onToggle, o
 
 export function ChromeExtensionCard() {
   const locale = useLocale();
-  const shown = isDesktopRuntime() && isMacPlatform();
+  const shown = isDesktopRuntime() && (isMacPlatform() || isWindowsPlatform());
   const [status, setStatus] = useState<LawossChromeExtensionStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

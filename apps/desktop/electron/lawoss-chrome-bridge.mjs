@@ -1,9 +1,11 @@
 // LAWOSS #727: most medzi rozšírením „LAWOSS pre slovensko.sk“ v Chrome a bežiacou appkou (návrh 87).
 // Hostiteľa natívnych správ registruje appka v Chrome len po zapnutí v Nastaveniach a len pre ID nášho
-// rozšírenia. Hostiteľ sa s appkou spojí cez Unix socket v priečinku appky (práva len pre používateľa)
-// s náhodným tokenom. Prijímajú sa len pevné príkazy; o zápise do spisu rozhoduje advokát v natívnom dialógu.
+// rozšírenia. Hostiteľ sa s appkou spojí cez Unix socket v priečinku appky (práva len pre používateľa),
+// na Windows cez pomenovanú rúru s náhodným menom, vždy s náhodným tokenom. Na Windows je hostiteľ
+// zaregistrovaný v HKCU (Chrome, Edge, Chromium), na macOS manifestom v Application Support. Prijímajú sa len pevné príkazy; o zápise do spisu rozhoduje advokát v natívnom dialógu.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -19,19 +21,49 @@ const MAX_SOCKET_PATH = 100;
 export const nativeHostManifestPaths = home =>
   BROWSERS.map(browser => path.join(home, "Library", "Application Support", browser, "NativeMessagingHosts", `${CHROME_HOST_NAME}.json`));
 
+// Kľúče v HKCU, kde Chrome, Edge a Chromium na Windows hľadajú natívneho hostiteľa (predvolená hodnota = cesta k manifestu).
+export const WINDOWS_REGISTRY_KEYS = ["Google\\Chrome", "Microsoft\\Edge", "Chromium"]
+  .map(browser => `HKCU\\Software\\${browser}\\NativeMessagingHosts\\${CHROME_HOST_NAME}`);
+
 const shellQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
+// V .cmd súbore sa `%` rozbaľuje aj v úvodzovkách; úvodzovky v ceste Windows nepovoľuje.
+const cmdQuote = value => `"${String(value).replace(/%/g, "%%")}"`;
 
 /** Spúšťač, ktorý Chrome volá: pribalený Node s naším hostiteľom; argumenty od Chrome idú ďalej bez zmeny. */
-export function launcherScript({ node, runAsNode = false }, hostPath) {
+export function launcherScript({ node, runAsNode = false }, hostPath, platform = "darwin") {
+  if (platform === "win32") {
+    return `@echo off\r\n${runAsNode ? "set ELECTRON_RUN_AS_NODE=1\r\n" : ""}${cmdQuote(node)} ${cmdQuote(hostPath)} %*\r\n`;
+  }
   return `#!/bin/sh\n${runAsNode ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shellQuote(node)} ${shellQuote(hostPath)} "$@"\n`;
 }
+
+const regExe = () => path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
+const runReg = args => new Promise(resolve => {
+  execFile(regExe(), args, { windowsHide: true, timeout: 15_000 }, (error, stdout) => resolve(error ? null : String(stdout)));
+});
+
+/** Register Windows cez reg.exe (len HKCU, bez práv správcu). */
+export const windowsRegistry = {
+  async get(key) {
+    const out = await runReg(["query", key, "/ve"]);
+    return out?.match(/REG_SZ\s+(.+?)\s*$/m)?.[1] ?? null;
+  },
+  async set(key, value) {
+    if (await runReg(["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"]) === null) throw new Error(`Registry key ${key} was not written.`);
+  },
+  async remove(key) { await runReg(["delete", key, "/f"]); },
+};
 
 export function hostManifest(launcher) {
   return { name: CHROME_HOST_NAME, description: "LAWOSS pre slovensko.sk", path: launcher, type: "stdio", allowed_origins: [CHROME_ORIGIN] };
 }
 
-/** Socket v priečinku appky; pri príliš dlhej ceste (limit Unix socketu) v dočasnom priečinku používateľa. */
-export function socketPath(dataDir, tmp = os.tmpdir()) {
+/**
+ * Socket v priečinku appky; pri príliš dlhej ceste (limit Unix socketu) v dočasnom priečinku používateľa. Na Windows pomenovaná rúra.
+ * @param {string} dataDir @param {string} [tmp] @param {string} [platform]
+ */
+export function socketPath(dataDir, tmp = os.tmpdir(), platform = process.platform) {
+  if (platform === "win32") return `\\\\.\\pipe\\lawoss-chrome-${randomBytes(12).toString("hex")}`;
   const preferred = path.join(dataDir, "bridge.sock");
   return preferred.length <= MAX_SOCKET_PATH ? preferred : path.join(tmp, `lawoss-chrome-${process.getuid?.() ?? "u"}.sock`);
 }
@@ -46,6 +78,7 @@ async function removeIfOurs(file, launcher) {
 }
 
 async function removeStaleSocket(file) {
+  if (file.startsWith("\\\\.\\pipe\\")) return; // Rúra zanikne so serverom.
   const info = await lstat(file).catch(() => null);
   if (info?.isSocket()) await rm(file, { force: true });
   else if (info) throw new Error("The bridge socket path is occupied by another file.");
@@ -53,18 +86,23 @@ async function removeStaleSocket(file) {
 
 /**
  * @param {{ platform: string, dataDir: string, home: string,
+ *   registry?: { get: (key: string) => Promise<string | null>, set: (key: string, value: string) => Promise<void>, remove: (key: string) => Promise<void> },
  *   node: () => { node: string, runAsNode?: boolean },
  *   hostSource: () => Promise<string>,
  *   handle: (request: { command: string, download?: object }) => Promise<object>,
  *   version?: string }} options
  */
 export function createChromeBridge(options) {
-  const supported = options.platform === "darwin";
+  const windows = options.platform === "win32";
+  const supported = options.platform === "darwin" || windows;
+  const registry = options.registry ?? windowsRegistry;
   const files = {
     host: path.join(options.dataDir, "host.mjs"),
-    launcher: path.join(options.dataDir, "lawoss-chrome-host"),
+    launcher: path.join(options.dataDir, windows ? "lawoss-chrome-host.cmd" : "lawoss-chrome-host"),
     config: path.join(options.dataDir, "bridge.json"),
-    socket: socketPath(options.dataDir),
+    // Na Windows manifest leží pri appke a register naň ukazuje.
+    manifest: path.join(options.dataDir, `${CHROME_HOST_NAME}.json`),
+    socket: socketPath(options.dataDir, os.tmpdir(), options.platform),
   };
   let server = null;
   let busy = false;
@@ -93,7 +131,10 @@ export function createChromeBridge(options) {
   }
 
   async function start() {
-    if (!supported || disposed || server || !await readConfig()) return false;
+    const config = supported && !disposed && !server ? await readConfig() : null;
+    if (!config) return false;
+    // Rúra na Windows má náhodné meno uložené v bridge.json; spúšťač hostiteľa ho číta odtiaľ.
+    if (windows && typeof config.socket === "string") files.socket = config.socket;
     await removeStaleSocket(files.socket);
     const listening = createServer(socket => {
       let received = Buffer.alloc(0);
@@ -109,7 +150,7 @@ export function createChromeBridge(options) {
       });
     });
     await new Promise((resolve, reject) => { listening.once("error", reject); listening.listen(files.socket, () => resolve(undefined)); });
-    await chmod(files.socket, 0o600);
+    if (!windows) await chmod(files.socket, 0o600);
     server = listening;
     return true;
   }
@@ -132,12 +173,19 @@ export function createChromeBridge(options) {
       await mkdir(options.dataDir, { recursive: true, mode: 0o700 });
       await chmod(options.dataDir, 0o700);
       await writeFile(files.host, await options.hostSource(), { mode: 0o600 });
-      await writeFile(files.launcher, launcherScript(options.node(), files.host), { mode: 0o700 });
+      await writeFile(files.launcher, launcherScript(options.node(), files.host, options.platform), { mode: 0o700 });
       await chmod(files.launcher, 0o700);
       const existing = await readConfig();
+      if (windows && typeof existing?.socket === "string") files.socket = existing.socket;
       const config = { origin: CHROME_ORIGIN, socket: files.socket, token: existing?.token ?? randomBytes(32).toString("base64url") };
       await writeFile(files.config, JSON.stringify(config), { mode: 0o600 });
       await chmod(files.config, 0o600);
+      if (windows) {
+        await writeFile(files.manifest, `${JSON.stringify(hostManifest(files.launcher), null, 2)}\n`);
+        for (const key of WINDOWS_REGISTRY_KEYS) await registry.set(key, files.manifest);
+        await start();
+        return this.status();
+      }
       for (const manifest of nativeHostManifestPaths(options.home)) {
         const browserDir = path.dirname(path.dirname(manifest));
         // Chrome sa zaregistruje vždy; ostatné prehliadače len vtedy, keď sú nainštalované.
@@ -150,7 +198,13 @@ export function createChromeBridge(options) {
     },
     async disable() {
       await stop();
-      for (const manifest of nativeHostManifestPaths(options.home)) await removeIfOurs(manifest, files.launcher);
+      if (windows) {
+        // Kľúč zmažeme len vtedy, keď ukazuje na náš manifest.
+        for (const key of WINDOWS_REGISTRY_KEYS) if (await registry.get(key) === files.manifest) await registry.remove(key);
+        await rm(files.manifest, { force: true });
+      } else {
+        for (const manifest of nativeHostManifestPaths(options.home)) await removeIfOurs(manifest, files.launcher);
+      }
       for (const file of [files.config, files.launcher, files.host]) await rm(file, { force: true });
       return this.status();
     },

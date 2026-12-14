@@ -1,6 +1,7 @@
 // LAWOSS #727: čo appka urobí na požiadavku rozšírenia „LAWOSS pre slovensko.sk“.
 // Uloženie do spisu: advokát vyberie spis a potvrdí súbor s jeho SHA-256, zápis robí server (IN-00N, VSTUPY.md).
-// Podanie: advokát vyberie súbory v spise, PDF môže podpísať v Chevron7 a LAWOSS otvorí priečinok vo Finderi.
+// Podanie: advokát vyberie súbory v spise, PDF môže podpísať (Chevron7 na Macu, Autogram na Windows)
+// a LAWOSS otvorí priečinok vo Finderi alebo v Prieskumníkovi.
 // Do portálu sa nič nevkladá; nahráva advokát sám (čl. 3 ods. 3 VP ÚPVS).
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -45,14 +46,18 @@ const inside = (root, file) => {
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 };
 
-/** Stiahnutý súbor: absolútna cesta v domovskom priečinku (mimo Library), bežný súbor bez odkazu, ohraničená veľkosť. */
-export async function checkedDownload(download, home) {
+// Priečinky v domovskom priečinku s dátami appiek, odkiaľ sa nič neukladá.
+const PRIVATE_DIRS = { win32: ["AppData"], default: ["Library"] };
+
+/** Stiahnutý súbor: absolútna cesta v domovskom priečinku (mimo Library, na Windows mimo AppData), bežný súbor bez odkazu, ohraničená veľkosť. */
+export async function checkedDownload(download, home, platform = process.platform) {
   if (!download || typeof download.path !== "string" || !path.isAbsolute(download.path) || !HOST.test(String(download.host ?? ""))) return null;
   try {
     const info = await lstat(download.path);
     if (!info.isFile() || info.size > MAX_DOWNLOAD_BYTES) return null;
     const [file, canonicalHome] = await Promise.all([realpath(download.path), realpath(home)]);
-    if (!inside(canonicalHome, file) || inside(path.join(canonicalHome, "Library"), file)) return null;
+    const hidden = PRIVATE_DIRS[platform] ?? PRIVATE_DIRS.default;
+    if (!inside(canonicalHome, file) || hidden.some(dir => inside(path.join(canonicalHome, dir), file))) return null;
     return { path: file, host: download.host, size: info.size };
   } catch { return null; }
 }
@@ -135,10 +140,11 @@ export function createChromeFilingHandlers(deps) {
     let signed = 0;
     const pdfs = located.filter(item => path.extname(item.file).toLowerCase() === ".pdf");
     if (pdfs.length && deps.signPdf && await deps.signingAvailable?.()) {
-      // Chevron7 sa pri každom PDF opýta sám (natívne potvrdenie z #593); zrušenie znamená podanie bez podpisu.
+      // Podpisovač sa pri každom PDF opýta sám (natívne potvrdenie z #593, #724); zrušenie znamená podanie bez podpisu.
       for (const item of pdfs) {
         const result = await deps.signPdf({ root: item.root, relativePath: item.relativePath });
-        if (result?.status === "returned") signed += 1;
+        // Chevron7 vracia „returned“, Autogram „signed“.
+        if (result?.status === "returned" || result?.status === "signed") signed += 1;
       }
     }
     deps.shell.showItemInFolder(files[0]);

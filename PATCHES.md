@@ -2,11 +2,11 @@
 
 ## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
 
-Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`.
+Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní len na Macu (Chevron7), Autogram po #724.
 
 | Súbor | Zmena |
 |---|---|
-| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 (import, ~16 riadkov), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `chevron7SignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
+| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 (import, ~22 riadkov, podpisovač Chevron7 len na `darwin`, `node.exe` na Windows), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `chevron7SignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
 | `apps/desktop/electron-builder.yml` | `extraResources` `../../lawoss/chrome-extension` → `chrome-extension` (bez testov). |
 | `packages/types/src/desktop-ipc.ts` | Typ `LawossChromeExtensionStatus` a tri kanály `lawossChromeExtension*`. |
 
