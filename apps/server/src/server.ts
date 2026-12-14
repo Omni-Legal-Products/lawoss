@@ -14,6 +14,8 @@ import { governedOcrTransport, requireGovernedEngineDispatch, requireAiBoundarie
 import { registerDeadlineRoutes } from "./lawoss/deadlines/routes.js";
 import { registerClientSettingsRoutes } from "./lawoss/unreadable-client-settings.js"; // 🟡 LAWOSS #554
 import { registerSlovenskoSkRoutes } from "./lawoss/slovensko-sk/routes.js"; // 🟡 LAWOSS #722
+import { OpenCommentaryService } from "./lawoss/open-commentary/service.js"; // 🟡 LAWOSS spec 0023
+import { registerOpenCommentaryRoutes } from "./lawoss/open-commentary/routes.js"; // 🟡 LAWOSS spec 0023
 import { acquireRuntimeDbLifetime, runtimeDbResource, withRuntimeDb } from "./runtime-db-lifecycle.js";
 import { resolveWorkspaceFilePath, recheckWorkspaceFilePath } from "./lawoss/filesystem-boundary.js";
 import { FolderIntakes } from "./lawoss/folder-intake.js";
@@ -994,6 +996,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const wikiStore = new WikiStore(config);
   cleanups.push(() => wikiStore.close());
   await wikiStore.list();
+  const openCommentary = new OpenCommentaryService({ config }); // 🟡 LAWOSS spec 0023
+  cleanups.push(() => openCommentary.close());
   // Background writers and root-bound watchers start after the engine has
   // initialized (upstream v0.3.26); until then a bootstrap needs no suppression.
   let backgroundStarted = false;
@@ -1170,6 +1174,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const routes = createRoutes(config, approvals, tokens, env, officeTools, restartReloadWatchers, benchmarkRunner, ocr, preparation, reviews, corpus, documents, folderIntakes, scheduledTasks, wikiStore, wikiSync, protectedDocuments, assistantRuntime.startTimeReview, runtimeOptions.publicEngineBinary, runtimeOptions.onboardingApplyCheckpoint);
   await assistantRuntime.register(routes, { jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, requireApproval });
   registerToolImageOriginalRoutes({ routes, config, raster: toolImageRaster, jsonResponse, resolveWorkspace, ensureWritable, requireClientScope, requireApproval });
+  registerOpenCommentaryRoutes({ routes, config, service: openCommentary, jsonResponse, readJsonBodyLimited, ensureWritable }); // 🟡 LAWOSS spec 0023
   // LAWOSS: a case chat lives in a subfolder of its client; agent-access.ts compares the directory itself.
   configureWikiAgentSessionLookup(config, async (workspace, sessionID, directory, signal) => {
     const session = await createDirectoryOpencodeClient(config, workspace, directory).session.get({ sessionID }, { signal });

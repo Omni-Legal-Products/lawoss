@@ -15,4 +15,5 @@ export const LAWOSS_PLUGIN_NAMES = [
   "lawoss-file-operations",
   "lawoss-memory-tools",
   "lawoss-view-tools",
+  "lawoss-open-commentary-tools",
 ] as const;

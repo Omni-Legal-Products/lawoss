@@ -27,8 +27,9 @@ import okfHandoff from "./lawoss-okf-handoff.js";
 import fileOperations from "./lawoss-file-operations.js";
 import memoryTools from "./lawoss-memory-tools.js";
 import viewTools from "./lawoss-view-tools.js";
+import openCommentaryTools from "./lawoss-open-commentary-tools.js";
 import plugin23 from "./legalwork-org-policy-guard.js";
 
 /** The plugins of the shared configuration document (an authored project document can remove them). See combined-plugins.ts. */
 export default combinedPlugin("legalwork.plugins.common", [plugin0, plugin1, plugin2, plugin3, plugin4, plugin5, plugin6, plugin7, plugin8, plugin9, plugin10, plugin11, plugin12, plugin13, plugin15, plugin16, plugin17, plugin18, plugin19, plugin20, plugin21,
-  okfHandoff, fileOperations, memoryTools, LAWOSS_LOAD_WIKI_TOOLS ? plugin22 : viewTools, plugin23]);
+  okfHandoff, fileOperations, memoryTools, openCommentaryTools, LAWOSS_LOAD_WIKI_TOOLS ? plugin22 : viewTools, plugin23]);

@@ -318,6 +318,8 @@ const GLOBAL_TOOL_ROUTES: readonly ToolRule[] = [
   { methods: WRITE, route: /^\/experimental\/extensions\/call$/ },
   { methods: READ, route: /^\/scheduled-tasks\/projects$/ },
   { methods: READ, route: /^\/benchmarks\/session-ablation$/ },
+  // 🟡 LAWOSS (spec 0023): read-only access to public Apache-2.0 Open Commentary index for lawoss_open_commentary.
+  { methods: READ, route: /^\/lawoss\/commentary(?:\/.+)?$/ },
 ];
 
 /**
