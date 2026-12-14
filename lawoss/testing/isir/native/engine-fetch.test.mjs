@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 
 test('owned engine fetch observation preserves results/errors and excludes external or unknown routes', async () => {
@@ -134,4 +135,11 @@ test('owned process output retains independent normal and credential limits acro
   assert.deepEqual(receipts.filter(r=>r.endpoint==='engine.credential').map(r=>r.process),[...Array(6).fill('electron'),'electron-relaunch','electron-relaunch']);
   assert.deepEqual(receipts.slice(0,64).map(r=>r.process),[...Array(61).fill('electron'),...Array(3).fill('electron-relaunch')]);
   assert.deepEqual(ownedNativeEngineFetchRecords(owners),receipts.slice(0,64));
+});
+
+test('a throwing observer never changes a credential fetch',async()=>{
+  const {observeNativeEngineFetch}=await import('./engine-fetch.mjs');
+  const denied=new Response('rejected',{status:401});
+  const observed=observeNativeEngineFetch(async()=>denied,()=>{throw new Error('observer failure');},{syntheticCredentials:true});
+  assert.equal(await observed('http://127.0.0.1:41000/api/credential',{}),denied);
 });
