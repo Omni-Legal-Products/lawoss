@@ -15,7 +15,7 @@ import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/pro
 import { stopForRelaunch } from "../lawoss/testing/isir/native/relaunch-stop.mjs";
 import { readNativeQuitAcceptance } from "../lawoss/testing/isir/native/quit-acceptance.mjs";
 import { stopNativeChild } from "../lawoss/testing/isir/native/owned-process.mjs";
-import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, observeGenerationPanel } from "../lawoss/testing/isir/native/diagnostics.mjs";
+import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, generationPanelExpression } from "../lawoss/testing/isir/native/diagnostics.mjs";
 import { configureNativeProvider } from "../lawoss/testing/isir/native/bootstrap.mjs";
 import { syntheticNativeEngineConfig } from "../lawoss/testing/isir/native/engine-config.mjs";
 import { openNativeProjectFiles } from "../lawoss/testing/isir/native/project-files-navigation.mjs";
@@ -25,7 +25,7 @@ import { sha256 } from "../lawoss/testing/isir/corpus.mjs";
 import { prepareNativeEngineFiles, probeNativeEngineVersion, selectedNativeEngine, verifyNativeEngineRuntime } from "../lawoss/testing/isir/native/engine-identity.mjs";
 import { createNativeEngineClient } from "../lawoss/testing/isir/native/engine-client.mjs";
 // 🟡 LAWOSS #384: pozorovanie POST prípravy po vypršaní orákula a uzavretá klasifikácia odmietnutia.
-import { awaitProvisioningResponse, classifyProvisioningRefusal } from "../lawoss/testing/isir/native/provisioning.mjs";
+import { awaitProvisioningResponse, classifyProvisioningRefusal, clickNativeGenerate } from "../lawoss/testing/isir/native/provisioning.mjs";
 import { nativeRendererLaunch } from "../lawoss/testing/isir/native/renderer.mjs";
 import { nativeEngineFetchRecords } from "../lawoss/testing/isir/native/engine-fetch.mjs";
 import { startNativeEngineTraceReceiver } from "../lawoss/testing/isir/native/engine-traces.mjs";
@@ -451,13 +451,22 @@ try {
       const expectation = {workspaceId: workspace.id, hostDirectory: workspace.path, sources: selected};
       approvalScopes.set(workspace.id, expectation); protectedApprovals.expectOperation(expectation);
     }
-    const provisionStartedAtMs=Date.now(), nativeReviewStart=protectedApprovals?.receipts.length??0;
-    diagnostics.provisioningStart(index+1,cdp.events,cdp.events.length,{origin:serverInfo.baseUrl,workspaceId:workspace.id});
-    await click('Generate through chat');
+    const nativeReviewStart=protectedApprovals?.receipts.length??0;
+    await cdp.evaluate(`[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Got it')?.click()`);
+    const {start,startedAtMs:provisionStartedAtMs,hadFailure}=await clickNativeGenerate({
+      cdp,until,workspaceId:workspace.id,
+      onClickStart:cursor=>diagnostics.provisioningStart(index+1,cdp.events,cursor,{origin:serverInfo.baseUrl,workspaceId:workspace.id}),
+    });
     // Cold VM provisioning and the initial complete-source native review precede
     // inference. Preserve the separate existing 90-second generation oracle.
     // 🟡 LAWOSS #384: unchanged 240 s oracle; at expiry one closed line on the same POST (issued/pending), then the original failure.
-    const provisionResponse = await awaitProvisioningResponse({until,events:()=>cdp.events.slice(eventStart),workspaceId:workspace.id,startedAtMs:provisionStartedAtMs,log:(label,value)=>console.log(label,JSON.stringify(value))});
+    const panelFailure=`(${generationPanelExpression(workspace.id)})?.failure ?? null`;
+    const provisionResponse = await awaitProvisioningResponse({
+      until,events:()=>cdp.events,start,startedAtMs:provisionStartedAtMs,
+      url:new URL(`/workspace/${encodeURIComponent(workspace.id)}/lawoss/documents/generation`,serverInfo.baseUrl).href,
+      readFailure:hadFailure?undefined:()=>cdp.evaluate(panelFailure),
+      log:(label,value)=>console.log(label,JSON.stringify(value)),
+    });
     console.log('Native provisioning response',JSON.stringify({status:provisionResponse.params.response.status,elapsedMs:Date.now()-provisionStartedAtMs}));
     if(provisionResponse.params.response.status!==200){
       let code='unclassified';
@@ -853,7 +862,7 @@ try {
     let timer;
     try {
       const snapshot=await Promise.race([
-        cdp.send('Runtime.evaluate',{returnByValue:true,timeout:5000,expression:`(${observeGenerationPanel.toString()})(${JSON.stringify({workspaceId:workspaces[failure.caseIndex-1]?.id??null})})`}).then(result=>result.result?.value??null).catch(()=>null),
+        cdp.send('Runtime.evaluate',{returnByValue:true,timeout:5000,expression:generationPanelExpression(workspaces[failure.caseIndex-1]?.id??null)}).then(result=>result.result?.value??null).catch(()=>null),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),5000)}),
       ]);
       diagnostics.generationPanel(snapshot);

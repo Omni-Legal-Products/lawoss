@@ -57,3 +57,59 @@ test("native document client sends exact selected runtime scope and prepare/read
     expect(calls[4].body).toEqual(output); expect(calls[5].body).toEqual(validation);
   } finally { server.stop(true); }
 });
+
+test("the selected profile is checked through a fresh authenticated desktop stream while background readers share their snapshot", async () => {
+  const { readDocumentGenerationProfile } = await import("../src/react-app/domains/session/panel/document-processing");
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const originalFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  const release = Promise.withResolvers<void>();
+  const bodies = new Map<string, Uint8Array>();
+  const paths: string[] = [];
+  const input = { providerId: "provider", modelId: "model", caseDirectory: "case" };
+  const path = "/workspace/owner/lawoss/documents/profiles?" + new URLSearchParams(input);
+  const fingerprint = (n: number) => String(n).repeat(64);
+  async function invokeDesktop(command: string, id: string, url: string, headers: Record<string, string>) {
+    if (command === "__streamRead") {
+      const body = bodies.get(id) ?? null;
+      bodies.delete(id);
+      return body;
+    }
+    if (command !== "__streamOpen") throw new Error("Unexpected desktop command: " + command);
+    expect(headers.authorization).toBe("Bearer fixture-owner");
+    expect(headers["x-legalwork-host-token"]).toBe("fixture-native");
+    const location = new URL(url);
+    paths.push(location.pathname + location.search);
+    const attempt = paths.length;
+    if (attempt === 1) await release.promise;
+    // The generation's own first attempt returns 503. Its one retry also needs its own fresh result.
+    const response = attempt === 2 ? { code: "protected_ai_account_unavailable" } : {
+      profiles: [], syntheticReviewAvailable: true, requiresNativeCaseReview: true, legalApproval: false, targetFingerprint: fingerprint(attempt),
+    };
+    bodies.set(id, new TextEncoder().encode(JSON.stringify(response)));
+    return { status: attempt === 2 ? 503 : 200, statusText: "", headers: [["content-type", "application/json"]] };
+  }
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { __LEGALWORK_ELECTRON__: { invokeDesktop } } });
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => { throw new Error("Document read bypassed desktop IPC"); } });
+  const pending: Promise<unknown>[] = [];
+  try {
+    const client = createLegalworkServerClient({ baseUrl: "https://synthetic.invalid", token: "fixture-owner", hostToken: "fixture-native" });
+    const first = client.listLawossDocumentProfiles("owner", input);
+    const second = client.listLawossDocumentProfiles("owner", input);
+    pending.push(first, second);
+    expect(paths).toEqual([path]);
+    const generation = readDocumentGenerationProfile(client, "owner", input, "");
+    pending.push(generation);
+    expect(paths).toEqual([path, path]);
+    expect((await generation).profiles.targetFingerprint).toBe(fingerprint(3));
+    const third = client.listLawossDocumentProfiles("owner", input);
+    pending.push(third);
+    release.resolve();
+    for (const profile of await Promise.all([first, second, third])) expect(profile.targetFingerprint).toBe(fingerprint(1));
+    expect(paths).toEqual([path, path, path]);
+  } finally {
+    release.resolve();
+    await Promise.allSettled(pending);
+    if (originalFetch) Object.defineProperty(globalThis, "fetch", originalFetch); else Reflect.deleteProperty(globalThis, "fetch");
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else Reflect.deleteProperty(globalThis, "window");
+  }
+});

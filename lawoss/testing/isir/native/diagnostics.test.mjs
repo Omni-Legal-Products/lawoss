@@ -1196,8 +1196,42 @@ test('generation receipts retain only bounded relative network timing, never abs
 });
 
 // #384: a Generate click that issues no provisioning POST leaves only a panel refusal.
+test('only the visible action failure owned by the selected workspace enters the native generation receipt', async () => {
+  const {generationPanelExpression, summarizeGenerationPanel} = await import('./diagnostics.mjs');
+  const workspaceId = 'ws_native_3';
+  const visible = {isConnected: true, getBoundingClientRect: () => ({width: 80, height: 20})};
+  const attributes = {
+    'data-generation-failure-stage': 'profiles', 'data-generation-failure-status': '503',
+    'data-generation-failure-code': 'protected_ai_account_unavailable', 'data-generation-failure-workspace': workspaceId,
+  };
+  const alert = {...visible, textContent: 'PRIVATE error from server', getAttribute: name => attributes[name] ?? null};
+  const owner = {...visible, getAttribute: () => workspaceId};
+  const panel = {...visible, closest: () => owner, querySelectorAll: selector => selector === '[role="alert"]' ? [alert] : []};
+  let panels=[panel], selected=workspaceId;
+  const context = {document: {querySelectorAll: () => panels}, window: {__legalwork: {slice: () => ({selectedWorkspaceId: selected})}}};
+  const observe = () => summarizeGenerationPanel(runInNewContext(generationPanelExpression(workspaceId), context));
+  assert.deepEqual(observe().failure, {stage:'profiles', status:503, code:'protected_ai_account_unavailable'});
+  attributes['data-generation-failure-code']='PRIVATE-code';
+  attributes['data-generation-failure-status']='503 PRIVATE detail';
+  assert.deepEqual(observe().failure, {stage:'profiles', status:null, code:'other'});
+  assert.doesNotMatch(JSON.stringify(observe()), /PRIVATE|ws_native/);
+  assert.deepEqual(summarizeGenerationPanel({failure:{stage:'sources',status:700,code:'PRIVATE'}}).failure, {stage:'sources',status:null,code:'other'});
+  assert.equal(summarizeGenerationPanel({failure:{stage:'PRIVATE',status:400,code:'other'}}).failure, undefined);
+  attributes['data-generation-failure-workspace']='other';
+  assert.equal(observe().failure, undefined);
+  attributes['data-generation-failure-workspace']=workspaceId;
+  panels=[panel, panel];
+  assert.equal(observe().failure, undefined);
+  panels=[panel]; selected='other';
+  assert.equal(observe().failure, undefined);
+  selected=workspaceId; owner.getAttribute=()=>'other';
+  assert.equal(observe().failure, undefined);
+  owner.getAttribute=()=>workspaceId; alert.isConnected=false;
+  assert.equal(observe().failure, undefined);
+});
+
 test('generation panel failure projection keeps closed alert categories, controls and binding phase only',async()=>{
-  const {observeGenerationPanel,summarizeGenerationPanel}=await import('./diagnostics.mjs');
+  const {generationPanelExpression,summarizeGenerationPanel}=await import('./diagnostics.mjs');
   const node=(text,extra={})=>({textContent:text,isConnected:true,disabled:false,getAttribute:()=>null,getBoundingClientRect:()=>({width:1,height:1}),...extra});
   const alerts=[node('Source changed or preparation is pending. Refresh and prepare again.'),node('Model or engine is unavailable: PRIVATE-DETAIL. Check the AI connection.'),node('PRIVATE-UNKNOWN /Users/private')];
   const buttons=[node('Generate through chat',{disabled:true}),node('Read source')];
@@ -1205,7 +1239,7 @@ test('generation panel failure projection keeps closed alert categories, control
   const panel={...node('panel'),querySelectorAll:selector=>selector==='[role="alert"]'?alerts:selector==='button'?buttons:selector==='[role="status"]'?statuses:[]};
   const storage=JSON.stringify([['PRIVATE-KEY',{workspaceId:'ws_native_3',transport:'protected-documents-v1',phase:'accepted',sessionId:'PRIVATE-SESSION'}]]);
   const context={document:{querySelectorAll:()=>[panel]},localStorage:{getItem:()=>storage}};
-  const snapshot=runInNewContext('('+observeGenerationPanel.toString()+')(expected)',{...context,expected:{workspaceId:'ws_native_3'}});
+  const snapshot=runInNewContext(generationPanelExpression('ws_native_3'),context);
   const result=summarizeGenerationPanel(snapshot);
   assert.deepEqual(result.alerts,{sourcesChanged:1,preflightFailed:1,sendFailed:0,busy:0,toolModel:0,modelUnavailable:0,noModel:0,noSources:0,directory:0,other:1});
   assert.deepEqual(result.controls.generate,{count:1,disabled:1});assert.equal(result.runActive,true);assert.equal(result.bindingPhase,'accepted');

@@ -99,16 +99,38 @@ export function summarizeRecoveryVerification(snapshot = {}, events = []) {
 // panel refuses before any HTTP (fresh-source, profile and model preflight) only through a
 // visible alert. Runs inside the owned page after the primary failure; it returns fixed
 // categories and counts, never alert text, paths or IDs. English is the fixture locale.
-export function observeGenerationPanel(expected = {}) {
+function projectGenerationFailure(value) {
+  if (!value || !['sources', 'profiles', 'engine-preflight'].includes(value.stage)) return null;
+  const knownCodes = ['protected_ai_account_unavailable', 'protected_ai_account_missing', 'protected_ai_provider_unsupported', 'workspace_not_found', 'document_stale'];
+  const status = typeof value.status === 'string' && /^[45]\d{2}$/.test(value.status) ? Number(value.status) : value.status;
+  return {stage: value.stage, status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : null,
+    code: knownCodes.includes(value.code) ? value.code : 'other'};
+}
+
+export function generationPanelExpression(workspaceId) {
+  return `(${observeGenerationPanel.toString()})(${JSON.stringify({workspaceId})}, ${projectGenerationFailure.toString()})`;
+}
+
+export function observeGenerationPanel(expected = {}, projectFailure = projectGenerationFailure) {
   const categories={sourcesChanged:'Source changed or preparation is pending.',preflightFailed:'Model or engine is unavailable:',sendFailed:'Send failed:',busy:'An action is already running.',toolModel:'Selected model does not support tools.',modelUnavailable:'Selected model is unavailable.',noModel:'No AI connected.',noSources:'Select at least one source.',directory:'Enter an existing subdirectory of the selected client.'};
   const visible=e=>e.isConnected&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;
   const panels=[...document.querySelectorAll('[aria-label="Document processing"]')];
-  const panel=panels.find(visible)??null;
+  const visiblePanels=panels.filter(visible);
+  const panel=visiblePanels[0]??null;
+  const owner=panel?.closest?.('[data-files-workspace-id]');
+  const expectedOwner=typeof expected.workspaceId==='string' && expected.workspaceId.length>0 && visiblePanels.length===1 && owner &&
+    visible(owner) && owner.getAttribute('data-files-workspace-id')===expected.workspaceId &&
+    globalThis.window?.__legalwork?.slice?.('route')?.selectedWorkspaceId===expected.workspaceId;
+  let actionFailure=null, failureCount=0;
   const alerts=Object.fromEntries([...Object.keys(categories),'other'].map(key=>[key,0]));
   for(const alert of panel?.querySelectorAll('[role="alert"]')??[]){
     const text=alert.textContent.trim();
     const key=Object.keys(categories).find(name=>text.startsWith(categories[name]));
     alerts[key??'other']++;
+    if(expectedOwner && visible(alert) && alert.getAttribute('data-generation-failure-workspace')===expected.workspaceId){
+      const failure=projectFailure({stage:alert.getAttribute('data-generation-failure-stage'),status:alert.getAttribute('data-generation-failure-status'),code:alert.getAttribute('data-generation-failure-code')});
+      if(failure){actionFailure=failure;failureCount++;}
+    }
   }
   const labels={generate:'Generate through chat',newGeneration:'Start a new generation',retry:'Retry in created chat'};
   const controls=Object.fromEntries(Object.entries(labels).map(([key,label])=>{const buttons=[...(panel?.querySelectorAll('button')??[])].filter(e=>e.textContent.trim()===label);return [key,{count:buttons.length,disabled:buttons.filter(e=>e.disabled||e.getAttribute('aria-disabled')==='true').length}]}));
@@ -118,14 +140,16 @@ export function observeGenerationPanel(expected = {}) {
     const binding=JSON.parse(localStorage.getItem('lawoss.document-generations.v1')??'[]').map(item=>item?.[1]).find(item=>item?.workspaceId===expected.workspaceId&&item?.transport==='protected-documents-v1');
     phase=binding?['accepted','running','completed','error'].includes(binding.phase)?binding.phase:'unknown':'none';
   }catch{phase='unknown';}
-  return {panelCount:panels.length,visible:Boolean(panel),alerts,controls,runActive:statuses.includes('Generation is running in the existing chat.'),bindingPhase:phase};
+  return {panelCount:panels.length,visible:Boolean(panel),alerts,controls,runActive:statuses.includes('Generation is running in the existing chat.'),bindingPhase:phase,
+    ...(failureCount===1?{failure:actionFailure}:{})};
 }
 export function summarizeGenerationPanel(snapshot) {
   if(!snapshot||typeof snapshot!=='object')return {capture:'unavailable'};
   const count=value=>Number.isInteger(value)&&value>=0&&value<=100?value:0;
   const alerts=Object.fromEntries(['sourcesChanged','preflightFailed','sendFailed','busy','toolModel','modelUnavailable','noModel','noSources','directory','other'].map(key=>[key,count(snapshot.alerts?.[key])]));
   const controls=Object.fromEntries(['generate','newGeneration','retry'].map(key=>[key,{count:count(snapshot.controls?.[key]?.count),disabled:count(snapshot.controls?.[key]?.disabled)}]));
-  return {capture:'captured',panelCount:count(snapshot.panelCount),visible:snapshot.visible===true,alerts,controls,runActive:snapshot.runActive===true,
+  const failure=projectGenerationFailure(snapshot.failure);
+  return {capture:'captured',panelCount:count(snapshot.panelCount),visible:snapshot.visible===true,alerts,controls,runActive:snapshot.runActive===true,...(failure?{failure}:{}),
     bindingPhase:['none','accepted','running','completed','error'].includes(snapshot.bindingPhase)?snapshot.bindingPhase:'unknown'};
 }
 export function summarizeNetwork(events) {
