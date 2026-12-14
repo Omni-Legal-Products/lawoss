@@ -161,7 +161,7 @@ export const slovenskoSkDe = {
   "lawoss.slovensko_sk.state_ok": "Verbunden",
   "lawoss.slovensko_sk.state_rejected": "Das Gateway hat den Schlüssel abgelehnt",
   "lawoss.slovensko_sk.add_title": "Postfach verbinden",
-  "lawoss.slovensko_sk.label": "Name",
+  "lawoss.slovensko_sk.label": "Bezeichnung",
   "lawoss.slovensko_sk.label_placeholder": "z. B. Kanzlei",
   "lawoss.slovensko_sk.environment": "Umgebung",
   "lawoss.slovensko_sk.environment_fix": "UPVS FIX (Test)",
