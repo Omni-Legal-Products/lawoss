@@ -7,6 +7,11 @@ Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompa
 | Súbor | Zmena |
 |---|---|
 | `apps/server/src/server.ts` | `registerSlovenskoSkRoutes(...)` za `registerClientSettingsRoutes` (+1 import, 1 riadok, `🟡 LAWOSS #722`). |
+| `apps/app/src/app/lib/legalwork-server.ts` | `lawossSlovenskoSkRequest` a `hasSlovenskoSkHostAccess` za `lawossYolo` (4 riadky). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | `<SlovenskoSkCard>` za `<Chevron7IntegrationCard />` v Integráciách (+1 import, 1 riadok). |
+| `apps/app/src/i18n/locales/{en,de}.ts` (a `sk`, `cs`) | Slovník `lawoss/i18n/slovensko-sk.ts` (+1 import, 1 riadok). |
+
+Nové LAWOSS súbory v appke: `lawoss/domains/integrations/slovensko-sk.ts`, `slovensko-sk-card.tsx`, `matter-slovensko-sk.tsx` a tlačidlo „Schránka slovensko.sk“ v hlavičke spisu (`lawoss/lite/pages/matter-page.tsx`, prop `slovenskoSkAction`).
 
 Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`.
 
