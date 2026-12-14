@@ -225,7 +225,10 @@ function CatalogCard({ entry, context, installed, installedGlobal, targetPicker 
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h4 className="flex items-center gap-2 text-sm font-semibold text-dls-text">{google ? <GoogleMark /> : null}{entry.name}</h4>
-          <p className="mt-1 flex gap-1">{entry.jurisdictions.map((code) => <span key={code} data-lawoss-jurisdiction={code} className="rounded-full border border-dls-border px-1.5 text-[10px] font-medium text-dls-secondary">{code}</span>)}</p>
+          <p className="mt-1 flex flex-wrap gap-1">
+            {entry.featured ? <span className="rounded-full border border-[var(--lw-gold)] bg-[var(--lw-accent-soft)] px-1.5 text-[10px] font-medium text-dls-text">{t("lawoss.marketplace.badge.featured", locale)}</span> : null}
+            {entry.jurisdictions.map((code) => <span key={code} data-lawoss-jurisdiction={code} className="rounded-full border border-dls-border px-1.5 text-[10px] font-medium text-dls-secondary">{code}</span>)}
+          </p>
         </div>
         {installStatus}
       </div>
