@@ -43,8 +43,11 @@ const MCP_PATH_PREFIX = "opencode.jsonc#mcp.";
 const MARKETPLACE_ID_PREFIX = `github:${MARKETPLACE_OWNER}/${MARKETPLACE_REPO}#`;
 const PLUGIN_URL = new RegExp(`^https://github\\.com/${MARKETPLACE_OWNER}/${MARKETPLACE_REPO}/tree/[a-f0-9]{40}/plugins/[a-z0-9-]+$`);
 
-export function isMarketplacePlugin(plugin: Pick<CloudImportedPlugin, "pluginId">): boolean {
-  return plugin.pluginId.startsWith(MARKETPLACE_ID_PREFIX);
+export function isMarketplacePlugin(plugin: Pick<CloudImportedPlugin, "pluginId" | "provenance" | "lawossProvenance">): boolean {
+  if (plugin.pluginId.startsWith(MARKETPLACE_ID_PREFIX)) return true;
+  if (plugin.lawossProvenance?.source.owner === MARKETPLACE_OWNER && plugin.lawossProvenance?.source.repo === MARKETPLACE_REPO) return true;
+  const prov = plugin.provenance;
+  return prov?.kind === "github" && prov.location.startsWith(`https://github.com/${MARKETPLACE_OWNER}/${MARKETPLACE_REPO}`);
 }
 
 /** Globálne sa inštaluje len z LAWOSS Marketplace, z pripnutého commitu. */

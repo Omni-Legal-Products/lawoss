@@ -405,6 +405,9 @@ export async function createManagedOpencodeServer(options: {
     watchEngineParent(child);
     let closing = false;
     let lastStderr = "";
+    // Keep stdout draining after waitForServerReady removes its startup listener so
+    // the OS pipe buffer never fills and deadlocks the engine process.
+    child.stdout?.resume();
     child.stderr?.on("data", (chunk) => {
       lastStderr = (lastStderr + chunk.toString()).slice(-2000);
     });

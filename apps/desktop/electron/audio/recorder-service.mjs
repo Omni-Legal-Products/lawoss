@@ -1787,10 +1787,23 @@ export class RecorderService {
     return metas;
   }
 
+  resolveRecordingDir(recordingId) {
+    if (typeof recordingId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(recordingId)) {
+      throw new Error("Invalid recording.");
+    }
+    const base = path.resolve(this.recordingsDir);
+    const folder = path.resolve(base, recordingId);
+    if (!folder.startsWith(base + path.sep)) {
+      throw new Error("Invalid recording.");
+    }
+    return folder;
+  }
+
   async getRecording(recordingId) {
     const active = this.activeRecordings.get(recordingId);
     if (active) return { meta: active.meta, segments: [...active.segments] };
-    const folderPath = path.join(this.recordingsDir, recordingId);
+    let folderPath;
+    try { folderPath = this.resolveRecordingDir(recordingId); } catch { return null; }
     const meta = await readMeta(folderPath);
     if (!meta) return null;
     if (meta.summaryProcessing && !this.summaryJobs.has(recordingId)) {
@@ -1924,8 +1937,9 @@ export class RecorderService {
   }
 
   async deleteRecording(recordingId) {
+    const folderPath = this.resolveRecordingDir(recordingId);
     await this.cancelRecording(recordingId).catch(() => {});
-    await fsp.rm(path.join(this.recordingsDir, recordingId), { recursive: true, force: true });
+    await fsp.rm(folderPath, { recursive: true, force: true });
     return this.listRecordings();
   }
 
@@ -1955,7 +1969,7 @@ export class RecorderService {
    * recoverable in the Recorder history instead of being swept on next list.
    */
   async retainRecording(recordingId) {
-    const folderPath = path.join(this.recordingsDir, recordingId);
+    const folderPath = this.resolveRecordingDir(recordingId);
     const meta = this.activeRecordings.get(recordingId)?.meta ?? (await readMeta(folderPath));
     if (!meta || meta.ephemeral !== true) return this.listRecordings();
     meta.ephemeral = false;

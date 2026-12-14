@@ -3443,7 +3443,16 @@ ipcMain.on("legalwork:audio:overlay-hide", () => {
 
 registerMigrationIpc({ app, ipcMain });
 // LAWOSS v0.3.26: aktualizácie idú len z vydaní LAWOSS na GitHube, nie z kanálov platformy Eigenwelt (`platformReleases`).
-const { ensureAutoUpdater } = registerUpdaterIpc({ app, ipcMain, getMainWindow: () => mainWindow, beforeRestart: () => shutdownGuard.confirm("restart") });
+const { ensureAutoUpdater } = registerUpdaterIpc({
+  app,
+  ipcMain,
+  getMainWindow: () => mainWindow,
+  beforeRestart: () => shutdownGuard.confirm("restart"),
+  onBeforeQuitForUpdate: () => {
+    appIsQuitting = true;
+    shutdownApproved = true;
+  },
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

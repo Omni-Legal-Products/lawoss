@@ -1896,13 +1896,13 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   const engineScope = workspaceEngineScope(input.config, workspace);
   const releaseEngineMcp = await admitEngineMcp(input.config, method, path, engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionDirectory || directory) } : null);
   const admissionSessionID = sessionID && method === "POST" && /\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/.test(path) ? sessionID : "";
-  if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
-    input.request.signal.throwIfAborted();
-    // Keep connector recovery out of the message acknowledgement path.
-    void recoverWorkspaceMcp(input.config, workspace, sessionDirectory).catch(() => undefined);
-  }
   let response: Response;
   try {
+    if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
+      input.request.signal.throwIfAborted();
+      // Keep connector recovery out of the message acknowledgement path.
+      void recoverWorkspaceMcp(input.config, workspace, sessionDirectory).catch(() => undefined);
+    }
     response = input.config.withManagedEngineAdmission && !["GET", "HEAD"].includes(method)
       ? await input.config.withManagedEngineAdmission(admissionSessionID, perform) : await perform();
   } finally { releaseEngineMcp(); }
@@ -2789,11 +2789,12 @@ function createRoutes(
     if ("path" in request.source || request.scope === "global") ctx.actor = await requireHostToken(ctx.request, config);
     else requireClientScope(ctx, "collaborator");
     const workspace = await resolveWorkspace(config, ctx.params.id);
-    const plans = await resolvePluginImports(request, workspace.path);
+    const appRoot = workspaceAppFilesRoot(config, workspace);
+    const plans = await resolvePluginImports(request, appRoot);
     if (plans.some(plan => plan.resolved.plugin.sourceKind === "plugin")) await requireOrgPolicyAllows(config, "plugins.allowCustom");
     const registry = request.scope === "global" ? GLOBAL_MCP_ID : workspace.id;
     const installed = await readInstalledCloudPlugins(config, registry);
-    const importTarget = (plan: typeof plans[number]) => currentPluginImportTarget(config, workspace.id, workspace.path, request.scope, plan.preview.id);
+    const importTarget = (plan: typeof plans[number]) => currentPluginImportTarget(config, workspace.id, appRoot, request.scope, plan.preview.id);
     if (action === "preview") {
       if (plans.some(plan => plan.preview.components.some(component => component.type === "mcp"))) await requireOrgPolicyAllows(config, "connectors.allowCustom");
       const checked = plans.length === 1 ? [await preparePluginImport(plans[0], await importTarget(plans[0]), {}, request.recheck)] : plans;
@@ -2809,14 +2810,14 @@ function createRoutes(
     const global = request.scope === "global";
     await requireApproval(ctx, {
       workspaceId: workspace.id, action: "cloud_plugins.install", summary: `Import ${plan.preview.name} from ${request.source.provider}`,
-      paths: global ? [globalOpencodeConfigDir(), globalSkillsDir()] : [join(workspace.path, ".opencode")],
+      paths: global ? [globalOpencodeConfigDir(), globalSkillsDir()] : [join(appRoot, ".opencode")],
     });
     const imported = await withPluginImportLock(async () => {
       const checked = reviewedPluginImport(plans[0], await importTarget(plans[0]), request.validationId);
       assertImportable(checked, request.acknowledgePartial);
-      return installPluginImport(config, workspace.id, workspace.path, checked, global);
+      return installPluginImport(config, workspace.id, appRoot, checked, global);
     });
-    await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "cloud_plugins.install", target: global ? globalOpencodeConfigDir() : join(workspace.path, ".opencode"), summary: `Imported ${plan.preview.name} (${request.source.provider}, ${request.scope})`, timestamp: Date.now() });
+    await recordAudit(appRoot, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "cloud_plugins.install", target: global ? globalOpencodeConfigDir() : join(appRoot, ".opencode"), summary: `Imported ${plan.preview.name} (${request.source.provider}, ${request.scope})`, timestamp: Date.now() });
     const affected = global ? config.workspaces : [workspace];
     for (const target of affected) {
       for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, target, reason);
@@ -2836,6 +2837,7 @@ function createRoutes(
 
   addRoute(routes, "GET", "/workspace/:id/plugin-imports/:pluginId/update", "client", async ctx => {
     const workspace = await resolveWorkspace(config, ctx.params.id);
+    const appRoot = workspaceAppFilesRoot(config, workspace);
     const local = await readInstalledCloudPlugins(config, workspace.id);
     const global = await readInstalledCloudPlugins(config, GLOBAL_MCP_ID);
     const plugin = local.plugins[ctx.params.pluginId] || global.plugins[ctx.params.pluginId];
@@ -2847,19 +2849,20 @@ function createRoutes(
     if (origin.kind === "configuration" || origin.kind === "archive" && !isAbsolute(origin.location)) throw new ApiError(400, "plugin_source_missing", "Choose the updated connector configuration or archive in Import.");
     const source = origin.kind === "github" ? { provider: origin.provider, url: origin.location, ref: origin.ref, directory: origin.directory } : { provider: origin.provider, path: origin.location, marketplace: origin.marketplace };
     const scope = plugin.scope === "global" ? "global" : "project";
-    const plans = await resolvePluginImports({ source, scope, root: origin.root, asWorkflow: origin.asWorkflow, convertPluginSkills: origin.convertPluginSkills, workflowSkillPaths: origin.workflowSkillPaths }, workspace.path);
+    const plans = await resolvePluginImports({ source, scope, root: origin.root, asWorkflow: origin.asWorkflow, convertPluginSkills: origin.convertPluginSkills, workflowSkillPaths: origin.workflowSkillPaths }, appRoot);
     const plan = plans.find(item => item.preview.id === plugin.pluginId);
     if (!plan) throw new ApiError(409, "plugin_source_changed", "The source package identity changed. Review it as a new import.");
     if (plan.preview.components.some(item => item.type === "skill")) await requireOrgPolicyAllows(config, "skills.allowCustom");
     if (plan.preview.connectors?.length) await requireOrgPolicyAllows(config, "connectors.allowCustom");
-    await assertPluginUnmodified(workspace.path, plugin, scope === "global");
-    const registry = scope === "global" ? GLOBAL_MCP_ID : workspace.id;
-    const checked = await preparePluginImport(plan, { workspace: workspace.path, scope, current: (await readRuntimeOpencodeConfig(config, registry)).mcp || {}, installed: plugin, available: Object.values({ ...global.plugins, ...local.plugins }) });
+    await assertPluginUnmodified(appRoot, plugin, scope === "global");
+    const target = await currentPluginImportTarget(config, workspace.id, appRoot, scope, plugin.pluginId);
+    const checked = await preparePluginImport(plan, target);
     return jsonResponse({ source, scope, root: origin.root, asWorkflow: origin.asWorkflow, convertPluginSkills: origin.convertPluginSkills, workflowSkillPaths: origin.workflowSkillPaths, changed: origin.digest !== checked.preview.digest, preview: checked.preview });
   });
   addRoute(routes, "POST", "/workspace/:id/plugin-imports/:pluginId/rollback", "client", async ctx => {
     ensureWritable(config);
     const workspace = await resolveWorkspace(config, ctx.params.id);
+    const appRoot = workspaceAppFilesRoot(config, workspace);
     const local = await readInstalledCloudPlugins(config, workspace.id);
     const global = await readInstalledCloudPlugins(config, GLOBAL_MCP_ID);
     const plugin = local.plugins[ctx.params.pluginId] || global.plugins[ctx.params.pluginId];
@@ -2869,9 +2872,9 @@ function createRoutes(
     if (plugin.sourceKind !== "skill" && plugin.sourceKind !== "connector") await requireOrgPolicyAllows(config, "plugins.allowCustom");
     if (plugin.files.some(file => file.objectType === "skill")) await requireOrgPolicyAllows(config, "skills.allowCustom");
     if (plugin.files.some(file => file.objectType === "mcp")) await requireOrgPolicyAllows(config, "connectors.allowCustom");
-    await requireApproval(ctx, { workspaceId: workspace.id, action: "cloud_plugins.install", summary: `Restore the previous version of ${plugin.name}`, paths: [plugin.scope === "global" ? globalOpencodeConfigDir() : join(workspace.path, ".opencode")] });
-    const item = await withPluginImportLock(() => rollbackPluginImport(config, workspace.id, workspace.path, plugin.pluginId, plugin.scope === "global"));
-    await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor || { type: "remote" }, action: "cloud_plugins.rollback", target: plugin.pluginId, summary: `Restored ${plugin.name}`, timestamp: Date.now() });
+    await requireApproval(ctx, { workspaceId: workspace.id, action: "cloud_plugins.install", summary: `Restore the previous version of ${plugin.name}`, paths: [plugin.scope === "global" ? globalOpencodeConfigDir() : join(appRoot, ".opencode")] });
+    const item = await withPluginImportLock(() => rollbackPluginImport(config, workspace.id, appRoot, plugin.pluginId, plugin.scope === "global"));
+    await recordAudit(appRoot, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor || { type: "remote" }, action: "cloud_plugins.rollback", target: plugin.pluginId, summary: `Restored ${plugin.name}`, timestamp: Date.now() });
     for (const target of plugin.scope === "global" ? config.workspaces : [workspace]) {
       for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, target, reason);
       await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
@@ -2960,6 +2963,7 @@ function createRoutes(
   addRoute(routes, "POST", "/workspace/:id/claude-plugins", "client", async (ctx) => {
     await requireOrgPolicyAllows(config, "plugins.allowCustom");
     const workspace = await resolveWorkspace(config, ctx.params.id);
+    const appRoot = workspaceAppFilesRoot(config, workspace);
     const body = await readJsonBody(ctx.request);
     const url = typeof body.url === "string" ? body.url.trim() : "";
     if (!url) throw new ApiError(400, "invalid_payload", "GitHub URL is required");
@@ -2967,10 +2971,9 @@ function createRoutes(
     const dryRun = body.dryRun === true;
 
     const request = parsePluginImportRequest({ source: { provider: "claude", url, ref }, scope: "project", digest: body.digest, validationId: body.validationId, acknowledgePartial: body.acknowledgePartial });
-    const plans = await resolvePluginImports(request, workspace.path);
+    const plans = await resolvePluginImports(request, appRoot);
     if (plans.length !== 1) throw new ApiError(400, "plugin_selection_required", "This repository contains multiple packages. Select one in the plugin import dialog.");
-    const installed = await readInstalledCloudPlugins(config, workspace.id);
-    const target = { workspace: workspaceAppFilesRoot(config, workspace), scope: request.scope, current: (await readRuntimeOpencodeConfig(config, workspace.id)).mcp || {}, installed: installed.plugins[plans[0].preview.id], available: Object.values({ ...(await readInstalledCloudPlugins(config, GLOBAL_MCP_ID)).plugins, ...installed.plugins }) };
+    const target = await currentPluginImportTarget(config, workspace.id, appRoot, request.scope, plans[0].preview.id);
     if (plans[0].preview.components.some(item => item.type === "skill")) await requireOrgPolicyAllows(config, "skills.allowCustom");
     if (plans[0].preview.connectors?.length) await requireOrgPolicyAllows(config, "connectors.allowCustom");
     const plan = dryRun ? await preparePluginImport(plans[0], target) : reviewedPluginImport(plans[0], target, request.validationId);
@@ -2988,21 +2991,21 @@ function createRoutes(
       workspaceId: workspace.id,
       action: "cloud_plugins.install",
       summary: `Install Claude plugin ${plan.preview.name} from ${source.owner}/${source.repo}`,
-      paths: [legalworkConfigPath(workspaceAppFilesRoot(config, workspace)), join(workspaceAppFilesRoot(config, workspace), ".opencode")],
+      paths: [legalworkConfigPath(appRoot), join(appRoot, ".opencode")],
     });
 
     const imported = await withPluginImportLock(async () => {
-      const checked = reviewedPluginImport(plans[0], await currentPluginImportTarget(config, workspace.id, workspaceAppFilesRoot(config, workspace), "project", plans[0].preview.id), request.validationId);
+      const checked = reviewedPluginImport(plans[0], await currentPluginImportTarget(config, workspace.id, appRoot, "project", plans[0].preview.id), request.validationId);
       assertImportable(checked, request.acknowledgePartial);
-      return installPluginImport(config, workspace.id, workspaceAppFilesRoot(config, workspace), checked, false);
+      return installPluginImport(config, workspace.id, appRoot, checked, false);
     });
 
-    await recordAudit(workspaceAppFilesRoot(config, workspace), {
+    await recordAudit(appRoot, {
       id: shortId(),
       workspaceId: workspace.id,
       actor: ctx.actor ?? { type: "remote" },
       action: "cloud_plugins.install",
-      target: legalworkConfigPath(workspaceAppFilesRoot(config, workspace)),
+      target: legalworkConfigPath(appRoot),
       summary: `Installed Claude plugin ${plan.preview.name} from ${url}`,
       timestamp: Date.now(),
     });
