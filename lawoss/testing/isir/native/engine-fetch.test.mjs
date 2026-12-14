@@ -143,3 +143,9 @@ test('a throwing observer never changes a credential fetch',async()=>{
   const observed=observeNativeEngineFetch(async()=>denied,()=>{throw new Error('observer failure');},{syntheticCredentials:true});
   assert.equal(await observed('http://127.0.0.1:41000/api/credential',{}),denied);
 });
+
+test('engine-fetch.mjs never swallows an error without saying why',async()=>{
+  // An empty catch hides the reason it is safe. Say why in a comment, as the other handlers here do.
+  const source=await readFile(new URL('./engine-fetch.mjs',import.meta.url),'utf8');
+  assert.deepEqual(source.match(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/g)??[],[],'engine-fetch.mjs has an empty catch block: give it a comment that states why the error is safe to ignore');
+});
