@@ -1506,7 +1506,7 @@ export const integrationsDe = {
   "lawoss.marketplace.row.install": "Installieren",
   "lawoss.marketplace.row.installed": "Installiert",
   "lawoss.marketplace.row.update": "Neue Version",
-  "lawoss.marketplace.row.updates_count": "Updates: {count}",
+  "lawoss.marketplace.row.updates_count": "Aktualisierungen: {count}",
   "lawoss.marketplace.base.install": "Alle installieren ({count})",
   "lawoss.marketplace.base.done": "Das Basispaket ist für alle Mandanten installiert.",
   "lawoss.marketplace.manage.title": "Updates und Verwaltung",
