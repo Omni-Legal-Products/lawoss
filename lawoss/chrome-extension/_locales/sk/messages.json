@@ -1,0 +1,65 @@
+{
+  "name": {
+    "message": "LAWOSS pre slovensko.sk"
+  },
+  "description": {
+    "message": "Uloží prílohy, ktoré stiahnete zo slovensko.sk, do prípadu LAWOSS a pripraví súbory na podanie. Portál nečíta ani neovláda."
+  },
+  "actionTitle": {
+    "message": "Otvoriť panel LAWOSS"
+  },
+  "reminder": {
+    "message": "Doručenku potvrdzujete vy v portáli. Od jej potvrdenia (alebo po 15 dňoch úložnej lehoty) plynú lehoty. LAWOSS schránku nečíta."
+  },
+  "connected": {
+    "message": "Prepojené s LAWOSS"
+  },
+  "disconnected": {
+    "message": "LAWOSS nebeží alebo prepojenie nie je zapnuté. Zapnite ho v LAWOSS v Nastaveniach > Integrácie > Rozšírenie pre Chrome."
+  },
+  "recentHeading": {
+    "message": "Stiahnuté zo slovensko.sk"
+  },
+  "empty": {
+    "message": "Zatiaľ nič. Prílohu stiahnite v portáli ako zvyčajne a objaví sa tu."
+  },
+  "save": {
+    "message": "Uložiť do prípadu"
+  },
+  "working": {
+    "message": "Pokračujte v LAWOSS…"
+  },
+  "saved": {
+    "message": "Uložené ako $ID$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "IN-001"
+      }
+    }
+  },
+  "cancelled": {
+    "message": "Zrušené"
+  },
+  "busy": {
+    "message": "LAWOSS práve spracúva inú požiadavku"
+  },
+  "failed": {
+    "message": "Nepodarilo sa"
+  },
+  "refresh": {
+    "message": "Obnoviť"
+  },
+  "filingHeading": {
+    "message": "Podanie"
+  },
+  "filingHelp": {
+    "message": "Vyberte súbory z prípadu. PDF môžete podpísať (Chevron7 na Macu, Autogram na Windows). LAWOSS potom otvorí priečinok a súbory nahráte v portáli sami."
+  },
+  "filingButton": {
+    "message": "Pripraviť z prípadu"
+  },
+  "prepared": {
+    "message": "Pripravené, priečinok je otvorený"
+  }
+}
