@@ -1,5 +1,17 @@
 # LAWOSS downstream patches
 
+## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
+
+Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní Chevron7 na Macu, Autogram na Windows (#724).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 za `autogramSigning` (import, ~34 riadkov, podpisovač Chevron7 na `darwin`, Autogram na `win32`, `node.exe` na Windows), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `autogramSignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
+| `apps/desktop/electron-builder.yml` | `extraResources` `../../lawoss/chrome-extension` → `chrome-extension` (bez testov). |
+| `packages/types/src/desktop-ipc.ts` | Typ `LawossChromeExtensionStatus` a tri kanály `lawossChromeExtension*`. |
+
+Testy: `node --test lawoss/chrome-extension/lib.test.mjs apps/desktop/electron/lawoss-chrome-bridge.test.mjs`, `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`, `bun test tests/lawoss-chrome-extension-card.test.tsx` v `apps/app`.
+
 ## slovensko.sk zablokované vo vstavanom prehliadači (nápad 86, 2026-12-14)
 
 Zdieľanú reláciu `persist:legalwork-browser` ovláda aj agent, a to podľa sieťovej politiky chatu, nie podľa domény. Nový `apps/desktop/electron/lawoss-upvs-guard.mjs` v nej ruší každú požiadavku na `slovensko.sk`, `upvs.gov.sk`, `upvsfix.gov.sk` a `upvsfixnew.gov.sk` (aj subdomény) ešte pred odoslaním (`onBeforeSendHeaders`) a zmaže ich uložené cookies. Pri zablokovanej stránke systémové upozornenie, najviac raz za minútu. Electron drží jeden poslucháč na udalosť a reláciu, preto test zlyhá, ak `onBeforeSendHeaders` zaregistruje iný modul.
