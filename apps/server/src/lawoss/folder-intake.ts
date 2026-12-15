@@ -233,7 +233,7 @@ export class FolderIntakes {
     this.owned(workspace); signal.throwIfAborted();
     const overview = ["# " + workspace.name, "", ...snapshot.cases.map(c => "- " + c.title + " (" + c.source + ")"), "", ...snapshot.sources.map(f => "- " + f.path + (f.excerpt ? ": " + f.excerpt : "")), ""].join("\n");
     await atomicText(join(cache, indexName), overview);
-    if (!snapshot.outside) await this.register(job, snapshot.cases);
+    // MČ 15. 12. 2026: prípady z obsahu dokumentov sa len navrhnú; zaeviduje ich až advokát (`save`), nikdy sken sám.
     snapshot.state = "ready";
   }
 }

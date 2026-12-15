@@ -1386,7 +1386,10 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   const state = await service.settled(workspace);
   expect([state.state, state.issues]).toEqual(["ready", []]);
   expect(state.cases.map(c=>c.title).sort()).toEqual(["Synthetic equipment lease", "Synthetic licence dispute"]);
-  expect(state.registered).toBe(2);
+  // Sken prípady len navrhne; zaeviduje ich až potvrdenie advokáta (MČ 15. 12. 2026).
+  expect(state.registered).toBe(0);
+  expect(await access(join(client,"Spisy")).then(() => true, () => false)).toBe(false);
+  expect((await service.save(workspace, state.run, [])).registered).toBe(2);
   expect(state.sources.map(f=>f.path)).not.toContain("Separate/INDEX.md");
   expect(JSON.stringify(state)).not.toContain("Sibling must stay outside");
   expect(await readdir(join(client,"Spisy"))).toHaveLength(2);
@@ -1394,6 +1397,8 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   service.start(workspace, true);
   const refreshed = await service.settled(workspace);
   expect(refreshed.cases.find(c => c.title === "Tretia syntetická vec")?.phase).toBe("Otvorená");
+  expect(await readdir(join(client,"Spisy"))).toHaveLength(2);
+  await service.save(workspace, refreshed.run, []);
   expect(await readdir(join(client,"Spisy"))).toHaveLength(3);
   expect(await readFile(join(other,"INDEX.md"),"utf8")).toBe("Case: Sibling must stay outside");
 });
