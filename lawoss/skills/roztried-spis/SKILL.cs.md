@@ -88,6 +88,11 @@ Kroky 1 až 6 proveď v jednom tahu, bez čekání na „pokračuj“. Zastav se
     "confidence": "high",
     "reason": "Podepsaná nájemní smlouva, strany a předmět odpovídají sporu.",
     "truncated": false
+  }],
+  "folders": [{
+    "id": "existing-0123456789ab",
+    "decision": "keep",
+    "reason": "Tematická složka se smlouvami více nesouvisejících věcí."
   }]
 }
 ```
@@ -98,6 +103,7 @@ Kroky 1 až 6 proveď v jednom tahu, bez čekání na „pokračuj“. Zastav se
    - `confidence`: `high` nebo `medium`, když si jsi jistý; `low`, když ne. Dokument s `low` půjde k zařazení, nehádej.
    - `reason`: jedna věcná věta do 300 znaků, bez zbytečného citování citlivých údajů.
    - Nikdy nepiš cesty. Neznámé `id`, role nebo pole se odmítnou celé.
+   - `folders`: rozhodnutí o **každé** existující složce bez karty (v `matters` ze scanu má pole `implicit`). Nejprve si z obsahu jejích dokumentů udělej přehled, potom rozhodni: `matter`, když jde o jedno řízení nebo transakci (dostane kartu případu na místě), `keep`, když je to tematická, pracovní nebo sběrná složka (například „2 - Corporate“, „Pracovní právo“, „Smlouva s klientem a plné moci“); ta zůstane nedotčená. Název složky nestačí, rozhoduje obsah. `reason` je jedna věta, kterou advokát uvidí v náhledu. Složku s kartou (`existing-…` bez `implicit`) do `folders` nepiš.
 6. **Náhled.** `node "<skill>/resources/okf.js" triage plan "<klon>" --classification "<soubor klasifikace>"` (bez klasifikace jen podle názvů). Výstup má `planFile` a `plan`. Ukaž advokátovi tabulku: dokument, odkud (`from`), kam (`to`), důvod, jistota, nový případ. Zvlášť uveď nové případy (`plan.matters`, u `dateSource: "today"` řekni, že datum je třeba ověřit), přejmenované soubory (`renamed`), zkrácené dokumenty (`truncated`) a co zůstává na místě (`stays`). Dodej, že stejný návrh vidí i v aplikaci: Klienti → Roztřídit dokumenty → Použít návrh modelu, kde může jednotlivé dokumenty nechat k zařazení.
 7. **Potvrzení.** Počkej na výslovné ano k tomuto náhledu. Pokud advokát chce změnu, uprav klasifikaci do nového souboru a vytvoř nový náhled.
 8. **Zápis.** `node "<skill>/resources/okf.js" triage apply "<klon>" --plan "<planFile>" --confirm`. Oznam počet přesunutých dokumentů, založené případy a `runId`.

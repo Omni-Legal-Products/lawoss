@@ -33,6 +33,8 @@ export const BUNDLED_OKF_SKILL_HASHES: ReadonlySet<string> = new Set([
   "4996b5a816e15c26fe82a9f4028d5bf4e9cd88151c88d86f686a0d6d68fc6c09", // lawoss/okf-pamat/SKILL.md @ ef1fb80d
   "4a16ec42703a7f82276f1b908112162e0e5e77ebfdf9090f392b2735f3aa41ff", // lawoss/okf-pamat/SKILL.md @ de1b1075
   "4abb5a8ec848802c1fea97452d6619fc6a43ec6b21259672866a6d83498dadce", // lawoss/okf-pamat/SKILL.md @ 793ec793
+  "504532d54e7aca0ea25bb2ba014bc0ed0d1f4d0bbf6d09a4d61a0387e93ef810", // lawoss/skills/roztried-spis/SKILL.md @ verdikt modelu o existujúcich priečinkoch (MČ 15. 12. 2026)
+  "51e2d72de0cc390bbe2043b6579e33b036dae1ab8cf4fbd13a073d2dc921658a", // lawoss/skills/roztried-spis/SKILL.cs.md @ verdikt modelu o existujúcich priečinkoch (MČ 15. 12. 2026)
   "5626a0d6950460f6c7ac1269cd9dd533dd85d63582015a2286694a2b0816b79d", // lawoss/okf-pamat/SKILL.md @ 21a4bc44
   "5a4e2523f4cf7fce2827101e9dbbf2647ef00274a3302172e1f36c14df2568c6", // lawoss/skills/novy-spis/SKILL.cs.md @ 221da141
   "620c5a37406db608c75da2e348e2b42dd75cae6ff777c6f4aee429ba5c56c2a7", // lawoss/okf-pamat/SKILL.md @ 790a86c0

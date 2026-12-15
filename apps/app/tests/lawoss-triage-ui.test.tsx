@@ -372,3 +372,11 @@ test("náhľad má dva kroky: najprv prípady, potom priečinky a súbory (MČ 1
   expect(plain).not.toContain("Späť na prípady");
   for (const locale of ["sk", "cs", "en", "de"] as const) for (const key of ["step_matters", "step_layout", "step_next", "step_back", "matters_lead", "layout_title", "layout_more"]) expect(t(`lawoss.triage.${key}`, locale, { count: 2 })).not.toBe(`lawoss.triage.${key}`);
 });
+
+test("zdôvodnenie modelu pri existujúcom priečinku je v prvom kroku (MČ 15. 12. 2026)", () => {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
+  const judged: TriagePreview = { ...preview, matters: [{ key: "existing-1", title: "2 - Corporate", folder: "2 - Corporate", date: "2026-12-15", dateSource: "today", kind: "non_contentious", source: "folder", documents: 0, left: true, reason: "Tematický priečinok so zmluvami viacerých vecí." }] };
+  const out = html(<TriagePreviewView preview={judged} text={text} busy={false} onKeep={() => {}} onLeave={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  expect(out).toContain("Tematický priečinok so zmluvami viacerých vecí.");
+  expect(out).toContain("Priečinok ostane presne tak, ako je.");
+});

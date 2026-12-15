@@ -88,6 +88,11 @@ Kroky 1 až 6 urob v jednom ťahu, bez čakania na „pokračuj“. Zastav sa a 
     "confidence": "high",
     "reason": "Podpísaná nájomná zmluva, strany a predmet sedia so sporom.",
     "truncated": false
+  }],
+  "folders": [{
+    "id": "existing-0123456789ab",
+    "decision": "keep",
+    "reason": "Tematický priečinok so zmluvami viacerých nesúvisiacich vecí."
   }]
 }
 ```
@@ -98,6 +103,7 @@ Kroky 1 až 6 urob v jednom ťahu, bez čakania na „pokračuj“. Zastav sa a 
    - `confidence`: `high` alebo `medium`, keď si istý; `low` keď nie. Dokument s `low` pôjde na zatriedenie, nehádaj.
    - `reason`: jedna vecná veta do 300 znakov, bez citovania citlivých údajov navyše.
    - Nikdy nepíš cesty. Nepoznané `id`, rola alebo pole sa odmietnu celé.
+   - `folders`: rozhodnutie o **každom** existujúcom priečinku bez karty (v `matters` zo scanu má pole `implicit`). Najprv si z obsahu jeho dokumentov sprav prehľad, potom rozhodni: `matter`, keď ide o jedno konanie alebo transakciu (dostane kartu prípadu na mieste), `keep`, keď je to tematický, pracovný alebo zberný priečinok (napríklad „2 - Corporate“, „Pracovné právo“, „Zmluva s klientom a splnomocnenia“); ten ostane nedotknutý. Názov priečinka nestačí, rozhoduje obsah. `reason` je jedna veta, ktorú advokát uvidí v náhľade. Priečinok s kartou (`existing-…` bez `implicit`) do `folders` nepíš.
 6. **Náhľad.** `node "<skill>/resources/okf.js" triage plan "<klon>" --classification "<súbor klasifikácie>"` (bez klasifikácie len podľa názvov). Výstup má `planFile` a `plan`. Ukáž advokátovi tabuľku: dokument, odkiaľ (`from`), kam (`to`), dôvod, istota, nový prípad. Osobitne uveď nové prípady (`plan.matters`, pri `dateSource: "today"` povedz, že dátum treba overiť), premenované súbory (`renamed`), skrátené dokumenty (`truncated`) a čo ostáva na mieste (`stays`). Dodaj, že rovnaký návrh vidí aj v appke: Klienti → Roztriediť dokumenty → Použiť návrh modelu, kde môže jednotlivé dokumenty nechať na zatriedenie.
 7. **Potvrdenie.** Počkaj na výslovné áno k tomuto náhľadu. Ak advokát chce zmenu, uprav klasifikáciu do nového súboru a vytvor nový náhľad.
 8. **Zápis.** `node "<skill>/resources/okf.js" triage apply "<klon>" --plan "<planFile>" --confirm`. Nahlás počet presunutých dokumentov, založené prípady a `runId`.

@@ -113,6 +113,8 @@
 .lw-triage-steps li[aria-current="step"] span { color: var(--td-gold-hi); background: color-mix(in srgb, var(--td-gold) 16%, transparent); }
 .lw-triage-matters > p { margin: 0 0 12px; font-size: 13px; }
 .lw-triage-matter[data-left] { opacity: 0.72; }
+.lw-triage-matter-reason { display: flex; gap: 6px; align-items: flex-start; line-height: 1.45; }
+.lw-triage-matter-reason svg { flex: none; margin-top: 2px; color: var(--td-gold); }
 .lw-triage-layout header { display: flex; align-items: center; gap: 8px; }
 .lw-triage-layout h2 { margin: 0; font-size: 15px; }
 .lw-triage-layout > p { margin: 6px 0 10px; font-size: 13px; }

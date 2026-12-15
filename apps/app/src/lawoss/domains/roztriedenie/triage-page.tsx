@@ -133,7 +133,7 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
     finally { if (alive.current) setPhase((current) => current.kind === "busy" ? { kind: "idle" } : current); }
   }, [text]);
 
-  // `leaveInPlace`: odškrtnuté priečinky prenesie aj prepínač modelu (nový náhľad), inak by sa stratili.
+  // `leaveInPlace`: odškrtnuté priečinky prenesie návrat k pravidlám; zapnutie modelu prevezme jeho verdikty o priečinkoch (MČ 15. 12. 2026).
   const load = useCallback(async (useModel = false, leaveInPlace?: readonly string[]) => {
     if (!client) return;
     const next = await run(text("loading"), async () => {
@@ -229,7 +229,7 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
       ) : null}
 
       {busy ? <p className="lw-triage-quiet" aria-live="polite">{phase.label}</p> : null}
-      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, preview.leaveInPlace)}
+      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, useModel ? undefined : preview.leaveInPlace)}
         model={<ModelPanel root={root} connection={connection} locale={locale} preview={preview} busy={busy} inPlace={inPlace} onOpen={(path) => navigate(path)} onError={(message) => setError(message)} />} /> : null}
     </>
   );
@@ -389,6 +389,7 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
                   <strong>{matter.title}</strong>
                   <small>{[matter.caseNumber ? text("matter_case", { case: matter.caseNumber }) : "", matter.counterparty ? text("matter_counterparty", { name: matter.counterparty }) : "", text("matter_documents", { count: matter.documents })].filter(Boolean).join(" · ")}</small>
                   <small className="lw-triage-muted">{matter.left ? text("matter_left") : `${text(MATTER_SOURCE_KEYS[matter.source])}${matter.dateSource === "today" ? ` · ${text("matter_date_today")}` : ""}`}</small>
+                  {matter.reason ? <small className="lw-triage-matter-reason" data-lawoss-triage-reason=""><Sparkles aria-hidden size={12} /> {matter.reason}</small> : null}
                   {/* Existujúci priečinok advokáta je len návrh: odškrtnutý ostane presne tak, ako je (rozhodnutie 19. 10. 2026). */}
                   {matter.source === "folder" && onLeave ? (
                     <label className="lw-triage-leave">
