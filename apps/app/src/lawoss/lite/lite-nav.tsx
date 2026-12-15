@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { BookOpen, BrainCircuit, CalendarClock, CalendarDays, Mailbox, Search, UserPlus } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -9,6 +9,9 @@ import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, Side
 import { useClientNav } from "./client-nav";
 import { COMMENTARY_PATH, DATA_BOX_MAIL_PATH, LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
 import { useOkfConnection } from "../okf/read-model";
+import { dataBoxApi } from "../domains/integrations/datove-schranky";
+import { dataBoxNavVisible, useDataBoxNavPreference } from "../domains/integrations/data-box-nav";
+import { usePracticeJurisdiction } from "../domains/integrations/use-practice-jurisdiction";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -51,11 +54,22 @@ export function LiteNav(props: NavProps) {
 }
 
 /**
- * Pošta datových schránek je v paneli vždy, keď ju appka vie obslúžiť (desktop s hostiteľom), aj bez pripojenej schránky:
- * stránka pošty potom ponúkne pripojenie (MČ 15. 12. 2026: „mali by byť viac prominentne“). Nič sa tu nečíta zo servera.
+ * Pošta dátových schránok v paneli (MČ 15. 12. 2026): pri českej jurisdikcii natrvalo s výzvou na pripojenie a s vypnutím
+ * v nastaveniach, pri slovenskej až po zapnutí v nastaveniach alebo po pripojení schránky (`data-box-nav.ts`).
+ * Zoznam schránok sa číta bez prihlásenia do ISDS.
  */
 function useHasDataBoxes(): boolean {
-  return useOkfConnection().connection?.client?.hasDataBoxHostAccess === true;
+  const client = useOkfConnection().connection?.client ?? null;
+  const jurisdiction = usePracticeJurisdiction();
+  const preference = useDataBoxNavPreference();
+  const [hasBox, setHasBox] = useState(false);
+  useEffect(() => {
+    if (!client?.hasDataBoxHostAccess) { setHasBox(false); return; }
+    let current = true;
+    dataBoxApi(client.lawossDataBoxRequest).list().then((boxes) => { if (current) setHasBox(boxes.length > 0); }, () => { if (current) setHasBox(false); });
+    return () => { current = false; };
+  }, [client]);
+  return dataBoxNavVisible({ hostAccess: client?.hasDataBoxHostAccess === true, jurisdiction, hasBox, preference });
 }
 
 const ROW_CLASS = "gap-3 text-sidebar-foreground/80 [&_svg]:size-[18px]";
