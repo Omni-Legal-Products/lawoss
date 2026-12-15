@@ -91,6 +91,7 @@ import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, w
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
 import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
 import { lawossToolDenialRules } from "./lawoss/hidden-upstream-tools.js";
+import { hasDataBoxAccounts } from "./lawoss/datove-schranky/store.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
 import { engineToolOutputRules } from "./lawoss/engine-tool-output.js";
 import { LAWOSS_DISABLED_ENGINE_PLUGINS } from "./lawoss/engine-foreign-skills.js";
@@ -404,6 +405,8 @@ export async function buildLegalworkRuntimeSettings(
     const server = nativeMcpDefinition(input);
     return [name, server.type === "local" ? { ...server, ...connectedMcpServer(workspace, server, Boolean(workspace.previousPath)) } : server];
   })) : connectors;
+  // Resolve plugin selection before starting bundle reads so Promise.all owns every rejection immediately.
+  const loadDataBoxTools = config && await hasDataBoxAccounts(config);
   const result = {
     ...runtimeEngineConfiguration(runtimeConfig),
     instructions: [...(runtimeConfig.instructions ?? []).map(path => workspace ? connectedConfigurationPath(workspace, path) : path),
@@ -449,6 +452,8 @@ export async function buildLegalworkRuntimeSettings(
       // The shared LegalWork plugins as one engine plugin (combined-plugins.ts).
       // 🟡 LAWOSS (#706): with the LAWOSS plugins and wiki or the dataset views (legalwork-plugins-common.ts).
       combined["legalwork-plugins-common"],
+      // LAWOSS: nástroje datových schránok len s pripojenou schránkou (lawoss/datove-schranky/store.ts).
+      ...(loadDataBoxTools ? [bundledPluginSpec(legalworkPluginPath("lawoss-datove-schranky-tools"), config)] : []),
       // The member's own plugins, unless the firm allows none.
       ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig).map(plugin => !workspace ? plugin : typeof plugin === "string" ? relocatedSupportReference(workspace, plugin) : { ...plugin, package: relocatedSupportReference(workspace, plugin.package) })),
       ...(config?.agentSandboxEnabled ? [combined["legalwork-plugins-sandbox"]] : []),
