@@ -99,13 +99,34 @@ function Quiet({ children, data, role }: { children: ReactNode; data: Record<`da
   return <p className="lw-dnes-quiet lw-klient-quiet" role={role} {...data}><Info aria-hidden size={13} />{children}</p>;
 }
 
+
+/** Prstenec dlaždice (ako na stránke Pamäť): úseky sa pri načítaní dokreslia, pri obmedzenom pohybe sú hneď celé. */
+const TILE_R = 26;
+const TILE_C = 2 * Math.PI * TILE_R;
+function TileRing({ parts }: { parts: readonly { share: number; tone: string }[] }) {
+  let offset = 0;
+  return <svg className="lw-klient-ring" viewBox="0 0 64 64" aria-hidden data-lawoss-tile-ring="">
+    <circle cx="32" cy="32" r={TILE_R} className="lw-klient-ring-track" />
+    {parts.map((part, index) => {
+      const length = Math.max(0, Math.min(1, part.share)) * TILE_C;
+      const gap = parts.length > 1 && length > 6 ? 3 : 0;
+      const node = length > 0 ? <circle key={index} cx="32" cy="32" r={TILE_R} className="lw-klient-ring-seg" data-tone={part.tone}
+        strokeDasharray={`${length - gap} ${TILE_C}`} strokeDashoffset={-offset} transform="rotate(-90 32 32)" style={{ ["--len" as string]: `${length - gap}` }} /> : null;
+      offset += length;
+      return node;
+    })}
+  </svg>;
+}
+
 function TermTileView({ tile, locale, text, known }: { tile: TermTile; locale: Language; text: Text; known: boolean }) {
   if (tile.kind === "none") return <div className="lw-dnes-tile" data-lawoss-tile="nearest" data-state="none">
+    <TileRing parts={[]} />
     <span className="lw-dnes-tile-label">{text("tile_nearest")}</span>
     <span className="lw-dnes-num" data-tone="muted">—</span>
     {known ? <span className="lw-dnes-tile-sub">{text("next_term_none")}</span> : null}
   </div>;
   return <Link className="lw-dnes-tile" to={liteMatterLink(tile.matter.path)} data-lawoss-tile="nearest" data-kind={tile.kind} data-state={tile.late ? "overdue" : "due"} data-tone={tile.tone}>
+    <TileRing parts={[{ share: tile.late ? 1 : Math.max(0.06, 1 - tile.daysLeft / STRIP_DAYS), tone: tile.late ? "red" : tile.tone }]} />
     <span className="lw-dnes-tile-label">{text(tile.kind === "work" ? "tile_nearest_work" : "tile_nearest")}</span>
     {/* Číslo a štítok v jednom riadku (štítok sa zalomí pod číslo, len keď sa nezmestí): dlaždica je nízka ako na Dnes. */}
     <span className="lw-klient-num-row">
@@ -120,9 +141,14 @@ function TermTileView({ tile, locale, text, known }: { tile: TermTile; locale: L
 
 function MattersTile({ workspaceId, matters, kinds, text }: { workspaceId: string; matters: readonly MatterOverview[]; kinds: Readonly<Record<string, string>>; text: Text }) {
   const breakdown = kindBreakdown(kinds, matters.map((m) => m.path));
+  // Spracovaný prípad má aspoň jeden záznam v pamäti (rovnaké pravidlo ako karta „Zatiaľ nespracované“).
+  const unprocessed = matters.filter((m) => m.counts.records === 0).length;
+  const total = Math.max(1, matters.length);
   return <div className="lw-dnes-tile" data-lawoss-tile="matters" data-workspace={workspaceId}>
+    <TileRing parts={matters.length ? [{ share: (matters.length - unprocessed) / total, tone: "gold" }, { share: unprocessed / total, tone: "amber" }] : []} />
     <span className="lw-dnes-tile-label">{text("project_matters")}</span>
     <span className="lw-dnes-num">{matters.length}</span>
+    {unprocessed ? <span className="lw-dnes-tile-sub" data-lawoss-unprocessed={unprocessed}>{text("tile_unprocessed", { count: unprocessed })}</span> : null}
     {breakdown.length ? <span className="lw-dnes-tile-sub" data-lawoss-kinds="">{breakdown.map((kind) => `${kind.label} ${kind.count}`).join(" · ")}</span> : null}
   </div>;
 }
@@ -145,12 +171,14 @@ function WaitingTile({ model, filing, todayIso, text, known, pending, openTasks 
   };
   if (!pending && waiting.total > 0) {
     return <button type="button" className="lw-dnes-tile" onClick={scrollToWaiting} data-lawoss-tile="waiting" data-gold>
+      <TileRing parts={[{ share: 1, tone: "gold" }]} />
       <span className="lw-dnes-tile-label">{text("tile_waiting")}</span>
       <span className="lw-dnes-num" data-tone="gold">{waiting.total}</span>
       <span className="lw-dnes-tile-sub">{parts.join(" · ")}</span>
     </button>;
   }
   return <div className="lw-dnes-tile" data-lawoss-tile="waiting">
+    <TileRing parts={!pending && known && openTasks === 0 ? [{ share: 1, tone: "green" }] : []} />
     <span className="lw-dnes-tile-label">{text("tile_waiting")}</span>
     {/* Úlohy bez termínu nie sú „po termíne“, ale klient ich má otvorené: dlaždica nesmie tvrdiť, že nič nečaká. */}
     {pending ? <Skeleton /> : known && openTasks > 0 ? <>
@@ -182,7 +210,8 @@ function CaseCards({ cards, kinds, todayIso, locale, text }: { cards: readonly C
   });
   const filtering = Boolean(needle) || urgentOnly;
   const shown = showAll || filtering ? filtered : filtered.slice(0, CARDS_SHOWN);
-  const missing = phaseMissing(cards);
+  // Nespracovaný prípad fázu mať nemôže; tichý riadok len pri spracovaných (test 15. 12. 2026).
+  const missing = phaseMissing(cards.filter((card) => card.matter.counts.records > 0));
   const showTools = cards.length > 3 || (cards.length > 1 && hasUrgent);
   return <section className="lw-klient-cases" aria-labelledby="lw-klient-cases">
     <div className="lw-klient-cases-head">
@@ -275,6 +304,8 @@ function EventRail({ events, todayIso, locale, text }: { events: readonly CardEv
 function WaitingPanel({ workspaceId, model, filing, todayIso, text, pending, inputs, inputsFailed, evidence, tasks }: { workspaceId: string; model?: TodayModel; filing: number; todayIso: string; text: Text; pending: boolean;
   inputs?: InputCounts | null; inputsFailed: boolean; evidence: number; tasks: number }) {
   const waiting = waitingFor(model, filing, todayIso);
+  // Keď nič nečaká a nie je čo ukázať, stačí dlaždica „Čaká na vás“ (test 15. 12. 2026: tri nuly pod sebou boli šum).
+  if (!pending && waiting.total === 0 && tasks === 0 && (inputs === undefined || (inputs === null && !inputsFailed))) return null;
   const deadlinesLink = clientDeadlinesLink(workspaceId);
   const minis = [
     { kind: "filing", to: LITE_INPUTS_PATH, count: waiting.filing, icon: <Inbox aria-hidden size={16} />, tone: "gold", label: text("wait_filing"), wait: false },

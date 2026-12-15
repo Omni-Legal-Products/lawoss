@@ -119,7 +119,7 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const cardAt = rootClient?.card ? locateInScope(scope, rootClient.card.path) : null;
   const identity = lite && rootClient?.card ? <ClientIdentityView name={rootClient.title ?? nav.connection?.workspaces.find((w) => w.id === workspaceId)?.name ?? ""}
     identity={clientIdentity(rootClient.card.fields)} card={cardAt ? { workspaceId: cardAt.workspace.id, path: cardAt.path } : null} client={nav.connection?.client ?? null}
-    workspaceId={workspaceId} text={liteText(locale)} formatDay={(iso) => formatDay(iso, locale)} /> : null;
+    workspaceId={workspaceId} text={liteText(locale)} locale={locale} /> : null;
   const clientRoot = nav.connection?.workspaces.find((w) => w.id === workspaceId)?.path ?? "";
   // Iní klienti: registrovaní klienti panela a priečinky klientov z prehľadu praxe (únik medzi klientmi).
   const otherClients = otherClientFolders(clientRoot, (nav.connection?.workspaces ?? []).filter((w) => model.clients.has(w.id)),

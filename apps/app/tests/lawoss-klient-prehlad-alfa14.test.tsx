@@ -273,7 +273,7 @@ describe("pole chatu a stránka", () => {
     expect(css).not.toMatch(/@media[^{]*width/);
     // Vynorenie kariet s výplňou `backwards` (nie `both`), inak by nefungoval zdvih pri hoveri; bez pohybu nič.
     expect(css).toContain(".lw-klient-grid > .lw-klient-card { animation: lw-okf-rise 560ms var(--td-ease) backwards;");
-    expect(css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"))).toContain(".lw-klient-id, .lw-klient-grid > .lw-klient-card { animation: none; }");
+    expect(css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"))).toContain(".lw-klient-grid > .lw-klient-card, .lw-klient-ring-seg { animation: none; }");
   });
 
   test("rozloženie: vľavo prípady a „Čaká na vás“, vpravo úlohy, 14 dní a lehoty", () => {
