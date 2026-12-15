@@ -98,6 +98,12 @@ extraResources:
     to: lawoss-models
     filter:
       - api.json
+  # 🟡 LAWOSS #727: rozbalené rozšírenie Chrome pre slovensko.sk (advokát ho načíta v chrome://extensions).
+  - from: ../../lawoss/chrome-extension
+    to: chrome-extension
+    filter:
+      - "**/*"
+      - "!*.test.mjs"
   - from: ../server/resources/agent-sandbox/runtime
     to: agent-sandbox
   - from: ../app/dist

@@ -10,6 +10,7 @@ import type { ServerConfig, WorkspaceInfo } from "../../types.js";
 import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { accountIdSchema, addAccountSchema } from "./account.js";
 import { SlovenskoSkFailure } from "./errors.js";
+import { importDownloadedFile } from "./file-import.js";
 import { defaultDownloadsFolder, importDownload, listMailboxDownloads, type WhereFromsReader } from "./downloads.js";
 import { importMessage } from "./import.js";
 import { decodeObject, type EdeskMessage } from "./model.js";
@@ -27,6 +28,7 @@ export const asApiError = (error: unknown): unknown =>
 const positiveInt = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const listQuerySchema = z.strictObject({ page: z.coerce.number().int().min(1).max(1_000_000).default(1), perPage: z.coerce.number().int().min(10).max(200).default(50) });
 const importBodySchema = z.strictObject({ workspaceId: z.string().min(1).max(200), spis: z.string().max(1000).default("") });
+const downloadBodySchema = importBodySchema.extend({ path: z.string().min(1).max(4096), sha256: z.string().regex(/^[0-9a-f]{64}$/), host: z.string().min(1).max(253) });
 const downloadImportSchema = importBodySchema.extend({ name: z.string().min(1).max(255) });
 
 /** What the lawyer sees before importing: metadata and hashes, never the decoded bytes. */
@@ -91,6 +93,13 @@ export function registerSlovenskoSkRoutes(options: {
     options.ensureWritable(config);
     await store.remove(box(ctx));
     return jsonResponse({ removed: true });
+  });
+  // Súbor, ktorý advokát sám stiahol v Chrome; hostiteľ appky ho posiela až po natívnom potvrdení (lawoss #727).
+  route("POST", `${base}/stiahnuty-subor`, async ctx => {
+    options.ensureWritable(config);
+    const input = parsed(downloadBodySchema, await options.readJsonBodyLimited(ctx.request, 16 * 1024));
+    const workspace = await options.resolveWorkspace(config, input.workspaceId);
+    return jsonResponse(await oneAtATime(() => importDownloadedFile({ root: workspace.path, matter: input.spis, path: input.path, sha256: input.sha256, host: input.host })), 201);
   });
   route("GET", `${base}/:box/priecinky`, async ctx =>
     jsonResponse({ folders: await store.use(box(ctx), client => client.listFolders(ctx.request.signal)) }));
