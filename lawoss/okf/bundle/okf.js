@@ -5232,7 +5232,7 @@ function resolveFolder(roles, role) {
   return null;
 }
 function defaultLeaveInPlace(inventory) {
-  return inventory.matters.filter((matter) => matter.implicit && looksLikeArchiveFolder(matter.path)).map((matter) => matter.id);
+  return inventory.matters.filter((matter) => matter.implicit && (looksLikeArchiveFolder(matter.path) || !matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path))).map((matter) => matter.id);
 }
 function buildTriagePlan(inventory, options) {
   const language = inventory.language;
