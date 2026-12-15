@@ -13,6 +13,13 @@ Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `ope
 | `apps/server/src/opencode-plugins/legalwork-plugins-common.ts` (+ `combined-plugins.test.ts`, `engine-plugin-inventory.test.ts`) | Zaradenie `lawoss-open-commentary-tools` do spoločného kombinovaného pluginu. |
 
 Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary src/opencode-plugins/lawoss-open-commentary-tools.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts`.
+## Windows timeout pre upload 256 MiB v serve-node (2026-12-15)
+
+Na `portable-windows` (windows-2022) test `serve > streams raw HTTP envelopes beyond the former 256 MiB ceiling` pravidelne vyčerpá 10 s watchdog (tip `577dc036`, beh [49529776166](https://github.com/Omni-Legal-Products/lawoss/actions/runs/49529776166)); na Linuxe ~0,34 s. Presun susedného testu strict portu nepomohol (`5fd5cd45` / revert `bede2120`). Dočasne 60 s len na `win32`, kontrakt prenosu bez zmeny.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/serve-node.test.ts` | `largeEnvelopeTimeoutMs = win32 ? 60_000 : 10_000` pre test 256 MiB+1 (1 konštanta, 1 argument, komentár). |
 
 ## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
 
