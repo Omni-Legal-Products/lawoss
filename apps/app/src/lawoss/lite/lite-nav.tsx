@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { BookOpen, BrainCircuit, CalendarClock, CalendarDays, Mailbox, Search, UserPlus } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -9,7 +9,6 @@ import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, Side
 import { useClientNav } from "./client-nav";
 import { COMMENTARY_PATH, DATA_BOX_MAIL_PATH, LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
 import { useOkfConnection } from "../okf/read-model";
-import { dataBoxApi } from "../domains/integrations/datove-schranky";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -51,17 +50,12 @@ export function LiteNav(props: NavProps) {
   return <LiteNavView {...props} mode={mode} deadlines={deadlines} dataBoxMail={useHasDataBoxes()} />;
 }
 
-/** The mail row appears once a data box is connected; reading the account list never signs in to ISDS. */
+/**
+ * Pošta datových schránek je v paneli vždy, keď ju appka vie obslúžiť (desktop s hostiteľom), aj bez pripojenej schránky:
+ * stránka pošty potom ponúkne pripojenie (MČ 15. 12. 2026: „mali by byť viac prominentne“). Nič sa tu nečíta zo servera.
+ */
 function useHasDataBoxes(): boolean {
-  const client = useOkfConnection().connection?.client ?? null;
-  const [has, setHas] = useState(false);
-  useEffect(() => {
-    if (!client?.hasDataBoxHostAccess) { setHas(false); return; }
-    let current = true;
-    dataBoxApi(client.lawossDataBoxRequest).list().then((boxes) => { if (current) setHas(boxes.length > 0); }, () => { if (current) setHas(false); });
-    return () => { current = false; };
-  }, [client]);
-  return has;
+  return useOkfConnection().connection?.client?.hasDataBoxHostAccess === true;
 }
 
 const ROW_CLASS = "gap-3 text-sidebar-foreground/80 [&_svg]:size-[18px]";
@@ -110,8 +104,8 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
           </span> : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {memoryRow}
       {mailRow}
+      {memoryRow}
       {commentaryRow}
       <SidebarMenuItem>
         <SidebarMenuButton className={ROW_CLASS} aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? "Meta+k" : "Control+k"} data-lawoss-lite-nav="search" onClick={props.onOpenSearch} disabled={!props.onOpenSearch}>
