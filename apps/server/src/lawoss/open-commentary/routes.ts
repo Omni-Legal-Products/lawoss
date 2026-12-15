@@ -1,4 +1,4 @@
-import { CommentarySupplementKindSchema } from "@legalwork/types/open-commentary";
+import type { CommentarySupplementKind } from "@legalwork/types/open-commentary";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { addRoute, type RequestContext, type Route } from "../../routes/registry.js";
@@ -8,6 +8,7 @@ import type { OpenCommentaryService } from "./service.js";
 const REPO_PARAM = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/);
 const PROVISION_PARAM = z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/);
 const CARD_PARAM = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/);
+const SUPPLEMENT_KIND_PARAM: z.ZodType<CommentarySupplementKind> = z.enum(["uvod", "duvodova", "zasady", "otazky", "modality", "hloubkovy", "other"]);
 const PIN_BODY = z.strictObject({ pinned: z.boolean() });
 
 function parseParam<T extends z.ZodType>(schema: T, value: string | undefined, name: string): z.output<T> {
@@ -100,7 +101,7 @@ export function registerOpenCommentaryRoutes(options: {
 
   readRoute(`${base}/laws/:repo/supplements/:kind`, async (ctx) => {
     const repo = parseParam(REPO_PARAM, ctx.params.repo, "repo");
-    const kind = parseParam(CommentarySupplementKindSchema, ctx.params.kind, "kind");
+    const kind = parseParam(SUPPLEMENT_KIND_PARAM, ctx.params.kind, "kind");
     const detail = await service.getSupplement(repo, kind);
     if (!detail) throw new ApiError(404, "commentary_supplement_not_found", `Supplement ${kind} not found in ${repo}.`);
     return jsonResponse(detail);
