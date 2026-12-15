@@ -151,7 +151,37 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     expect(commentaryLink("repo-a", "par-5")).toBe("/komentare?zakon=repo-a&p=par-5");
   });
 
-  test("3-panelová čtečka vykreslí připnuté kodexy, klikací § odkazy a side-by-side ověření s tlačítkem pro agenta", () => {
+  test("bez zvoleného predpisu ukáže policu: hero, pripnuté kódexy, zlaté tlačidlo stiahnutia a katalóg", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <CommentaryView
+          locale="sk"
+          jurisdiction="cz,sk"
+          searchQuery=""
+          searchMode="laws"
+          catalog={CATALOG}
+          searchHits={[]}
+          selectedRepo=""
+          lawDetail={null}
+          selectedProvisionKey=""
+          provisionDetail={null}
+          sideDoc={null}
+          verification={{ loading: false, result: null, error: null }}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('data-view="library"');
+    expect(html).toContain('data-lawoss-commentary="hero"');
+    expect(html).toContain('data-lawoss-commentary="pinned"');
+    expect(html).toContain('data-lawoss-commentary="catalog"');
+    expect(html).toContain('data-lawoss-commentary="how"');
+    expect(html).toContain("Občanský zákoník");
+    expect(html).toContain("Civilný sporový poriadok");
+    expect(html).toContain("Vaša polica");
+    expect(html).not.toContain('data-lawoss-commentary="seal"');
+  });
+
+  test("čítačka vykreslí paragraf, pečať, porovnanie s prameňom, judikatúru a tlačidlo pre asistenta", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <CommentaryView
@@ -172,20 +202,22 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     );
 
     expect(html).toContain('data-lawoss-commentary="root"');
-    expect(html).toContain('data-lawoss-commentary="pinned"');
-    expect(html).toContain("Občanský zákoník");
-    expect(html).toContain("Civilný sporový poriadok");
+    expect(html).toContain('data-view="reader"');
+    expect(html).toContain('data-lawoss-commentary="back"');
+    expect(html).toContain('data-lawoss-commentary="provision"');
+    expect(html).toContain('data-lawoss-commentary="seal"');
     expect(html).toContain("Důvodová zpráva");
     expect(html).toContain("25 Cdo 1234/2024");
     expect(html).toContain('data-lawoss-commentary="verify-btn"');
     expect(html).toContain('data-lawoss-commentary="compare-panel"');
     expect(html).toContain('data-amended="true"');
     expect(html).toContain('data-lawoss-commentary="analyze-diff-btn"');
+    expect(html).toContain('data-lawoss-commentary="ask-agent-btn"');
     expect(html).toContain("Rozebrat rozdíly s agentem");
     expect(html).toContain("sekundární analytický pramen");
   });
 
-  test("slovenská lokalizácia sa správne vykreslí bez miešania češtiny v ovládacích prvkoch", () => {
+  test("slovenská čítačka má slovenské ovládacie prvky aj upozornenie, nie české zo servera", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <CommentaryView
@@ -204,7 +236,8 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
         />
       </MemoryRouter>,
     );
-    expect(html).toContain("Otvorené právne komentáre");
     expect(html).toContain("Rozobrať rozdiely s agentom");
+    expect(html).toContain("sekundárny analytický prameň");
+    expect(html).not.toContain("sekundární analytický pramen");
   });
 });

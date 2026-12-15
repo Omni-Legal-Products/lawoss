@@ -6,6 +6,7 @@ import { isDelegationTool } from "./delegation-card";
 import { isAssistantNameTool } from "./assistant-name-card";
 import { isScheduledTaskTool } from "./scheduled-task-card";
 import { isCalculationTool } from "./calculation/calculation-card";
+import { commentaryIdentity, commentaryProvisionOf, commentaryVerificationOf } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS: karta komentára
 import { shouldRenderJevSearchCard, jevSearchIdentity, withLatestJevSearchProgress } from "./review/jev-search-card";
 import { isReviewCardTool, reviewCardIdentity } from "./review/review-tool";
 import { isSubagentTool } from "./subagent-tool";
@@ -150,6 +151,7 @@ type AssistantRenderGroup =
   | { kind: "assistant-name"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "scheduled-task"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "calculation"; part: ToolUIPart | DynamicToolUIPart }
+  | { kind: "commentary"; part: ToolUIPart | DynamicToolUIPart; verification?: ToolUIPart | DynamicToolUIPart }
   | { kind: "wiki-suggestion"; part: DynamicToolUIPart }
   | { kind: "view"; part: DynamicToolUIPart }
   | { kind: "subagents"; parts: Array<ToolUIPart | DynamicToolUIPart> }
@@ -330,6 +332,12 @@ export function getAssistantRenderGroups(
       if (isAssistantNameTool(part)) { groups.push({ kind: "assistant-name", part }); continue; }
       if (isScheduledTaskTool(part)) { groups.push({ kind: "scheduled-task", part }); continue; }
       if (isCalculationTool(part)) { groups.push({ kind: "calculation", part }); continue; }
+      // 🟡 LAWOSS: prečítaný paragraf Open Commentary je karta; overenie toho istého paragrafu sa k nej pripojí.
+      if (commentaryProvisionOf(part)) { groups.push({ kind: "commentary", part }); continue; }
+      if (commentaryVerificationOf(part)) {
+        const card = groups.find(group => group.kind === "commentary" && commentaryIdentity(group.part) === commentaryIdentity(part));
+        if (card?.kind === "commentary") { card.verification = part; continue; }
+      }
       const previous = groups.at(-1)
       if (previous?.kind === "tools") previous.parts.push(part)
       else if (previous?.kind === "reasoning") {

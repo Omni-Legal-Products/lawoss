@@ -1,15 +1,16 @@
 /** @jsxImportSource react */
-import { Fragment, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Database,
+  Download,
   ExternalLink,
   FileText,
   Globe,
@@ -96,6 +97,8 @@ export interface CommentaryViewProps {
   onOpenAgentPrompt?: (prompt: string) => void;
   onCopyCitation?: (text: string) => void;
   citationCopied?: boolean;
+  downloadingPinned?: boolean;
+  onDownloadPinned?: () => void;
 }
 
 export function CommentaryPage() {
@@ -157,6 +160,8 @@ export function CommentaryPage() {
       onOpenAgentPrompt={handleOpenAgentPrompt}
       onCopyCitation={handleCopyCitation}
       citationCopied={citationCopied}
+      downloadingPinned={state.downloadingPinned}
+      onDownloadPinned={state.downloadPinned}
     />
   );
 }
@@ -164,345 +169,610 @@ export function CommentaryPage() {
 export function CommentaryView(props: CommentaryViewProps) {
   const { locale } = props;
   const still = useReducedMotion() ?? false;
-  const [lawFilter, setLawFilter] = useState("");
   const [showMoreCountries, setShowMoreCountries] = useState(
     EXTRA_JURISDICTION_PRESETS.some((code) => code === props.jurisdiction),
   );
-
-  const items = props.catalog?.items ?? [];
-  const { pinned, others } = useMemo(() => partitionCatalog(items), [items]);
-  const chapterGroups = useMemo(
-    () =>
-      props.lawDetail
-        ? groupProvisionsByChapter(props.lawDetail.chapters, props.lawDetail.provisions, lawFilter)
-        : [],
-    [props.lawDetail, lawFilter],
-  );
-
-  const secondaryNotice =
-    props.provisionDetail?.secondarySourceNotice ??
-    props.lawDetail?.secondarySourceNotice ??
-    t("lawoss.commentary.secondary_notice", locale);
 
   return (
     <div
       className="lw-cm-root"
       data-lawoss-commentary="root"
+      data-view={props.selectedRepo ? "reader" : "library"}
       data-reduced-motion={still ? "true" : undefined}
     >
-      <header className="lw-cm-topbar">
-        <div className="lw-cm-topbar-title">
-          <BookOpen className="lw-cm-topbar-icon" size={20} strokeWidth={1.6} aria-hidden />
-          <div>
-            <h1>{t("lawoss.commentary.title", locale)}</h1>
-            <p className="lw-cm-subtitle">{t("lawoss.commentary.subtitle", locale)}</p>
-          </div>
-        </div>
-        <div className="lw-cm-topbar-meta">
-          {props.catalog ? (
-            <span className="lw-cm-cache-pill" title={t("lawoss.commentary.cache_title", locale)}>
-              <Database size={14} aria-hidden />
-              <span>
-                {t("lawoss.commentary.cache_stats", locale, {
-                  indexed: props.catalog.indexedCount,
-                  total: props.catalog.totalCount,
-                  size: formatCacheBytes(props.catalog.cacheBytes),
-                })}
-              </span>
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="lw-cm-btn lw-cm-btn-ghost"
-            onClick={() => props.onRefreshCatalog?.()}
-            disabled={props.catalogLoading}
-          >
-            <RefreshCw size={14} className={props.catalogLoading ? "lw-cm-spin" : undefined} aria-hidden />
-            <span>{t("lawoss.commentary.refresh_catalog", locale)}</span>
-          </button>
-        </div>
-      </header>
-
       {props.connectionError ? (
         <div className="lw-cm-banner" data-tone="danger" role="alert">
           <AlertTriangle size={16} aria-hidden />
           <span>{t(props.connectionError, locale)}</span>
         </div>
       ) : null}
+      {props.selectedRepo ? (
+        <ReaderView {...props} />
+      ) : (
+        <LibraryView
+          {...props}
+          showMoreCountries={showMoreCountries}
+          onToggleMoreCountries={() => setShowMoreCountries((v) => !v)}
+        />
+      )}
+    </div>
+  );
+}
 
-      <div className="lw-cm-grid">
-        {/* LEFT COLUMN: Library / Jurisdictions / Pinned / FTS5 Search */}
-        <aside className="lw-cm-pane lw-cm-library" aria-label={t("lawoss.commentary.library_label", locale)}>
-          <div className="lw-cm-search-box">
-            <div className="lw-cm-search-input-wrap">
-              <Search size={15} className="lw-cm-search-icon" aria-hidden />
-              <input
-                ref={props.searchInputRef}
-                type="search"
-                className="lw-cm-search-input"
-                value={props.searchQuery}
-                onChange={(e) => props.onChangeSearchQuery?.(e.target.value)}
-                placeholder={
-                  props.searchMode === "fts"
-                    ? t("lawoss.commentary.search_fts_placeholder", locale)
-                    : t("lawoss.commentary.search_laws_placeholder", locale)
-                }
-                aria-label={t("lawoss.commentary.search_aria", locale)}
-              />
-              <kbd className="lw-cm-kbd" aria-hidden>/</kbd>
-            </div>
-            <div className="lw-cm-mode-switch" role="tablist" aria-label={t("lawoss.commentary.search_mode_label", locale)}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={props.searchMode === "laws"}
-                className="lw-cm-mode-btn"
-                data-active={props.searchMode === "laws" || undefined}
-                onClick={() => props.onChangeSearchMode?.("laws")}
-              >
-                {t("lawoss.commentary.mode_laws", locale)}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={props.searchMode === "fts"}
-                className="lw-cm-mode-btn"
-                data-active={props.searchMode === "fts" || undefined}
-                onClick={() => props.onChangeSearchMode?.("fts")}
-              >
-                {t("lawoss.commentary.mode_fts", locale)}
-              </button>
-            </div>
-          </div>
+/* ── Polica: úvod s vyhľadávaním, pripnutými kódexmi a postupom ───────────── */
 
-          <div className="lw-cm-jurisdictions">
-            <div className="lw-cm-chip-row">
-              {PRIMARY_JURISDICTION_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="lw-cm-chip"
-                  data-active={props.jurisdiction === preset || undefined}
-                  onClick={() => props.onChangeJurisdiction?.(preset)}
-                >
-                  {t(`lawoss.commentary.jurisdiction.${preset.replace(",", "_")}`, locale)}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="lw-cm-chip lw-cm-chip-more"
-                aria-expanded={showMoreCountries}
-                onClick={() => setShowMoreCountries((v) => !v)}
-              >
-                <Globe size={12} aria-hidden />
-                <span>{t("lawoss.commentary.jurisdiction.more", locale)}</span>
-              </button>
-            </div>
-            {showMoreCountries ? (
-              <div className="lw-cm-chip-row lw-cm-chip-extra">
-                {EXTRA_JURISDICTION_PRESETS.map((code) => (
+function LibraryView(
+  props: CommentaryViewProps & { showMoreCountries: boolean; onToggleMoreCountries: () => void },
+) {
+  const { locale } = props;
+  const [showAll, setShowAll] = useState(false);
+  const items = props.catalog?.items ?? [];
+  const { pinned, others } = useMemo(() => partitionCatalog(items), [items]);
+  const pinnedRemote = pinned.filter((item) => item.syncState !== "indexed");
+  const pinnedReady = pinned.length - pinnedRemote.length;
+  const query = props.searchQuery.trim();
+  const ftsActive = props.searchMode === "fts" && Boolean(query);
+  const lawsFiltered = props.searchMode === "laws" && Boolean(query);
+  const visibleOthers = showAll || lawsFiltered ? others : others.slice(0, 12);
+
+  return (
+    <div className="lw-cm-library">
+      <section className="lw-cm-hero" data-lawoss-commentary="hero">
+        <div className="lw-cm-hero-main">
+          <div className="lw-cm-eyebrow">{t("lawoss.commentary.hero.eyebrow", locale)}</div>
+          <h1 className="lw-cm-hero-title">
+            {t("lawoss.commentary.hero.title_a", locale)}
+            <br />
+            <em>{t("lawoss.commentary.hero.title_b", locale)}</em>
+          </h1>
+          <p className="lw-cm-hero-lead">{t("lawoss.commentary.hero.lead", locale)}</p>
+          <OmniSearch {...props} />
+        </div>
+        <div className="lw-cm-hero-side">
+          <JurisdictionSwitch
+            locale={locale}
+            jurisdiction={props.jurisdiction}
+            onChange={props.onChangeJurisdiction}
+            showMore={props.showMoreCountries}
+            onToggleMore={props.onToggleMoreCountries}
+          />
+          <LibraryRing locale={locale} catalog={props.catalog} pinned={pinned.length} pinnedReady={pinnedReady} />
+        </div>
+      </section>
+
+      {ftsActive ? (
+        <FtsResults {...props} />
+      ) : (
+        <>
+          {!lawsFiltered ? (
+            <section className="lw-cm-shelf-wrap" data-lawoss-commentary="pinned">
+              <div className="lw-cm-h2row">
+                <h2>{t("lawoss.commentary.pinned_title", locale)}</h2>
+                <span className="lw-cm-note">{t("lawoss.commentary.shelf.note", locale)}</span>
+                <div className="lw-cm-h2row-actions">
                   <button
-                    key={code}
                     type="button"
-                    className="lw-cm-chip"
-                    data-active={props.jurisdiction === code || undefined}
-                    onClick={() => props.onChangeJurisdiction?.(code)}
+                    className="lw-cm-btn lw-cm-btn-ghost"
+                    onClick={() => props.onRefreshCatalog?.()}
+                    disabled={props.catalogLoading}
+                    title={t("lawoss.commentary.refresh_catalog", locale)}
                   >
-                    {code.toUpperCase()}
+                    <RefreshCw size={14} className={props.catalogLoading ? "lw-cm-spin" : undefined} aria-hidden />
+                    <span>{t("lawoss.commentary.refresh_catalog", locale)}</span>
                   </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="lw-cm-scroll">
-            {props.searchMode === "fts" && props.searchQuery.trim() ? (
-              <section className="lw-cm-section" aria-label={t("lawoss.commentary.fts_results_title", locale)}>
-                <div className="lw-cm-section-head">
-                  <h2>{t("lawoss.commentary.fts_results_title", locale)}</h2>
-                  <span>{props.searchHits.length}</span>
-                </div>
-                {props.searchLoading ? (
-                  <p className="lw-cm-muted">{t("lawoss.commentary.searching", locale)}</p>
-                ) : props.searchHits.length === 0 ? (
-                  <p className="lw-cm-muted">{t("lawoss.commentary.no_fts_hits", locale)}</p>
-                ) : (
-                  <ul className="lw-cm-hit-list">
-                    {props.searchHits.map((hit) => (
-                      <li key={`${hit.repo}:${hit.provisionKey}`}>
-                        <button
-                          type="button"
-                          className="lw-cm-hit-item"
-                          data-active={
-                            props.selectedRepo === hit.repo &&
-                            props.selectedProvisionKey === hit.provisionKey
-                              ? true
-                              : undefined
-                          }
-                          onClick={() => props.onSelectLaw?.(hit.repo, hit.provisionKey)}
-                        >
-                          <div className="lw-cm-hit-top">
-                            <span className="lw-cm-jur-badge">{jurisdictionBadge(hit.jurisdiction)}</span>
-                            <strong>{hit.provisionLabel}</strong>
-                            <span className="lw-cm-hit-law">{hit.lawTitle}</span>
-                          </div>
-                          {hit.heading ? <div className="lw-cm-hit-heading">{hit.heading}</div> : null}
-                          <p className="lw-cm-hit-snippet">{hit.snippet}</p>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            ) : (
-              <>
-                {props.catalogError ? (
-                  <p className="lw-cm-error" role="alert">
-                    {props.catalogError}
-                  </p>
-                ) : null}
-                {pinned.length > 0 ? (
-                  <section className="lw-cm-section" data-lawoss-commentary="pinned">
-                    <div className="lw-cm-section-head">
-                      <h2>{t("lawoss.commentary.pinned_title", locale)}</h2>
-                      <span>{pinned.length}</span>
-                    </div>
-                    <ul className="lw-cm-law-list">
-                      {pinned.map((item) => (
-                        <LawListItem
-                          key={item.repo}
-                          item={item}
-                          active={props.selectedRepo === item.repo}
-                          locale={locale}
-                          onSelect={() => props.onSelectLaw?.(item.repo)}
-                          onTogglePin={() => props.onTogglePin?.(item)}
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-
-                <section className="lw-cm-section" data-lawoss-commentary="catalog">
-                  <div className="lw-cm-section-head">
-                    <h2>{t("lawoss.commentary.all_laws_title", locale)}</h2>
-                    <span>{others.length}</span>
-                  </div>
-                  {props.catalogLoading && items.length === 0 ? (
-                    <p className="lw-cm-muted">{t("lawoss.commentary.loading_catalog", locale)}</p>
-                  ) : others.length === 0 && pinned.length === 0 ? (
-                    <p className="lw-cm-muted">{t("lawoss.commentary.empty_catalog", locale)}</p>
-                  ) : (
-                    <ul className="lw-cm-law-list">
-                      {others.map((item) => (
-                        <LawListItem
-                          key={item.repo}
-                          item={item}
-                          active={props.selectedRepo === item.repo}
-                          locale={locale}
-                          onSelect={() => props.onSelectLaw?.(item.repo)}
-                          onTogglePin={() => props.onTogglePin?.(item)}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              </>
-            )}
-          </div>
-        </aside>
-
-        {/* MIDDLE COLUMN: Structure (Chapters, Provisions, Supplements, Case cards) */}
-        <aside className="lw-cm-pane lw-cm-outline" aria-label={t("lawoss.commentary.outline_label", locale)}>
-          {props.lawLoading ? (
-            <div className="lw-cm-empty-state">
-              <RefreshCw size={18} className="lw-cm-spin" aria-hidden />
-              <p>{t("lawoss.commentary.syncing_law", locale)}</p>
-            </div>
-          ) : props.lawError ? (
-            <div className="lw-cm-empty-state">
-              <AlertTriangle size={18} aria-hidden />
-              <p className="lw-cm-error">{props.lawError}</p>
-              <button type="button" className="lw-cm-btn" onClick={() => props.onSyncLaw?.()}>
-                {t("lawoss.commentary.retry", locale)}
-              </button>
-            </div>
-          ) : !props.lawDetail ? (
-            <div className="lw-cm-empty-state">
-              <BookOpen size={18} aria-hidden />
-              <p>{t("lawoss.commentary.pick_law", locale)}</p>
-            </div>
-          ) : (
-            <>
-              <div className="lw-cm-outline-head">
-                <div className="lw-cm-outline-title-row">
-                  <span className="lw-cm-jur-badge">{jurisdictionBadge(props.lawDetail.item.jurisdiction)}</span>
-                  <strong>{props.lawDetail.item.lawNumber ?? props.lawDetail.item.shortCode ?? props.lawDetail.item.repo}</strong>
-                  <div className="lw-cm-outline-actions">
+                  {pinnedRemote.length > 0 ? (
                     <button
                       type="button"
-                      className="lw-cm-icon-btn"
-                      title={t("lawoss.commentary.resync_law", locale)}
-                      onClick={() => props.onSyncLaw?.()}
+                      className="lw-today-primary"
+                      data-lawoss-commentary="download-pinned"
+                      disabled={props.downloadingPinned}
+                      onClick={() => props.onDownloadPinned?.()}
                     >
-                      <RefreshCw size={14} aria-hidden />
+                      {props.downloadingPinned ? (
+                        <RefreshCw size={15} className="lw-cm-spin" aria-hidden />
+                      ) : (
+                        <Download size={15} aria-hidden />
+                      )}
+                      <span>{t("lawoss.commentary.shelf.download_all", locale, { count: pinnedRemote.length })}</span>
                     </button>
-                    {props.lawDetail.item.syncState === "indexed" ? (
-                      <button
-                        type="button"
-                        className="lw-cm-icon-btn"
-                        title={t("lawoss.commentary.clear_cache", locale)}
-                        onClick={() => props.onClearLawCache?.(props.lawDetail!.item.repo)}
-                      >
-                        <Trash2 size={14} aria-hidden />
-                      </button>
-                    ) : null}
-                  </div>
+                  ) : pinned.length > 0 ? (
+                    <span className="lw-cm-ready">
+                      <CheckCircle2 size={14} aria-hidden />
+                      {t("lawoss.commentary.shelf.all_ready", locale)}
+                    </span>
+                  ) : null}
                 </div>
-                <input
-                  type="search"
-                  className="lw-cm-filter-input"
-                  value={lawFilter}
-                  onChange={(e) => setLawFilter(e.target.value)}
-                  placeholder={t("lawoss.commentary.filter_provisions_placeholder", locale)}
-                  aria-label={t("lawoss.commentary.filter_provisions_placeholder", locale)}
-                />
               </div>
+              {pinned.length === 0 ? (
+                <p className="lw-cm-muted lw-cm-shelf-empty">
+                  {props.catalogLoading
+                    ? t("lawoss.commentary.loading_catalog", locale)
+                    : t("lawoss.commentary.shelf.empty", locale)}
+                </p>
+              ) : (
+                <ul className="lw-cm-shelf">
+                  {pinned.map((item, idx) => (
+                    <BookTile
+                      key={item.repo}
+                      index={idx}
+                      item={item}
+                      locale={locale}
+                      onOpen={() => props.onSelectLaw?.(item.repo)}
+                      onTogglePin={() => props.onTogglePin?.(item)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
 
-              <div className="lw-cm-scroll">
-                {props.lawDetail.supplements.length > 0 ? (
-                  <div className="lw-cm-subsection">
-                    <div className="lw-cm-subsection-title">{t("lawoss.commentary.supplements_title", locale)}</div>
-                    <div className="lw-cm-pill-wrap">
-                      {props.lawDetail.supplements.map((sup) => (
-                        <button
-                          key={sup.filename}
-                          type="button"
-                          className="lw-cm-doc-pill"
-                          data-active={
-                            props.sideDoc?.kind === "supplement" && props.sideDoc.data.kind === sup.kind
-                              ? true
-                              : undefined
-                          }
-                          onClick={() => props.onOpenSupplement?.(sup.kind)}
-                        >
-                          <FileText size={12} aria-hidden />
-                          <span>{sup.title}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
+          <div className="lw-cm-library-row">
+            <section className="lw-cm-panel" data-lawoss-commentary="catalog">
+              <div className="lw-cm-h2row">
+                <h2>
+                  {lawsFiltered
+                    ? t("lawoss.commentary.results.laws", locale)
+                    : t("lawoss.commentary.all_laws_title", locale)}
+                </h2>
+                <span className="lw-cm-count">{lawsFiltered ? items.length : others.length}</span>
+              </div>
+              {props.catalogError ? (
+                <p className="lw-cm-error" role="alert">
+                  {props.catalogError}
+                </p>
+              ) : null}
+              {props.catalogLoading && items.length === 0 ? (
+                <p className="lw-cm-muted">{t("lawoss.commentary.loading_catalog", locale)}</p>
+              ) : (lawsFiltered ? items : visibleOthers).length === 0 ? (
+                <p className="lw-cm-muted">{t("lawoss.commentary.empty_catalog", locale)}</p>
+              ) : (
+                <ul className="lw-cm-law-list">
+                  {(lawsFiltered ? items : visibleOthers).map((item) => (
+                    <LawListItem
+                      key={item.repo}
+                      item={item}
+                      locale={locale}
+                      onSelect={() => props.onSelectLaw?.(item.repo)}
+                      onTogglePin={() => props.onTogglePin?.(item)}
+                    />
+                  ))}
+                </ul>
+              )}
+              {!lawsFiltered && others.length > visibleOthers.length ? (
+                <button type="button" className="lw-cm-more" onClick={() => setShowAll(true)}>
+                  {t("lawoss.commentary.catalog.show_all", locale, { count: others.length })}
+                  <ChevronDown size={14} aria-hidden />
+                </button>
+              ) : null}
+            </section>
+            {!lawsFiltered ? <HowItWorks locale={locale} /> : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
-                <div className="lw-cm-chapters">
-                  {chapterGroups.map((group, idx) => (
+function OmniSearch(props: CommentaryViewProps) {
+  const { locale } = props;
+  return (
+    <div className="lw-cm-omni-wrap">
+      <label className="lw-cm-omni">
+        <Search size={18} className="lw-cm-omni-icon" aria-hidden />
+        <input
+          ref={props.searchInputRef}
+          type="search"
+          value={props.searchQuery}
+          onChange={(e) => props.onChangeSearchQuery?.(e.target.value)}
+          placeholder={
+            props.searchMode === "fts"
+              ? t("lawoss.commentary.search_fts_placeholder", locale)
+              : t("lawoss.commentary.search_laws_placeholder", locale)
+          }
+          aria-label={t("lawoss.commentary.search_aria", locale)}
+        />
+        <kbd className="lw-cm-kbd" aria-hidden>
+          /
+        </kbd>
+      </label>
+      <div className="lw-cm-mode-switch" role="tablist" aria-label={t("lawoss.commentary.search_mode_label", locale)}>
+        {(["laws", "fts"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            role="tab"
+            aria-selected={props.searchMode === mode}
+            className="lw-cm-seg-btn"
+            data-active={props.searchMode === mode || undefined}
+            onClick={() => props.onChangeSearchMode?.(mode)}
+          >
+            {t(mode === "laws" ? "lawoss.commentary.mode_laws" : "lawoss.commentary.mode_fts", locale)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function JurisdictionSwitch({
+  locale,
+  jurisdiction,
+  onChange,
+  showMore,
+  onToggleMore,
+}: {
+  locale: Language;
+  jurisdiction: string;
+  onChange?: (value: string) => void;
+  showMore: boolean;
+  onToggleMore: () => void;
+}) {
+  return (
+    <div className="lw-cm-jurisdictions">
+      <div className="lw-cm-seg" role="radiogroup" aria-label={t("lawoss.commentary.jurisdiction_label", locale)}>
+        {PRIMARY_JURISDICTION_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            role="radio"
+            aria-checked={jurisdiction === preset}
+            className="lw-cm-seg-btn"
+            data-active={jurisdiction === preset || undefined}
+            onClick={() => onChange?.(preset)}
+          >
+            {t(`lawoss.commentary.jurisdiction.${preset.replace(",", "_")}`, locale)}
+          </button>
+        ))}
+        <button type="button" className="lw-cm-seg-btn" aria-expanded={showMore} onClick={onToggleMore}>
+          <Globe size={12} aria-hidden />
+          <span>{t("lawoss.commentary.jurisdiction.more", locale)}</span>
+        </button>
+      </div>
+      {showMore ? (
+        <div className="lw-cm-chip-row">
+          {EXTRA_JURISDICTION_PRESETS.map((code) => (
+            <button
+              key={code}
+              type="button"
+              className="lw-cm-chip"
+              data-active={jurisdiction === code || undefined}
+              onClick={() => onChange?.(code)}
+            >
+              {code.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function LibraryRing({
+  locale,
+  catalog,
+  pinned,
+  pinnedReady,
+}: {
+  locale: Language;
+  catalog: CommentaryCatalogResponse | null;
+  pinned: number;
+  pinnedReady: number;
+}) {
+  const circumference = 2 * Math.PI * 50;
+  const share = pinned > 0 ? pinnedReady / pinned : 0;
+  const total = catalog?.totalCount ?? 0;
+  return (
+    <div className="lw-cm-ring" data-lawoss-commentary="stats">
+      <svg viewBox="0 0 120 120" aria-hidden>
+        <defs>
+          <linearGradient id="lw-cm-ring-gold" x1="0" x2="1">
+            <stop offset="0" stopColor="#b98d3f" />
+            <stop offset="0.5" stopColor="#f7de94" />
+            <stop offset="1" stopColor="#d0a24b" />
+          </linearGradient>
+        </defs>
+        <circle cx="60" cy="60" r="50" className="lw-cm-ring-track" />
+        <circle
+          cx="60"
+          cy="60"
+          r="50"
+          className="lw-cm-ring-arc"
+          stroke="url(#lw-cm-ring-gold)"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - share)}
+          transform="rotate(-90 60 60)"
+        />
+      </svg>
+      <div className="lw-cm-ring-center">
+        <strong>{total.toLocaleString(locale)}</strong>
+        <span>{t("lawoss.commentary.stats.total", locale)}</span>
+      </div>
+      <dl className="lw-cm-ring-legend">
+        <div>
+          <dt>
+            <i data-tone="gold" />
+            {t("lawoss.commentary.stats.pinned_ready", locale)}
+          </dt>
+          <dd>
+            {pinnedReady}/{pinned}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <i data-tone="ok" />
+            {t("lawoss.commentary.stats.downloaded", locale)}
+          </dt>
+          <dd>{catalog?.indexedCount ?? 0}</dd>
+        </div>
+        <div>
+          <dt>
+            <i data-tone="calm" />
+            {t("lawoss.commentary.stats.disk", locale)}
+          </dt>
+          <dd>{formatCacheBytes(catalog?.cacheBytes ?? 0)}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function BookTile({
+  item,
+  index,
+  locale,
+  onOpen,
+  onTogglePin,
+}: {
+  item: CommentaryCatalogItem;
+  index: number;
+  locale: Language;
+  onOpen: () => void;
+  onTogglePin: () => void;
+}) {
+  const ready = item.syncState === "indexed";
+  const abbr = item.shortCode ?? item.lawNumber?.split(" ")[0] ?? item.title.slice(0, 3);
+  return (
+    <li className="lw-cm-book" data-ready={ready || undefined} style={{ "--i": index } as CSSProperties}>
+      <button type="button" className="lw-cm-book-open" onClick={onOpen}>
+        <span className="lw-cm-jur-badge" data-jur={item.jurisdiction}>
+          {jurisdictionBadge(item.jurisdiction)}
+        </span>
+        <span className="lw-cm-book-abbr">{abbr}</span>
+        <span className="lw-cm-book-title">{item.title}</span>
+        {item.lawNumber ? <span className="lw-cm-book-num">{item.lawNumber}</span> : null}
+        <span className="lw-cm-book-state" data-state={item.syncState}>
+          {item.syncState === "syncing" ? (
+            <span className="lw-cm-book-bar" aria-hidden>
+              <i />
+            </span>
+          ) : ready ? (
+            <CheckCircle2 size={13} aria-hidden />
+          ) : (
+            <Download size={13} aria-hidden />
+          )}
+          {ready
+            ? t("lawoss.commentary.state.indexed", locale, { count: item.provisionCount })
+            : t(`lawoss.commentary.state.${item.syncState}`, locale)}
+        </span>
+      </button>
+      <button
+        type="button"
+        className="lw-cm-pin-btn lw-cm-book-pin"
+        aria-label={t("lawoss.commentary.unpin", locale)}
+        aria-pressed={true}
+        onClick={onTogglePin}
+      >
+        <Pin size={13} aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+function HowItWorks({ locale }: { locale: Language }) {
+  return (
+    <section className="lw-cm-panel lw-cm-how" data-lawoss-commentary="how">
+      <div className="lw-cm-h2row">
+        <h2>{t("lawoss.commentary.steps.title", locale)}</h2>
+      </div>
+      <ol className="lw-cm-steps">
+        {[1, 2, 3, 4].map((n) => (
+          <li key={n} style={{ "--i": n } as CSSProperties}>
+            <span className="lw-cm-step-n">{n}</span>
+            <strong>{t(`lawoss.commentary.steps.${n}.title`, locale)}</strong>
+            <span>{t(`lawoss.commentary.steps.${n}.desc`, locale)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="lw-cm-ai-warning">
+        <AlertTriangle size={14} aria-hidden />
+        <span>{t("lawoss.commentary.ai_warning", locale)}</span>
+      </p>
+    </section>
+  );
+}
+
+function FtsResults(props: CommentaryViewProps) {
+  const { locale } = props;
+  return (
+    <section className="lw-cm-panel" aria-label={t("lawoss.commentary.fts_results_title", locale)}>
+      <div className="lw-cm-h2row">
+        <h2>{t("lawoss.commentary.fts_results_title", locale)}</h2>
+        <span className="lw-cm-count">{props.searchHits.length}</span>
+      </div>
+      {props.searchLoading ? (
+        <p className="lw-cm-muted">{t("lawoss.commentary.searching", locale)}</p>
+      ) : props.searchHits.length === 0 ? (
+        <p className="lw-cm-muted">{t("lawoss.commentary.no_fts_hits", locale)}</p>
+      ) : (
+        <ul className="lw-cm-hit-list">
+          {props.searchHits.map((hit, idx) => (
+            <li key={`${hit.repo}:${hit.provisionKey}`} style={{ "--i": idx } as CSSProperties}>
+              <button type="button" className="lw-cm-hit-item" onClick={() => props.onSelectLaw?.(hit.repo, hit.provisionKey)}>
+                <span className="lw-cm-hit-par">{hit.provisionLabel}</span>
+                <span className="lw-cm-hit-body">
+                  <span className="lw-cm-hit-top">
+                    <span className="lw-cm-jur-badge" data-jur={hit.jurisdiction}>
+                      {jurisdictionBadge(hit.jurisdiction)}
+                    </span>
+                    <span className="lw-cm-hit-law">{hit.lawTitle}</span>
+                  </span>
+                  {hit.heading ? <span className="lw-cm-hit-heading">{hit.heading}</span> : null}
+                  <span className="lw-cm-hit-snippet">{hit.snippet}</span>
+                </span>
+                <ArrowRight size={15} className="lw-cm-hit-go" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LawListItem({
+  item,
+  locale,
+  onSelect,
+  onTogglePin,
+}: {
+  item: CommentaryCatalogItem;
+  locale: Language;
+  onSelect: () => void;
+  onTogglePin: () => void;
+}) {
+  return (
+    <li className="lw-cm-law-row">
+      <button type="button" className="lw-cm-law-btn" onClick={onSelect}>
+        <span className="lw-cm-jur-badge" data-jur={item.jurisdiction}>
+          {jurisdictionBadge(item.jurisdiction)}
+        </span>
+        <span className="lw-cm-law-title">{item.title}</span>
+        {item.lawNumber ? <span className="lw-cm-law-num">{item.lawNumber}</span> : null}
+        <span className="lw-cm-sync-dot" data-state={item.syncState} title={t(`lawoss.commentary.sync.${item.syncState}`, locale)} />
+      </button>
+      <button
+        type="button"
+        className="lw-cm-pin-btn"
+        aria-label={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
+        aria-pressed={item.pinned}
+        onClick={onTogglePin}
+      >
+        {item.pinned ? <Pin size={14} aria-hidden /> : <PinOff size={14} aria-hidden />}
+      </button>
+    </li>
+  );
+}
+
+/* ── Čítačka: os predpisu, paragraf a overenie ──────────────────────────────── */
+
+function ReaderView(props: CommentaryViewProps) {
+  const { locale } = props;
+  const [lawFilter, setLawFilter] = useState("");
+  const law = props.lawDetail;
+  const item = law?.item ?? props.catalog?.items.find((entry) => entry.repo === props.selectedRepo) ?? null;
+  const chapterGroups = useMemo(
+    () => (law ? groupProvisionsByChapter(law.chapters, law.provisions, lawFilter) : []),
+    [law, lawFilter],
+  );
+  const notice = t("lawoss.commentary.secondary_notice", locale);
+
+  return (
+    <div className="lw-cm-reader-shell">
+      <header className="lw-cm-readerbar">
+        <button type="button" className="lw-cm-btn lw-cm-btn-ghost" data-lawoss-commentary="back" onClick={() => props.onSelectLaw?.("")}>
+          <ArrowLeft size={14} aria-hidden />
+          <span>{t("lawoss.commentary.reader.back", locale)}</span>
+        </button>
+        <div className="lw-cm-crumb">
+          {item ? (
+            <span className="lw-cm-jur-badge" data-jur={item.jurisdiction}>
+              {jurisdictionBadge(item.jurisdiction)}
+            </span>
+          ) : null}
+          <strong>{item?.title ?? props.selectedRepo}</strong>
+          {item?.lawNumber ? <span className="lw-cm-muted">{item.lawNumber}</span> : null}
+        </div>
+        {item ? (
+          <div className="lw-cm-readerbar-actions">
+            <button
+              type="button"
+              className="lw-cm-icon-btn"
+              aria-pressed={item.pinned}
+              title={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
+              aria-label={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
+              onClick={() => props.onTogglePin?.(item)}
+            >
+              {item.pinned ? <Pin size={15} aria-hidden /> : <PinOff size={15} aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className="lw-cm-icon-btn"
+              title={t("lawoss.commentary.resync_law", locale)}
+              aria-label={t("lawoss.commentary.resync_law", locale)}
+              onClick={() => props.onSyncLaw?.()}
+            >
+              <RefreshCw size={15} aria-hidden />
+            </button>
+            {item.syncState === "indexed" ? (
+              <button
+                type="button"
+                className="lw-cm-icon-btn"
+                title={t("lawoss.commentary.clear_cache", locale)}
+                aria-label={t("lawoss.commentary.clear_cache", locale)}
+                onClick={() => props.onClearLawCache?.(item.repo)}
+              >
+                <Trash2 size={15} aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+
+      {props.lawLoading ? (
+        <div className="lw-cm-downloading" data-lawoss-commentary="downloading">
+          <div className="lw-cm-dl-book" aria-hidden>
+            <span />
+            <span />
+            <span>§</span>
+          </div>
+          <strong>{t("lawoss.commentary.syncing_law", locale)}</strong>
+          <span className="lw-cm-dl-bar" aria-hidden>
+            <i />
+          </span>
+        </div>
+      ) : props.lawError ? (
+        <div className="lw-cm-empty-state">
+          <AlertTriangle size={20} aria-hidden />
+          <p className="lw-cm-error">{props.lawError}</p>
+          <button type="button" className="lw-cm-btn" onClick={() => props.onSyncLaw?.()}>
+            {t("lawoss.commentary.retry", locale)}
+          </button>
+        </div>
+      ) : law ? (
+        <div className="lw-cm-reader-grid">
+          <nav className="lw-cm-rail" aria-label={t("lawoss.commentary.outline_label", locale)}>
+            <label className="lw-cm-filter">
+              <Search size={14} aria-hidden />
+              <input
+                type="search"
+                value={lawFilter}
+                onChange={(e) => setLawFilter(e.target.value)}
+                placeholder={t("lawoss.commentary.filter_provisions_placeholder", locale)}
+                aria-label={t("lawoss.commentary.filter_provisions_placeholder", locale)}
+              />
+            </label>
+            <div className="lw-cm-scroll">
+              {chapterGroups.length === 0 ? (
+                <p className="lw-cm-muted">{t("lawoss.commentary.no_provisions", locale)}</p>
+              ) : (
+                chapterGroups.map((group, idx) => {
+                  const current = group.provisions.some((p) => p.provisionKey === props.selectedProvisionKey);
+                  return (
                     <details
                       key={group.chapter?.filename ?? `orphan-${idx}`}
                       className="lw-cm-chapter"
-                      open={
-                        Boolean(lawFilter.trim()) ||
-                        idx === 0 ||
-                        group.provisions.some((p) => p.provisionKey === props.selectedProvisionKey)
-                      }
+                      data-current={current || undefined}
+                      open={Boolean(lawFilter.trim()) || current || (!props.selectedProvisionKey && idx === 0)}
                     >
                       <summary className="lw-cm-chapter-title">
                         <span>{group.chapter?.title ?? t("lawoss.commentary.other_provisions", locale)}</span>
@@ -518,191 +788,270 @@ export function CommentaryView(props: CommentaryViewProps) {
                               onClick={() => props.onSelectProvision?.(prov.provisionKey)}
                             >
                               <span className="lw-cm-prov-label">{prov.provisionLabel}</span>
-                              {prov.heading ? <span className="lw-cm-prov-heading">{prov.heading}</span> : null}
+                              {prov.heading !== prov.provisionLabel ? <span className="lw-cm-prov-heading">{stripLabel(prov.heading, prov.provisionLabel)}</span> : null}
                             </button>
                           </li>
                         ))}
                       </ul>
                     </details>
-                  ))}
-                </div>
-
-                {props.lawDetail.caseCards.length > 0 ? (
-                  <div className="lw-cm-subsection">
-                    <div className="lw-cm-subsection-title">
-                      {t("lawoss.commentary.case_cards_title", locale)} ({props.lawDetail.caseCards.length})
-                    </div>
-                    <ul className="lw-cm-case-list">
-                      {props.lawDetail.caseCards.slice(0, 40).map((card) => (
-                        <li key={card.cardId}>
-                          <button
-                            type="button"
-                            className="lw-cm-case-item"
-                            data-active={
-                              props.sideDoc?.kind === "case" && props.sideDoc.data.cardId === card.cardId
-                                ? true
-                                : undefined
-                            }
-                            onClick={() => props.onOpenCaseCard?.(card.cardId)}
-                          >
-                            <Scale size={13} aria-hidden />
-                            <div className="lw-cm-case-text">
-                              <strong>{card.caseNumber ?? card.title}</strong>
-                              {card.court || card.date ? (
-                                <span>
-                                  {[card.court, card.date].filter(Boolean).join(" · ")}
-                                </span>
-                              ) : null}
-                            </div>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            </>
-          )}
-        </aside>
-
-        {/* RIGHT COLUMN: Reader / Side-by-side Live Verification / Case Card / Supplement */}
-        <main className="lw-cm-pane lw-cm-reader" aria-label={t("lawoss.commentary.reader_label", locale)}>
-          {props.sideDocLoading ? (
-            <div className="lw-cm-empty-state">
-              <RefreshCw size={18} className="lw-cm-spin" aria-hidden />
-              <p>{t("lawoss.commentary.loading_doc", locale)}</p>
+                  );
+                })
+              )}
             </div>
-          ) : props.sideDoc ? (
-            <article className="lw-cm-article" data-lawoss-commentary="side-doc">
-              <div className="lw-cm-article-head">
+          </nav>
+
+          <main className="lw-cm-main" aria-label={t("lawoss.commentary.reader_label", locale)}>
+            {props.sideDocLoading ? (
+              <div className="lw-cm-empty-state">
+                <RefreshCw size={18} className="lw-cm-spin" aria-hidden />
+                <p>{t("lawoss.commentary.loading_doc", locale)}</p>
+              </div>
+            ) : props.sideDoc ? (
+              <article className="lw-cm-article" data-lawoss-commentary="side-doc">
                 <button type="button" className="lw-cm-btn lw-cm-btn-ghost" onClick={() => props.onCloseSideDoc?.()}>
                   <ArrowLeft size={14} aria-hidden />
                   <span>{t("lawoss.commentary.back_to_provision", locale)}</span>
                 </button>
-                <h2>{props.sideDoc.data.title}</h2>
+                <h1 className="lw-cm-doc-title">{props.sideDoc.data.title}</h1>
                 {props.sideDoc.kind === "case" && (props.sideDoc.data.court || props.sideDoc.data.caseNumber) ? (
                   <p className="lw-cm-muted">
-                    {[props.sideDoc.data.court, props.sideDoc.data.caseNumber, props.sideDoc.data.date]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {[props.sideDoc.data.court, props.sideDoc.data.caseNumber, props.sideDoc.data.date].filter(Boolean).join(" · ")}
                   </p>
                 ) : null}
+                <div className="lw-cm-prose">
+                  <CommentaryMarkdown markdown={props.sideDoc.data.markdown} />
+                </div>
+                <Disclaimer locale={locale} notice={notice} href={props.sideDoc.data.sourceUrl} />
+              </article>
+            ) : props.provisionLoading ? (
+              <div className="lw-cm-skeleton" aria-hidden>
+                <span style={{ width: "22%" }} />
+                <span style={{ width: "30%", height: 54 }} />
+                <span style={{ width: "60%" }} />
+                <span style={{ width: "92%", height: 80 }} />
+                <span style={{ width: "84%" }} />
               </div>
-              <div className="lw-cm-prose">
-                <CommentaryMarkdown markdown={props.sideDoc.data.markdown} />
+            ) : props.provisionError ? (
+              <div className="lw-cm-empty-state">
+                <AlertTriangle size={18} aria-hidden />
+                <p className="lw-cm-error">{props.provisionError}</p>
               </div>
-              <footer className="lw-cm-disclaimer" data-lawoss-commentary="disclaimer">
-                <span>{props.sideDoc.data.secondarySourceNotice}</span>
-                <a href={props.sideDoc.data.sourceUrl} target="_blank" rel="noopener noreferrer">
-                  {t("lawoss.commentary.open_source_repo", locale)}
-                  <ExternalLink size={12} aria-hidden />
-                </a>
-              </footer>
-            </article>
-          ) : props.provisionLoading ? (
-            <div className="lw-cm-empty-state">
-              <RefreshCw size={18} className="lw-cm-spin" aria-hidden />
-              <p>{t("lawoss.commentary.loading_provision", locale)}</p>
-            </div>
-          ) : props.provisionError ? (
-            <div className="lw-cm-empty-state">
-              <AlertTriangle size={18} aria-hidden />
-              <p className="lw-cm-error">{props.provisionError}</p>
-            </div>
-          ) : !props.provisionDetail ? (
-            <div className="lw-cm-empty-state">
-              <BookOpen size={22} aria-hidden />
-              <p>{t("lawoss.commentary.pick_provision", locale)}</p>
-            </div>
-          ) : (
-            <ProvisionArticle
-              locale={locale}
-              provision={props.provisionDetail}
-              secondaryNotice={secondaryNotice}
-              verification={props.verification}
-              citationCopied={Boolean(props.citationCopied)}
-              onSelectProvision={props.onSelectProvision}
-              onVerifyPrimary={props.onVerifyPrimary}
-              onOpenAgentPrompt={props.onOpenAgentPrompt}
-              onCopyCitation={props.onCopyCitation}
-              onOpenCaseCard={props.onOpenCaseCard}
-            />
-          )}
-        </main>
-      </div>
+            ) : props.provisionDetail ? (
+              <ProvisionArticle
+                key={props.provisionDetail.provisionKey}
+                locale={locale}
+                provision={props.provisionDetail}
+                notice={notice}
+                verification={props.verification}
+                citationCopied={Boolean(props.citationCopied)}
+                onSelectProvision={props.onSelectProvision}
+                onOpenAgentPrompt={props.onOpenAgentPrompt}
+                onCopyCitation={props.onCopyCitation}
+                onOpenCaseCard={props.onOpenCaseCard}
+              />
+            ) : (
+              <div className="lw-cm-empty-state lw-cm-pick">
+                <div className="lw-cm-dl-book" aria-hidden>
+                  <span />
+                  <span />
+                  <span>§</span>
+                </div>
+                <h2>{t("lawoss.commentary.pick_provision", locale)}</h2>
+                <p>{t("lawoss.commentary.pick_provision_hint", locale, { count: law.provisions.length })}</p>
+              </div>
+            )}
+          </main>
+
+          <aside className="lw-cm-aside" aria-label={t("lawoss.commentary.aside_label", locale)}>
+            {props.provisionDetail && !props.sideDoc ? (
+              <VerifySeal locale={locale} verification={props.verification} provision={props.provisionDetail} onVerify={props.onVerifyPrimary} />
+            ) : null}
+            {props.provisionDetail && props.provisionDetail.crossRefs.length > 0 && !props.sideDoc ? (
+              <section className="lw-cm-aside-sec" data-lawoss-commentary="crossrefs">
+                <h3>{t("lawoss.commentary.crossrefs_label", locale)}</h3>
+                <div className="lw-cm-pill-wrap">
+                  {props.provisionDetail.crossRefs.slice(0, 16).map((ref, idx) => (
+                    <CrossRefChip key={`${ref.label}-${idx}`} xref={ref} onJump={(key) => props.onSelectProvision?.(key)} />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            {law.supplements.length > 0 ? (
+              <section className="lw-cm-aside-sec">
+                <h3>{t("lawoss.commentary.supplements_title", locale)}</h3>
+                <div className="lw-cm-docs">
+                  {law.supplements.map((sup) => (
+                    <button
+                      key={sup.filename}
+                      type="button"
+                      className="lw-cm-doc-tile"
+                      data-active={props.sideDoc?.kind === "supplement" && props.sideDoc.data.kind === sup.kind ? true : undefined}
+                      onClick={() => props.onOpenSupplement?.(sup.kind)}
+                    >
+                      <FileText size={14} aria-hidden />
+                      <span>{sup.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            {law.caseCards.length > 0 ? (
+              <section className="lw-cm-aside-sec">
+                <h3>
+                  {t("lawoss.commentary.case_cards_title", locale)} <span className="lw-cm-count">{law.caseCards.length}</span>
+                </h3>
+                <ul className="lw-cm-case-list">
+                  {law.caseCards.slice(0, 40).map((card) => (
+                    <li key={card.cardId}>
+                      <button
+                        type="button"
+                        className="lw-cm-case-item"
+                        data-active={props.sideDoc?.kind === "case" && props.sideDoc.data.cardId === card.cardId ? true : undefined}
+                        onClick={() => props.onOpenCaseCard?.(card.cardId)}
+                      >
+                        <Scale size={13} aria-hidden />
+                        <span className="lw-cm-case-text">
+                          <strong>{card.caseNumber ?? card.title}</strong>
+                          {card.court || card.date ? <span>{[card.court, card.date].filter(Boolean).join(" · ")}</span> : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            <footer className="lw-cm-aside-foot">
+              <Database size={13} aria-hidden />
+              <span>
+                {t("lawoss.commentary.reader.local", locale, {
+                  count: law.provisions.length,
+                  size: formatCacheBytes(law.item.sizeBytes),
+                })}
+              </span>
+            </footer>
+          </aside>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function LawListItem({
-  item,
-  active,
-  locale,
-  onSelect,
-  onTogglePin,
-}: {
-  item: CommentaryCatalogItem;
-  active: boolean;
-  locale: Language;
-  onSelect: () => void;
-  onTogglePin: () => void;
-}) {
+function stripLabel(heading: string, label: string): string {
+  const trimmed = heading.startsWith(label) ? heading.slice(label.length).replace(/^\s*[—–\-:]\s*/, "") : heading;
+  return trimmed || heading;
+}
+
+function Disclaimer({ locale, notice, href }: { locale: Language; notice: string; href: string }) {
   return (
-    <li className="lw-cm-law-row" data-active={active || undefined}>
-      <button type="button" className="lw-cm-law-btn" onClick={onSelect}>
-        <div className="lw-cm-law-top">
-          <span className="lw-cm-jur-badge">{jurisdictionBadge(item.jurisdiction)}</span>
-          {item.lawNumber ? <span className="lw-cm-law-num">{item.lawNumber}</span> : null}
-          <span className="lw-cm-sync-dot" data-state={item.syncState} title={t(`lawoss.commentary.sync.${item.syncState}`, locale)} />
-        </div>
-        <div className="lw-cm-law-title">{item.title}</div>
-        <div className="lw-cm-law-meta">
-          {item.provisionCount > 0 ? (
-            <span>{t("lawoss.commentary.provision_count", locale, { count: item.provisionCount })}</span>
-          ) : (
-            <span>{t(`lawoss.commentary.sync.${item.syncState}`, locale)}</span>
-          )}
-          {item.consolidationDate ? <span>· {item.consolidationDate}</span> : null}
-        </div>
-      </button>
+    <footer className="lw-cm-disclaimer" data-lawoss-commentary="disclaimer">
+      <AlertTriangle size={13} aria-hidden />
+      <span>{notice}</span>
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {t("lawoss.commentary.open_source_repo", locale)}
+        <ExternalLink size={12} aria-hidden />
+      </a>
+    </footer>
+  );
+}
+
+function verificationSourceLabel(source: PrimaryVerificationResult["source"] | "slovlex" | "esbirka", locale: Language): string {
+  return source === "esbirka" ? "e-Sbírka" : source === "slovlex" ? "Slov-Lex" : t("lawoss.commentary.primary_none", locale);
+}
+
+function VerifySeal({
+  locale,
+  verification,
+  provision,
+  onVerify,
+}: {
+  locale: Language;
+  verification?: VerificationEntry;
+  provision: CommentaryProvisionDetail;
+  onVerify?: () => void;
+}) {
+  const result = verification?.result;
+  const expected = provision.jurisdiction === "sk" ? "slovlex" : "esbirka";
+  const source = verificationSourceLabel(result?.source ?? expected, locale);
+  const tone = !result
+    ? "idle"
+    : result.status !== "verified"
+      ? "warn"
+      : result.amendedAfterConsolidation
+        ? "amended"
+        : "ok";
+  const title = !result
+    ? t("lawoss.commentary.seal.idle_title", locale)
+    : tone === "ok"
+      ? t("lawoss.commentary.seal.ok_title", locale, { source })
+      : tone === "amended"
+        ? t("lawoss.commentary.seal.amended_title", locale, { source })
+        : t(`lawoss.commentary.verify_status.${result.status}`, locale);
+  const desc = !result
+    ? t("lawoss.commentary.seal.idle_desc", locale, { source })
+    : tone === "ok"
+      ? t("lawoss.commentary.seal.ok_desc", locale)
+      : tone === "amended"
+        ? t("lawoss.commentary.seal.amended_desc", locale)
+        : (result.message ?? t("lawoss.commentary.seal.warn_desc", locale));
+  return (
+    <section className="lw-cm-seal" data-tone={tone} data-lawoss-commentary="seal">
+      <svg className="lw-cm-seal-mark" width="46" height="46" viewBox="0 0 46 46" aria-hidden>
+        <circle cx="23" cy="23" r="21" className="lw-cm-seal-ring" />
+        <circle cx="23" cy="23" r="15" className="lw-cm-seal-core" />
+        {tone === "ok" ? (
+          <path d="M16 23.5l5 5 9-10" className="lw-cm-seal-check" />
+        ) : tone === "idle" ? (
+          <path d="M23 15v9M23 29v.5" className="lw-cm-seal-check" />
+        ) : (
+          <path d="M23 15v9M23 29v.5" className="lw-cm-seal-check" />
+        )}
+      </svg>
+      <div className="lw-cm-seal-text">
+        <strong>{title}</strong>
+        <span>{desc}</span>
+      </div>
       <button
         type="button"
-        className="lw-cm-pin-btn"
-        aria-label={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
-        aria-pressed={item.pinned}
-        onClick={onTogglePin}
+        className="lw-cm-btn lw-cm-btn-soft"
+        data-lawoss-commentary="verify-btn"
+        disabled={verification?.loading}
+        onClick={() => onVerify?.()}
       >
-        {item.pinned ? <Pin size={14} aria-hidden /> : <PinOff size={14} aria-hidden />}
+        {verification?.loading ? <RefreshCw size={14} className="lw-cm-spin" aria-hidden /> : <ShieldCheck size={14} aria-hidden />}
+        <span>
+          {verification?.loading
+            ? t("lawoss.commentary.verifying_primary", locale)
+            : result
+              ? t("lawoss.commentary.seal.again", locale)
+              : t("lawoss.commentary.verify_primary_btn", locale)}
+        </span>
       </button>
-    </li>
+    </section>
   );
 }
 
 function ProvisionArticle({
   locale,
   provision,
-  secondaryNotice,
+  notice,
   verification,
   citationCopied,
   onSelectProvision,
-  onVerifyPrimary,
   onOpenAgentPrompt,
   onCopyCitation,
   onOpenCaseCard,
 }: {
   locale: Language;
   provision: CommentaryProvisionDetail;
-  secondaryNotice: string;
+  notice: string;
   verification?: VerificationEntry;
   citationCopied: boolean;
   onSelectProvision?: (provisionKey: string) => void;
-  onVerifyPrimary?: () => void;
   onOpenAgentPrompt?: (prompt: string) => void;
   onCopyCitation?: (text: string) => void;
   onOpenCaseCard?: (cardId: string) => void;
 }) {
   const sections: ReadonlyArray<{ key: keyof CommentaryProvisionDetail["sections"]; labelKey: string }> = [
-    { key: "wording", labelKey: "lawoss.commentary.sec.wording" },
     { key: "commentary", labelKey: "lawoss.commentary.sec.commentary" },
     { key: "crossReferences", labelKey: "lawoss.commentary.sec.cross_references" },
     { key: "practicalImpact", labelKey: "lawoss.commentary.sec.practical_impact" },
@@ -710,132 +1059,72 @@ function ProvisionArticle({
     { key: "counterarguments", labelKey: "lawoss.commentary.sec.counterarguments" },
     { key: "conclusion", labelKey: "lawoss.commentary.sec.conclusion" },
   ];
-
-  const hasAnyStructuredSection = sections.some((s) => Boolean(provision.sections[s.key]?.trim()));
+  const wording = provision.sections.wording?.trim();
+  const hasAnyStructuredSection = Boolean(wording) || sections.some((s) => Boolean(provision.sections[s.key]?.trim()));
+  const heading = stripLabel(provision.heading, provision.provisionLabel);
 
   return (
     <article className="lw-cm-article" data-lawoss-commentary="provision">
-      <div className="lw-cm-article-sticky">
-        <div className="lw-cm-article-crumb">
-          <span className="lw-cm-jur-badge">{jurisdictionBadge(provision.jurisdiction)}</span>
-          <span>{provision.lawTitle}</span>
-          {provision.lawNumber ? <span className="lw-cm-muted">({provision.lawNumber})</span> : null}
-          {provision.consolidationDate ? (
-            <span className="lw-cm-consolidation-pill">
-              {t("lawoss.commentary.consolidated_at", locale, { date: provision.consolidationDate })}
-            </span>
-          ) : null}
+      <div className="lw-cm-article-meta">
+        {provision.chapterTitle ? <span className="lw-cm-muted">{provision.chapterTitle}</span> : null}
+        {provision.consolidationDate ? (
+          <span className="lw-cm-chip">{t("lawoss.commentary.consolidated_at", locale, { date: provision.consolidationDate })}</span>
+        ) : null}
+        <span className="lw-cm-chip" data-tone="warn">
+          {t("lawoss.commentary.ai_chip", locale)}
+        </span>
+      </div>
+      <div className="lw-cm-title-row">
+        <div>
+          <div className="lw-cm-par">{provision.provisionLabel}</div>
+          {heading && heading !== provision.provisionLabel ? <h1 className="lw-cm-par-heading">{heading}</h1> : null}
         </div>
-
-        <div className="lw-cm-article-title-row">
-          <div>
-            <h2>
-              <span className="lw-cm-prov-badge">{provision.provisionLabel}</span>
-              {provision.heading ? <span> {provision.heading}</span> : null}
-            </h2>
-            {provision.chapterTitle ? <p className="lw-cm-muted">{provision.chapterTitle}</p> : null}
-          </div>
-          <div className="lw-cm-prevnext">
-            <button
-              type="button"
-              className="lw-cm-icon-btn"
-              disabled={!provision.prevProvisionKey}
-              title={t("lawoss.commentary.prev_provision", locale)}
-              aria-label={t("lawoss.commentary.prev_provision", locale)}
-              onClick={() => provision.prevProvisionKey && onSelectProvision?.(provision.prevProvisionKey)}
-            >
-              <ArrowLeft size={16} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="lw-cm-icon-btn"
-              disabled={!provision.nextProvisionKey}
-              title={t("lawoss.commentary.next_provision", locale)}
-              aria-label={t("lawoss.commentary.next_provision", locale)}
-              onClick={() => provision.nextProvisionKey && onSelectProvision?.(provision.nextProvisionKey)}
-            >
-              <ArrowRight size={16} aria-hidden />
-            </button>
-          </div>
-        </div>
-
-        <div className="lw-cm-actions">
+        <div className="lw-cm-prevnext">
           <button
             type="button"
-            className="lw-cm-btn lw-cm-btn-primary"
-            data-lawoss-commentary="verify-btn"
-            disabled={verification?.loading}
-            onClick={() => onVerifyPrimary?.()}
+            className="lw-cm-icon-btn"
+            disabled={!provision.prevProvisionKey}
+            title={t("lawoss.commentary.prev_provision", locale)}
+            aria-label={t("lawoss.commentary.prev_provision", locale)}
+            onClick={() => provision.prevProvisionKey && onSelectProvision?.(provision.prevProvisionKey)}
           >
-            <ShieldCheck size={15} aria-hidden />
-            <span>
-              {verification?.loading
-                ? t("lawoss.commentary.verifying_primary", locale)
-                : t("lawoss.commentary.verify_primary_btn", locale)}
-            </span>
+            <ArrowLeft size={16} aria-hidden />
           </button>
-
           <button
             type="button"
-            className="lw-cm-btn lw-cm-btn-secondary"
-            data-lawoss-commentary="ask-agent-btn"
-            onClick={() => onOpenAgentPrompt?.(buildAskAgentPrompt(provision, locale))}
+            className="lw-cm-icon-btn"
+            disabled={!provision.nextProvisionKey}
+            title={t("lawoss.commentary.next_provision", locale)}
+            aria-label={t("lawoss.commentary.next_provision", locale)}
+            onClick={() => provision.nextProvisionKey && onSelectProvision?.(provision.nextProvisionKey)}
           >
-            <Sparkles size={15} aria-hidden />
-            <span>{t("lawoss.commentary.ask_agent_btn", locale)}</span>
-          </button>
-
-          <button
-            type="button"
-            className="lw-cm-btn lw-cm-btn-ghost"
-            onClick={() => onCopyCitation?.(buildCitationText(provision))}
-          >
-            {citationCopied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-            <span>
-              {citationCopied
-                ? t("lawoss.commentary.citation_copied", locale)
-                : t("lawoss.commentary.copy_citation_btn", locale)}
-            </span>
+            <ArrowRight size={16} aria-hidden />
           </button>
         </div>
       </div>
 
-      {/* Live primary-source side-by-side comparison */}
+      {wording ? (
+        <blockquote className="lw-cm-wording" data-lawoss-commentary="wording">
+          <small>{t("lawoss.commentary.sec.wording", locale)}</small>
+          <CommentaryMarkdown markdown={wording} onJumpProvision={onSelectProvision} />
+        </blockquote>
+      ) : null}
+
       {verification?.error ? (
         <div className="lw-cm-banner" data-tone="danger" role="alert">
           <AlertTriangle size={16} aria-hidden />
           <span>{verification.error}</span>
         </div>
       ) : null}
-
       {verification?.result ? (
         <PrimaryComparisonPanel
           locale={locale}
           provision={provision}
           result={verification.result}
-          onAnalyzeDiff={() =>
-            onOpenAgentPrompt?.(buildVerifyDiffPrompt(provision, verification.result!, locale))
-          }
+          onAnalyzeDiff={() => onOpenAgentPrompt?.(buildVerifyDiffPrompt(provision, verification.result!, locale))}
         />
       ) : null}
 
-      {/* Clickable § cross-references strip */}
-      {provision.crossRefs.length > 0 ? (
-        <div className="lw-cm-xrefs" data-lawoss-commentary="crossrefs">
-          <span className="lw-cm-xrefs-label">{t("lawoss.commentary.crossrefs_label", locale)}</span>
-          <div className="lw-cm-pill-wrap">
-            {provision.crossRefs.map((ref, idx) => (
-              <CrossRefChip
-                key={`${ref.label}-${idx}`}
-                xref={ref}
-                onJump={(key) => onSelectProvision?.(key)}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Structured sections or fallback raw markdown */}
       <div className="lw-cm-prose">
         {hasAnyStructuredSection ? (
           sections.map((sec) => {
@@ -843,52 +1132,50 @@ function ProvisionArticle({
             if (!text) return null;
             return (
               <section key={sec.key} className="lw-cm-prose-section" data-section={sec.key}>
-                <h3>{t(sec.labelKey, locale)}</h3>
-                <CommentaryMarkdown
-                  markdown={text}
-                  onJumpProvision={onSelectProvision}
-                />
+                {sec.key !== "commentary" ? <h3>{t(sec.labelKey, locale)}</h3> : null}
+                <CommentaryMarkdown markdown={text} onJumpProvision={onSelectProvision} />
               </section>
             );
           })
         ) : (
-          <CommentaryMarkdown
-            markdown={provision.rawMarkdown}
-            onJumpProvision={onSelectProvision}
-          />
+          <CommentaryMarkdown markdown={provision.rawMarkdown} onJumpProvision={onSelectProvision} />
         )}
       </div>
 
-      {/* Linked Case Cards */}
       {provision.linkedCaseCards.length > 0 ? (
         <section className="lw-cm-linked-cases">
           <h3>{t("lawoss.commentary.linked_cases_title", locale)}</h3>
           <div className="lw-cm-linked-case-grid">
             {provision.linkedCaseCards.map((card) => (
-              <button
-                key={card.cardId}
-                type="button"
-                className="lw-cm-linked-case-card"
-                onClick={() => onOpenCaseCard?.(card.cardId)}
-              >
+              <button key={card.cardId} type="button" className="lw-cm-linked-case-card" onClick={() => onOpenCaseCard?.(card.cardId)}>
                 <Scale size={14} aria-hidden />
-                <div>
+                <span>
                   <strong>{card.caseNumber ?? card.title}</strong>
                   <span>{[card.court, card.date].filter(Boolean).join(" · ")}</span>
-                </div>
+                </span>
               </button>
             ))}
           </div>
         </section>
       ) : null}
 
-      <footer className="lw-cm-disclaimer" data-lawoss-commentary="disclaimer">
-        <span>{secondaryNotice}</span>
-        <a href={provision.sourceUrl} target="_blank" rel="noopener noreferrer">
-          {t("lawoss.commentary.open_source_repo", locale)}
-          <ExternalLink size={12} aria-hidden />
-        </a>
-      </footer>
+      <div className="lw-cm-actions">
+        <button
+          type="button"
+          className="lw-today-primary"
+          data-lawoss-commentary="ask-agent-btn"
+          onClick={() => onOpenAgentPrompt?.(buildAskAgentPrompt(provision, locale))}
+        >
+          <Sparkles size={15} aria-hidden />
+          <span>{t("lawoss.commentary.ask_agent_btn", locale)}</span>
+        </button>
+        <button type="button" className="lw-cm-btn lw-cm-btn-ghost" onClick={() => onCopyCitation?.(buildCitationText(provision))}>
+          {citationCopied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+          <span>{citationCopied ? t("lawoss.commentary.citation_copied", locale) : t("lawoss.commentary.copy_citation_btn", locale)}</span>
+        </button>
+      </div>
+
+      <Disclaimer locale={locale} notice={notice} href={provision.sourceUrl} />
     </article>
   );
 }
@@ -904,13 +1191,7 @@ function PrimaryComparisonPanel({
   result: PrimaryVerificationResult;
   onAnalyzeDiff: () => void;
 }) {
-  const sourceLabel =
-    result.source === "esbirka"
-      ? "e-Sbírka"
-      : result.source === "slovlex"
-        ? "Slov-Lex"
-        : t("lawoss.commentary.primary_none", locale);
-
+  const sourceLabel = verificationSourceLabel(result.source, locale);
   return (
     <section
       className="lw-cm-compare"
@@ -919,53 +1200,36 @@ function PrimaryComparisonPanel({
       data-amended={result.amendedAfterConsolidation ? "true" : undefined}
     >
       <div className="lw-cm-compare-head">
-        <div className="lw-cm-compare-badges">
-          <span className="lw-cm-status-badge" data-status={result.status}>
-            {result.status === "verified" ? (
-              <CheckCircle2 size={14} aria-hidden />
-            ) : (
-              <AlertTriangle size={14} aria-hidden />
-            )}
-            <span>{t(`lawoss.commentary.verify_status.${result.status}`, locale)}</span>
+        <span className="lw-cm-status-badge" data-status={result.amendedAfterConsolidation ? "amended" : result.status}>
+          {result.status === "verified" && !result.amendedAfterConsolidation ? (
+            <CheckCircle2 size={14} aria-hidden />
+          ) : (
+            <AlertTriangle size={14} aria-hidden />
+          )}
+          <span>
+            {result.amendedAfterConsolidation
+              ? t("lawoss.commentary.amended_warning", locale)
+              : t(`lawoss.commentary.verify_status.${result.status}`, locale)}
           </span>
-          <span className="lw-cm-source-badge">{sourceLabel}</span>
-          {result.effectiveFrom ? (
-            <span className="lw-cm-muted">
-              {t("lawoss.commentary.effective_from", locale, { date: result.effectiveFrom })}
-            </span>
-          ) : null}
-          {result.amendedAfterConsolidation ? (
-            <span className="lw-cm-amend-badge">
-              {t("lawoss.commentary.amended_warning", locale)}
-            </span>
-          ) : null}
-        </div>
+        </span>
+        <span className="lw-cm-chip">{sourceLabel}</span>
+        {result.effectiveFrom ? (
+          <span className="lw-cm-muted">{t("lawoss.commentary.effective_from", locale, { date: result.effectiveFrom })}</span>
+        ) : null}
         <div className="lw-cm-compare-actions">
-          <button
-            type="button"
-            className="lw-cm-btn lw-cm-btn-secondary"
-            data-lawoss-commentary="analyze-diff-btn"
-            onClick={onAnalyzeDiff}
-          >
+          <button type="button" className="lw-cm-btn lw-cm-btn-soft" data-lawoss-commentary="analyze-diff-btn" onClick={onAnalyzeDiff}>
             <Sparkles size={14} aria-hidden />
             <span>{t("lawoss.commentary.analyze_diff_btn", locale)}</span>
           </button>
           {result.sourceUrl ? (
-            <a
-              className="lw-cm-btn lw-cm-btn-ghost"
-              href={result.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a className="lw-cm-btn lw-cm-btn-ghost" href={result.sourceUrl} target="_blank" rel="noopener noreferrer">
               <span>{t("lawoss.commentary.open_official_source", locale)}</span>
               <ExternalLink size={13} aria-hidden />
             </a>
           ) : null}
         </div>
       </div>
-
       {result.message ? <p className="lw-cm-compare-msg">{result.message}</p> : null}
-
       <div className="lw-cm-compare-grid">
         <div className="lw-cm-compare-col">
           <h4>
@@ -980,7 +1244,7 @@ function PrimaryComparisonPanel({
             )}
           </div>
         </div>
-        <div className="lw-cm-compare-col">
+        <div className="lw-cm-compare-col" data-side="official">
           <h4>
             {t("lawoss.commentary.compare_official_col", locale)} ({sourceLabel})
             {result.citation ? ` · ${result.citation}` : ""}
@@ -1166,7 +1430,8 @@ export function CommentaryMarkdown({
       para.push(lines[i]!.trim());
       i++;
     }
-    blocks.push(<p key={`p-${i}`}>{renderInline(para.join(" "), onJumpProvision)}</p>);
+    // Riadky odsekov zákona ostanú oddelené (pre-line v znení), inde sa zobrazia ako medzera.
+    blocks.push(<p key={`p-${i}`}>{renderInline(para.join("\n"), onJumpProvision)}</p>);
   }
 
   return <>{blocks}</>;
