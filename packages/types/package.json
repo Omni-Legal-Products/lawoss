@@ -87,7 +87,8 @@
     "./timesheet-invoice-draft": "./src/timesheet-invoice-draft.ts",
     "./timesheet-core": "./src/timesheet-core.ts",
     "./timesheet": "./src/timesheet.ts",
-    "./back-office": "./src/back-office.ts"
+    "./back-office": "./src/back-office.ts",
+    "./open-commentary": "./src/open-commentary.ts"
   },
   "files": [
     "src",

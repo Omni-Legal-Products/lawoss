@@ -23,7 +23,7 @@ const BEFORE_MERGE_HELPERS = ["lawoss-editor-approval", "lawoss-file-paths", "la
  * (`core/src/plugin/module.ts`, `npm.add`), preto nesmie byť v žiadnej vrstve konfigurácie. */
 const NPM_PLUGIN = "opencode-anthropic-auth";
 /** Pluginy LAWOSS pridané pri porte na v2 (nemali vstup v builde pred mergom). */
-const V2_ENTRIES = ["lawoss-outside-config"];
+const V2_ENTRIES = ["lawoss-outside-config", "lawoss-open-commentary-tools"];
 /** Nástroje datových schránok: v builde vždy, v konfigurácii enginu len s pripojenou schránkou. */
 const DATA_BOX_ENTRY = "lawoss-datove-schranky-tools";
 const ALWAYS_LOADED = [...BEFORE_MERGE_ENTRIES, ...V2_ENTRIES];

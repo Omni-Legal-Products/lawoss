@@ -1,0 +1,543 @@
+import type {
+  CommentaryCaseCardSummary,
+  CommentaryChapterSummary,
+  CommentaryCrossRef,
+  CommentaryJurisdiction,
+  CommentaryProvisionSections,
+  CommentarySupplementKind,
+} from "@legalwork/types/open-commentary";
+import { DEFAULT_PINNED_MAP } from "./bootstrap-catalog.js";
+
+export const SECONDARY_SOURCE_NOTICE =
+  "Sekundární zdroj · nerecenzováno (Open Commentary, Apache-2.0). Znění ustanovení ani spisovou značku nikdy necitujte bez ověření v primárním zdroji (e-Sbírka, Slov-Lex, databáze soudů).";
+
+const KNOWN_JURISDICTIONS: ReadonlySet<string> = new Set([
+  "cz",
+  "sk",
+  "eu",
+  "pl",
+  "al",
+  "ch",
+  "de",
+  "es",
+  "fi",
+  "fr",
+  "hu",
+  "it",
+  "lt",
+  "nl",
+  "rs",
+  "se",
+]);
+
+export function parseJurisdiction(repoName: string, description?: string | null): CommentaryJurisdiction {
+  const parts = repoName.split("-");
+  const tag = (parts[1] ?? "").toLowerCase();
+  if (tag && tag !== "cz" && KNOWN_JURISDICTIONS.has(tag)) {
+    return tag as CommentaryJurisdiction;
+  }
+  if (/^Komentar-(?:AIA|GDPR|EnSt|EU)-/i.test(repoName) || /\bnař\.\s*\(EU\)/i.test(description ?? "")) {
+    return "eu";
+  }
+  return "cz";
+}
+
+export function extractShortCode(repoName: string): string | null {
+  const override = DEFAULT_PINNED_MAP.get(repoName);
+  if (override) return override.shortCode;
+  const parts = repoName.split("-");
+  if (parts.length < 3) return null;
+  const second = parts[1] ?? "";
+  const candidate = second.length === 2 && second === second.toUpperCase() ? parts[2] : second;
+  if (!candidate || /^\d+$/.test(candidate)) return null;
+  return candidate;
+}
+
+export function extractLawNumber(repoName: string, description?: string | null, rawLaw?: string | null): string | null {
+  const override = DEFAULT_PINNED_MAP.get(repoName);
+  if (override) return override.lawNumber;
+  if (rawLaw && rawLaw.trim()) return rawLaw.trim();
+
+  const desc = description ?? "";
+  const sk = desc.match(/č\.\s*(\d{1,4}\/\d{4})\s*(Z\.\s?z\.|Zb\.)/);
+  if (sk) return `${sk[1]} ${sk[2].startsWith("Zb") ? "Zb." : "Z. z."}`;
+
+  const eu = desc.match(/\(EU\)\s*(\d{4}\/\d{1,4})/);
+  if (eu) return `nař. (EU) ${eu[1]}`;
+
+  const czDesc = desc.match(/č\.\s*(\d{1,4}\/\d{4})\s*Sb\./);
+  if (czDesc) return `${czDesc[1]} Sb.`;
+
+  const fromName = repoName.match(/-(\d{1,4})-(\d{4})$/);
+  if (fromName) {
+    const jur = parseJurisdiction(repoName, description);
+    if (jur === "sk") return `${fromName[1]}/${fromName[2]} Z. z.`;
+    if (jur === "cz") return `${fromName[1]}/${fromName[2]} Sb.`;
+  }
+  return null;
+}
+
+export function extractHumanTitle(repoName: string, description?: string | null, rawTitle?: string | null): string {
+  const override = DEFAULT_PINNED_MAP.get(repoName);
+  if (override) return override.title;
+  if (rawTitle && rawTitle.trim()) {
+    const t = rawTitle.trim();
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const d = description ?? "";
+  const czSk = d.match(/(?:Sb\.|Z\.\s?z\.|Zb\.),\s*([^—.,(]+)/);
+  if (czSk) {
+    const t = czSk[1].trim().replace(/\s+/g, " ");
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const dash = d.match(/^[^—]+?\s+k\s+(?:zákonu|vyhlášce|nařízení)\s+[^—]+?,\s*([^—]+)/i);
+  if (dash) {
+    const t = dash[1].trim();
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  return repoName;
+}
+
+const CZECH_MONTHS: Record<string, string> = {
+  ledna: "01",
+  januára: "01",
+  února: "02",
+  februára: "02",
+  března: "03",
+  marca: "03",
+  dubna: "04",
+  apríla: "04",
+  května: "05",
+  mája: "05",
+  června: "06",
+  júna: "06",
+  července: "07",
+  júla: "07",
+  srpna: "08",
+  augusta: "08",
+  září: "09",
+  septembra: "09",
+  října: "10",
+  októbra: "10",
+  listopadu: "11",
+  novembra: "11",
+  prosince: "12",
+  decembra: "12",
+};
+
+/** Extrahuje datum konsolidace (YYYY-MM-DD) z INDEX.md / README.md / 00-uvod.md nebo popisu. */
+export function extractConsolidationDate(texts: readonly (string | null | undefined)[]): string | null {
+  for (const text of texts) {
+    if (!text) continue;
+    // Např. „znění k 1. 1. 2026“, „Aktuální znění k **1. 1. 2026**“, „stav k 15. 12. 2026“
+    const numeric = text.match(/(?:znění|znenie|stav|účinné|účinnosť)\s*(?:k|ku|od)?\s*\*?\*?\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/i);
+    if (numeric) {
+      const dd = numeric[1].padStart(2, "0");
+      const mm = numeric[2].padStart(2, "0");
+      return `${numeric[3]}-${mm}-${dd}`;
+    }
+    const verbal = text.match(/(\d{1,2})\.\s*([a-zá-ž]+)\s*(\d{4})/i);
+    if (verbal) {
+      const month = CZECH_MONTHS[verbal[2].toLowerCase()];
+      if (month) {
+        return `${verbal[3]}-${month}-${verbal[1].padStart(2, "0")}`;
+      }
+    }
+    const iso = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+    if (iso && /znění|znenie|účinn|konsolid|stav/i.test(text)) {
+      return iso[1];
+    }
+  }
+  return null;
+}
+
+export function classifySupplement(filename: string): CommentarySupplementKind | null {
+  const base = filename.toLowerCase();
+  if (base === "00-uvod.md" || base === "00-uvod.sk.md" || /^00-/.test(base)) return "uvod";
+  if (base === "duvodova-zprava.md" || base === "dovodova-sprava.md") return "duvodova";
+  if (base === "zasady.md") return "zasady";
+  if (base === "vykladove-otazky.md") return "otazky";
+  if (base === "pravni-modalita.md" || base === "pravni-modality.md") return "modality";
+  if (base === "hloubkovy-vyklad.md") return "hloubkovy";
+  return null;
+}
+
+export function supplementTitle(kind: CommentarySupplementKind, markdown: string, filename: string): string {
+  const h1 = markdown.match(/^#\s+(.+)$/m)?.[1]?.replace(/\*\*?|`/g, "").trim();
+  if (h1) return h1;
+  switch (kind) {
+    case "uvod":
+      return "Úvod";
+    case "duvodova":
+      return "Důvodová zpráva";
+    case "zasady":
+      return "Zásady zákona";
+    case "otazky":
+      return "Výkladové otázky";
+    case "modality":
+      return "Právní modality";
+    case "hloubkovy":
+      return "Hloubkový výklad";
+    default:
+      return filename.replace(/\.md$/i, "");
+  }
+}
+
+export function normalizeProvisionKey(rawLabel: string): string {
+  const trimmed = rawLabel.trim();
+  const par = trimmed.match(/^§\s*(\d+[a-zA-Z]*)/);
+  if (par) return par[1].toLowerCase();
+  const art = trimmed.match(/^(?:Čl\.|čl\.|Art\.|art\.|Článok|Článek)\s*([0-9IVXLCDM]+[a-zA-Z]*)/i);
+  if (art) return `cl-${art[1].toLowerCase()}`;
+  return trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export interface IndexChapterMeta {
+  filename: string;
+  partLabel: string | null;
+  title: string;
+  rangeLabel: string | null;
+}
+
+export function parseIndexChapters(indexMd: string): Map<string, IndexChapterMeta> {
+  const result = new Map<string, IndexChapterMeta>();
+  for (const line of indexMd.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|")) continue;
+    const linkMatch = trimmed.match(/\[[^\]]+\]\(([^)#]+\.md)\)/);
+    if (!linkMatch) continue;
+    const filename = linkMatch[1].replace(/^\.\//, "");
+    const cells = trimmed
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+    if (cells.length >= 4) {
+      result.set(filename, {
+        filename,
+        partLabel: cells[1] && cells[1] !== "—" ? cells[1] : null,
+        title: cells[2]?.replace(/\*\*?|`/g, "") || filename,
+        rangeLabel: cells[3] && cells[3] !== "—" ? cells[3] : null,
+      });
+    } else if (cells.length >= 2) {
+      result.set(filename, {
+        filename,
+        partLabel: null,
+        title: cells[0].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*?|`/g, ""),
+        rangeLabel: cells[1] ?? null,
+      });
+    }
+  }
+  return result;
+}
+
+export interface ParsedProvision {
+  provisionKey: string;
+  provisionLabel: string;
+  heading: string;
+  chapterFile: string;
+  sortOrder: number;
+  sections: CommentaryProvisionSections;
+  crossRefs: CommentaryCrossRef[];
+  caseNumberRefs: string[];
+  rawMarkdown: string;
+  sourceUrl: string;
+}
+
+const PROVISION_HEADING = /^##\s+((?:§\s*\d+[a-zA-Z]*|Čl\.\s*[0-9IVXLCDM]+[a-zA-Z]*|Art\.\s*\d+[a-zA-Z]*))(?:\s*[—–\-:]\s*(.+))?$/;
+
+function splitSections(body: string): CommentaryProvisionSections {
+  const lines = body.split("\n");
+  const wordingLines: string[] = [];
+  let cursor = 0;
+
+  // Úvodní blok citace znění (blockquote) před prvním ### nadpisem
+  while (cursor < lines.length) {
+    const line = lines[cursor];
+    if (/^###\s+/.test(line)) break;
+    if (line.trim().startsWith(">")) {
+      wordingLines.push(line.replace(/^>\s?/, ""));
+      cursor++;
+      continue;
+    }
+    if (line.trim() === "" && wordingLines.length > 0 && (lines[cursor + 1]?.trim().startsWith(">") ?? false)) {
+      wordingLines.push("");
+      cursor++;
+      continue;
+    }
+    if (line.trim() === "") {
+      cursor++;
+      continue;
+    }
+    break;
+  }
+
+  const buckets: CommentaryProvisionSections = {
+    wording: wordingLines.join("\n").trim(),
+    commentary: "",
+    crossReferences: "",
+    practicalImpact: "",
+    caseLaw: "",
+    counterarguments: "",
+    conclusion: "",
+  };
+
+  let activeBucket: keyof CommentaryProvisionSections = "commentary";
+  const buffer: Record<keyof CommentaryProvisionSections, string[]> = {
+    wording: [],
+    commentary: [],
+    crossReferences: [],
+    practicalImpact: [],
+    caseLaw: [],
+    counterarguments: [],
+    conclusion: [],
+  };
+
+  for (let i = cursor; i < lines.length; i++) {
+    const line = lines[i];
+    const sub = line.match(/^###\s+(.+)$/);
+    if (sub) {
+      const heading = sub[1].toLowerCase();
+      if (/vazby|väzby|souvis|súvis/.test(heading)) activeBucket = "crossReferences";
+      else if (/dopad|praxi|prax/.test(heading)) activeBucket = "practicalImpact";
+      else if (/kazuist|judik|rozhodnut/.test(heading)) activeBucket = "caseLaw";
+      else if (/protiargument|rizik/.test(heading)) activeBucket = "counterarguments";
+      else if (/závěr|záver|zhrnut|shrnut/.test(heading)) activeBucket = "conclusion";
+      else activeBucket = "commentary";
+      buffer[activeBucket].push(line);
+      continue;
+    }
+    if (/^\*\*Judikatura/i.test(line.trim()) || /^\*\*Judikatúra/i.test(line.trim())) {
+      activeBucket = "caseLaw";
+    }
+    buffer[activeBucket].push(line);
+  }
+
+  buckets.commentary = buffer.commentary.join("\n").trim();
+  buckets.crossReferences = buffer.crossReferences.join("\n").trim();
+  buckets.practicalImpact = buffer.practicalImpact.join("\n").trim();
+  buckets.caseLaw = buffer.caseLaw.join("\n").trim();
+  buckets.counterarguments = buffer.counterarguments.join("\n").trim();
+  buckets.conclusion = buffer.conclusion.join("\n").trim();
+  return buckets;
+}
+
+function extractCrossRefs(text: string, currentKey: string): CommentaryCrossRef[] {
+  const seen = new Set<string>();
+  const refs: CommentaryCrossRef[] = [];
+  const regex = /§\s*(\d+[a-zA-Z]*)/g;
+  for (const match of text.matchAll(regex)) {
+    const key = match[1].toLowerCase();
+    if (key === currentKey || seen.has(key)) continue;
+    seen.add(key);
+    refs.push({
+      label: `§ ${match[1]}`,
+      targetProvisionKey: key,
+    });
+    if (refs.length >= 24) break;
+  }
+  return refs;
+}
+
+function extractCaseNumberRefs(text: string): string[] {
+  const refs = new Set<string>();
+  const pattern = /\b(\d+\s+(?:Cdo|Odo|Tdo|Ns|Nsc|Nd|Icdo|As|Afs|Ads|Azs|Sž|Obdo|Co)\s+\d+\/\d{4}|(?:I|II|III|IV|Pl)\.\s*ÚS\s+\d+\/\d{2,4})\b/gi;
+  for (const match of text.matchAll(pattern)) {
+    refs.add(match[1].replace(/\s+/g, " ").trim());
+  }
+  return [...refs];
+}
+
+export function parseChapterProvisions(options: {
+  repo: string;
+  defaultBranch: string;
+  chapterFile: string;
+  markdown: string;
+  startOrder: number;
+}): { chapterTitle: string; provisions: ParsedProvision[] } {
+  const { repo, defaultBranch, chapterFile, markdown, startOrder } = options;
+  const lines = markdown.split("\n");
+  const h1s = lines.filter((line) => /^#\s+/.test(line)).map((line) => line.replace(/^#\s+/, "").trim());
+  const chapterTitle = h1s.join(" · ") || chapterFile.replace(/\.md$/i, "");
+
+  const hits: Array<{ lineIndex: number; label: string; title: string }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(PROVISION_HEADING);
+    if (m) {
+      hits.push({
+        lineIndex: i,
+        label: m[1].replace(/\s+/g, " ").trim(),
+        title: (m[2] ?? "").trim(),
+      });
+    }
+  }
+
+  const provisions: ParsedProvision[] = [];
+  const baseUrl = `https://github.com/LexaurinTheDog/${encodeURIComponent(repo)}/blob/${encodeURIComponent(defaultBranch)}/${chapterFile}`;
+
+  for (let i = 0; i < hits.length; i++) {
+    const start = hits[i].lineIndex;
+    const end = i + 1 < hits.length ? hits[i + 1].lineIndex : lines.length;
+    const rawMarkdown = lines.slice(start, end).join("\n").trim();
+    const body = lines.slice(start + 1, end).join("\n").trim();
+    const provisionKey = normalizeProvisionKey(hits[i].label);
+    const heading = hits[i].title ? `${hits[i].label} — ${hits[i].title}` : hits[i].label;
+    const sections = splitSections(body);
+
+    provisions.push({
+      provisionKey,
+      provisionLabel: hits[i].label,
+      heading,
+      chapterFile,
+      sortOrder: startOrder + i,
+      sections,
+      crossRefs: extractCrossRefs(`${sections.crossReferences}\n${sections.commentary}`, provisionKey),
+      caseNumberRefs: extractCaseNumberRefs(rawMarkdown),
+      rawMarkdown,
+      sourceUrl: baseUrl,
+    });
+  }
+
+  return { chapterTitle, provisions };
+}
+
+export function parseCaseCard(
+  repo: string,
+  defaultBranch: string,
+  filename: string,
+  markdown: string,
+): CommentaryCaseCardSummary {
+  const cardId = filename.replace(/^judikatura\//i, "").replace(/\.md$/i, "");
+  const h1 = markdown.match(/^#\s+(.+)$/m)?.[1]?.replace(/\*\*?|`/g, "").trim() ?? cardId;
+  const courtMatch = cardId.match(/^(NS|NSS|US|ÚS|SDEU|ESLP)-/i);
+  const spzn =
+    markdown.match(/\*\*Spisová značka:\*\*\s*([^\n]+)/i)?.[1]?.trim() ??
+    markdown.match(/\b(\d+\s+(?:Cdo|Odo|Tdo|Ns|Nsc|As|Afs|Ads|Azs)\s+\d+\/\d{4}|(?:I|II|III|IV|Pl)\.\s*ÚS\s+\d+\/\d{2,4})\b/i)?.[1] ??
+    null;
+  const dateMatch = markdown.match(/\b(\d{1,2}\.\s*\d{1,2}\.\s*\d{4}|\d{4}-\d{2}-\d{2})\b/);
+  return {
+    cardId,
+    filename,
+    court: courtMatch ? courtMatch[1].toUpperCase() : null,
+    caseNumber: spzn,
+    date: dateMatch ? dateMatch[1] : null,
+    title: h1,
+    sourceUrl: `https://github.com/LexaurinTheDog/${encodeURIComponent(repo)}/blob/${encodeURIComponent(defaultBranch)}/${filename}`,
+  };
+}
+
+export interface ParsedLawRepository {
+  consolidationDate: string | null;
+  chapters: Array<CommentaryChapterSummary & { summaryMd: string }>;
+  provisions: ParsedProvision[];
+  supplements: Array<{
+    kind: CommentarySupplementKind;
+    filename: string;
+    title: string;
+    markdown: string;
+    sourceUrl: string;
+  }>;
+  caseCards: Array<CommentaryCaseCardSummary & { markdown: string }>;
+}
+
+export function parseLawRepository(
+  repo: string,
+  defaultBranch: string,
+  files: ReadonlyArray<{ path: string; content: string }>,
+  description?: string | null,
+): ParsedLawRepository {
+  const byPath = new Map(files.map((f) => [f.path, f.content]));
+  const indexMd = byPath.get("INDEX.md") ?? "";
+  const readmeMd = byPath.get("README.md") ?? "";
+  const uvodMd = byPath.get("00-uvod.md") ?? "";
+
+  const consolidationDate = extractConsolidationDate([indexMd, readmeMd, uvodMd, description]);
+  const indexMeta = parseIndexChapters(indexMd);
+
+  const supplements: ParsedLawRepository["supplements"] = [];
+  const caseCards: ParsedLawRepository["caseCards"] = [];
+  const chapterFiles: string[] = [];
+
+  for (const file of files) {
+    if (file.path.startsWith("judikatura/") && file.path.toLowerCase() !== "judikatura/readme.md") {
+      const card = parseCaseCard(repo, defaultBranch, file.path, file.content);
+      caseCards.push({ ...card, markdown: file.content });
+      continue;
+    }
+    if (file.path === "INDEX.md" || file.path === "README.md" || file.path.includes("/")) {
+      continue;
+    }
+    const suppKind = classifySupplement(file.path);
+    if (suppKind) {
+      supplements.push({
+        kind: suppKind,
+        filename: file.path,
+        title: supplementTitle(suppKind, file.content, file.path),
+        markdown: file.content,
+        sourceUrl: `https://github.com/LexaurinTheDog/${encodeURIComponent(repo)}/blob/${encodeURIComponent(defaultBranch)}/${file.path}`,
+      });
+      continue;
+    }
+    chapterFiles.push(file.path);
+  }
+
+  // Seřadíme kapitoly podle pořadí v INDEX.md (pokud existuje), jinak přirozeně dle názvu
+  const indexOrder = [...indexMeta.keys()];
+  chapterFiles.sort((a, b) => {
+    const ia = indexOrder.indexOf(a);
+    const ib = indexOrder.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, "en", { numeric: true });
+  });
+
+  const chapters: ParsedLawRepository["chapters"] = [];
+  const provisions: ParsedProvision[] = [];
+  const availableKeys = new Set<string>();
+
+  for (let idx = 0; idx < chapterFiles.length; idx++) {
+    const filename = chapterFiles[idx];
+    const markdown = byPath.get(filename) ?? "";
+    const parsed = parseChapterProvisions({
+      repo,
+      defaultBranch,
+      chapterFile: filename,
+      markdown,
+      startOrder: provisions.length,
+    });
+    const meta = indexMeta.get(filename);
+    chapters.push({
+      filename,
+      title: meta?.title || parsed.chapterTitle,
+      partLabel: meta?.partLabel ?? null,
+      rangeLabel: meta?.rangeLabel ?? null,
+      sortOrder: idx,
+      provisionCount: parsed.provisions.length,
+      summaryMd: markdown.slice(0, 1200),
+    });
+    for (const p of parsed.provisions) {
+      availableKeys.add(p.provisionKey);
+      provisions.push(p);
+    }
+  }
+
+  // Odfiltrujeme křížové odkazy, které nevedou na žádný existující § v tomtéž zákoně,
+  // resp. ponecháme targetProvisionKey = null pro neexistující cíle
+  for (const p of provisions) {
+    p.crossRefs = p.crossRefs.map((ref) => ({
+      ...ref,
+      targetProvisionKey: ref.targetProvisionKey && availableKeys.has(ref.targetProvisionKey) ? ref.targetProvisionKey : null,
+    }));
+  }
+
+  return {
+    consolidationDate,
+    chapters,
+    provisions,
+    supplements,
+    caseCards,
+  };
+}

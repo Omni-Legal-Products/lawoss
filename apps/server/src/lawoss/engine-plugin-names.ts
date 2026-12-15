@@ -15,6 +15,7 @@ export const LAWOSS_PLUGIN_NAMES = [
   "lawoss-file-operations",
   "lawoss-memory-tools",
   "lawoss-view-tools",
+  "lawoss-open-commentary-tools",
   // Nástroje datových schránok (ISDS); engine ich načíta, len keď je pripojená aspoň jedna schránka.
   "lawoss-datove-schranky-tools",
 ] as const;

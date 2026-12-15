@@ -1,0 +1,123 @@
+import { describe, expect, test } from "bun:test";
+import {
+  classifySupplement,
+  extractConsolidationDate,
+  extractHumanTitle,
+  extractLawNumber,
+  extractShortCode,
+  normalizeProvisionKey,
+  parseJurisdiction,
+  parseLawRepository,
+} from "./parser.js";
+
+describe("open-commentary parser", () => {
+  test("rozpozná jurisdikcie, čísla predpisov, skratky a názvy", () => {
+    expect(parseJurisdiction("Komentar-OSR-99-1963")).toBe("cz");
+    expect(parseJurisdiction("Komentar-SK-TZ-300-2005")).toBe("sk");
+    expect(parseJurisdiction("Komentar-AIA-2024-1689")).toBe("eu");
+    expect(parseJurisdiction("Komentar-PL-KC-93-1964")).toBe("pl");
+
+    expect(extractLawNumber("Komentar-OSR-99-1963")).toBe("99/1963 Sb.");
+    expect(extractLawNumber("Komentar-SK-TZ-300-2005")).toBe("300/2005 Z. z.");
+    expect(extractLawNumber("Komentar-Vlastni-12-2020", "Odborný komentář k zákonu č. 12/2020 Sb., o právu")).toBe(
+      "12/2020 Sb.",
+    );
+    expect(extractShortCode("Komentar-OSR-99-1963")).toBe("OSŘ");
+    expect(extractShortCode("Komentar-SK-CSP-160-2015")).toBe("CSP");
+    expect(extractHumanTitle("Komentar-OSR-99-1963")).toBe("Občanský soudní řád");
+  });
+
+  test("extrahuje dátum konsolidácie a klasifikuje doplnky", () => {
+    expect(extractConsolidationDate(["Aktuální znění k **1. 1. 2026**"])).toBe("2026-01-01");
+    expect(extractConsolidationDate(["Znenie k 15. decembra 2026"])).toBe("2026-12-15");
+    expect(extractConsolidationDate(["Bez dátumu"])).toBeNull();
+    expect(classifySupplement("DUVODOVA-ZPRAVA.md")).toBe("duvodova");
+    expect(classifySupplement("ZASADY.md")).toBe("zasady");
+    expect(classifySupplement("00-uvod.md")).toBe("uvod");
+    expect(classifySupplement("08-cast3-hlava2-dokazovani.md")).toBeNull();
+  });
+
+  test("rozdelí kapitolu na jednotlivé §, sekcie, klikacie väzby a karty judikatúry", () => {
+    const parsed = parseLawRepository(
+      "Komentar-OSR-99-1963",
+      "main",
+      [
+        {
+          path: "INDEX.md",
+          content: `# Komentář k OSŘ
+Aktuální znění k **1. 1. 2026**.
+
+| Soubor | Část | Hlava | Paragrafy |
+|---|---|---|---|
+| [08-cast3-hlava2-dokazovani.md](08-cast3-hlava2-dokazovani.md) | III. | II. — Dokazování | § 120 – § 136 |
+`,
+        },
+        {
+          path: "00-uvod.md",
+          content: "# Úvod k OSŘ\nZákladní přehled.",
+        },
+        {
+          path: "DUVODOVA-ZPRAVA.md",
+          content: "# Důvodová zpráva\nHistorický kontext.",
+        },
+        {
+          path: "08-cast3-hlava2-dokazovani.md",
+          content: `# ČÁST TŘETÍ — Řízení v prvním stupni
+# HLAVA II — Dokazování
+
+## § 118b — Koncentrace řízení
+
+> (1) Ve věcech, v nichž bylo provedeno přípravné jednání...
+
+### Výklad
+Koncentrace omezuje nová tvrzení.
+
+## § 120 — Projednací zásada
+
+> (1) Účastníci jsou povinni označit důkazy k prokázání svých tvrzení.
+
+**Judikatura:**
+- NS 29 Odo 1538/2006 — koncentrace a dokazování.
+
+### Výklad / smysl ustanovení
+Nosník civilního procesu.
+
+### Vazby
+- § 118b — koncentrace řízení.
+- § 999 — neexistující odkaz.
+
+### Protiargumenty a rizika
+Soud netvoří skutkový stav místo účastníka.
+
+### Praktický závěr
+Navrhněte důkazy nejpozději při prvním jednání.
+`,
+        },
+        {
+          path: "judikatura/NS-29-Odo-1538-2006.md",
+          content: "# 29 Odo 1538/2006\n**Spisová značka:** 29 Odo 1538/2006\nPrávní věta k § 120.",
+        },
+      ],
+      "Systematický komentář k zákonu č. 99/1963 Sb., občanský soudní řád",
+    );
+
+    expect(parsed.consolidationDate).toBe("2026-01-01");
+    expect(parsed.chapters).toHaveLength(1);
+    expect(parsed.chapters[0].title).toBe("II. — Dokazování");
+    expect(parsed.provisions).toHaveLength(2);
+    expect(normalizeProvisionKey("Čl. 5")).toBe("cl-5");
+
+    const p120 = parsed.provisions.find((p) => p.provisionKey === "120")!;
+    expect(p120.sections.wording).toContain("Účastníci jsou povinni označit důkazy");
+    expect(p120.sections.commentary).toContain("Nosník civilního procesu");
+    expect(p120.sections.counterarguments).toContain("Soud netvoří skutkový stav");
+    expect(p120.sections.conclusion).toContain("Navrhněte důkazy");
+    expect(p120.crossRefs).toEqual([
+      { label: "§ 118b", targetProvisionKey: "118b" },
+      { label: "§ 999", targetProvisionKey: null },
+    ]);
+    expect(p120.caseNumberRefs).toContain("29 Odo 1538/2006");
+    expect(parsed.supplements.map((s) => s.kind).sort()).toEqual(["duvodova", "uvod"]);
+    expect(parsed.caseCards).toHaveLength(1);
+  });
+});

@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Open Commentary — lokálny index SQLite FTS5 a nástroj agenta (spec 0023, 2026-12-15)
+
+Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `open-commentary.com` / `codeload.github.com` jedným tarballom (`fflate`), parsuje paragrafy a indexuje ich v lokálnej SQLite FTS5 cache (`<baseDir>/cache/open-commentary.sqlite`, 0 PII, LRU 250 MB) a priamo overuje aktuálne znenie proti e-Sbírke a Slov-Lexu. Natívny read-only plugin `lawoss-open-commentary-tools` poskytuje agentovi nástroj `lawoss_open_commentary`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/package.json` | Export `./open-commentary` k novému `packages/types/src/open-commentary.ts`. |
+| `apps/server/src/server.ts` | Inštancia `OpenCommentaryService`, `cleanups.push(() => openCommentary.close())` a `registerOpenCommentaryRoutes(...)` (`🟡 LAWOSS spec 0023`). |
+| `apps/server/src/wiki/agent-access.ts` | Pridané read-only `GET /lawoss/commentary/*` do `GLOBAL_TOOL_ROUTES` pre agentný nástroj (`🟡 LAWOSS spec 0023`). |
+| `apps/server/src/lawoss/engine-plugin-names.ts` | Pridaný `lawoss-open-commentary-tools` do `LAWOSS_PLUGIN_NAMES`. |
+| `apps/server/src/opencode-plugins/legalwork-plugins-common.ts` (+ `combined-plugins.test.ts`, `engine-plugin-inventory.test.ts`) | Zaradenie `lawoss-open-commentary-tools` do spoločného kombinovaného pluginu. |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary src/opencode-plugins/lawoss-open-commentary-tools.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts`.
+
 ## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
 
 Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní Chevron7 na Macu, Autogram na Windows (#724).
