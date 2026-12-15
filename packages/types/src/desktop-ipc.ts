@@ -369,6 +369,8 @@ export type Chevron7Status = {
   signingAvailable?: boolean;
 };
 export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
+// 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ, len macOS).
+export type LawossChromeExtensionStatus = { supported: boolean; enabled: boolean; listening: boolean; extensionId: string; extensionPath: string };
 
 // Windows: the official Autogram (slovensko-digital) owns preview, certificate and PIN.
 export type AutogramSigningStatus = { installed: boolean; running: boolean; version?: string };
@@ -553,6 +555,9 @@ export type DesktopCommandMap = {
   chevron7SignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: Chevron7SignResult };
   autogramSigningStatus: { args: []; result: AutogramSigningStatus };
   autogramSignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: AutogramSignResult };
+  lawossChromeExtensionStatus: { args: []; result: LawossChromeExtensionStatus | null };
+  lawossChromeExtensionSetEnabled: { args: [enabled: boolean]; result: LawossChromeExtensionStatus | null };
+  lawossChromeExtensionReveal: { args: []; result: boolean };
 
   // Dialogs
   pickDirectory: {

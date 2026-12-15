@@ -57,7 +57,7 @@ import { createAlphaReportHandlers, requestAlphaReport } from "./lawoss-alpha-re
 import { pinWindowsProcessQoS } from "./windows-qos.mjs";
 import { loadWindowsNative } from "./windows-native.mjs";
 import { registerMigrationIpc } from "./migration.mjs";
-import { createRuntimeManager, externalWorkspaceAppFilesRoot, resolveLegalworkServerConfigPath } from "./runtime.mjs";
+import { bundledNodeDirectory, createRuntimeManager, externalWorkspaceAppFilesRoot, resolveLegalworkServerConfigPath } from "./runtime.mjs";
 import { createServerProcessHost, serverProcessMode } from "./server-process-host.mjs";
 import { NetworkWatch } from "./network-watch.mjs";
 import { architectureInfo, findArchitectureDownload, normalizeRuntimeArch, resolveSystemArch as nativeSystemArch } from "./architecture.mjs";
@@ -85,6 +85,7 @@ import { requireBrowserNetwork } from "./browser-network-policy.mjs";
 import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app-url.mjs";
 import { createSafeOpen } from "./safe-open.mjs";
 import { createChevron7Signing, signingWorkspaceRoot } from "./lawoss-chevron7-signing.mjs";
+import { createChromeExtension } from "./lawoss-chrome-extension.mjs"; // 🟡 LAWOSS #727
 import { createAutogramSigning } from "./lawoss-autogram-signing.mjs";
 import { getApplicationsForFile } from "./file-applications.mjs";
 import { composeAppleMailDraft, composeOutlookDraft } from "./mail-draft.mjs";
@@ -182,6 +183,41 @@ const autogramSigning = createAutogramSigning({ platform: process.platform }, {
   launch: url => shell.openExternal(url),
 });
 app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); });
+// 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ len po zapnutí v Nastaveniach).
+const chromeExtension = createChromeExtension({
+  app, dialog, shell, getMainWindow: () => mainWindow, readWorkspaceState: () => workspaceStore.readWorkspaceState(),
+  serverInfo: () => runtimeManager.legalworkServerInfo(), locale: () => uiLocales.forWindow(mainWindow),
+  focusMainWindow: async () => { const win = await createMainWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); app.focus({ steal: true }); },
+  // Podpis PDF pri podaní: Chevron7 na Macu, Autogram na Windows; každý so svojím natívnym potvrdením.
+  signer: process.platform === "win32" ? {
+    available: async () => Boolean((await autogramSigning.status()).installed),
+    sign: ({ root, relativePath }) => autogramSigning.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Autogram", message: copy.autogramConfirm, detail: `${file}\n\n${copy.autogramDetail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : process.platform === "darwin" ? {
+    available: async () => Boolean((await chevron7Signing.status()).signingAvailable),
+    sign: ({ root, relativePath }) => chevron7Signing.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Chevron7", message: copy.chevron7Confirm, detail: `${file}\n\n${copy.chevron7Detail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : null,
+  nodeExecutable: () => app.isPackaged
+    ? { node: path.join(bundledNodeDirectory(process.resourcesPath), process.platform === "win32" ? "node.exe" : "node") }
+    : { node: process.execPath, runAsNode: true },
+});
+app.on("will-quit", () => { void chromeExtension.dispose(); });
+const trustedAppSender = event => Boolean(event?.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url));
 
 // Browser preload events are validated by the owning panel; other desktop
 // bridge channels remain restricted to LegalWork's own pages.
@@ -3090,6 +3126,10 @@ const desktopCommandHandlers = {
         },
       });
   },
+  // 🟡 LAWOSS #727: nastavenie rozšírenia Chrome pre slovensko.sk, len z okna appky.
+  "lawossChromeExtensionStatus": async (event) => trustedAppSender(event) ? chromeExtension.status() : null,
+  "lawossChromeExtensionSetEnabled": async (event, enabled) => trustedAppSender(event) ? chromeExtension.setEnabled(enabled === true) : null,
+  "lawossChromeExtensionReveal": async (event) => trustedAppSender(event) ? chromeExtension.reveal() : false,
   // LAWOSS: Autogram (github.com/originalmagneto/autogram-macOS) is a separate
   // native signing app by the same author, installed and run independently of
   // LAWOSS. This only detects the .app bundle and can open it — no process
@@ -3533,6 +3573,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     startupMark("app-ready");
+    void chromeExtension.start(); // 🟡 LAWOSS #727
     // 🟡 LAWOSS nápad 86: agent ovláda zdieľaný prehliadač, slovensko.sk (ÚPVS) v ňom zostáva zablokované.
     installUpvsGuard(session.fromPartition(BROWSER_SESSION_PARTITION), { notify: () => {
       const copy = nativeCopy(uiLocales.forWindow(mainWindow));
