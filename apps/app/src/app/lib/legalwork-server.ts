@@ -2010,6 +2010,20 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     lawossSlovenskoSkRequest: (method: "GET" | "POST" | "DELETE", suffix = "", body?: unknown) =>
       requestJson<unknown>(baseUrl, `/lawoss/slovensko-sk${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 120_000 }),
     hasSlovenskoSkHostAccess: Boolean(hostToken),
+    // 🟡 LAWOSS spec 0023: Open Commentary (SQLite FTS5 cache + živé overenie e-Sbírka / Slov-Lex).
+    lawossCommentaryRequest: <T,>(
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      suffix: string,
+      options: { body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
+    ) =>
+      requestJson<T>(baseUrl, `/lawoss/commentary${suffix}`, {
+        token,
+        hostToken,
+        method,
+        ...(options.body === undefined ? {} : { body: options.body }),
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? 60_000,
+      }),
     // LAWOSS: datové schránky (ISDS), validated by lawoss/domains/integrations/datove-schranky.ts. 45 s covers the ISDS verification.
     lawossDataBoxRequest: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix = "", body?: unknown) =>
       requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 45_000 }),

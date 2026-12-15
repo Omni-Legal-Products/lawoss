@@ -13,6 +13,7 @@ import { shellDe } from "../../lawoss/i18n/shell";
 import { alphaReportDe } from "../../lawoss/i18n/alpha-report";
 import { ocrDe } from "../../lawoss/i18n/ocr";
 import { csvEditorDe } from "../../lawoss/i18n/csv-editor";
+import { commentaryDe } from "../../lawoss/i18n/commentary";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
  * German translations (Deutsch)
@@ -44,6 +45,7 @@ const de = {
   ...alphaReportDe,
   ...ocrDe,
   ...csvEditorDe,
+  ...commentaryDe,
   "timesheets.allocation_upgrade": "Für getrennte Minuten oder individuelle Teilnehmerzeiten muss der Kanzleiserver die Zeitaufteilung unterstützen.",
   "timesheets.columns": "Spalten",
   "timesheets.reset_columns": "Standardansicht",
