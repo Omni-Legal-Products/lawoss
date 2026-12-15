@@ -32,6 +32,23 @@ const MAX_CACHE_BYTES = 250 * 1024 * 1024;
 
 type SqlParam = string | number | bigint | Uint8Array | null;
 
+/**
+ * Jurisdiction filter: "all", one code ("sk"), a comma list ("cz,sk", as the reader sends it)
+ * or the legacy "cz-sk". Unknown characters are dropped so the codes stay plain SQL parameters.
+ */
+export function parseJurisdictionFilter(value: string | undefined): string[] {
+  const raw = value?.trim().toLowerCase() ?? "";
+  if (!raw || raw === "all") return [];
+  return [...new Set(raw.split(/[,\s-]+/).filter((code) => /^[a-z]{2}$/.test(code)))];
+}
+
+function pushJurisdictionFilter(value: string | undefined, conditions: string[], params: SqlParam[]): void {
+  const codes = parseJurisdictionFilter(value);
+  if (codes.length === 0) return;
+  conditions.push(`c.jurisdiction IN (${codes.map(() => "?").join(", ")})`);
+  params.push(...codes);
+}
+
 interface SqliteAdapter {
   run: (sql: string, params?: readonly SqlParam[]) => void;
   get: <T>(sql: string, params?: readonly SqlParam[]) => T | null;
@@ -443,15 +460,7 @@ export class OpenCommentaryDb {
     const conditions: string[] = [];
     const params: SqlParam[] = [];
 
-    const jur = options.jurisdiction?.trim().toLowerCase();
-    if (jur && jur !== "all") {
-      if (jur === "cz-sk") {
-        conditions.push("c.jurisdiction IN ('cz', 'sk')");
-      } else {
-        conditions.push("c.jurisdiction = ?");
-        params.push(jur);
-      }
-    }
+    pushJurisdictionFilter(options.jurisdiction, conditions, params);
     if (options.syncedOnly) {
       conditions.push("c.sync_state IN ('indexed', 'stale')");
     }
@@ -930,14 +939,7 @@ export class OpenCommentaryDb {
       conditions.push("p.repo = ?");
       params.push(options.repo);
     }
-    const jur = options.jurisdiction?.trim().toLowerCase();
-    if (jur && jur !== "all") {
-      if (jur === "cz-sk") conditions.push("c.jurisdiction IN ('cz', 'sk')");
-      else {
-        conditions.push("c.jurisdiction = ?");
-        params.push(jur);
-      }
-    }
+    pushJurisdictionFilter(options.jurisdiction, conditions, params);
 
     const rows = db.all<{
       repo: string;

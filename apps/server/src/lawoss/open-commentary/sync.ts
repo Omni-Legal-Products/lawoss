@@ -136,7 +136,8 @@ export class OpenCommentarySync {
     }
     const existing = await this.db.getCatalogEntry(repo);
     if (!existing) return null;
-    if (!force && existing.syncState === "indexed" && existing.chapterCount > 0) {
+    // Bez ustanovení (napr. SK komentár zaindexovaný pred opravou parsera `###`) sa zákon stiahne znova.
+    if (!force && existing.syncState === "indexed" && existing.chapterCount > 0 && existing.provisionCount > 0) {
       return this.db.getLawDetail(repo);
     }
 

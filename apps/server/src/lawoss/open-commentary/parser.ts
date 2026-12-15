@@ -246,9 +246,14 @@ export interface ParsedProvision {
   sourceUrl: string;
 }
 
-const PROVISION_HEADING = /^##\s+((?:§\s*\d+[a-zA-Z]*|Čl\.\s*[0-9IVXLCDM]+[a-zA-Z]*|Art\.\s*\d+[a-zA-Z]*))(?:\s*[—–\-:]\s*(.+))?$/;
+// CZ komentáre majú ustanovenia pod `##`, SK pod `###` (časť a diel sú `##`) a niekde `####`.
+const PROVISION_HEADING = /^(#{2,4})\s+((?:§\s*\d+[a-zA-Z]*|Čl\.\s*[0-9IVXLCDM]+[a-zA-Z]*|Art\.\s*\d+[a-zA-Z]*))(?:\s*[—–\-:]\s*(.+))?$/;
 
-function splitSections(body: string): CommentaryProvisionSections {
+const WORDING_LABEL = /^\*\*(?:Doslovné|Úplné)?\s*(?:znenie|znění)[^*]*\*\*$/i;
+
+function splitSections(body: string, level = 2): CommentaryProvisionSections {
+  // Podnadpis ustanovenia je o úroveň hlbšie než jeho nadpis (CZ `###`, SK `####`).
+  const subHeading = new RegExp(`^#{${level + 1},}\\s+(.+)$`);
   const lines = body.split("\n");
   const wordingLines: string[] = [];
   let cursor = 0;
@@ -256,7 +261,7 @@ function splitSections(body: string): CommentaryProvisionSections {
   // Úvodní blok citace znění (blockquote) před prvním ### nadpisem
   while (cursor < lines.length) {
     const line = lines[cursor];
-    if (/^###\s+/.test(line)) break;
+    if (subHeading.test(line)) break;
     if (line.trim().startsWith(">")) {
       wordingLines.push(line.replace(/^>\s?/, ""));
       cursor++;
@@ -268,6 +273,11 @@ function splitSections(body: string): CommentaryProvisionSections {
       continue;
     }
     if (line.trim() === "") {
+      cursor++;
+      continue;
+    }
+    // SK repozitáre uvádzajú citáciu štítkom, napr. „**Doslovné znenie:**“.
+    if (wordingLines.length === 0 && WORDING_LABEL.test(line.trim())) {
       cursor++;
       continue;
     }
@@ -297,7 +307,7 @@ function splitSections(body: string): CommentaryProvisionSections {
 
   for (let i = cursor; i < lines.length; i++) {
     const line = lines[i];
-    const sub = line.match(/^###\s+(.+)$/);
+    const sub = line.match(subHeading);
     if (sub) {
       const heading = sub[1].toLowerCase();
       if (/vazby|väzby|souvis|súvis/.test(heading)) activeBucket = "crossReferences";
@@ -362,29 +372,39 @@ export function parseChapterProvisions(options: {
   const h1s = lines.filter((line) => /^#\s+/.test(line)).map((line) => line.replace(/^#\s+/, "").trim());
   const chapterTitle = h1s.join(" · ") || chapterFile.replace(/\.md$/i, "");
 
-  const hits: Array<{ lineIndex: number; label: string; title: string }> = [];
+  const hits: Array<{ lineIndex: number; level: number; label: string; title: string }> = [];
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(PROVISION_HEADING);
     if (m) {
       hits.push({
         lineIndex: i,
-        label: m[1].replace(/\s+/g, " ").trim(),
-        title: (m[2] ?? "").trim(),
+        level: m[1].length,
+        label: m[2].replace(/\s+/g, " ").trim(),
+        title: (m[3] ?? "").trim(),
       });
     }
   }
+  // Ustanovenie končí ďalším ustanovením alebo nadpisom rovnakej či vyššej úrovne (napr. „## Druhý diel“).
+  const sectionEnd = (from: number, level: number, limit: number): number => {
+    for (let j = from; j < limit; j++) {
+      const heading = lines[j].match(/^(#{1,6})\s+/);
+      if (heading && heading[1].length <= level) return j;
+    }
+    return limit;
+  };
 
   const provisions: ParsedProvision[] = [];
   const baseUrl = `https://github.com/LexaurinTheDog/${encodeURIComponent(repo)}/blob/${encodeURIComponent(defaultBranch)}/${chapterFile}`;
 
   for (let i = 0; i < hits.length; i++) {
     const start = hits[i].lineIndex;
-    const end = i + 1 < hits.length ? hits[i + 1].lineIndex : lines.length;
+    const nextHit = i + 1 < hits.length ? hits[i + 1].lineIndex : lines.length;
+    const end = sectionEnd(start + 1, hits[i].level, nextHit);
     const rawMarkdown = lines.slice(start, end).join("\n").trim();
     const body = lines.slice(start + 1, end).join("\n").trim();
     const provisionKey = normalizeProvisionKey(hits[i].label);
     const heading = hits[i].title ? `${hits[i].label} — ${hits[i].title}` : hits[i].label;
-    const sections = splitSections(body);
+    const sections = splitSections(body, hits[i].level);
 
     provisions.push({
       provisionKey,

@@ -3029,3 +3029,10 @@ Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred regis
 | `.github/workflows/ci-pr-verification.yml` | Súhrn PR spomína `macOS gate` a `serve-pr.py --fast`. |
 
 Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,nightly.sh}`. Vetva `ci/local-macos/pr-0/<SHA>` je nočná kontrola commitu, ktorý už je v `dev` (`check_on_dev`); workflowy sa nemenia, ich vzor `pr-[0-9]+` ju už pokrýva. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
+## Open Commentary v chate: karta paragrafu (MČ 15. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `commentary` a 5 riadkov v `getAssistantRenderGroups`: úspešne prečítaný paragraf z `lawoss_open_commentary` (akcia `provision`) je samostatná karta, `verify_primary` toho istého paragrafu sa k nej pripojí. Chyba a prebiehajúce čítanie ostávajú bežným krokom. Logika je v `apps/app/src/lawoss/chat/commentary-card.tsx`. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `commentary` sa vykreslí ako `CommentaryChatCard` (kovový § štítok, zhrnutie, dlaždice, pečať overenia v Slov-Lexe alebo e-Sbírke, tlačidlo „Otvoriť v čítačke“). Test `apps/app/tests/lawoss-komentare-v-chate.test.tsx`. |

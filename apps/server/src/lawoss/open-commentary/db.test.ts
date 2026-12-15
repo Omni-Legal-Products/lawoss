@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OpenCommentaryDb } from "./db.js";
+import { OpenCommentaryDb, parseJurisdictionFilter } from "./db.js";
 import { parseLawRepository } from "./parser.js";
 
 const tempDirs: string[] = [];
@@ -80,5 +80,18 @@ describe("OpenCommentaryDb (SQLite FTS5)", () => {
     const kept = await db.getCatalogEntry("Komentar-Unpinned-2-2020");
     expect(evicted?.syncState).toBe("remote");
     expect(kept?.syncState).toBe("indexed");
+  });
+
+  test("filter jurisdikcie prijme cz,sk z klienta aj cz-sk (predtým prázdny zoznam)", async () => {
+    expect(parseJurisdictionFilter("cz,sk")).toEqual(["cz", "sk"]);
+    expect(parseJurisdictionFilter("cz-sk")).toEqual(["cz", "sk"]);
+    expect(parseJurisdictionFilter("all")).toEqual([]);
+    expect(parseJurisdictionFilter(undefined)).toEqual([]);
+    const { db } = createTempDb();
+    const comma = await db.queryCatalog({ jurisdiction: "cz,sk" });
+    const dash = await db.queryCatalog({ jurisdiction: "cz-sk" });
+    expect(comma.totalCount).toBeGreaterThanOrEqual(14);
+    expect(comma.totalCount).toBe(dash.totalCount);
+    expect(comma.items.some((item) => item.jurisdiction === "sk")).toBe(true);
   });
 });
