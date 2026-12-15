@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { buildMatterOperations } from "../onboarding/entities.ts";
 import type { CreateOperation } from "../onboarding/transaction.ts";
+import { looksLikeMatterFolder } from "../onboarding/suggest-patterns.ts";
 import { parseWorkingProfile, PROFILE_FILE } from "../profile.ts";
 import { classifyByRules, findCaseNumber, looksLikeArchiveFolder, type Confidence, type RuleResult, type TriageRole } from "./rules.ts";
 import { PLAN_SCHEMA, type MoveSource, type TriageClassification, type TriageDocument, type TriageInventory, type TriageMove, type TriageNewMatter, type TriagePlan, type TriageStay } from "./types.ts";
@@ -44,9 +45,17 @@ function resolveFolder(roles: Record<string, string>, role: TriageRole): { role:
   return null;
 }
 
-/** Predvolene odškrtnuté priečinky: archív, záloha, fotky, rôzne a holý rok (rozhodnutie 19. 10. 2026). */
+/**
+ * Predvolene odškrtnuté priečinky: archív, záloha, fotky, rôzne a holý rok (rozhodnutie 19. 10. 2026) a od 15. 12. 2026
+ * (MČ) aj každý priečinok, ktorého meno nepôsobí ako prípad: tematické a číslované členenie klienta („1 - Zmluva
+ * s klientom a splnomocnenia“, „2 - Corporate“, „Pracovné právo“). Prípad sa predvolene navrhne len pri spisovej
+ * značke, kóde („M004 …“), dátume na začiatku alebo slove veci (`looksLikeMatterFolder`, rovnaké pravidlo ako náhľad
+ * onboardingu). Advokát odškrtnutý priečinok v náhľade môže zaškrtnúť ako prípad.
+ */
 export function defaultLeaveInPlace(inventory: Pick<TriageInventory, "matters">): string[] {
-  return inventory.matters.filter(matter => matter.implicit && looksLikeArchiveFolder(matter.path)).map(matter => matter.id);
+  return inventory.matters
+    .filter(matter => matter.implicit && (looksLikeArchiveFolder(matter.path) || (!matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path))))
+    .map(matter => matter.id);
 }
 
 export function buildTriagePlan(inventory: TriageInventory, options: BuildOptions): TriagePlan {
