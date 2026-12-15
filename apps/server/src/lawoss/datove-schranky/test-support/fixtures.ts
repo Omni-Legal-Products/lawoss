@@ -10,6 +10,7 @@ import {
   IsdsFailure, parseDataBoxId, parseMessageId, type CreateMessageInput, type DataBoxId, type IsdsClient, type IsdsClientOptions,
   type IsdsFailureDetail, type MessageId,
 } from "../isds-runtime.js";
+import { createDataBoxCache } from "../cache.js";
 import { registerDataBoxRoutes } from "../routes.js";
 
 function der(tag: number, ...parts: Uint8Array[]): Uint8Array {
@@ -194,8 +195,9 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
   const waits: number[] = [];
   const clock = { offsetMs: 0 };
   const routes: Route[] = [];
+  const cache = createDataBoxCache(config, { now: () => Date.now() + clock.offsetMs });
   registerDataBoxRoutes({
-    routes, config, approvals, clientFor: isds.clientFor, wait: async (ms) => { waits.push(ms); }, now: () => Date.now() + clock.offsetMs,
+    routes, config, approvals, cache, clientFor: isds.clientFor, wait: async (ms) => { waits.push(ms); }, now: () => Date.now() + clock.offsetMs,
     jsonResponse: (data, status = 200) => Response.json(data, { status }),
     readJsonBodyLimited: async (request) => {
       const parsed: unknown = await request.json();
@@ -229,7 +231,7 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
         return { status: error.status, json, text: JSON.stringify(json) };
       }
     },
-    async dispose() { approvals.dispose(); },
+    async dispose() { cache.close(); approvals.dispose(); },
   };
 }
 

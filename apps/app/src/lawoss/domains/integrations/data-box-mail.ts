@@ -14,7 +14,31 @@ export type MailEnvelope = DataBoxEnvelopeFields & {
   senderBoxId: string | null;
   recipientBoxId: string | null;
 };
-export type MailRow = MailEnvelope & { local: LocalState };
+export type MailImportRef = { workspaceId: string; matterPath: string; inputId: string };
+export type MailRow = MailEnvelope & {
+  local: LocalState;
+  hasZfo?: boolean;
+  hasDelivery?: boolean;
+  imported?: MailImportRef | null;
+};
+export type MailCacheCounts = { total: number; unread: number; openProcess: number; unimported: number };
+export type MailCachePage = {
+  messages: MailRow[];
+  total: number;
+  nextOffset: number | null;
+  syncedAt: number | null;
+  openUntil: number | null;
+  counts: MailCacheCounts;
+};
+export type MailContact = {
+  id: string;
+  name: string | null;
+  ic: string | null;
+  type: string | null;
+  address: string | null;
+  publicAuthority: boolean | null;
+};
+export type MailSyncResult = { syncedCount: number; syncedAt: number; openUntil: number | null };
 export type MailFile = { index: number; name: string; mimeType: string | null; metaType: string | null; size: number };
 export type MailDetail = {
   envelope: MailEnvelope;
@@ -57,13 +81,66 @@ export function parseEnvelope(value: unknown): MailEnvelope | null {
   };
 }
 
+function parseImportRef(value: unknown): MailImportRef | null {
+  if (!record(value)) return null;
+  const workspaceId = text(value.workspaceId), matterPath = text(value.matterPath), inputId = text(value.inputId);
+  return workspaceId && matterPath && inputId ? { workspaceId, matterPath, inputId } : null;
+}
+
 export function parseMailPage(value: unknown): { messages: MailRow[]; nextOffset: number | null } {
   if (!record(value) || !Array.isArray(value.messages)) throw new Error("Unexpected mailbox list");
   const messages = value.messages.flatMap((item): MailRow[] => {
     const envelope = parseEnvelope(item);
-    return envelope && record(item) ? [{ ...envelope, local: parseLocal(item.local) }] : [];
+    if (!envelope || !record(item)) return [];
+    const imported = parseImportRef(item.imported);
+    return [{
+      ...envelope,
+      local: parseLocal(item.local),
+      ...(typeof item.hasZfo === "boolean" ? { hasZfo: item.hasZfo } : {}),
+      ...(typeof item.hasDelivery === "boolean" ? { hasDelivery: item.hasDelivery } : {}),
+      ...(item.imported === null || imported ? { imported } : {}),
+    }];
   });
   return { messages, nextOffset: count(value.nextOffset) };
+}
+
+export function parseCachedMailPage(value: unknown): MailCachePage {
+  const base = parseMailPage(value);
+  const rawCounts = record(value) && record(value.counts) ? value.counts : null;
+  return {
+    ...base,
+    total: (record(value) ? count(value.total) : null) ?? base.messages.length,
+    syncedAt: record(value) ? count(value.syncedAt) : null,
+    openUntil: record(value) ? count(value.openUntil) : null,
+    counts: {
+      total: (rawCounts ? count(rawCounts.total) : null) ?? base.messages.length,
+      unread: (rawCounts ? count(rawCounts.unread) : null) ?? 0,
+      openProcess: (rawCounts ? count(rawCounts.openProcess) : null) ?? 0,
+      unimported: (rawCounts ? count(rawCounts.unimported) : null) ?? 0,
+    },
+  };
+}
+
+export function parseContacts(value: unknown): MailContact[] {
+  if (!record(value) || !Array.isArray(value.contacts)) return [];
+  return value.contacts.flatMap((item): MailContact[] => {
+    if (!record(item) || typeof item.id !== "string" || !/^[a-z0-9]{7}$/.test(item.id)) return [];
+    return [{
+      id: item.id,
+      name: text(item.name),
+      ic: text(item.ic),
+      type: text(item.type),
+      address: text(item.address),
+      publicAuthority: flag(item.publicAuthority),
+    }];
+  });
+}
+
+export function parseSyncResult(value: unknown): MailSyncResult | null {
+  if (!record(value)) return null;
+  const syncedCount = count(value.syncedCount), syncedAt = count(value.syncedAt);
+  if (syncedCount === null || syncedAt === null) return null;
+  return { syncedCount, syncedAt, openUntil: count(value.openUntil) };
 }
 
 export function parseMailDetail(value: unknown): MailDetail {
@@ -84,11 +161,33 @@ export const parseOpenUntil = (value: unknown): number | null => (record(value) 
 
 /** Mailbox API paths for one box; every value from the server or the URL is encoded. */
 export const mailPaths = (box: string) => {
-  const base = `/${encodeURIComponent(box)}/posta`;
+  const encodedBox = encodeURIComponent(box);
+  const base = `/${encodedBox}/posta`;
   const message = (id: string) => `${base}/zpravy/${encodeURIComponent(id)}`;
   const query = (direction: Direction) => `?smer=${direction}`;
   return {
     session: base,
+    sync: `${base}/sync`,
+    clearCache: `${base}/cache`,
+    contacts: (q: string, limit = 20) => `/${encodedBox}/kontakty?${new URLSearchParams({ q, limit: String(limit) })}`,
+    cache: (params: {
+      smer: Direction;
+      dny?: number;
+      q?: string;
+      neprectene?: boolean;
+      vyrizeni?: ProcessState;
+      nezarazene?: boolean;
+      offset?: number;
+      limit?: number;
+    }) => {
+      const search = new URLSearchParams({ smer: params.smer, offset: String(params.offset ?? 0), limit: String(params.limit ?? 100) });
+      if (params.dny !== undefined) search.set("dny", String(params.dny));
+      if (params.q?.trim()) search.set("q", params.q.trim());
+      if (params.neprectene) search.set("neprectene", "1");
+      if (params.vyrizeni) search.set("vyrizeni", params.vyrizeni);
+      if (params.nezarazene) search.set("nezarazene", "1");
+      return `${base}/cache?${search}`;
+    },
     list: (direction: Direction, range: { od?: string; do?: string }, offset: number) =>
       `${base}/zpravy?${new URLSearchParams({ smer: direction, offset: String(offset), limit: "50", ...(range.od ? { od: range.od } : {}), ...(range.do ? { do: range.do } : {}) })}`,
     detail: (id: string, direction: Direction) => message(id) + query(direction),

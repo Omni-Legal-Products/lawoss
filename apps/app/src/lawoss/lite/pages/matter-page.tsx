@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { MatterDataBoxComposer } from "../../domains/integrations/matter-data-box-composer";
+import { MatterDataBoxPanel } from "../../domains/integrations/matter-data-box-panel";
 import { MatterTitleEditor } from "../matter-title-editor";
 import { MatterSlovenskoSk } from "../../domains/integrations/matter-slovensko-sk"; // LAWOSS #722
 import { writeMatterTitle } from "../matter-title";
@@ -208,7 +208,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
 
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
   return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
-    dataBoxAction={sourceReady && connection && scope && target ? <MatterDataBoxComposer connection={connection} scope={scope} target={target} /> : null}
+    dataBoxAction={sourceReady && connection && scope && target ? <MatterDataBoxPanel connection={connection} scope={scope} target={target} /> : null}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
     slovenskoSkAction={sourceReady && connection && scope && target ? <MatterSlovenskoSk connection={connection} scope={scope} target={target} /> : null}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { FilePreviewPanel } from "./data-box-preview";
+import { mailPaths, parseContacts, type MailContact } from "./data-box-mail";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
@@ -33,7 +34,7 @@ import {
 type Client = Pick<
   LegalworkServerClient,
   "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage" | "findDataBoxes" | "downloadWorkspaceFile"
->;
+> & Partial<Pick<LegalworkServerClient, "lawossDataBoxMailbox">>;
 const optionalFields = [
   ["naseCisloJednaci", "lawoss.datove_schranky.sender_ref"],
   ["naseSpisovaZnacka", "lawoss.datove_schranky.sender_ident"],
@@ -140,6 +141,7 @@ function ComposeFields({
   const [recipient, setRecipient] = useState(initial?.recipient ?? "");
   const [subject, setSubject] = useState(initial?.subject ?? "");
   const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [contacts, setContacts] = useState<MailContact[]>([]);
   const [searching, setSearching] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -167,6 +169,19 @@ function ComposeFields({
       alive.current = false;
     };
   }, [client]);
+
+  useEffect(() => {
+    const mailbox = client.lawossDataBoxMailbox;
+    if (!mailbox || !sender) { setContacts([]); return; }
+    let current = true;
+    const timer = setTimeout(() => {
+      void mailbox("GET", mailPaths(sender).contacts(recipient.trim(), 6)).then(
+        (answer) => { if (current) setContacts(parseContacts(answer)); },
+        () => { if (current) setContacts([]); },
+      );
+    }, 100);
+    return () => { current = false; clearTimeout(timer); };
+  }, [client, sender, recipient]);
   const size = totalSize(files);
   const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
   const largeVolume = !overLimit && size.bytes > ORDINARY_LIMIT_BYTES;
@@ -250,6 +265,22 @@ function ComposeFields({
             onChange={(event) => setRecipient(event.target.value)}
           />
         </label>
+        {contacts.length > 0 && !/^[a-z0-9]{7}$/.test(recipient.trim()) && (
+          <div className="grid gap-1 rounded-md border p-2" data-lawoss-data-box-contacts>
+            <span className="text-xs font-medium text-muted-foreground">{t("lawoss.datove_schranky.contacts_known", locale)}</span>
+            <ul className="grid max-h-32 gap-1 overflow-y-auto">
+              {contacts.map((contact) => (
+                <li key={contact.id}>
+                  <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted"
+                    onClick={() => setRecipient(contact.id)}>
+                    <span className="font-medium">{contact.name ?? contact.id}</span>
+                    <span className="ml-2 text-muted-foreground">{contact.id}{contact.address ? ` · ${contact.address}` : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="grid gap-2">
           <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={searching} onClick={() => setSearching(!searching)}>
             <Search aria-hidden />

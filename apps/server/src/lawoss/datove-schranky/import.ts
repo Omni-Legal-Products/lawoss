@@ -103,8 +103,7 @@ async function alreadyImported(matter: Matter, zfoName: string): Promise<DataBox
   return inputId ? { status: "already_imported", inputId, register: shownPath(matter, INPUT_REGISTER_FILE) } : null;
 }
 
-async function matchingDeliveryInfo(client: IsdsClient, messageId: MessageId) {
-  const bytes = await client.downloadSignedDeliveryInfo(messageId).catch(() => null);
+function verifyDeliveryBytes(bytes: Uint8Array | null, messageId: MessageId) {
   if (!bytes) return null;
   try {
     const receipt = parseZfo(bytes);
@@ -115,22 +114,39 @@ async function matchingDeliveryInfo(client: IsdsClient, messageId: MessageId) {
   }
 }
 
+async function matchingDeliveryInfo(client: IsdsClient, messageId: MessageId) {
+  const bytes = await client.downloadSignedDeliveryInfo(messageId).catch(() => null);
+  return verifyDeliveryBytes(bytes, messageId);
+}
+
 export async function importMessage(input: {
-  client: IsdsClient; account: DataBoxAccount; root: string; matter: string; messageId: MessageId; direction: Direction; confirmSignIn: (matter: string) => Promise<void>; now?: Date;
+  client?: IsdsClient; account: DataBoxAccount; root: string; matter: string; messageId: MessageId; direction: Direction;
+  confirmSignIn: (matter: string) => Promise<void>; now?: Date;
+  prefetched?: { zfo: Uint8Array; delivery: Uint8Array | null };
 }): Promise<DataBoxImport> {
-  const { client, account, messageId, direction } = input;
+  const { client, account, messageId, direction, prefetched } = input;
   const matter = await resolveMatter(input.root, input.matter);
   const stem = messageFileStem(account, messageId);
   const zfoName = `${stem}.zfo`, deliveryName = `${stem}-dorucenka.zfo`;
   const known = await alreadyImported(matter, zfoName);
   if (known) return known;
 
-  await input.confirmSignIn(matter.shown);
-  const zfo = await client.downloadSignedMessage(messageId, direction);
-  const parsed = parseZfo(zfo);
-  if (parsed.kind !== "message" || parsed.envelope.id !== messageId) throw new ApiError(502, "data_box_malformed_response", "The data box service did not return the requested message.");
-  // Best effort: ISDS issues no delivery info for some messages, and the message itself is already here.
-  const delivery = await matchingDeliveryInfo(client, messageId);
+  let zfo: Uint8Array;
+  let parsed: ParsedZfo;
+  let delivery: { bytes: Uint8Array; events: DeliveryEvent[] } | null;
+  if (prefetched) {
+    zfo = prefetched.zfo;
+    parsed = parseZfo(zfo);
+    if (parsed.kind !== "message" || parsed.envelope.id !== messageId) throw new ApiError(502, "data_box_malformed_response", "The data box service did not return the requested message.");
+    delivery = verifyDeliveryBytes(prefetched.delivery, messageId);
+  } else {
+    if (!client) throw new ApiError(500, "data_box_internal", "Data box client is required when the message is not cached.");
+    await input.confirmSignIn(matter.shown);
+    zfo = await client.downloadSignedMessage(messageId, direction);
+    parsed = parseZfo(zfo);
+    if (parsed.kind !== "message" || parsed.envelope.id !== messageId) throw new ApiError(502, "data_box_malformed_response", "The data box service did not return the requested message.");
+    delivery = await matchingDeliveryInfo(client, messageId);
+  }
   const names = attachmentNames(parsed.files, [zfoName, deliveryName, NOTE_FILE]);
   const attachments = parsed.files.map((file, index) => ({ name: names[index] ?? `attachment_${index}`, original: file.originalName, mimeType: file.mimeType, bytes: file.bytes }));
   const note = messageNote(account, direction, parsed, { zfo: zfoName, deliveryInfo: delivery ? { name: deliveryName, events: delivery.events } : null, attachments });

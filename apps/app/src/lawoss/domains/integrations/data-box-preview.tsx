@@ -10,7 +10,9 @@ import { previewKind } from "./data-box-message";
  * One file shown in place of a form or a message: PDF through the app's own PDF view, images and plain text inline,
  * other formats say they cannot be shown. `load` reads the bytes; the blob URL is revoked when the view goes away.
  */
-export function FilePreviewPanel({ name, heading, load, close }: { name: string; heading: string; load: () => Promise<{ data: ArrayBuffer }>; close: () => void }) {
+export function FilePreviewPanel({ name, heading, load, close, inline = false }: {
+  name: string; heading: string; load: () => Promise<{ data: ArrayBuffer }>; close: () => void; inline?: boolean;
+}) {
   const locale = useLocale();
   const { kind, type } = previewKind(name);
   const [state, setState] = useState<{ phase: "loading" } | { phase: "failed" } | { phase: "ready"; url: string; text: string | null }>({ phase: "loading" });
@@ -27,15 +29,15 @@ export function FilePreviewPanel({ name, heading, load, close }: { name: string;
     return () => { current = false; if (url) URL.revokeObjectURL(url); };
   }, [load, kind, type]);
   return (
-    <section className="grid gap-2" data-lawoss-data-box-preview>
+    <section className={inline ? "grid content-start gap-2 rounded-[var(--lw-radius-xl)] border p-3" : "grid gap-2"} data-lawoss-data-box-preview>
       <div className="flex items-center justify-between gap-2">
         <h3 className="min-w-0 break-all font-medium">{heading} · {name}</h3>
         <Button type="button" size="sm" variant="outline" onClick={close}>
           <ChevronLeft aria-hidden />
-          {t("lawoss.datove_schranky.preview_back", locale)}
+          {t(inline ? "lawoss.datove_schranky.mail_close" : "lawoss.datove_schranky.preview_back", locale)}
         </Button>
       </div>
-      <div className="h-[60dvh] overflow-hidden rounded-md border bg-background">
+      <div className={inline ? "h-[72dvh] overflow-hidden rounded-md border bg-background" : "h-[60dvh] overflow-hidden rounded-md border bg-background"}>
         {kind === "none" ? <p className="p-4">{t("lawoss.datove_schranky.preview_unavailable", locale)}</p>
           : state.phase !== "ready" ? (
             <p role={state.phase === "failed" ? "alert" : "status"} className="p-4">
