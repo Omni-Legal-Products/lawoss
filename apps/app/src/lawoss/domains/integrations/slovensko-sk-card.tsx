@@ -11,6 +11,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
 import { Surface } from "@/react-app/design-system/surface";
 
+import { ChromeExtensionCard } from "./chrome-extension-card";
 import { mailboxApi, mailboxErrorKey, type MailboxErrorKey, type MailboxRequest, type MailboxView, type NewMailbox } from "./slovensko-sk";
 
 type Notice = "lawoss.slovensko_sk.added" | "lawoss.slovensko_sk.removed";
@@ -137,7 +138,10 @@ export function SlovenskoSkCard({ request }: { request: MailboxRequest | null })
     catch (failure) { setError(mailboxErrorKey(failure)); }
     finally { setBusy(false); }
   }, [request]);
-  return <SlovenskoSkPanel locale={locale} mailboxes={mailboxes} busy={busy} available={request !== null} productionAvailable={productionAvailable} error={error} notice={notice}
-    onAdd={input => void run(async api => { await api.add(input); return "lawoss.slovensko_sk.added"; })}
-    onRemove={id => void run(async api => { await api.remove(id); return "lawoss.slovensko_sk.removed"; })} />;
+  return <>
+    <SlovenskoSkPanel locale={locale} mailboxes={mailboxes} busy={busy} available={request !== null} productionAvailable={productionAvailable} error={error} notice={notice}
+      onAdd={input => void run(async api => { await api.add(input); return "lawoss.slovensko_sk.added"; })}
+      onRemove={id => void run(async api => { await api.remove(id); return "lawoss.slovensko_sk.removed"; })} />
+    <ChromeExtensionCard />
+  </>;
 }
