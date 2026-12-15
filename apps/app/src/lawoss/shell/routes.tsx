@@ -18,7 +18,8 @@ import { LiteMatterPage } from "../lite/pages/matter-page";
 import { InputsPage } from "../lite/pages/inputs-page";
 import { MemoryPage } from "../lite/pages/memory-page";
 import { CommentaryPage } from "../domains/commentary/commentary-page";
-import { COMMENTARY_PATH, LITE_CLIENTS_PATH, LITE_INPUTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_MATTER_PATH } from "../lite/links";
+import { DataBoxMailPage } from "../domains/integrations/data-box-mail-page";
+import { COMMENTARY_PATH, DATA_BOX_MAIL_PATH, LITE_CLIENTS_PATH, LITE_INPUTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_MATTER_PATH } from "../lite/links";
 import { isExperimentHidden, isUpstreamRouteHidden } from "../feature-flags";
 import { currentUiMode, type UiMode } from "../lite/ui-mode";
 import { LawossLanding } from "../lite/landing";
@@ -54,6 +55,7 @@ export const LAWOSS_ROUTES: ReadonlyArray<{ path: string; element: ReactElement;
   { path: LITE_MATTER_PATH, element: <LiteMatterPage />, title: "lawoss.lite.nav_clients" },
   { path: LITE_INPUTS_PATH, element: <InputsPage />, title: "lawoss.lite.inputs_title" },
   { path: MEMORY_PATH, element: <MemoryPage />, title: "lawoss.lite.nav_memory" },
+  { path: DATA_BOX_MAIL_PATH, element: <DataBoxMailPage />, title: "lawoss.datove_schranky.mail_title" },
   { path: COMMENTARY_PATH, element: <CommentaryPage />, title: "lawoss.commentary.nav_title" },
   // Roztriedenie dokumentov v skúšobnom klone (alfa): vstup z Klientov a z onboardingu po vytvorení klona.
   { path: TRIAGE_PATH, element: <TriagePage />, title: "lawoss.triage.title" },

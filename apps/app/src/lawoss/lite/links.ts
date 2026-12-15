@@ -45,3 +45,6 @@ export const commentaryLink = (repo?: string, provisionKey?: string): string => 
   if (provisionKey) params.set("p", provisionKey);
   return `${COMMENTARY_PATH}?${params.toString()}`;
 };
+
+/** Pošta datových schránek (`/datove-schranky`): přijaté a odeslané zprávy připojených schránek. */
+export const DATA_BOX_MAIL_PATH = "/datove-schranky";

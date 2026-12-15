@@ -110,6 +110,7 @@ import { AiGuidance } from "@/lawoss/domains/ai/guidance";
 import { IntegrationSourcesCard } from "@/lawoss/domains/integrations/integration-sources-card";
 import { Chevron7IntegrationCard } from "@/lawoss/domains/integrations/chevron7-integration-card";
 import { SlovenskoSkCard } from "@/lawoss/domains/integrations/slovensko-sk-card"; // 🟡 LAWOSS #722
+import { DatoveSchrankyCard } from "@/lawoss/domains/integrations/datove-schranky-card";
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
@@ -2358,6 +2359,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
               {fileMemoryView}
               <Chevron7IntegrationCard />
               <SlovenskoSkCard request={legalworkClient?.hasSlovenskoSkHostAccess ? legalworkClient.lawossSlovenskoSkRequest : null} /* 🟡 LAWOSS #722 */ />
+              <DatoveSchrankyCard request={legalworkClient?.lawossDataBoxRequest ?? null} /* 🟡 LAWOSS: datové schránky (ISDS) */ />
             </div>}
             lawossMarketplace={(googleOnly) => (
               <NativeCatalog googleOnly={googleOnly}
