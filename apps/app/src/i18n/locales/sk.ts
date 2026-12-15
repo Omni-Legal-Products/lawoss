@@ -9,6 +9,7 @@ import { initialSk } from "../../lawoss/i18n/initial";
 import { mattersSk } from "../../lawoss/i18n/matters";
 import { integrationsSk } from "../../lawoss/i18n/integrations";
 import { slovenskoSkSk } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
+import { datoveSchrankySk } from "../../lawoss/i18n/datove-schranky";
 import { shellSk } from "../../lawoss/i18n/shell";
 import { alphaReportSk } from "../../lawoss/i18n/alpha-report";
 import { ocrSk } from "../../lawoss/i18n/ocr";
@@ -29,6 +30,7 @@ export default {
   ...mattersSk,
   ...integrationsSk,
   ...slovenskoSkSk,
+  ...datoveSchrankySk,
   ...shellSk,
   ...alphaReportSk,
   ...ocrSk,

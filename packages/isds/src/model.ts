@@ -1,3 +1,4 @@
+import type { DataBoxEnvelopeFields } from "@legalwork/types/data-box-mail";
 import { type DataBoxId, type MessageId, parseDataBoxId, parseMessageId } from "./ids.js";
 import { type XmlNode, childNode, childNodes, fieldFrom } from "./xml.js";
 
@@ -20,38 +21,13 @@ export function isMessageStatus(value: number): value is MessageStatus {
   return Number.isInteger(value) && value >= 1 && value <= 10;
 }
 
-export type MessageEnvelope = {
+export type MessageEnvelope = DataBoxEnvelopeFields<MessageStatus> & {
   id: MessageId | null;
-  senderName: string | null;
   senderBoxId: DataBoxId | null;
-  recipientName: string | null;
   recipientBoxId: DataBoxId | null;
-  annotation: string | null;
-  senderRefNumber: string | null;
-  recipientRefNumber: string | null;
-  senderIdent: string | null;
-  recipientIdent: string | null;
-  deliveryTime: string | null;
-  acceptanceTime: string | null;
-  status: MessageStatus | null;
-  statusText: string | null;
-  /** A large-volume message (VoDZ), downloaded through the VoDZ service. */
-  largeVolume: boolean;
-  senderAddress: string | null;
-  /** dmSenderType: 10 = public authority (OVM), 20 = legal person, 30 = self-employed person, 40 = natural person. */
-  senderType: number | null;
-  recipientAddress: string | null;
   ambiguousRecipient: boolean | null;
   senderOrgUnit: string | null;
   recipientOrgUnit: string | null;
-  toHands: string | null;
-  personalDelivery: boolean | null;
-  allowSubstDelivery: boolean | null;
-  legalTitle: { law: string | null; year: string | null; sect: string | null; par: string | null; point: string | null } | null;
-  /** dmAttachmentSize: the attachments' size in kB as ISDS states it. */
-  attachmentSizeKb: number | null;
-  /** ISDS message subtype (dmType): I = initiating postal message whose reply the sender pays, O = such a reply, K = commercial; null = public. */
-  messageType: string | null;
 };
 
 export type DeliveryEvent = { time: string | null; description: string | null };

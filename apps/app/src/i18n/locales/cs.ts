@@ -9,6 +9,7 @@ import { initialCs } from "../../lawoss/i18n/initial";
 import { mattersCs } from "../../lawoss/i18n/matters";
 import { integrationsCs } from "../../lawoss/i18n/integrations";
 import { slovenskoSkCs } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
+import { datoveSchrankyCs } from "../../lawoss/i18n/datove-schranky";
 import { shellCs } from "../../lawoss/i18n/shell";
 import { alphaReportCs } from "../../lawoss/i18n/alpha-report";
 import { ocrCs } from "../../lawoss/i18n/ocr";
@@ -29,6 +30,7 @@ export default {
   ...mattersCs,
   ...integrationsCs,
   ...slovenskoSkCs,
+  ...datoveSchrankyCs,
   ...shellCs,
   ...alphaReportCs,
   ...ocrCs,
