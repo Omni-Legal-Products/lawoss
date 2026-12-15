@@ -269,7 +269,7 @@ export function ReorganizeView({ text, triageText, busy, name, preview, more, on
   return (
     <div className="lw-triage lw-triage-embedded" data-lawoss-reorganize>
       <h2 className="text-xl font-semibold">{text("reorganizeFor", { name })}</h2>
-      <TriagePreviewView preview={preview} text={triageText} busy={busy} inPlace onKeep={onKeep} onLeave={onLeave} onConfirm={onConfirm} onModel={() => undefined} />
+      <TriagePreviewView key={preview.root} preview={preview} text={triageText} busy={busy} inPlace onKeep={onKeep} onLeave={onLeave} onConfirm={onConfirm} onModel={() => undefined} />
       <div><button type="button" className="lw-btn" disabled={busy} onClick={onSkip}>{more ? text("skipClient") : text("finish")}</button></div>
     </div>
   );
