@@ -47,6 +47,16 @@ describe("detaily klienta z karty", () => {
     expect(client.writes).toHaveLength(1);
   });
 
+  test("obchodné meno je údaj karty; jeho ručná zmena zruší overenie", async () => {
+    expect(clientIdentity({ legal_name: " SYN Hron Technológie, a. s. " }).values.legal_name).toBe("SYN Hron Technológie, a. s.");
+    const client = memoryClient(CARD);
+    await writeClientIdentity(client, "ws", "client.md", { legal_name: "SYN Hron Technológie, a. s." });
+    expect(client.content).toContain('legal_name: "SYN Hron Technológie, a. s."\r\n');
+    expect(client.content).toContain('registry_status: "unverified"\r\n');
+    // Meno priečinka (`title`) ostáva.
+    expect(client.content).toContain('title: "SYN Hron Technológie, a. s."\r\nico:');
+  });
+
   test("identifikátor fyzickej alebo zahraničnej osoby ostáva v `identifier` a zmena kontaktu ho nekopíruje do IČO", async () => {
     const foreign = "---\ntype: klient\nico: \"\"\nidentifier_type: \"HRB\"\nidentifier: \"HRB 12345\"\ncountry: \"DE\"\nregistry_status: verified\nregistry_source: \"Handelsregister\"\n---\n";
     const client = memoryClient(foreign);

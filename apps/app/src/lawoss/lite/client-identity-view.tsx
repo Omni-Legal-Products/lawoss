@@ -3,7 +3,8 @@
  * Detaily klienta nad Prehľadom klienta: údaje z jeho karty (`client.md`), stav overenia v registri, ručné doplnenie
  * a jediná hlavná akcia „Overiť v registri“ (pripraví vetu v chate; register volá asistent a kartu mení po schválení).
  * Test 15. 12. 2026: dôležité údaje (IČO, sídlo, kto koná) veľkým písmom, overenie ako krátky štítok s odkazmi
- * na registre; po overení je akcia nenápadná („Overiť znova“).
+ * na registre; po overení je akcia nenápadná („Overiť znova“). Test 16. 12. 2026: nad údajmi je obchodné meno alebo meno
+ * podľa registra (`legal_name`), nie len IČO; meno priečinka je titulok stránky.
  */
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -18,7 +19,7 @@ import { addressParts, IDENTITY_FIELDS, personParts, registryHint, registrySumma
 type Text = (key: string, params?: Record<string, string | number>) => string;
 
 const TYPE_KEY: Record<ClientType, string> = { po: "id_type_po", fo: "id_type_fo", "fo-podnikatel": "id_type_szco", iny: "id_type_other" };
-const FIELD_KEY: Record<IdentityField, string> = { ico: "id_number", address: "id_address", acts_by: "id_acts_by", contact: "id_contact" };
+const FIELD_KEY: Record<IdentityField, string> = { legal_name: "id_legal_name", ico: "id_number", address: "id_address", acts_by: "id_acts_by", contact: "id_contact" };
 const EASE = [0.22, 1, 0.36, 1] as const;
 const VERIFY_KEY = { sk: "id_verify_sk", cz: "id_verify_cz", other: "id_verify", unknown: "id_verify" } as const;
 
@@ -101,32 +102,38 @@ export function ClientIdentityView({ name, identity, card, client, workspaceId, 
         <dd><input value={draft[field] ?? ""} maxLength={300} aria-label={text(FIELD_KEY[field])} aria-invalid={!validIdentityValue(draft[field] ?? "") || undefined}
           onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))} /></dd>
       </div>)}
-    </dl> : <dl className="lw-klient-id-facts">
-      <motion.div data-field="ico" {...rise(0)}>
+    </dl> : <>
+    <motion.div className="lw-klient-id-name" data-lawoss-client-legal-name={identity.values.legal_name ? "" : "missing"} {...rise(0)}>
+      <span>{text(identity.type === "po" || identity.type === "fo-podnikatel" || (!identity.type && identity.values.ico) ? "id_legal_name_po" : "id_legal_name")}</span>
+      {identity.values.legal_name ? <h2 title={identity.values.legal_name}>{identity.values.legal_name}</h2>
+        : <p className="lw-klient-id-empty">{verified ? text("id_legal_name_missing") : text("id_missing")}</p>}
+    </motion.div>
+    <dl className="lw-klient-id-facts">
+      <motion.div data-field="ico" {...rise(1)}>
         <dt><IdCard aria-hidden size={14} />{text(identity.type === "po" ? "id_number_po" : FIELD_KEY.ico)}</dt>
         {identity.values.ico ? <dd>
           <button type="button" className="lw-klient-id-num" onClick={copy} title={text("id_copy")} data-lawoss-client-identity-copy="">{identity.values.ico}</button>
           <small aria-live="polite">{copied ? text("id_copied") : text("id_copy")}</small>
         </dd> : <dd className="lw-klient-id-empty">{text("id_missing")}</dd>}
       </motion.div>
-      <motion.div data-field="address" {...rise(1)}>
+      <motion.div data-field="address" {...rise(2)}>
         <dt><MapPin aria-hidden size={14} />{text(FIELD_KEY.address)}</dt>
         {address ? <dd><b title={identity.values.address}>{address.primary}</b>{address.secondary ? <small>{address.secondary}</small> : null}</dd>
           : <dd className="lw-klient-id-empty">{text("id_missing")}</dd>}
       </motion.div>
-      <motion.div data-field="acts_by" {...rise(2)}>
+      <motion.div data-field="acts_by" {...rise(3)}>
         <dt><UserRound aria-hidden size={14} />{text(FIELD_KEY.acts_by)}</dt>
         {person ? <dd className="lw-klient-id-person" title={identity.values.acts_by}>
           <span className="lw-klient-id-avatar" aria-hidden>{person.initials}</span>
           <span><b>{person.name}{person.more ? <em> +{person.more}</em> : null}</b>{person.role ? <small>{person.role}</small> : null}</span>
         </dd> : <dd className="lw-klient-id-empty">{text("id_missing")}</dd>}
       </motion.div>
-      <motion.div data-field="contact" {...rise(3)}>
+      <motion.div data-field="contact" {...rise(4)}>
         <dt><AtSign aria-hidden size={14} />{text(FIELD_KEY.contact)}</dt>
         {identity.values.contact ? <dd><span className="lw-klient-id-contact">{identity.values.contact}</span></dd>
           : <dd>{card && client ? <button type="button" className="lw-klient-id-add" onClick={start}><Plus aria-hidden size={13} />{text("id_add")}</button> : <span className="lw-klient-id-empty">{text("id_missing")}</span>}</dd>}
       </motion.div>
-    </dl>}
+    </dl></>}
     {editing ? <div className="lw-klient-id-edit">
       <button type="button" className="lw-klient-id-verify" disabled={state === "saving" || invalid} onClick={() => void save()}>{text("id_save")}</button>
       <button type="button" className="lw-dnes-secondary" disabled={state === "saving"} onClick={() => setEditing(false)}>{text("id_cancel")}</button>
