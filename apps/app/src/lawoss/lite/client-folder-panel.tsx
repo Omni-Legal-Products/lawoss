@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { FileText, FolderSearch, FolderTree, RefreshCw, Download } from "lucide-react";
+import { FileText, FolderSearch, FolderTree, RefreshCw, Download, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LegalworkServerError, type LegalworkServerClient, type LegalworkWorkspaceDirectoryEntry, type LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
@@ -10,7 +10,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IntakeCase } from "@legalwork/types/folder-intake";
 import type { DocumentGenerationCallback } from "@/react-app/domains/session/panel/document-processing";
 import { intakeCopy } from "./intake-copy";
-import { IntakeAi } from "./intake-ai";
 import { organizeFolderLink } from "./links";
 
 const preferred = ["index.md", "_status.md", "status.md", "readme.md", "agents.md", "claude.md"];
@@ -86,12 +85,15 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   const highlights = data?.sources.filter(f => f.excerpt && !f.helper).slice(0,3) ?? [];
   const scanning = !query.error && (!data || data.state === "scanning");
   const [expanded, setExpanded] = useState(false);
-  // Návrhy prípadov, nezaevidované prípady, chyba a čítanie priečinka sú dôvod ukázať panel celý aj bez kliknutia.
-  const attention = scanning || Boolean(error || query.error) || data?.state === "failed" || Boolean(data?.suggestions.length) || (data ? data.cases.length > data.registered : false);
+  // Chyba a čítanie priečinka sú dôvod ukázať panel celý aj bez kliknutia. Návrhy z nadpisov a názvov súborov nie
+  // (test 16. 12. 2026: 35 „prípadov“ z e-mailov a poznámok); prípady navrhuje model z obsahu, tlačidlo je aj v riadku.
+  const attention = scanning || Boolean(error || query.error) || data?.state === "failed";
+  const organize = organizeFolderLink(root);
   if (compact && data && !attention && !expanded) {
     const line = t("lawoss.lite.folder_line", locale, { files: data.files, indexed: data.indexed, partial: data.partial, skipped: data.skipped });
     return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder-line" data-lawoss-client-folder="compact">
       <FolderSearch aria-hidden size={15} /><span title={root}>{line}</span>
+      <Button variant="outline" size="sm" nativeButton={false} render={<Link to={organize} data-lawoss-client-folder-ai="" />}><Sparkles aria-hidden />{label.aiOpen}</Button>
       <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>{t("lawoss.lite.folder_show", locale)}</Button>
     </section>;
   }
@@ -107,9 +109,17 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
       <div key={name} className="rounded-lg bg-muted/40 px-3 py-2"><div className="text-lg font-semibold tabular-nums">{count}</div><span className="text-xs text-muted-foreground">{name}</span></div>)}</div>}
     {(error || query.error || data?.state === "failed") && <p role="alert" className="text-sm text-destructive">{label.error} · {error || query.error?.message || data?.issues.at(-1)}</p>}
     {data?.state === "ready" && <>
-      {data.cases.length || !data.suggestions.length ? <p className="text-sm">{data.cases.length ? label.cases + " · " + data.cases.length + " / " + label.saved + " · " + data.registered : label.empty}</p> : null}
-      {data.cases.length > data.registered && <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await save([]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.save} ({data.cases.length})</Button>}
-      {!!data.suggestions.length && <div className="space-y-2"><h3 className="text-sm font-medium">{label.issues}</h3>{data.suggestions.map(c => <div key={c.source} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"><div className="min-w-0"><p>{c.title}</p><small className="break-all">{c.source}</small></div><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await save([c]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.saveOne}</Button></div>)}</div>}
+      {/* MČ 16. 12. 2026: prípady navrhuje model z obsahu celého priečinka (usporiadanie, prvý krok), nie zoznam súborov. */}
+      <div className="space-y-2 rounded-lg border border-border/60 p-3" data-lawoss-client-folder-cases="">
+        <h3 className="flex items-center gap-2 text-sm font-medium"><Sparkles aria-hidden size={15} />{label.aiTitle}</h3>
+        <p className="text-xs text-muted-foreground">{label.aiLead}</p>
+        {data.registered ? <p className="text-xs">{label.registered.replace("{count}", String(data.registered))}</p> : null}
+        <Button size="sm" nativeButton={false} render={<Link to={organize} data-lawoss-client-folder-ai="" />}>{label.aiOpen}</Button>
+      </div>
+      {/* Návrhy z nadpisov a názvov súborov len zbalené, po jednom, ak model nie je k dispozícii; hromadné zaevidovanie nie. */}
+      {!!data.suggestions.length && <details className="text-sm" data-lawoss-client-folder-by-name=""><summary className="cursor-pointer text-muted-foreground">{label.byName} ({data.suggestions.length})</summary>
+        <div className="mt-2 space-y-2">{data.suggestions.map(c => <div key={c.source} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"><div className="min-w-0"><p>{c.title}</p><small className="break-all">{c.source}</small></div><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await save([c]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.saveOne}</Button></div>)}</div>
+      </details>}
       {highlights.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{highlights.map(f => <button key={f.path} className="min-w-0 rounded-lg border border-border/60 p-3 text-left hover:bg-muted/40" onClick={() => onOpen({path:f.path,name:f.path.split("/").at(-1)!,kind:"file"})}><span className="block truncate text-sm font-semibold">{f.path.split("/").at(-1)}</span><span className="mt-1 line-clamp-3 block text-xs leading-relaxed text-muted-foreground">{f.excerpt}</span></button>)}</div>}
       <details className="border-t border-border/50 pt-3 text-sm"><summary className="cursor-pointer font-medium">{label.detail} ({data.files})</summary>
         <input type="search" maxLength={200} className="my-2 w-full rounded border px-2 py-1" aria-label={label.files} placeholder={label.files} value={filter} onChange={e => {setFilter(e.target.value); setShown(25);}}/>
@@ -119,9 +129,8 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
           <p className="mt-1 text-xs text-muted-foreground">{f.state === "indexed" ? label.indexed : f.state === "partial" ? label.partial : label.skipped}{f.excerpt && " · " + f.excerpt}</p></li>)}</ul>
         {sources.length > shown && <Button size="sm" variant="ghost" onClick={() => setShown(shown + 50)}>+ {Math.min(50, sources.length-shown)}</Button>}
       </details>
-      <IntakeAi key={data.run} client={client} workspaceId={workspaceId} projectId={projectId} generate={generate} data={data} locale={locale} save={save}/>
       <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={download}><Download/>{label.download}</Button>
-        <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={organizeFolderLink(root)}/>}><FolderTree/>{t("lawoss.lite.folder_organize",locale)}</Button></div>
+        <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={organize}/>}><FolderTree/>{t("lawoss.lite.folder_organize",locale)}</Button></div>
     </>}
     {data?.issues.length ? <details className="text-xs"><summary>{label.issues} ({data.issues.length})</summary><ul>{data.issues.map((issue,i) => <li key={i}>{issue}</li>)}</ul></details> : null}
   </section>;
