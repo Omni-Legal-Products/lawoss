@@ -153,6 +153,9 @@ button.lw-cm-chip { cursor: pointer; }
 .lw-cm-book-bar { position: relative; flex: 1; max-width: 64px; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--cm-text) 10%, transparent); overflow: hidden; }
 .lw-cm-book-bar i { position: absolute; inset: 0; width: 40%; border-radius: 3px; background: var(--lw-metal, var(--cm-gold)); animation: lw-cm-flow 1.2s var(--cm-ease) infinite; }
 .lw-cm-book-pin { position: absolute; top: 10px; right: 10px; }
+.lw-cm-book .lw-cm-book-open { transition: transform 220ms var(--cm-ease), border-color 220ms var(--cm-ease), box-shadow 220ms var(--cm-ease), opacity 320ms var(--cm-ease), filter 320ms var(--cm-ease); }
+.lw-cm-book[data-unpinned] .lw-cm-book-open { opacity: 0.5; filter: saturate(0.4); }
+.lw-cm-book[data-unpinned] .lw-cm-book-pin { color: var(--cm-gold-hi); }
 
 .lw-cm-library-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
 .lw-cm-law-list, .lw-cm-hit-list, .lw-cm-prov-list, .lw-cm-case-list { list-style: none; margin: 0; padding: 0; }
@@ -351,4 +354,29 @@ button.lw-cm-chip { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .lw-cm-root *, .lw-cm-root *::before, .lw-cm-root *::after { animation: none !important; transition: none !important; }
   .lw-cm-book-open:hover { transform: none; }
+}
+
+/* Špendlík: pripnutie zapichne zhora s odleskom, odopnutie ho vytiahne a nakloní (MČ 16. 12. 2026). */
+.lw-cm-pinmark { position: relative; display: inline-grid; place-items: center; }
+.lw-cm-pinmark svg { transform-origin: 50% 85%; transition: fill 200ms var(--cm-ease); }
+.lw-cm-pinmark[data-motion="pin"] svg { animation: lw-cm-pin-in 460ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.lw-cm-pinmark[data-motion="pin"]::after { content: ""; position: absolute; inset: -6px; border-radius: 999px; border: 1.5px solid var(--cm-gold-hi); opacity: 0; animation: lw-cm-pin-ring 560ms var(--cm-ease) 120ms both; pointer-events: none; }
+.lw-cm-pinmark[data-motion="unpin"] svg { animation: lw-cm-pin-out 420ms var(--cm-ease) both; }
+@keyframes lw-cm-pin-in {
+  0% { transform: translateY(-9px) rotate(-28deg) scale(0.8); opacity: 0.4; }
+  55% { transform: translateY(1px) rotate(4deg) scale(1.12); opacity: 1; }
+  100% { transform: none; }
+}
+@keyframes lw-cm-pin-ring {
+  0% { transform: scale(0.5); opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes lw-cm-pin-out {
+  0% { transform: none; }
+  45% { transform: translateY(-6px) rotate(22deg) scale(1.05); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lw-cm-pinmark svg, .lw-cm-pinmark::after { animation: none !important; }
+  .lw-cm-book .lw-cm-book-open { transition: none; }
 }

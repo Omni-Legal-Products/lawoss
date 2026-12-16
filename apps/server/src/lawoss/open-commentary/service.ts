@@ -13,6 +13,7 @@ import type {
 } from "@legalwork/types/open-commentary";
 import type { ServerConfig } from "../../types.js";
 import { OpenCommentaryDb } from "./db.js";
+import { COMMENTARY_PARSER_VERSION } from "./parser.js";
 import { OpenCommentarySync, type FetchLike } from "./sync.js";
 import { PrimarySourceVerifier } from "./verify-primary.js";
 
@@ -59,8 +60,18 @@ export class OpenCommentaryService {
   async getLaw(repo: string, ensureSynced = true): Promise<CommentaryLawDetail | null> {
     const existing = await this.db.getLawDetail(repo);
     if (!existing) return null;
-    if (existing.item.syncState === "indexed" && existing.chapters.length > 0) {
-      return existing;
+    // Zákon s kapitolami, ale bez ustanovení (zaindexovaný starším parserom, MČ 16. 12. 2026: CSP 160/2015 „0 §“)
+    // sa nevracia z cache, ale stiahne a spracuje znova (`syncLaw` ho pustí ďalej).
+    if (existing.item.syncState === "indexed" && existing.chapters.length > 0 && existing.item.provisionCount > 0) {
+      const parsedWith = await this.db.getMeta(`parser_version:${repo}`);
+      if (!ensureSynced || parsedWith === String(COMMENTARY_PARSER_VERSION)) return existing;
+      // Spracované starším parserom (napr. bez nadpisov §): stiahne sa znova; bez siete ostane pôvodný obsah.
+      try {
+        return (await this.sync.syncLaw(repo, true)) ?? existing;
+      } catch {
+        await this.db.setSyncState(repo, "indexed");
+        return (await this.db.getLawDetail(repo)) ?? existing;
+      }
     }
     if (!ensureSynced) return existing;
     return this.sync.syncLaw(repo, false);

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -15,7 +15,6 @@ import {
   FileText,
   Globe,
   Pin,
-  PinOff,
   RefreshCw,
   Scale,
   Search,
@@ -201,6 +200,23 @@ export function CommentaryView(props: CommentaryViewProps) {
 
 /* ── Polica: úvod s vyhľadávaním, pripnutými kódexmi a postupom ───────────── */
 
+/** Pripnutý = plný zlatý špendlík, nepripnutý = obrys (nie preškrtnutý, ten čítal ako „pripnuté“). */
+function PinMark({ pinned, size }: { pinned: boolean; size: number }) {
+  // Animácia len po zmene (MČ 16. 12. 2026), nie pri prvom vykreslení; `key` ju pri každom ťuknutí spustí znova.
+  const previous = useRef(pinned);
+  const [motion, setMotion] = useState<{ kind: "pin" | "unpin"; n: number } | null>(null);
+  useEffect(() => {
+    if (previous.current === pinned) return;
+    previous.current = pinned;
+    setMotion((current) => ({ kind: pinned ? "pin" : "unpin", n: (current?.n ?? 0) + 1 }));
+  }, [pinned]);
+  return (
+    <span key={motion?.n ?? 0} className="lw-cm-pinmark" data-motion={motion?.kind}>
+      <Pin size={size} aria-hidden fill={pinned ? "currentColor" : "none"} />
+    </span>
+  );
+}
+
 function LibraryView(
   props: CommentaryViewProps & { showMoreCountries: boolean; onToggleMoreCountries: () => void },
 ) {
@@ -208,6 +224,18 @@ function LibraryView(
   const [showAll, setShowAll] = useState(false);
   const items = props.catalog?.items ?? [];
   const { pinned, others } = useMemo(() => partitionCatalog(items), [items]);
+  // Kódex odopnutý z police ostane na mieste stlmený s „Pripnúť späť“, kým advokát stránku neopustí
+  // (MČ 16. 12. 2026: po kliknutí na špendlík karty z police bez slova zmizli).
+  const [unpinnedHere, setUnpinnedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const shelf = useMemo(
+    () => partitionCatalog(items.map((item) => (unpinnedHere.has(item.repo) && !item.pinned ? { ...item, pinned: true } : item))).pinned,
+    [items, unpinnedHere],
+  );
+  const toggleShelfPin = (item: CommentaryCatalogItem) => {
+    const real = items.find((entry) => entry.repo === item.repo) ?? item;
+    if (real.pinned) setUnpinnedHere((prev) => new Set(prev).add(real.repo));
+    props.onTogglePin?.(real);
+  };
   const pinnedRemote = pinned.filter((item) => item.syncState !== "indexed");
   const pinnedReady = pinned.length - pinnedRemote.length;
   const query = props.searchQuery.trim();
@@ -283,7 +311,7 @@ function LibraryView(
                   ) : null}
                 </div>
               </div>
-              {pinned.length === 0 ? (
+              {shelf.length === 0 ? (
                 <p className="lw-cm-muted lw-cm-shelf-empty">
                   {props.catalogLoading
                     ? t("lawoss.commentary.loading_catalog", locale)
@@ -291,14 +319,15 @@ function LibraryView(
                 </p>
               ) : (
                 <ul className="lw-cm-shelf">
-                  {pinned.map((item, idx) => (
+                  {shelf.map((item, idx) => (
                     <BookTile
                       key={item.repo}
                       index={idx}
                       item={item}
                       locale={locale}
+                      unpinned={!items.find((entry) => entry.repo === item.repo)?.pinned}
                       onOpen={() => props.onSelectLaw?.(item.repo)}
-                      onTogglePin={() => props.onTogglePin?.(item)}
+                      onTogglePin={() => toggleShelfPin(item)}
                     />
                   ))}
                 </ul>
@@ -522,17 +551,20 @@ function BookTile({
   locale,
   onOpen,
   onTogglePin,
+  unpinned = false,
 }: {
   item: CommentaryCatalogItem;
   index: number;
   locale: Language;
   onOpen: () => void;
   onTogglePin: () => void;
+  /** Práve odopnutý: ostáva na polici stlmený, špendlík ho pripne späť. */
+  unpinned?: boolean;
 }) {
   const ready = item.syncState === "indexed";
   const abbr = item.shortCode ?? item.lawNumber?.split(" ")[0] ?? item.title.slice(0, 3);
   return (
-    <li className="lw-cm-book" data-ready={ready || undefined} style={{ "--i": index } as CSSProperties}>
+    <li className="lw-cm-book" data-ready={ready || undefined} data-unpinned={unpinned || undefined} style={{ "--i": index } as CSSProperties}>
       <button type="button" className="lw-cm-book-open" onClick={onOpen}>
         <span className="lw-cm-jur-badge" data-jur={item.jurisdiction}>
           {jurisdictionBadge(item.jurisdiction)}
@@ -558,11 +590,12 @@ function BookTile({
       <button
         type="button"
         className="lw-cm-pin-btn lw-cm-book-pin"
-        aria-label={t("lawoss.commentary.unpin", locale)}
-        aria-pressed={true}
+        title={t(unpinned ? "lawoss.commentary.pin_back" : "lawoss.commentary.unpin", locale)}
+        aria-label={t(unpinned ? "lawoss.commentary.pin_back" : "lawoss.commentary.unpin", locale)}
+        aria-pressed={!unpinned}
         onClick={onTogglePin}
       >
-        <Pin size={13} aria-hidden />
+        <PinMark pinned={!unpinned} size={13} />
       </button>
     </li>
   );
@@ -653,11 +686,12 @@ function LawListItem({
       <button
         type="button"
         className="lw-cm-pin-btn"
+        title={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
         aria-label={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
         aria-pressed={item.pinned}
         onClick={onTogglePin}
       >
-        {item.pinned ? <Pin size={14} aria-hidden /> : <PinOff size={14} aria-hidden />}
+        <PinMark pinned={item.pinned} size={14} />
       </button>
     </li>
   );
@@ -702,7 +736,7 @@ function ReaderView(props: CommentaryViewProps) {
               aria-label={item.pinned ? t("lawoss.commentary.unpin", locale) : t("lawoss.commentary.pin", locale)}
               onClick={() => props.onTogglePin?.(item)}
             >
-              {item.pinned ? <Pin size={15} aria-hidden /> : <PinOff size={15} aria-hidden />}
+              <PinMark pinned={item.pinned} size={15} />
             </button>
             <button
               type="button"
