@@ -7,7 +7,7 @@
 import { useId, type ReactNode } from "react";
 import { Briefcase, Check, CircleAlert, FilePlus2, FileText, Folder, Landmark, ShieldCheck, UserRound } from "lucide-react";
 import type { OnboardingSuggestion, SuggestedClient, SuggestedUnit } from "../api";
-import { childPath, clientName, severalPractices, folderName, nestedInClient, nestedClientWarnings, nestedClientWarningText, rootClientName, type BatchItem } from "../found-flow";
+import { childPath, clientName, severalPractices, folderName, matterClientPath, matterOnly, nestedInClient, nestedClientWarnings, nestedClientWarningText, rootClientName, type BatchItem } from "../found-flow";
 import type { FoundTextKey } from "../found-text";
 import { OkfNotice } from "../okf-notice";
 import type { ConnectedClient, WizardConnected } from "../onboarding-state";
@@ -213,6 +213,7 @@ export function WizardFoundView({ text, found, busy, suggestion, headline, level
   const tableDisabled = level === "practice" && scope === "practice";
   const nestedWarnings = nestedClientWarnings(suggestion, level);
   const practices = severalPractices(suggestion);
+  const locked = matterOnly(suggestion);
   // N-A9-12: koreň s viacerými praxami sa nepripája; ostáva len výber jednej praxe.
   if (practices.length) return (
     <StepScreen step="found" title={text("foundTitle")} lead={<p className="lw-status warn" role="alert">{headline}</p>} nav={nav} focusOnMount>
@@ -236,7 +237,7 @@ export function WizardFoundView({ text, found, busy, suggestion, headline, level
         <div className="lw-wiz-chips">
           {LEVELS.map((value) => (
             <label key={value} className="lw-wiz-chip">
-              <input type="radio" name={`${group}-level`} value={value} checked={level === value} disabled={busy} onChange={() => onLevel(value)} />
+              <input type="radio" name={`${group}-level`} value={value} checked={level === value} disabled={busy || (locked && value !== "matter")} onChange={() => onLevel(value)} />
               <span>{found(LEVEL_TEXT[value])}</span>
             </label>
           ))}
@@ -263,6 +264,12 @@ export function WizardFoundView({ text, found, busy, suggestion, headline, level
       ) : null}
       <FoundTree text={text} suggestion={suggestion} level={level} scope={scope} selected={selected} busy={busy} onToggle={onToggle} />
       {level === "matter" ? <p className="text-muted-foreground">{found("matterHint", { name: suggestion.root })}</p> : null}
+      {locked ? (
+        <div className="lw-onb-inset grid gap-2" data-lawoss-matter-only>
+          <p>{found("matterOnly")}</p>
+          <div><button type="button" className="lw-btn" disabled={busy} onClick={() => onPickRoot(matterClientPath(suggestion.root))}>{found("pickParent", { name: folderName(matterClientPath(suggestion.root)) })}</button></div>
+        </div>
+      ) : null}
       {nestedWarnings.map((warning) => <p key={warning.key} className="lw-status warn">{nestedClientWarningText(found, warning)}</p>)}
       {noClients ? <p className="lw-status warn">{found("noClientsHint")}</p> : null}
       <AddsPanel text={text} found={found} />

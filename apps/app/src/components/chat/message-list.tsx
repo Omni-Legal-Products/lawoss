@@ -22,6 +22,7 @@ import { ScheduledTaskToolCard, ScheduledTaskRunCard } from "./scheduled-task-ca
 import { parseScheduledRunMessage } from "@/react-app/domains/scheduled-tasks/scheduled-message";
 import { HistoricalAttachmentSchema } from "@legalwork/types/session-history";
 import { CalculationToolCard } from "./calculation/calculation-card";
+import { CommentaryChatCard } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS
 import { PendingStatus } from "./pending-status";
 import { JevSearchCard } from "./review/jev-search-card";
 import { ReviewToolCard, ReviewToolGroup } from "./review/review-card";
@@ -487,6 +488,7 @@ const AssistantMessage = React.memo(
             if (group.kind === "assistant-name") return <AssistantNameCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "scheduled-task") return <ScheduledTaskToolCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "calculation") return <CalculationToolCard key={group.part.toolCallId} part={group.part} />;
+            if (group.kind === "commentary") return <CommentaryChatCard key={group.part.toolCallId} part={group.part} verification={group.verification} />;
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
 

@@ -111,6 +111,7 @@ import { IntegrationSourcesCard } from "@/lawoss/domains/integrations/integratio
 import { Chevron7IntegrationCard } from "@/lawoss/domains/integrations/chevron7-integration-card";
 import { SlovenskoSkCard } from "@/lawoss/domains/integrations/slovensko-sk-card"; // 🟡 LAWOSS #722
 import { DatoveSchrankyCard } from "@/lawoss/domains/integrations/datove-schranky-card";
+import { LawossOfficeTools } from "@/lawoss/domains/integrations/office-tools";
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
@@ -2324,6 +2325,10 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             } : undefined}
           />
         );
+        const officeToolRequests = {
+          dataBoxRequest: legalworkClient?.lawossDataBoxRequest ?? null,
+          slovenskoSkRequest: legalworkClient?.hasSlovenskoSkHostAccess ? legalworkClient.lawossSlovenskoSkRequest : null,
+        };
         // LAWOSS: lokálna pamäť vybraného priečinka v úvode katalógu integrácií.
         const fileMemoryView = <FileMemoryIntegrationCard
               client={selectedWorkspaceEndpoint?.client ?? legalworkClient}
@@ -2353,15 +2358,17 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             canAddSkill={canWriteWorkspaceSkills}
             initialSection={route.extensionsSection}
             onRefresh={refreshNativeIntegrations}
-            lawossIntro={<div className="space-y-4">
+            lawossIntro={<LawossOfficeTools requests={officeToolRequests} /* 🟡 LAWOSS: dlaždice nástrojov kancelárie */ details={{
+              chevron7: <Chevron7IntegrationCard />,
+              "slovensko-sk": <SlovenskoSkCard request={officeToolRequests.slovenskoSkRequest} /* 🟡 LAWOSS #722 */ />,
+              "datove-schranky": <DatoveSchrankyCard request={officeToolRequests.dataBoxRequest} /* 🟡 LAWOSS: datové schránky (ISDS) */ />,
+            }}>
               <AiGuidance locale={currentLocale()} liteDisclosure /* 🟡 LAWOSS: lite zbalené */ />
               <IntegrationSourcesCard />
               {fileMemoryView}
-              <Chevron7IntegrationCard />
-              <SlovenskoSkCard request={legalworkClient?.hasSlovenskoSkHostAccess ? legalworkClient.lawossSlovenskoSkRequest : null} /* 🟡 LAWOSS #722 */ />
-              <DatoveSchrankyCard request={legalworkClient?.lawossDataBoxRequest ?? null} /* 🟡 LAWOSS: datové schránky (ISDS) */ />
-            </div>}
-            lawossMarketplace={(googleOnly) => (
+            </LawossOfficeTools>}
+            lawossMarketplace={(googleOnly) => (<div className="space-y-8">
+              {googleOnly ? null : <LawossOfficeTools requests={officeToolRequests} grid />}
               <NativeCatalog googleOnly={googleOnly}
                 workspaceId={runtimeWorkspaceId ?? ""}
                 workspaceName={selectedWorkspaceName}
@@ -2377,7 +2384,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
                 installOkf={nativeIntegrations.installOkf}
                 refresh={nativeIntegrations.refresh}
               />
-            )}
+            </div>)}
             mcpView={mcpView}
             skillDetails={extensionsStore}
             renderPluginConnector={(name, onClose, pluginName) => cloneElement(mcpView, { detailsOnly: true, pluginName, selectedMcp: name, setSelectedMcp: next => { if (next === null) onClose(); } })}

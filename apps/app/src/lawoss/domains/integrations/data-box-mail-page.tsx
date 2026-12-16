@@ -27,6 +27,9 @@ import type { ComposeInitial } from "./data-box-composer";
 
 const ZFO_TYPE = "application/vnd.software602.filler.form-xml-zip";
 type PeriodOption = (typeof PERIODS)[number] | 0;
+/** Nastavenia › Integrácie, kde je karta Datové schránky. */
+export const DATA_BOX_SETTINGS_PATH = "/settings/extensions";
+
 type QuickFilter = "all" | "unread" | "open" | "unimported" | "vodz";
 
 /**
@@ -259,7 +262,11 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   }, [visible, selected, direction]);
 
   if (boxes === null) return <MailShell locale={locale}><p role="status">{t("lawoss.datove_schranky.loading", locale)}</p></MailShell>;
-  if (boxes.length === 0) return <MailShell locale={locale}><Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_box", locale)}</AlertDescription></Alert></MailShell>;
+  // Riadok pošty je v paneli aj bez schránky (MČ 15. 12. 2026), preto tu je priama cesta k pripojeniu.
+  if (boxes.length === 0) return <MailShell locale={locale}>
+    <Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_box", locale)}</AlertDescription></Alert>
+    <div><Button nativeButton={false} render={<Link to={DATA_BOX_SETTINGS_PATH} data-lawoss-data-box-connect="" />}>{t("lawoss.datove_schranky.mail_connect", locale)}</Button></div>
+  </MailShell>;
 
   const layoutClass = preview !== null
     ? "grid gap-4 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_minmax(0,1fr)]"
