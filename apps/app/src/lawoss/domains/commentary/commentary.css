@@ -199,7 +199,7 @@ button.lw-cm-chip { cursor: pointer; }
 .lw-cm-crumb { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; }
 .lw-cm-crumb strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-cm-readerbar-actions { display: flex; gap: 2px; margin-left: auto; }
-.lw-cm-reader-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr) 340px; }
+.lw-cm-reader-grid { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--cm-rail-w, 272px) minmax(0, 1fr) var(--cm-aside-w, 340px); }
 .lw-cm-rail { display: flex; flex-direction: column; min-height: 0; padding: 16px 14px 0 18px; border-right: 1px solid var(--cm-line); }
 .lw-cm-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
 .lw-cm-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--cm-line); background: var(--cm-well); color: var(--cm-text-3); }
@@ -329,7 +329,8 @@ button.lw-cm-chip { cursor: pointer; }
 
 /* ── užšie okno ─────────────────────────────────────────────────────────── */
 @media (max-width: 1280px) {
-  .lw-cm-reader-grid { grid-template-columns: 240px minmax(0, 1fr); }
+  .lw-cm-reader-grid { grid-template-columns: var(--cm-rail-w, 240px) minmax(0, 1fr); }
+  .lw-cm-resizer[data-side="aside"] { display: none; }
   .lw-cm-aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--cm-line); overflow: visible; }
   .lw-cm-main { grid-row: 1; grid-column: 2; }
   .lw-cm-rail { grid-row: 1 / span 2; }
@@ -345,6 +346,7 @@ button.lw-cm-chip { cursor: pointer; }
   .lw-cm-library { padding: 18px 16px 32px; }
   .lw-cm-hero { padding: 22px 20px; }
   .lw-cm-reader-grid { grid-template-columns: minmax(0, 1fr); }
+  .lw-cm-resizer { display: none; }
   .lw-cm-rail { grid-row: auto; max-height: 260px; border-right: 0; border-bottom: 1px solid var(--cm-line); }
   .lw-cm-main, .lw-cm-aside { grid-column: 1; grid-row: auto; }
   .lw-cm-article { padding: 22px 18px 32px; }
@@ -395,3 +397,10 @@ button.lw-cm-chip { cursor: pointer; }
 .lw-cm-news-kind { flex: none; font-size: 11px; letter-spacing: 0.02em; color: var(--cm-text-3); }
 .lw-cm-news-kind[data-kind="new"] { color: var(--cm-gold-hi); }
 @media (prefers-reduced-motion: reduce) { .lw-cm-news { animation: none; } }
+
+/* Ťahadlá stĺpcov čítačky (MČ 16. 12. 2026). */
+.lw-cm-resizer { position: absolute; top: 0; bottom: 0; z-index: 3; width: 9px; cursor: col-resize; touch-action: none; outline: none; }
+.lw-cm-resizer[data-side="rail"] { left: calc(var(--cm-rail-w, 272px) - 5px); }
+.lw-cm-resizer[data-side="aside"] { right: calc(var(--cm-aside-w, 340px) - 5px); }
+.lw-cm-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1.5px; background: transparent; transition: background 160ms var(--cm-ease); }
+.lw-cm-resizer:hover::after, .lw-cm-resizer:focus-visible::after, .lw-cm-resizer[data-dragging]::after { background: color-mix(in srgb, var(--cm-gold) 70%, transparent); }

@@ -269,6 +269,10 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
 
     expect(html).toContain('data-lawoss-commentary="root"');
     expect(html).toContain('data-view="reader"');
+    // Stĺpec s kapitolami a bočný panel sa dajú rozšíriť a zúžiť (MČ 16. 12. 2026).
+    expect(html.match(/role="separator"/g)?.length).toBe(2);
+    expect(html).toContain('data-side="rail"');
+    expect(html).toContain("--cm-rail-w:272px");
     expect(html).toContain('data-lawoss-commentary="back"');
     expect(html).toContain('data-lawoss-commentary="provision"');
     expect(html).toContain('data-lawoss-commentary="seal"');
