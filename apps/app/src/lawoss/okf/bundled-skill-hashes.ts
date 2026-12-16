@@ -12,6 +12,8 @@
 import { pamatSkillBody } from "./skill-bundle";
 
 export const BUNDLED_OKF_SKILL_HASHES: ReadonlySet<string> = new Set([
+  "ffdbc7636f5f489777a72d480f595872b6e27c4822f441796b8c4e8d74fe55b6", // lawoss/skills/roztried-spis/SKILL.cs.md @ staré karty případů (MČ 16. 12. 2026)
+  "8a8dca6dbb4b72d8628e83147e4b916fe4e23fd5a41e29d88d6b35f6e8333ec7", // lawoss/skills/roztried-spis/SKILL.md @ staré karty prípadov (MČ 16. 12. 2026)
   "01de6798b2d44beedba136b36b8741732db60f2974a82e5d2b75c0c01391508e", // lawoss/okf-pamat/SKILL.md @ 04d3d2dc
   "04f60d70f08f79216840bb867333255668170d2bab7d7126693fc7f6f2003d71", // lawoss/okf-pamat/SKILL.md @ 168221d2
   "0620619c4340d3dc6ed90f4115e005e00da68308048d26e224c676118c6ad663", // lawoss/skills/novy-spis/SKILL.md @ f253188a
@@ -33,17 +35,21 @@ export const BUNDLED_OKF_SKILL_HASHES: ReadonlySet<string> = new Set([
   "4996b5a816e15c26fe82a9f4028d5bf4e9cd88151c88d86f686a0d6d68fc6c09", // lawoss/okf-pamat/SKILL.md @ ef1fb80d
   "4a16ec42703a7f82276f1b908112162e0e5e77ebfdf9090f392b2735f3aa41ff", // lawoss/okf-pamat/SKILL.md @ de1b1075
   "4abb5a8ec848802c1fea97452d6619fc6a43ec6b21259672866a6d83498dadce", // lawoss/okf-pamat/SKILL.md @ 793ec793
+  "504532d54e7aca0ea25bb2ba014bc0ed0d1f4d0bbf6d09a4d61a0387e93ef810", // lawoss/skills/roztried-spis/SKILL.md @ verdikt modelu o existujúcich priečinkoch (MČ 15. 12. 2026)
+  "51e2d72de0cc390bbe2043b6579e33b036dae1ab8cf4fbd13a073d2dc921658a", // lawoss/skills/roztried-spis/SKILL.cs.md @ verdikt modelu o existujúcich priečinkoch (MČ 15. 12. 2026)
   "5626a0d6950460f6c7ac1269cd9dd533dd85d63582015a2286694a2b0816b79d", // lawoss/okf-pamat/SKILL.md @ 21a4bc44
   "5a4e2523f4cf7fce2827101e9dbbf2647ef00274a3302172e1f36c14df2568c6", // lawoss/skills/novy-spis/SKILL.cs.md @ 221da141
   "620c5a37406db608c75da2e348e2b42dd75cae6ff777c6f4aee429ba5c56c2a7", // lawoss/okf-pamat/SKILL.md @ 790a86c0
   "69106d7749a61f85289a7091dd0fa368b740b0da514fc3e156646909ec341218", // lawoss/skills/novy-spis/SKILL.cs.md @ #423, nový klient nástrojem lawoss_new_client
   "711fb73e3392ca523e31eae3ab31e19b7b4d2a3b3322ce75e8c02fdd405774bb", // lawoss/skills/novy-spis/SKILL.cs.md @ #422, bez okf.config a se zamítnutou kartou
+  "7983d7a6c6a9f054495adc2a9ac339daed0ba5f02e126b7807f35f6a5c9459cf", // lawoss/skills/roztried-spis/SKILL (SK alebo CS) @ návrh modelom priamo v priečinku klienta (MČ 16. 12. 2026)
   "79b13383c649b2a9ba81bcb3ab2167d48b4744a0215090d735a2e007c2c8f0f4", // lawoss/okf-pamat/SKILL.md @ 1bc3f128
   "7a4323b22532d72555d01d39b6af4857406e007b3da42d72f473861b3502e223", // lawoss/skills/novy-spis/SKILL.md @ 221da141
   "7f0a61c1851ac80de6482b72b67a6abe086710e77e9901fdbe495f65056444c8", // lawoss/okf-pamat/SKILL.md @ b3d50764
   "8919acd9afbd404f716425a1502f8fd2e1604c3855e155bb921567f92d98808b", // lawoss/okf-pamat/SKILL.md @ ccc2db0a
   "8937c0e1a2fb5c0f405866ab7fbbfad1573ee84637a079ba4bc3364221841d2a", // lawoss/okf-pamat/SKILL.md @ f6bcae3c
   "8ca9ccca2915d9030465ecddb994d788cb0eac78d50f18c15d9715693cfe76ca", // lawoss/okf-pamat/SKILL.md @ 4aa50376
+  "900d4d7ffeb1bd0aa8e3da4bf02b8bf757251d51a29dcd00554999678965f4bc", // lawoss/skills/roztried-spis/SKILL (SK alebo CS) @ návrh modelom priamo v priečinku klienta (MČ 16. 12. 2026)
   "93124c750445011a94aa1d871dbb8bca036dbb3c572931440da9e5caf28f0c80", // lawoss/okf-pamat/SKILL.md @ f0fc1a01
   "a2c70788ed40633426e6e2c610d8e8ffba149a5da4674daeb12ab48de6238d52", // lawoss/skills/novy-spis/SKILL.md @ #423, nový klient nástrojom lawoss_new_client
   "a6147662fc53862c5c362b6aa34fb188b59891c8aeea92bd2b4f7efcdcc1aef3", // lawoss/okf-pamat/SKILL.md @ e362496e

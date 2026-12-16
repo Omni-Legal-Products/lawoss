@@ -4931,6 +4931,8 @@ async function scanTriage(rootInput, options = {}) {
     }
     if (!Object.keys(roles).length)
       roles = Object.fromEntries(Object.entries(profile.roles).filter(([, folder]) => directories.has(`${dir}/${folder}`)));
+    if (!Object.keys(roles).length)
+      roles = { ...workingProfile(newMatterProfile?.folders, newMatterProfile?.roles, newMatterProfile?.naming, language).roles };
     const caseKey = fields.spisova_znacka ? findCaseNumber(fields.spisova_znacka)?.key : undefined;
     matters.push({ id: `existing-${sha3(dir).slice(0, 12)}`, path: dir, ...fields.title ? { title: fields.title } : {}, ...caseKey ? { caseKey } : {}, roles });
   }
@@ -5171,10 +5173,21 @@ function parseDecision(value, index, ids, matterKeys) {
     ...value.truncated === true ? { truncated: true } : {}
   };
 }
+function parseFolder(value, index, implicit) {
+  const where = `folders[${index}]`;
+  if (!record3(value))
+    return fail2(`${where} musí byť objekt`);
+  strict(value, ["id", "decision", "reason"], where);
+  if (typeof value.id !== "string" || !implicit.has(value.id))
+    fail2(`${where}.id nie je existujúci priečinok bez karty z inventára`);
+  if (value.decision !== "matter" && value.decision !== "keep")
+    fail2(`${where}.decision musí byť matter | keep`);
+  return { id: value.id, decision: value.decision, reason: cleanLine(value.reason, `${where}.reason`, MAX_REASON) ?? "" };
+}
 function parseClassification(value, inventory) {
   if (!record3(value))
     return fail2("koreň musí byť objekt");
-  strict(value, ["schema", "treeDigest", "matters", "documents"], "koreň");
+  strict(value, ["schema", "treeDigest", "matters", "documents", "folders"], "koreň");
   if (value.schema !== CLASSIFICATION_SCHEMA)
     fail2(`schema musí byť ${CLASSIFICATION_SCHEMA}`);
   if (value.treeDigest !== inventory.treeDigest)
@@ -5207,7 +5220,18 @@ function parseClassification(value, inventory) {
       fail2(`dokument ${decision.id} je uvedený dvakrát`);
     seen.add(decision.id);
   }
-  return { schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters, documents };
+  const implicit = new Set(inventory.matters.filter((matter) => matter.implicit).map((matter) => matter.id));
+  const rawFolders = value.folders ?? [];
+  if (!Array.isArray(rawFolders) || rawFolders.length > implicit.size)
+    fail2("folders musí byť zoznam existujúcich priečinkov z inventára");
+  const folderVerdicts = rawFolders.map((item, index) => parseFolder(item, index, implicit));
+  const judged = new Set;
+  for (const verdict of folderVerdicts) {
+    if (judged.has(verdict.id))
+      fail2(`priečinok ${verdict.id} je uvedený dvakrát`);
+    judged.add(verdict.id);
+  }
+  return { schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters, documents, ...folderVerdicts.length ? { folders: folderVerdicts } : {} };
 }
 
 // src/triage/plan.ts
@@ -5234,8 +5258,16 @@ function resolveFolder(roles, role) {
   }
   return null;
 }
-function defaultLeaveInPlace(inventory) {
-  return inventory.matters.filter((matter) => matter.implicit && (looksLikeArchiveFolder(matter.path) || !matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path))).map((matter) => matter.id);
+function defaultLeaveInPlace(inventory, classification) {
+  const verdicts = new Map((classification?.folders ?? []).map((verdict) => [verdict.id, verdict.decision]));
+  return inventory.matters.filter((matter) => {
+    if (!matter.implicit)
+      return false;
+    const verdict = verdicts.get(matter.id);
+    if (verdict)
+      return verdict === "keep";
+    return looksLikeArchiveFolder(matter.path) || !matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path);
+  }).map((matter) => matter.id);
 }
 function buildTriagePlan(inventory, options) {
   const language = inventory.language;
@@ -5317,10 +5349,12 @@ function buildTriagePlan(inventory, options) {
     destinations.set(matter.key, { base: matter.folder, roles: matter.roles });
   const occupied = new Set(inventory.occupied.map((path) => path.toLocaleLowerCase()));
   const needsMattersDir = planned.length > 0 && !occupied.has("spisy");
+  const folderReasons = new Map((options.classification?.folders ?? []).filter((verdict) => verdict.reason).map((verdict) => [verdict.id, verdict.reason]));
   const adopted = inventory.matters.filter((matter) => matter.implicit).map((matter) => {
     const title = matter.title ?? matter.path;
+    const reason = folderReasons.get(matter.id);
     if (leave.has(matter.id))
-      return { entry: { key: matter.id, title, folder: matter.path, date: options.today, dateSource: "today", kind: "non_contentious", area: GENERAL_AREA[language], jurisdiction: inventory.jurisdiction, source: "folder", documents: 0, left: true }, operations: [] };
+      return { entry: { key: matter.id, title, folder: matter.path, date: options.today, dateSource: "today", kind: "non_contentious", area: GENERAL_AREA[language], jurisdiction: inventory.jurisdiction, source: "folder", documents: 0, left: true, ...reason ? { reason } : {} }, operations: [] };
     const caseNumber = matter.implicit?.caseNumber;
     const kind = caseNumber ? "contentious" : "non_contentious";
     const area = caseNumber ? MATTER_AREA[language] : GENERAL_AREA[language];
@@ -5337,7 +5371,7 @@ function buildTriagePlan(inventory, options) {
         return false;
       return !(rest.endsWith("/.keep") && occupied.has(operation.path.slice(0, -"/.keep".length).toLocaleLowerCase()));
     });
-    const entry = { key: matter.id, title: matter.title ?? matter.path, folder: matter.path, date: options.today, dateSource: "today", kind, area, jurisdiction: inventory.jurisdiction, ...caseNumber ? { caseNumber } : {}, source: "folder", documents: 0 };
+    const entry = { key: matter.id, title: matter.title ?? matter.path, folder: matter.path, date: options.today, dateSource: "today", kind, area, jurisdiction: inventory.jurisdiction, ...caseNumber ? { caseNumber } : {}, source: "folder", documents: 0, ...reason ? { reason } : {} };
     return { entry, operations };
   });
   for (const matter of [...planned, ...adopted])
@@ -5968,12 +6002,12 @@ async function prepareTriage(root, options = {}) {
       classification = latest.classification;
   }
   const now = options.now ?? new Date;
-  const plan = buildTriagePlan(inventory, { classification, keepInInbox: options.keepInInbox, leaveInPlace: options.leaveInPlace ?? defaultLeaveInPlace(inventory), today: options.today ?? now.toISOString().slice(0, 10), runId: newRunId(now), createdAt: now.toISOString() });
+  const plan = buildTriagePlan(inventory, { classification, keepInInbox: options.keepInInbox, leaveInPlace: options.leaveInPlace ?? defaultLeaveInPlace(inventory, classification), today: options.today ?? now.toISOString().slice(0, 10), runId: newRunId(now), createdAt: now.toISOString() });
   return { inventory, plan, proposal, ...classification ? { classification } : {} };
 }
 
 // src/triage/cli.ts
-var usage2 = "okf triage status [<klon>] | scan [<klon>] [--out FILE] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
+var usage2 = "okf triage status [<klon>] | scan [<klon>] [--out FILE] [--in-place] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
 function parse3(argv) {
   const args = [], flags = new Map;
   for (let i = 0;i < argv.length; i++) {
@@ -5984,7 +6018,7 @@ function parse3(argv) {
     }
     if (flags.has(value))
       throw new Error(`Duplicitný prepínač ${value}`);
-    if (value === "--confirm" || value === "--json")
+    if (value === "--confirm" || value === "--json" || value === "--in-place")
       flags.set(value, true);
     else {
       const next = argv[++i];
@@ -6029,13 +6063,16 @@ async function runTriage(argv, out = console.log) {
     const trialJournalDirectory = value(flags, "--trial-journal");
     if (command === "status") {
       only2(flags, []);
-      const clone = await verifyTrialClone(root, trialJournalDirectory).then((result) => ({ trial: true, ...result }), (error) => ({ trial: false, reason: error instanceof Error ? error.message : String(error) }));
+      const clone = await verifyTrialClone(root, trialJournalDirectory).then((result) => ({ trial: true, ...result }), (error) => ({ trial: false, root, reason: error instanceof Error ? error.message : String(error) }));
       out(JSON.stringify({ ...clone, runs: clone.trial ? await listTriageRuns(clone.root) : [] }, null, 2));
       return clone.trial ? 0 : 1;
     }
     if (command === "scan") {
-      only2(flags, ["--out"]);
-      const inventory = await scanTriage(root, { trialJournalDirectory });
+      only2(flags, ["--out", "--in-place"]);
+      const inPlace = flags.get("--in-place") === true;
+      if (inPlace && value(flags, "--out"))
+        throw new Error("--in-place nezapisuje súbory; --out použi len v klone.");
+      const inventory = await scanTriage(root, { trialJournalDirectory, ...inPlace ? { allowInPlace: true } : {} });
       const { proposal } = await latestModelProposal(inventory);
       const output = value(flags, "--out");
       if (output)

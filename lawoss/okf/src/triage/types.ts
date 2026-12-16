@@ -42,7 +42,13 @@ export type TriageInventory = {
 export type MatterKind = "contentious" | "non_contentious";
 export type ModelMatter = { key: string; title: string; date?: string; kind: MatterKind; area?: string; caseNumber?: string; counterparty?: string; court?: string };
 export type ModelDecision = { id: string; role: TriageRole; matter?: string; confidence: Confidence; reason: string; truncated?: boolean };
-export type TriageClassification = { schema: typeof CLASSIFICATION_SCHEMA; treeDigest: string; matters: ModelMatter[]; documents: ModelDecision[] };
+/**
+ * Verdikt modelu o existujúcom priečinku klienta bez karty (`ExistingMatter.implicit`), MČ 15. 12. 2026:
+ * `matter` = je to prípad (dostane kartu na mieste), `keep` = tematický či pracovný priečinok, ostane nedotknutý.
+ * Model odkazuje len na `id` z inventára, nikdy na cestu.
+ */
+export type ModelFolder = { id: string; decision: "matter" | "keep"; reason: string };
+export type TriageClassification = { schema: typeof CLASSIFICATION_SCHEMA; treeDigest: string; matters: ModelMatter[]; documents: ModelDecision[]; folders?: ModelFolder[] };
 
 export type MoveSource = "rules" | "model" | "user" | "fallback";
 export type TriageMove = {
@@ -60,6 +66,8 @@ export type TriageNewMatter = {
   source: "rules" | "model" | "folder"; documents: number;
   /** Existujúci priečinok, ktorý advokát v náhľade odškrtol: ostane úplne nedotknutý (bez karty a presunov). */
   left?: true;
+  /** Zdôvodnenie modelu pri existujúcom priečinku (`ModelFolder.reason`). */
+  reason?: string;
 };
 export type TriagePlan = {
   schema: typeof PLAN_SCHEMA;

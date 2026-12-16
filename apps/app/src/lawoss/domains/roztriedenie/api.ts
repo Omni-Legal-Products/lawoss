@@ -29,7 +29,9 @@ export type TriageMoveView = {
   /** Patrí k odškrtnutému priečinku, preto ide na zatriedenie (fix round 3). */
   leftFolder?: string;
 };
-export type TriageMatterView = { key: string; title: string; folder: string; date: string; dateSource: "model" | "today"; kind: string; caseNumber?: string; counterparty?: string; court?: string; source: "rules" | "model" | "folder"; documents: number; left?: boolean };
+export type TriageMatterView = { key: string; title: string; folder: string; date: string; dateSource: "model" | "today"; kind: string; caseNumber?: string; counterparty?: string; court?: string; source: "rules" | "model" | "folder"; documents: number; left?: boolean;
+  /** Zdôvodnenie modelu, prečo existujúci priečinok je (alebo nie je) prípad. */
+  reason?: string };
 export type TriageProposal = { state: "none" } | { state: "ready"; file: string; documents: number; matters: number } | { state: "stale"; file: string } | { state: "invalid"; file: string; message: string };
 export type TriagePreview = {
   id: string; fingerprint: string; runId: string; root: string; language: "sk" | "cs" | "en";

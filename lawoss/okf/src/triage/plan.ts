@@ -52,9 +52,16 @@ function resolveFolder(roles: Record<string, string>, role: TriageRole): { role:
  * značke, kóde („M004 …“), dátume na začiatku alebo slove veci (`looksLikeMatterFolder`, rovnaké pravidlo ako náhľad
  * onboardingu). Advokát odškrtnutý priečinok v náhľade môže zaškrtnúť ako prípad.
  */
-export function defaultLeaveInPlace(inventory: Pick<TriageInventory, "matters">): string[] {
+export function defaultLeaveInPlace(inventory: Pick<TriageInventory, "matters">, classification?: Pick<TriageClassification, "folders">): string[] {
+  // Model prečítal obsah a o priečinku rozhodol (MČ 15. 12. 2026): jeho verdikt má prednosť pred menom priečinka.
+  const verdicts = new Map((classification?.folders ?? []).map(verdict => [verdict.id, verdict.decision]));
   return inventory.matters
-    .filter(matter => matter.implicit && (looksLikeArchiveFolder(matter.path) || (!matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path))))
+    .filter(matter => {
+      if (!matter.implicit) return false;
+      const verdict = verdicts.get(matter.id);
+      if (verdict) return verdict === "keep";
+      return looksLikeArchiveFolder(matter.path) || (!matter.implicit.caseNumber && !looksLikeMatterFolder(matter.path));
+    })
     .map(matter => matter.id);
 }
 
@@ -134,10 +141,12 @@ export function buildTriagePlan(inventory: TriageInventory, options: BuildOption
   const needsMattersDir = planned.length > 0 && !occupied.has("spisy");
   // Vec bez karty dostane kartu a pracovné priečinky na mieste. Existujúce sa nikdy neprepíše: chýba len to,
   // čo v priečinku ešte nie je. Pri vlastných inštrukciách alebo pracovnom profile veci sa doplní len karta.
+  const folderReasons = new Map((options.classification?.folders ?? []).filter(verdict => verdict.reason).map(verdict => [verdict.id, verdict.reason]));
   const adopted = inventory.matters.filter(matter => matter.implicit).map(matter => {
     const title = matter.title ?? matter.path;
+    const reason = folderReasons.get(matter.id);
     // Odškrtnutý priečinok: v náhľade ostane (aby sa dal znova zaškrtnúť), ale nedostane kartu, priečinky ani presuny.
-    if (leave.has(matter.id)) return { entry: { key: matter.id, title, folder: matter.path, date: options.today, dateSource: "today" as const, kind: "non_contentious" as const, area: GENERAL_AREA[language], jurisdiction: inventory.jurisdiction, source: "folder" as const, documents: 0, left: true as const }, operations: [] };
+    if (leave.has(matter.id)) return { entry: { key: matter.id, title, folder: matter.path, date: options.today, dateSource: "today" as const, kind: "non_contentious" as const, area: GENERAL_AREA[language], jurisdiction: inventory.jurisdiction, source: "folder" as const, documents: 0, left: true as const, ...(reason ? { reason } : {}) }, operations: [] };
     const caseNumber = matter.implicit?.caseNumber;
     const kind: TriageNewMatter["kind"] = caseNumber ? "contentious" : "non_contentious";
     const area = caseNumber ? MATTER_AREA[language] : GENERAL_AREA[language];
@@ -152,7 +161,7 @@ export function buildTriagePlan(inventory: TriageInventory, options: BuildOption
       // `.keep` drží len priečinok, ktorý vznikne; do existujúceho priečinka advokáta sa nepridáva.
       return !(rest.endsWith("/.keep") && occupied.has(operation.path.slice(0, -"/.keep".length).toLocaleLowerCase()));
     });
-    const entry: TriageNewMatter = { key: matter.id, title: matter.title ?? matter.path, folder: matter.path, date: options.today, dateSource: "today", kind, area, jurisdiction: inventory.jurisdiction, ...(caseNumber ? { caseNumber } : {}), source: "folder", documents: 0 };
+    const entry: TriageNewMatter = { key: matter.id, title: matter.title ?? matter.path, folder: matter.path, date: options.today, dateSource: "today", kind, area, jurisdiction: inventory.jurisdiction, ...(caseNumber ? { caseNumber } : {}), source: "folder", documents: 0, ...(reason ? { reason } : {}) };
     return { entry, operations };
   });
   // Cesty nových vecí sa správajú ako existujúce: ich priečinky vytvorí šablóna veci, nie tento plán.

@@ -8,8 +8,8 @@ import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { normalizeDirectoryPath } from "@/app/utils";
 import { LawossLayout } from "../../shell/layout";
 import { activeWorkspace, useOkfConnection } from "../../okf/read-model";
-import { openSessionWithPrompt, type OkfConnection } from "../../okf/connection";
-import { AI_SETTINGS_PATH, useMatterModelGap } from "../../lite/matter-model";
+import { startSessionWithCommand, type OkfConnection } from "../../okf/connection";
+import { AI_SETTINGS_PATH, useMatterModel } from "../../lite/matter-model";
 import { LITE_CLIENTS_PATH, NEW_CLIENT_PATH, organizeFolderLink } from "../../lite/links";
 import { installMissingOnboardingSkills } from "../onboarding/install-pack";
 import { ensureSkillAvailable, workspaceSkillEngine } from "../../okf/skill-availability";
@@ -133,14 +133,13 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
     finally { if (alive.current) setPhase((current) => current.kind === "busy" ? { kind: "idle" } : current); }
   }, [text]);
 
-  // `leaveInPlace`: odškrtnuté priečinky prenesie aj prepínač modelu (nový náhľad), inak by sa stratili.
+  // `leaveInPlace`: odškrtnuté priečinky prenesie návrat k pravidlám; zapnutie modelu prevezme jeho verdikty o priečinkoch (MČ 15. 12. 2026).
   const load = useCallback(async (useModel = false, leaveInPlace?: readonly string[]) => {
     if (!client) return;
     const next = await run(text("loading"), async () => {
       const state = await triageStatus(client, root);
       if (alive.current) setStatus(state);
-      // Server pri usporiadaní na mieste model odmietne (400 triage_model_in_place).
-      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel && state.mode !== "in_place", leaveInPlace) : null;
+      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel, leaveInPlace) : null;
     });
     if (alive.current && next !== undefined) setPreview(next);
   }, [client, root, run, text]);
@@ -229,31 +228,43 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
       ) : null}
 
       {busy ? <p className="lw-triage-quiet" aria-live="polite">{phase.label}</p> : null}
-      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, preview.leaveInPlace)}
+      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, useModel ? undefined : preview.leaveInPlace)}
         model={<ModelPanel root={root} connection={connection} locale={locale} preview={preview} busy={busy} inPlace={inPlace} onOpen={(path) => navigate(path)} onError={(message) => setError(message)} />} /> : null}
     </>
   );
 }
 
+/**
+ * Spustí návrh prípadov modelom: doinštaluje skill, otvorí rozhovor v priečinku klienta a rovno pošle /roztried-spis
+ * (MČ 16. 12. 2026: kliknutie má návrh spustiť, nie predvyplniť správu). Volá sa až po súhlase advokáta s odoslaním obsahu.
+ * Vráti trasu rozhovoru; chybu ako vetu pre advokáta hodí výnimkou.
+ */
+export async function startModelProposal(connection: OkfConnection, root: string, locale: Language, mode: "clone" | "in_place" | "read", model?: { providerID: string; modelID: string } | null): Promise<string> {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, locale, params);
+  const workspace = connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root));
+  if (!workspace || !connection.client) throw new Error(text("model_no_workspace"));
+  await installMissingOnboardingSkills(connection.client, workspace.id, locale);
+  // Engine musí skill vidieť skôr, než príde príkaz; inak skončí „Command not found“.
+  const engine = workspaceSkillEngine(connection, workspace);
+  const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL).catch(() => "missing" as const) : "missing";
+  // Engine skill nevidí (zdedený z kancelárie, alebo beží iná úloha a obnova by ju prerušila): úloha ide ako
+  // obyčajná správa a model si skill načíta sám, ak ho má (skúška 16. 12. 2026: „Asistent triedenia ešte nie je pripravený“).
+  const command = availability === "ready" || availability === "reloaded" ? ROZTRIED_SPIS_SKILL : null;
+  const key = mode === "in_place" ? "model_prompt_in_place" : mode === "clone" ? "model_prompt" : "model_prompt_cases";
+  const prompt = text(key, { client: lastSegment(root) }).replace(/^\/roztried-spis\s+/u, "");
+  return startSessionWithCommand(connection, workspace, command, command ? prompt : `${text("model_skill_hint")} ${prompt}`, model);
+}
+
 /** Spresnenie modelom: jasná informácia o odoslaní obsahu, súhlas, potom rozhovor so skillom /roztried-spis. */
 function ModelPanel({ root, connection, locale, preview, busy, inPlace, onOpen, onError }: { root: string; connection: OkfConnection; locale: Language; preview: TriagePreview; busy: boolean; inPlace: boolean; onOpen: (path: string) => void; onError: (message: string) => void }) {
   const text = useTriageText(locale);
-  const gap = useMatterModelGap(connection);
+  const { gap, model } = useMatterModel(connection);
   const [consent, setConsent] = useState(false);
   const [opening, setOpening] = useState(false);
-  const workspace = useMemo(() => connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root)) ?? null, [connection.workspaces, root]);
   async function open() {
-    if (!workspace || !connection.client) { onError(text("model_no_workspace")); return; }
     setOpening(true);
-    try {
-      await installMissingOnboardingSkills(connection.client, workspace.id, locale);
-      // Engine musí skill vidieť skôr, než sa rozhovor otvorí; inak prvá správa skončí „Command not found“.
-      const engine = workspaceSkillEngine(connection, workspace);
-      const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
-      if (availability === "busy" || availability === "missing") { onError(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing")); return; }
-      // Advokát vidí meno klona; cestu si skill zistí sám (`triage status` v priečinku rozhovoru).
-      onOpen(await openSessionWithPrompt(connection, workspace, text("model_prompt", { client: lastSegment(root) })));
-    } catch (failure) { onError(friendlyError(failure, text)); }
+    try { onOpen(await startModelProposal(connection, root, locale, inPlace ? "in_place" : "clone", model)); }
+    catch (failure) { onError(failure instanceof Error && !(failure instanceof LegalworkServerError) ? failure.message : friendlyError(failure, text)); }
     finally { setOpening(false); }
   }
   return (
@@ -312,8 +323,12 @@ export function groupMoves(moves: readonly TriageMoveView[], matters: ReadonlyMa
 
 export type TriageStep = "matters" | "layout";
 
-/** Prvý krok má zmysel len vtedy, keď je o čom rozhodnúť: navrhnutý alebo odškrtnutý prípad. */
-export const firstTriageStep = (preview: Pick<TriagePreview, "matters">): TriageStep => preview.matters.length ? "matters" : "layout";
+/**
+ * Prvý krok má zmysel, keď je o čom rozhodnúť (navrhnutý alebo odškrtnutý prípad), alebo keď je tu panel modelu, ktorý
+ * prípady navrhne z obsahu (test 16. 12. 2026: bez prípadov z pravidiel sa náhľad otvoril v kroku priečinkov a model
+ * nebolo kde spustiť). Bez modelu (vložené usporiadanie v onboardingu) sa začína priečinkami.
+ */
+export const firstTriageStep = (preview: Pick<TriagePreview, "matters">, withModel = false): TriageStep => preview.matters.length || withModel ? "matters" : "layout";
 
 /** Rozloženie po priečinkoch najvyššej úrovne: „Spisy/2026-10 Spor“ → „Spisy“. Súbory v koreni sú pod prázdnym kľúčom. */
 export function groupLayout(layout: readonly { path: string; kind: "file" | "directory" }[]): { top: string; folders: string[]; files: string[] }[] {
@@ -333,11 +348,12 @@ export function groupLayout(layout: readonly { path: string; kind: "file" | "dir
 /**
  * Náhľad usporiadania v dvoch krokoch (MČ 15. 12. 2026): najprv prípady (čo appka alebo model navrhuje ako prípad,
  * advokát odškrtne), potom rozloženie priečinkov, súborov OKF a presunov a až potom zápis.
- * `inPlace`: priečinok klienta na mieste (nie skúšobný klon), texty potom o klone nehovoria a model sa neponúka.
+ * `inPlace`: priečinok klienta na mieste (nie skúšobný klon), texty potom o klone nehovoria. Model sa ponúka aj tu
+ *  (MČ 16. 12. 2026, mení spec #92): obsah dostane až po súhlase v jeho paneli, presúva stále len appka po potvrdení.
  * `initialStep`: krok pri prvom zobrazení (testy, návrat do náhľadu); inak podľa `firstTriageStep`.
  */
 export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep, onLeave, onConfirm, onModel, model, initialStep }: { preview: TriagePreview; text: Text; busy: boolean; inPlace?: boolean; onKeep: (id: string, keep: boolean) => void; onLeave?: (key: string, leave: boolean) => void; onConfirm: () => void; onModel: (useModel: boolean) => void; model?: ReactNode; initialStep?: TriageStep }) {
-  const [step, setStep] = useState<TriageStep>(initialStep ?? firstTriageStep(preview));
+  const [step, setStep] = useState<TriageStep>(initialStep ?? firstTriageStep(preview, Boolean(model)));
   const matters = new Map(preview.matters.map((matter) => [matter.key, matter]));
   const inbox = preview.moves.filter((move) => move.role === "inbox").length;
   const keep = new Set(preview.keepInInbox);
@@ -348,7 +364,7 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
   // Nad limit sa zápis odmietne; advokát to vidí vopred a vie, že má odškrtnúť niektoré priečinky.
   const tooMany = proposed > MAX_TRIAGE_MATTERS;
   if (preview.documents === 0) return <p className="lw-triage-quiet">{text(inPlace ? "nothing_in_place" : "nothing")}</p>;
-  const twoSteps = preview.matters.length > 0;
+  const twoSteps = preview.matters.length > 0 || Boolean(model);
   const layout = groupLayout(preview.layout ?? []);
   const hiddenLayout = Math.max(0, (preview.layoutTotal ?? 0) - (preview.layout?.length ?? 0));
   return (
@@ -369,9 +385,8 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
 
       {step === "matters" ? (
         <>
-          {/* Na mieste je návrh len deterministický (spec #92): server model odmietne, panel ani prepínač sa neukážu. */}
-          {inPlace ? null : model}
-          {!inPlace && (preview.proposal?.state === "ready" || preview.classification.used) ? (
+          {model}
+          {preview.proposal?.state === "ready" || preview.classification.used ? (
             <div className="lw-triage-switch" role="group" style={reveal(2)}>
               <span>{preview.classification.used ? text("model_used") : text("model_ready")}</span>
               <button type="button" className="lw-triage-ghost" disabled={busy} aria-pressed={!preview.classification.used} onClick={() => onModel(false)}>{text("model_rules_only")}</button>
@@ -382,13 +397,14 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
           {tooMany ? <div className="lw-status warn lw-triage-alert" role="alert"><TriangleAlert aria-hidden size={18} /><span>{text("error_too_many_matters", { max: MAX_TRIAGE_MATTERS })}</span></div> : null}
           <section className="lw-triage-matters" style={reveal(3)}>
             <h2>{text("matters_title")}</h2>
-            <p className="lw-triage-muted">{text("matters_lead")}</p>
+            <p className="lw-triage-muted">{text(preview.matters.length ? "matters_lead" : "matters_none")}</p>
             <ul>
               {preview.matters.map((matter) => (
                 <li key={matter.key} className="lw-triage-panel lw-triage-matter" data-left={matter.left || undefined}>
                   <strong>{matter.title}</strong>
                   <small>{[matter.caseNumber ? text("matter_case", { case: matter.caseNumber }) : "", matter.counterparty ? text("matter_counterparty", { name: matter.counterparty }) : "", text("matter_documents", { count: matter.documents })].filter(Boolean).join(" · ")}</small>
                   <small className="lw-triage-muted">{matter.left ? text("matter_left") : `${text(MATTER_SOURCE_KEYS[matter.source])}${matter.dateSource === "today" ? ` · ${text("matter_date_today")}` : ""}`}</small>
+                  {matter.reason ? <small className="lw-triage-matter-reason" data-lawoss-triage-reason=""><Sparkles aria-hidden size={12} /> {matter.reason}</small> : null}
                   {/* Existujúci priečinok advokáta je len návrh: odškrtnutý ostane presne tak, ako je (rozhodnutie 19. 10. 2026). */}
                   {matter.source === "folder" && onLeave ? (
                     <label className="lw-triage-leave">

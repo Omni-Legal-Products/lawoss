@@ -165,8 +165,8 @@ export function registerTriageRoutes(options: {
     // `leaveInPlace`: odškrtnuté priečinky z predošlého náhľadu (prepínač modelu ich nestratí); bez neho predvoľba okf.
     const input = z.strictObject({ root: rootSchema, useModel: z.boolean().optional(), leaveInPlace: LEAVE_SCHEMA.optional() }).parse(await body(ctx));
     const consent = await hostConsent(input.root, { plan: true });
-    // Usporiadanie na mieste stojí na pravidlách bez modelu (spec lawOSS-like-SK-CZ#92); návrh modelu len v skúšobnom klone.
-    if (input.useModel === true && (await verifyTriageTarget(input.root, trialJournalDirectory, consent)).mode === "in_place") throw new ApiError(400, "triage_model_in_place", "A model proposal is not used when reorganising a client folder in place.");
+    // Návrh modelu platí v skúšobnom klone aj na mieste (MČ 16. 12. 2026, mení spec lawOSS-like-SK-CZ#92). Obsah ide modelu
+    // len po súhlase advokáta v paneli modelu; zápis stále len po potvrdení náhľadu s odtlačkom.
     const { inventory, plan, proposal, classification } = await prepareTriage(input.root, { trialJournalDirectory, useModelProposal: input.useModel === true, jurisdiction: await options.jurisdiction(), ...(input.leaveInPlace ? { leaveInPlace: input.leaveInPlace } : {}), ...consent });
     if (input.useModel === true && !classification) throw new ApiError(409, "triage_no_model_proposal", "No current model proposal for this folder.");
     return view(await store(inventory.root, inventory, classification, [], plan, plan.matters.filter(matter => matter.left).map(matter => matter.key)), proposal);
