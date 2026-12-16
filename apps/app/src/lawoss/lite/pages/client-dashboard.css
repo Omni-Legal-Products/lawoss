@@ -390,7 +390,7 @@
 
 /* Priečinok klienta ako jeden riadok pod prehľadom. */
 .lw-klient-folder-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
-.lw-klient-folder-line > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-klient-folder-line > span { flex: 1 1 16rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Prázdny spis na stránke prípadu: výzva so zlatou akciou. */
 .lw-matter-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; border-radius: var(--lw-radius-panel);

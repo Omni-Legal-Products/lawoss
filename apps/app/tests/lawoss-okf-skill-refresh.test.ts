@@ -59,6 +59,15 @@ describe("OKF bundle refresh in an existing workspace", () => {
     }
   });
 
+  test("skill zdedený z kancelárie (zápis 404 skill_not_found) otvorenie klienta nezhodí (skúška 16. 12. 2026)", async () => {
+    const f = fixture({ "novy-spis": current(novy, "old cli"), "okf-pamat": current(pamat, "old memory cli") });
+    f.client.upsertSkillResource = async () => { throw Object.assign(new Error("Skill not found: novy-spis"), { code: "skill_not_found" }); };
+    expect(await refreshOkfSkills(f.client, "w", [novy, pamat])).toEqual({ modified: [], written: [] });
+    // Iná chyba sa ďalej hlási.
+    f.client.upsertSkillResource = async () => { throw Object.assign(new Error("disk"), { code: "write_failed" }); };
+    await expect(refreshOkfSkills(f.client, "w", [novy])).rejects.toThrow("disk");
+  });
+
   test("hash ignores frontmatter and line endings of the stored file", async () => {
     expect(await okfSkillBodyHash("---\r\nname: a\r\n---\r\n# Body\r\n")).toBe(await okfSkillBodyHash("# Body\n"));
   });
