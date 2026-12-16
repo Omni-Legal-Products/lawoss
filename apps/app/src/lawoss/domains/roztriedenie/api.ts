@@ -37,6 +37,8 @@ export type TriagePreview = {
   documents: number; keepInInbox: string[]; leaveInPlace?: string[]; classification: { used: boolean; documents: number };
   matters: TriageMatterView[]; moves: TriageMoveView[]; stays: { id: string; path: string; why: "already_in_place" | "unclear" | "no_inbox" }[];
   newFolders: number; proposal?: TriageProposal;
+  /** Priečinky a súbory OKF, ktoré usporiadanie založí (najviac 400), a ich celkový počet. */
+  layout?: { path: string; kind: "file" | "directory" }[]; layoutTotal?: number;
 };
 export type TriageApplyResult = { status: "applied" | "already_applied"; runId: string; moved: number; created: number };
 export type TriageUndoResult = { status: "undone" | "already_undone"; runId: string; restored: number; removed: number; kept: string[] };

@@ -247,6 +247,38 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     expect(quiet).not.toContain('data-lawoss-commentary="news"');
   });
 
+  test("zhoda sa hlási až po skutočnom porovnaní textu a bez zlatej akcie", () => {
+    const render = (officialText: string) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <CommentaryView
+            locale="cs"
+            jurisdiction="cz,sk"
+            searchQuery=""
+            searchMode="laws"
+            catalog={CATALOG}
+            searchHits={[]}
+            selectedRepo={CATALOG.items[0]!.repo}
+            lawDetail={LAW}
+            selectedProvisionKey="par-1"
+            provisionDetail={PROVISION}
+            sideDoc={null}
+            verification={{ loading: false, result: { ...VERIFICATION, officialText, amendedAfterConsolidation: false }, error: null }}
+          />
+        </MemoryRouter>,
+      );
+
+    const same = render("§ 1\n\nSoukromé právo\na jeho ochrana. 1)");
+    expect(same).toContain('data-tone="ok"');
+    expect(same).toContain("Znění se shoduje");
+    expect(same).not.toContain('data-lawoss-commentary="analyze-diff-btn"');
+    expect(same).not.toContain('data-lawoss-commentary="wording-diff"');
+
+    const different = render("§ 1\n\nSoukromé právo a jeho soudní ochrana.");
+    expect(different).toContain('data-tone="changed"');
+    expect(different).toContain("<ins>soudní</ins>");
+  });
+
   test("čítačka vykreslí paragraf, pečať, porovnanie s prameňom, judikatúru a tlačidlo pre asistenta", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -279,8 +311,11 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     expect(html).toContain("Důvodová zpráva");
     expect(html).toContain("25 Cdo 1234/2024");
     expect(html).toContain('data-lawoss-commentary="verify-btn"');
-    expect(html).toContain('data-lawoss-commentary="compare-panel"');
-    expect(html).toContain('data-amended="true"');
+    expect(html).toContain('data-lawoss-commentary="wording-verdict"');
+    expect(html).toContain('data-tone="changed"');
+    expect(html).toContain('data-lawoss-commentary="wording-diff"');
+    expect(html).toContain('data-lawoss-commentary="verify-timeline"');
+    expect(html).not.toContain("Znění se shoduje");
     expect(html).toContain('data-lawoss-commentary="analyze-diff-btn"');
     expect(html).toContain('data-lawoss-commentary="ask-agent-btn"');
     expect(html).toContain("Rozebrat rozdíly s agentem");

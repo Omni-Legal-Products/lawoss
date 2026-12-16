@@ -18,7 +18,6 @@ import {
   RefreshCw,
   Scale,
   Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -32,7 +31,6 @@ import type {
   CommentaryProvisionDetail,
   CommentarySearchHit,
   CommentarySupplementKind,
-  PrimaryVerificationResult,
 } from "@legalwork/types/open-commentary";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -56,6 +54,7 @@ import {
   type VerificationEntry,
 } from "./use-commentary";
 import { readCommentaryNotify, setCommentaryNotify, useCommentaryNews } from "./use-commentary-news";
+import { WordingVerification } from "./wording-verification";
 import "../../lite/pages/okf-glass.css";
 import "./commentary.css";
 
@@ -1054,6 +1053,7 @@ function ReaderView(props: CommentaryViewProps) {
                 provision={props.provisionDetail}
                 notice={notice}
                 verification={props.verification}
+                onVerifyPrimary={props.onVerifyPrimary}
                 citationCopied={Boolean(props.citationCopied)}
                 onSelectProvision={props.onSelectProvision}
                 onOpenAgentPrompt={props.onOpenAgentPrompt}
@@ -1074,9 +1074,6 @@ function ReaderView(props: CommentaryViewProps) {
           </main>
 
           <aside className="lw-cm-aside" aria-label={t("lawoss.commentary.aside_label", locale)}>
-            {props.provisionDetail && !props.sideDoc ? (
-              <VerifySeal locale={locale} verification={props.verification} provision={props.provisionDetail} onVerify={props.onVerifyPrimary} />
-            ) : null}
             {props.provisionDetail && props.provisionDetail.crossRefs.length > 0 && !props.sideDoc ? (
               <section className="lw-cm-aside-sec" data-lawoss-commentary="crossrefs">
                 <h3>{t("lawoss.commentary.crossrefs_label", locale)}</h3>
@@ -1165,88 +1162,13 @@ function Disclaimer({ locale, notice, href }: { locale: Language; notice: string
   );
 }
 
-function verificationSourceLabel(source: PrimaryVerificationResult["source"] | "slovlex" | "esbirka", locale: Language): string {
-  return source === "esbirka" ? "e-Sbírka" : source === "slovlex" ? "Slov-Lex" : t("lawoss.commentary.primary_none", locale);
-}
-
-function VerifySeal({
-  locale,
-  verification,
-  provision,
-  onVerify,
-}: {
-  locale: Language;
-  verification?: VerificationEntry;
-  provision: CommentaryProvisionDetail;
-  onVerify?: () => void;
-}) {
-  const result = verification?.result;
-  const expected = provision.jurisdiction === "sk" ? "slovlex" : "esbirka";
-  const source = verificationSourceLabel(result?.source ?? expected, locale);
-  const tone = !result
-    ? "idle"
-    : result.status !== "verified"
-      ? "warn"
-      : result.amendedAfterConsolidation
-        ? "amended"
-        : "ok";
-  const title = !result
-    ? t("lawoss.commentary.seal.idle_title", locale)
-    : tone === "ok"
-      ? t("lawoss.commentary.seal.ok_title", locale, { source })
-      : tone === "amended"
-        ? t("lawoss.commentary.seal.amended_title", locale, { source })
-        : t(`lawoss.commentary.verify_status.${result.status}`, locale);
-  const desc = !result
-    ? t("lawoss.commentary.seal.idle_desc", locale, { source })
-    : tone === "ok"
-      ? t("lawoss.commentary.seal.ok_desc", locale)
-      : tone === "amended"
-        ? t("lawoss.commentary.seal.amended_desc", locale)
-        : (result.message ?? t("lawoss.commentary.seal.warn_desc", locale));
-  return (
-    <section className="lw-cm-seal" data-tone={tone} data-lawoss-commentary="seal">
-      <svg className="lw-cm-seal-mark" width="46" height="46" viewBox="0 0 46 46" aria-hidden>
-        <circle cx="23" cy="23" r="21" className="lw-cm-seal-ring" />
-        <circle cx="23" cy="23" r="15" className="lw-cm-seal-core" />
-        {tone === "ok" ? (
-          <path d="M16 23.5l5 5 9-10" className="lw-cm-seal-check" />
-        ) : tone === "idle" ? (
-          <path d="M23 15v9M23 29v.5" className="lw-cm-seal-check" />
-        ) : (
-          <path d="M23 15v9M23 29v.5" className="lw-cm-seal-check" />
-        )}
-      </svg>
-      <div className="lw-cm-seal-text">
-        <strong>{title}</strong>
-        <span>{desc}</span>
-      </div>
-      <button
-        type="button"
-        className="lw-cm-btn lw-cm-btn-soft"
-        data-lawoss-commentary="verify-btn"
-        disabled={verification?.loading}
-        onClick={() => onVerify?.()}
-      >
-        {verification?.loading ? <RefreshCw size={14} className="lw-cm-spin" aria-hidden /> : <ShieldCheck size={14} aria-hidden />}
-        <span>
-          {verification?.loading
-            ? t("lawoss.commentary.verifying_primary", locale)
-            : result
-              ? t("lawoss.commentary.seal.again", locale)
-              : t("lawoss.commentary.verify_primary_btn", locale)}
-        </span>
-      </button>
-    </section>
-  );
-}
-
 function ProvisionArticle({
   locale,
   provision,
   notice,
   verification,
   citationCopied,
+  onVerifyPrimary,
   onSelectProvision,
   onOpenAgentPrompt,
   onCopyCitation,
@@ -1256,6 +1178,7 @@ function ProvisionArticle({
   provision: CommentaryProvisionDetail;
   notice: string;
   verification?: VerificationEntry;
+  onVerifyPrimary?: () => void;
   citationCopied: boolean;
   onSelectProvision?: (provisionKey: string) => void;
   onOpenAgentPrompt?: (prompt: string) => void;
@@ -1314,27 +1237,14 @@ function ProvisionArticle({
         </div>
       </div>
 
-      {wording ? (
-        <blockquote className="lw-cm-wording" data-lawoss-commentary="wording">
-          <small>{t("lawoss.commentary.sec.wording", locale)}</small>
-          <CommentaryMarkdown markdown={wording} onJumpProvision={onSelectProvision} />
-        </blockquote>
-      ) : null}
-
-      {verification?.error ? (
-        <div className="lw-cm-banner" data-tone="danger" role="alert">
-          <AlertTriangle size={16} aria-hidden />
-          <span>{verification.error}</span>
-        </div>
-      ) : null}
-      {verification?.result ? (
-        <PrimaryComparisonPanel
-          locale={locale}
-          provision={provision}
-          result={verification.result}
-          onAnalyzeDiff={() => onOpenAgentPrompt?.(buildVerifyDiffPrompt(provision, verification.result!, locale))}
-        />
-      ) : null}
+      <WordingVerification
+        locale={locale}
+        provision={provision}
+        verification={verification}
+        wording={wording ? <CommentaryMarkdown markdown={wording} onJumpProvision={onSelectProvision} /> : null}
+        onVerify={onVerifyPrimary}
+        onAnalyzeDiff={(result) => onOpenAgentPrompt?.(buildVerifyDiffPrompt(provision, result, locale))}
+      />
 
       <div className="lw-cm-prose">
         {hasAnyStructuredSection ? (
@@ -1388,88 +1298,6 @@ function ProvisionArticle({
 
       <Disclaimer locale={locale} notice={notice} href={provision.sourceUrl} />
     </article>
-  );
-}
-
-function PrimaryComparisonPanel({
-  locale,
-  provision,
-  result,
-  onAnalyzeDiff,
-}: {
-  locale: Language;
-  provision: CommentaryProvisionDetail;
-  result: PrimaryVerificationResult;
-  onAnalyzeDiff: () => void;
-}) {
-  const sourceLabel = verificationSourceLabel(result.source, locale);
-  return (
-    <section
-      className="lw-cm-compare"
-      data-lawoss-commentary="compare-panel"
-      data-status={result.status}
-      data-amended={result.amendedAfterConsolidation ? "true" : undefined}
-    >
-      <div className="lw-cm-compare-head">
-        <span className="lw-cm-status-badge" data-status={result.amendedAfterConsolidation ? "amended" : result.status}>
-          {result.status === "verified" && !result.amendedAfterConsolidation ? (
-            <CheckCircle2 size={14} aria-hidden />
-          ) : (
-            <AlertTriangle size={14} aria-hidden />
-          )}
-          <span>
-            {result.amendedAfterConsolidation
-              ? t("lawoss.commentary.amended_warning", locale)
-              : t(`lawoss.commentary.verify_status.${result.status}`, locale)}
-          </span>
-        </span>
-        <span className="lw-cm-chip">{sourceLabel}</span>
-        {result.effectiveFrom ? (
-          <span className="lw-cm-muted">{t("lawoss.commentary.effective_from", locale, { date: result.effectiveFrom })}</span>
-        ) : null}
-        <div className="lw-cm-compare-actions">
-          <button type="button" className="lw-cm-btn lw-cm-btn-soft" data-lawoss-commentary="analyze-diff-btn" onClick={onAnalyzeDiff}>
-            <Sparkles size={14} aria-hidden />
-            <span>{t("lawoss.commentary.analyze_diff_btn", locale)}</span>
-          </button>
-          {result.sourceUrl ? (
-            <a className="lw-cm-btn lw-cm-btn-ghost" href={result.sourceUrl} target="_blank" rel="noopener noreferrer">
-              <span>{t("lawoss.commentary.open_official_source", locale)}</span>
-              <ExternalLink size={13} aria-hidden />
-            </a>
-          ) : null}
-        </div>
-      </div>
-      {result.message ? <p className="lw-cm-compare-msg">{result.message}</p> : null}
-      <div className="lw-cm-compare-grid">
-        <div className="lw-cm-compare-col">
-          <h4>
-            {t("lawoss.commentary.compare_commentary_col", locale)}
-            {provision.consolidationDate ? ` (${provision.consolidationDate})` : ""}
-          </h4>
-          <div className="lw-cm-compare-body">
-            {provision.sections.wording?.trim() ? (
-              <CommentaryMarkdown markdown={provision.sections.wording} />
-            ) : (
-              <p className="lw-cm-muted">{t("lawoss.commentary.no_local_wording", locale)}</p>
-            )}
-          </div>
-        </div>
-        <div className="lw-cm-compare-col" data-side="official">
-          <h4>
-            {t("lawoss.commentary.compare_official_col", locale)} ({sourceLabel})
-            {result.citation ? ` · ${result.citation}` : ""}
-          </h4>
-          <div className="lw-cm-compare-body">
-            {result.officialText ? (
-              <pre className="lw-cm-official-text">{result.officialText}</pre>
-            ) : (
-              <p className="lw-cm-muted">{t("lawoss.commentary.no_official_text", locale)}</p>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }
 
