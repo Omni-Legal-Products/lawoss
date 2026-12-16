@@ -1981,6 +1981,7 @@ var klient_default = `---
 type: klient
 title: {{KLIENT}}
 description: {{DESCRIPTION}}
+legal_name: ""
 ico: "{{KLIENT_ICO}}"
 client_type: {{CLIENT_TYPE}}
 country: "{{COUNTRY}}"
@@ -2237,6 +2238,7 @@ var klient_default2 = `---
 type: klient
 title: {{KLIENT}}
 description: {{DESCRIPTION}}
+legal_name: ""
 ico: "{{KLIENT_ICO}}"
 client_type: {{CLIENT_TYPE}}
 country: "{{COUNTRY}}"
@@ -2484,6 +2486,7 @@ var klient_default3 = `---
 type: klient
 title: {{KLIENT}}
 description: {{DESCRIPTION}}
+legal_name: ""
 ico: "{{KLIENT_ICO}}"
 client_type: {{CLIENT_TYPE}}
 country: "{{COUNTRY}}"

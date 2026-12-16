@@ -6,8 +6,12 @@
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { parseFrontmatter } from "../../../../../lawoss/okf/src/frontmatter";
 
-/** Polia, ktoré advokát vidí a môže doplniť ručne. `ico` je pri právnickej osobe IČO, inak iný identifikátor. */
-export const IDENTITY_FIELDS = ["ico", "address", "acts_by", "contact"] as const;
+/**
+ * Polia, ktoré advokát vidí a môže doplniť ručne. `legal_name` je obchodné meno alebo meno podľa registra (test 16. 12. 2026:
+ * vizitka ukazovala len IČO a meno priečinka); `title` karty ostáva menom priečinka. `ico` je pri právnickej osobe IČO,
+ * inak iný identifikátor.
+ */
+export const IDENTITY_FIELDS = ["legal_name", "ico", "address", "acts_by", "contact"] as const;
 export type IdentityField = (typeof IDENTITY_FIELDS)[number];
 export const CLIENT_TYPES = ["po", "fo", "fo-podnikatel", "iny"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
@@ -33,7 +37,7 @@ export function clientIdentity(fields: Readonly<Record<string, string>>): Client
   // Starší tvar karty: IČO v `ico`, iný identifikátor (rodné číslo sa sem nepíše) v `identifier`.
   const ico = clean(fields.ico) ?? clean(fields.identifier);
   if (ico) values.ico = ico;
-  for (const field of ["address", "acts_by", "contact"] as const) {
+  for (const field of ["legal_name", "address", "acts_by", "contact"] as const) {
     const value = clean(fields[field]);
     if (value) values[field] = value;
   }
@@ -90,7 +94,7 @@ export async function writeClientIdentity(client: Client, workspace: string, pat
     const stored = before[key]?.trim() ?? "";
     if (stored === value.trim()) continue;
     set(key, value);
-    if (field === "ico" || field === "address" || field === "acts_by" || field === "client_type" || field === "country") identifying = true;
+    if (field === "legal_name" || field === "ico" || field === "address" || field === "acts_by" || field === "client_type" || field === "country") identifying = true;
   }
   if (identifying && before.registry_status?.trim() === "verified") set("registry_status", "unverified");
   const next = lines.join("");
