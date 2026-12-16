@@ -68,6 +68,8 @@ export function extractLawNumber(repoName: string, description?: string | null, 
   const czDesc = desc.match(/č\.\s*(\d{1,4}\/\d{4})\s*Sb\./);
   if (czDesc) return `${czDesc[1]} Sb.`;
 
+  if (/-navrh$/i.test(repoName)) return "návrh";
+
   const fromName = repoName.match(/-(\d{1,4})-(\d{4})$/);
   if (fromName) {
     const jur = parseJurisdiction(repoName, description);
@@ -93,6 +95,16 @@ export function extractHumanTitle(repoName: string, description?: string | null,
   const dash = d.match(/^[^—]+?\s+k\s+(?:zákonu|vyhlášce|nařízení)\s+[^—]+?,\s*([^—]+)/i);
   if (dash) {
     const t = dash[1].trim();
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  // „Komentár k NÁVRHU nového Občianskeho zákonníka SR (…) — NÁVRH, nie platné právo“ (MČ 16. 12. 2026:
+  // bez tohto sa v hlavičke ukazoval surový názov repozitára).
+  const about = d.match(/^\s*(Komentá[rř]\s+ke?\s+[^(—–]+)/i);
+  if (about) {
+    const t = about[1]
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/\b(\p{Lu}{3,})\b/gu, (word) => word.toLowerCase());
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
   return repoName;
@@ -202,10 +214,41 @@ export interface IndexChapterMeta {
   rangeLabel: string | null;
 }
 
+// Zoznam v INDEX.md: „- [01-chapter.md](01-chapter.md) — **Kapitola 01** (§ 1 – § 110, 110 §) · Prvá časť (…): témy“.
+const INDEX_LIST_LINE = /^[-*]\s+\[[^\]]+\]\(([^)#]+\.md)\)\s*[—–-]\s*\*\*([^*]+)\*\*\s*(?:\(([^)]*)\))?\s*(?:·\s*([^:]+))?/;
+
+const INDEX_PLAIN_LINE = /^[-*]\s+\[[^\]]+\]\(([^)#]+\.md)\)\s*[—–-]\s*((?:Kapitola|Kapitol|Chapter|Část|Časť)\s+[\w.]+)\s*:\s*(.*)$/i;
+
 export function parseIndexChapters(indexMd: string): Map<string, IndexChapterMeta> {
   const result = new Map<string, IndexChapterMeta>();
   for (const line of indexMd.split("\n")) {
     const trimmed = line.trim();
+    const listItem = trimmed.match(INDEX_LIST_LINE);
+    const plainItem = listItem ? null : trimmed.match(INDEX_PLAIN_LINE);
+    if (plainItem) {
+      // „- [01-chapter.md](01-chapter.md) — Kapitola 01: témy (§ 1 – § 52a)“ (komentár OZ 40/1964)
+      const filename = plainItem[1].replace(/^\.\//, "");
+      const range = plainItem[3].match(/\((§[^()]*)\)\s*$/)?.[1]?.trim() ?? null;
+      result.set(filename, {
+        filename,
+        partLabel: null,
+        title: range ? `${plainItem[2].trim()} · ${range}` : plainItem[2].trim(),
+        rangeLabel: range,
+      });
+      continue;
+    }
+    if (listItem) {
+      const filename = listItem[1].replace(/^\.\//, "");
+      const name = listItem[2].trim();
+      const range = listItem[3]?.split(",")[0]?.trim() || null;
+      result.set(filename, {
+        filename,
+        partLabel: listItem[4]?.trim() || null,
+        title: range ? `${name} · ${range}` : name,
+        rangeLabel: range,
+      });
+      continue;
+    }
     if (!trimmed.startsWith("|")) continue;
     const linkMatch = trimmed.match(/\[[^\]]+\]\(([^)#]+\.md)\)/);
     if (!linkMatch) continue;
@@ -232,6 +275,9 @@ export function parseIndexChapters(indexMd: string): Map<string, IndexChapterMet
   }
   return result;
 }
+
+/** Pri zmene spôsobu spracovania sa zvýši; staršie zaindexované komentáre sa pri otvorení spracujú znova. */
+export const COMMENTARY_PARSER_VERSION = 2;
 
 export interface ParsedProvision {
   provisionKey: string;
@@ -370,7 +416,11 @@ export function parseChapterProvisions(options: {
   const { repo, defaultBranch, chapterFile, markdown, startOrder } = options;
   const lines = markdown.split("\n");
   const h1s = lines.filter((line) => /^#\s+/.test(line)).map((line) => line.replace(/^#\s+/, "").trim());
-  const chapterTitle = h1s.join(" · ") || chapterFile.replace(/\.md$/i, "");
+  // Bez H1 (napr. „## Kapitola 01“ v komentári k návrhu NOZ) použijeme prvý nadpis, ktorý nie je ustanovenie.
+  const firstHeading = lines
+    .map((line) => line.match(/^#{1,3}\s+(.+)$/)?.[1]?.trim())
+    .find((text): text is string => Boolean(text) && !PROVISION_HEADING.test(`## ${text}`));
+  const chapterTitle = h1s.join(" · ") || firstHeading || chapterFile.replace(/\.md$/i, "");
 
   const hits: Array<{ lineIndex: number; level: number; label: string; title: string }> = [];
   for (let i = 0; i < lines.length; i++) {
@@ -393,17 +443,28 @@ export function parseChapterProvisions(options: {
     return limit;
   };
 
+  // Marginálna rubrika ako samostatný riadok tesne nad „### § 43a“ (komentár OZ 40/1964:
+  // „Návrh na uzavretie zmluvy“). Použije sa len pre ustanovenie bez vlastného nadpisu.
+  const rubricLine = hits.map((hit, i) => {
+    if (hit.title || i === 0) return -1;
+    let j = hit.lineIndex - 1;
+    while (j > hits[i - 1].lineIndex && !lines[j].trim()) j--;
+    if (j <= hits[i - 1].lineIndex || (j > 0 && lines[j - 1].trim())) return -1;
+    return isRubric(lines[j]) ? j : -1;
+  });
+
   const provisions: ParsedProvision[] = [];
   const baseUrl = `https://github.com/LexaurinTheDog/${encodeURIComponent(repo)}/blob/${encodeURIComponent(defaultBranch)}/${chapterFile}`;
 
   for (let i = 0; i < hits.length; i++) {
     const start = hits[i].lineIndex;
-    const nextHit = i + 1 < hits.length ? hits[i + 1].lineIndex : lines.length;
+    const nextHit = i + 1 < hits.length ? (rubricLine[i + 1] >= 0 ? rubricLine[i + 1] : hits[i + 1].lineIndex) : lines.length;
     const end = sectionEnd(start + 1, hits[i].level, nextHit);
     const rawMarkdown = lines.slice(start, end).join("\n").trim();
     const body = lines.slice(start + 1, end).join("\n").trim();
     const provisionKey = normalizeProvisionKey(hits[i].label);
-    const heading = hits[i].title ? `${hits[i].label} — ${hits[i].title}` : hits[i].label;
+    const title = hits[i].title || wordingTitle(lines.slice(start + 1, end)) || (rubricLine[i] >= 0 ? sentenceCase(lines[rubricLine[i]].trim()) : "");
+    const heading = title ? `${hits[i].label} — ${title}` : hits[i].label;
     const sections = splitSections(body, hits[i].level);
 
     provisions.push({
@@ -421,6 +482,47 @@ export function parseChapterProvisions(options: {
   }
 
   return { chapterTitle, provisions };
+}
+
+/** „PRÁVNE ÚKONY“ → „Právne úkony“; text s malými písmenami ostáva. */
+function sentenceCase(text: string): string {
+  if (text !== text.toUpperCase()) return text;
+  const lower = text.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function isRubric(raw: string): boolean {
+  const line = raw.trim();
+  if (line.length < 3 || line.length > 90) return false;
+  if (/^[>*#|\-\d(\[`]/.test(line)) return false;
+  if (/[.;:,)]$/.test(line)) return false;
+  if (/§|\bčl\./i.test(line)) return false;
+  // Štruktúrne označenia („Šiesta hlava“, „Druhý oddiel“) nie sú nadpis ustanovenia.
+  if (/^(?:\S+\s+)?(?:hlava|časť|část|diel|díl|oddiel|oddíl|kapitola|titul)$/i.test(line)) return false;
+  return /^\p{Lu}/u.test(line) && line.split(/\s+/).length <= 12;
+}
+
+/**
+ * Nadpis ustanovenia z doslovného znenia, ak ho nemá riadok „### § 108“
+ * (MČ 16. 12. 2026: návrh NOZ má „> **Rozsah zastúpenia**“ až v citácii znenia).
+ */
+function wordingTitle(body: readonly string[]): string {
+  let inWording = false;
+  for (const raw of body) {
+    const line = raw.trim();
+    if (!inWording) {
+      if (WORDING_LABEL.test(line)) inWording = true;
+      else if (/^#{1,6}\s+/.test(line)) return "";
+      continue;
+    }
+    if (!line || line === ">") continue;
+    if (!line.startsWith(">")) return "";
+    const bold = line.match(/^>\s*\*\*([^*]+)\*\*\s*$/);
+    if (!bold) return "";
+    const title = bold[1].trim();
+    return /^(?:§|Čl\.|Art\.|\(\d)/.test(title) ? "" : title;
+  }
+  return "";
 }
 
 export function parseCaseCard(

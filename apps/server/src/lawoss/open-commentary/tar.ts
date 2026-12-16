@@ -9,7 +9,8 @@ export interface TarMarkdownFile {
 
 const MAX_COMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_UNCOMPRESSED_BYTES = 60 * 1024 * 1024;
-const MAX_FILES = 2_000;
+// Komentár OZ 89/2012 má 2006 súborov (1967 kariet judikatúry, MČ 16. 12. 2026); veľkosť strážia limity bajtov vyššie.
+const MAX_FILES = 10_000;
 const HEADER_BYTES = 512;
 
 function readCString(bytes: Uint8Array, offset: number, length: number): string {

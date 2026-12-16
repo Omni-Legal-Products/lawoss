@@ -122,3 +122,8 @@ describe("OpenCommentary tar & sync", () => {
     expect(second?.provisions).toHaveLength(1);
   });
 });
+
+test("tarball s 2006 súbormi ako komentár OZ 89/2012 sa rozbalí (MČ 16. 12. 2026)", () => {
+  const entries = Array.from({ length: 2006 }, (_, i) => ({ name: `Komentar-OZ-89-2012-main/judikatura/NS-${i}.md`, content: `# Karta ${i}\n` }));
+  expect(extractMarkdownFromTarGz(buildSyntheticTarGz(entries)).length).toBe(2006);
+});

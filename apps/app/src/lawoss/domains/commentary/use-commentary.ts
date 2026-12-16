@@ -200,6 +200,8 @@ export function useCommentaryState() {
     setLawLoading(true);
     setLawError(null);
     setSideDoc(null);
+    // Detail predošlého zákona nesmie ostať pod hlavičkou nového (MČ 16. 12. 2026: chyba OZ 89/2012 sa ukázala pri OBZ).
+    setLawDetail((prev) => (prev?.item.repo === selectedRepo ? prev : null));
     fetchCommentaryLaw(api, selectedRepo, { sync: true, signal: ctrl.signal })
       .then((detail) => {
         if (ctrl.signal.aborted) return;
