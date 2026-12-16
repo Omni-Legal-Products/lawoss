@@ -266,6 +266,9 @@ export async function scanTriage(rootInput: string, options: TriageTargetOptions
     try { const text = await readSmall(clone.root, `${dir}/${PROFILE_FILE}`); if (text) roles = parseWorkingProfile(text).roles; } catch { roles = {}; }
     // Vec bez rolí: výslovné roly klienta platia pre rovnako pomenované priečinky, ktoré vec naozaj má.
     if (!Object.keys(roles).length) roles = Object.fromEntries(Object.entries(profile.roles).filter(([, folder]) => directories.has(`${dir}/${folder}`)));
+    // Karta bez pracovných priečinkov (napríklad karta, ktorú skôr založila appka): dostane profil novej veci, priečinky
+    // vzniknú pri presune. Inak by sa doň nedalo nič zaradiť a návrh modelu by skončil na zatriedení (skúška 16. 12. 2026).
+    if (!Object.keys(roles).length) roles = { ...workingProfile(newMatterProfile?.folders, newMatterProfile?.roles, newMatterProfile?.naming, language).roles };
     const caseKey = fields.spisova_znacka ? findCaseNumber(fields.spisova_znacka)?.key : undefined;
     matters.push({ id: `existing-${sha(dir).slice(0, 12)}`, path: dir, ...(fields.title ? { title: fields.title } : {}), ...(caseKey ? { caseKey } : {}), roles });
   }

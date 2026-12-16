@@ -4928,6 +4928,8 @@ async function scanTriage(rootInput, options = {}) {
     }
     if (!Object.keys(roles).length)
       roles = Object.fromEntries(Object.entries(profile.roles).filter(([, folder]) => directories.has(`${dir}/${folder}`)));
+    if (!Object.keys(roles).length)
+      roles = { ...workingProfile(newMatterProfile?.folders, newMatterProfile?.roles, newMatterProfile?.naming, language).roles };
     const caseKey = fields.spisova_znacka ? findCaseNumber(fields.spisova_znacka)?.key : undefined;
     matters.push({ id: `existing-${sha3(dir).slice(0, 12)}`, path: dir, ...fields.title ? { title: fields.title } : {}, ...caseKey ? { caseKey } : {}, roles });
   }

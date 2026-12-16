@@ -161,7 +161,10 @@ function CaseProposal({ root, files, locale }: { root: string; files: number; lo
     setStarting(true); setFailure("");
     try {
       const mode = status.data?.trial ? (status.data.mode === "in_place" ? "in_place" : "clone") : "read";
-      navigate(await startModelProposal(connection, root, locale, mode, model));
+      const route = await startModelProposal(connection, root, locale, mode, model);
+      // Prehľad ostáva v pamäti: po návrate nemá visieť „Spúšťam model…“.
+      setAsking(false); setStarting(false);
+      navigate(route);
     } catch (e) { setFailure(e instanceof Error ? e.message : String(e)); setStarting(false); }
   };
   return <>
