@@ -24,6 +24,7 @@ import {
 import { useReducedMotion } from "motion/react";
 import type {
   CommentaryCatalogItem,
+  CommentaryNewsResponse,
   CommentaryCatalogResponse,
   CommentaryCrossRef,
   CommentaryLawDetail,
@@ -52,6 +53,7 @@ import {
   type SearchMode,
   type VerificationEntry,
 } from "./use-commentary";
+import { readCommentaryNotify, setCommentaryNotify, useCommentaryNews } from "./use-commentary-news";
 import { WordingVerification } from "./wording-verification";
 import "../../lite/pages/okf-glass.css";
 import "./commentary.css";
@@ -75,6 +77,11 @@ export interface CommentaryViewProps {
   onSelectLaw?: (repo: string, provisionKey?: string) => void;
   onTogglePin?: (item: CommentaryCatalogItem) => void;
   onRefreshCatalog?: () => void;
+  /** Nové a zmenené komentáre od poslednej návštevy (MČ 16. 12. 2026). */
+  news?: CommentaryNewsResponse | null;
+  onMarkNewsSeen?: (repos?: readonly string[]) => void;
+  notifyEnabled?: boolean;
+  onToggleNotify?: (enabled: boolean) => void;
   lawDetail: CommentaryLawDetail | null;
   lawLoading?: boolean;
   lawError?: string | null;
@@ -104,6 +111,8 @@ export function CommentaryPage() {
   const navigate = useNavigate();
   const state = useCommentaryState();
   const [citationCopied, setCitationCopied] = useState(false);
+  const commentaryNews = useCommentaryNews(state.api);
+  const [notifyEnabled, setNotifyEnabled] = useState(readCommentaryNotify);
 
   const handleOpenAgentPrompt = (prompt: string) => {
     requestHomePrefill(prompt);
@@ -138,6 +147,10 @@ export function CommentaryPage() {
       onSelectLaw={state.selectLaw}
       onTogglePin={state.togglePin}
       onRefreshCatalog={state.handleRefreshCatalog}
+      news={commentaryNews.news}
+      onMarkNewsSeen={(repos) => void commentaryNews.markSeen(repos)}
+      notifyEnabled={notifyEnabled}
+      onToggleNotify={(enabled) => void setCommentaryNotify(enabled).then(setNotifyEnabled)}
       lawDetail={state.lawDetail}
       lawLoading={state.lawLoading}
       lawError={state.lawError}
@@ -198,6 +211,151 @@ export function CommentaryView(props: CommentaryViewProps) {
 }
 
 /* ── Polica: úvod s vyhľadávaním, pripnutými kódexmi a postupom ───────────── */
+
+const COLUMN_LIMITS = { rail: { min: 200, max: 560, initial: 272 }, aside: { min: 260, max: 600, initial: 340 } } as const;
+const COLUMNS_KEY = "lawoss.commentary.columns";
+
+type ColumnWidths = { rail: number; aside: number };
+
+function clampColumn(side: keyof ColumnWidths, width: number): number {
+  const limit = COLUMN_LIMITS[side];
+  return Math.round(Math.min(limit.max, Math.max(limit.min, width)));
+}
+
+/** Šírka stĺpca s kapitolami a bočného panelu čítačky, pamätaná medzi spusteniami (MČ 16. 12. 2026). */
+function useColumnWidths(): [ColumnWidths, (update: (prev: ColumnWidths) => ColumnWidths) => void] {
+  const [columns, setColumnsState] = useState<ColumnWidths>(() => {
+    const initial = { rail: COLUMN_LIMITS.rail.initial, aside: COLUMN_LIMITS.aside.initial };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(COLUMNS_KEY) ?? "null") as Partial<ColumnWidths> | null;
+      if (!saved) return initial;
+      return {
+        rail: typeof saved.rail === "number" ? clampColumn("rail", saved.rail) : initial.rail,
+        aside: typeof saved.aside === "number" ? clampColumn("aside", saved.aside) : initial.aside,
+      };
+    } catch {
+      return initial;
+    }
+  });
+  const setColumns = (update: (prev: ColumnWidths) => ColumnWidths) =>
+    setColumnsState((prev) => {
+      const raw = update(prev);
+      const next = { rail: clampColumn("rail", raw.rail), aside: clampColumn("aside", raw.aside) };
+      try {
+        window.localStorage.setItem(COLUMNS_KEY, JSON.stringify(next));
+      } catch {
+        // Bez úložiska platí šírka do zatvorenia okna.
+      }
+      return next;
+    });
+  return [columns, setColumns];
+}
+
+/** Ťahadlo na okraji stĺpca: myš, šípky po 16 px, dvojklik vráti pôvodnú šírku. */
+function ColumnResizer(props: { side: keyof ColumnWidths; width: number; label: string; onResize: (width: number) => void }) {
+  const { side, width, onResize } = props;
+  const direction = side === "rail" ? 1 : -1;
+  const limit = COLUMN_LIMITS[side];
+  return (
+    <div
+      className="lw-cm-resizer"
+      data-side={side}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={props.label}
+      aria-valuemin={limit.min}
+      aria-valuemax={limit.max}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const target = event.currentTarget;
+        const startX = event.clientX;
+        const startWidth = width;
+        target.setPointerCapture(event.pointerId);
+        target.dataset.dragging = "";
+        const move = (moveEvent: PointerEvent) => onResize(startWidth + direction * (moveEvent.clientX - startX));
+        const end = () => {
+          delete target.dataset.dragging;
+          target.removeEventListener("pointermove", move);
+          target.removeEventListener("pointerup", end);
+          target.removeEventListener("pointercancel", end);
+        };
+        target.addEventListener("pointermove", move);
+        target.addEventListener("pointerup", end);
+        target.addEventListener("pointercancel", end);
+      }}
+      onDoubleClick={() => onResize(limit.initial)}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        onResize(width + (event.key === "ArrowRight" ? 16 : -16) * direction);
+      }}
+    />
+  );
+}
+
+/** Pás noviniek nad policou: čo pribudlo a čo sa zmenilo, s odkazom na každý komentár. */
+function NewsStrip(props: CommentaryViewProps) {
+  const { locale, news } = props;
+  if (!news || news.items.length === 0) return null;
+  return (
+    <section className="lw-cm-news" data-lawoss-commentary="news" aria-live="polite">
+      <div className="lw-cm-news-head">
+        <Sparkles size={15} aria-hidden />
+        <strong>{t("lawoss.commentary.news.title", locale)}</strong>
+        <span className="lw-cm-news-sum">
+          {t("lawoss.commentary.news.summary", locale, { added: news.newCount, updated: news.updatedCount })}
+        </span>
+        <div className="lw-cm-h2row-actions">
+          <label className="lw-cm-news-notify">
+            <input
+              type="checkbox"
+              checked={props.notifyEnabled === true}
+              onChange={(event) => props.onToggleNotify?.(event.currentTarget.checked)}
+            />
+            {t("lawoss.commentary.news.notify", locale)}
+          </label>
+          <button type="button" className="lw-cm-btn lw-cm-btn-ghost" onClick={() => props.onMarkNewsSeen?.()}>
+            <Check size={14} aria-hidden />
+            {t("lawoss.commentary.news.mark_seen", locale)}
+          </button>
+        </div>
+      </div>
+      <ul className="lw-cm-news-list">
+        {news.items.map((entry) => (
+          <li key={entry.repo}>
+            <button
+              type="button"
+              className="lw-cm-news-item"
+              data-kind={entry.kind}
+              onClick={() => {
+                props.onMarkNewsSeen?.([entry.repo]);
+                props.onSelectLaw?.(entry.repo);
+              }}
+            >
+              <span className="lw-cm-jur-badge" data-jur={entry.item.jurisdiction}>
+                {jurisdictionBadge(entry.item.jurisdiction)}
+              </span>
+              <span className="lw-cm-news-title">{entry.item.title}</span>
+              <span className="lw-cm-news-kind" data-kind={entry.kind}>
+                {t(
+                  entry.kind === "new"
+                    ? "lawoss.commentary.news.new"
+                    : entry.autoUpdated
+                      ? "lawoss.commentary.news.auto_updated"
+                      : "lawoss.commentary.news.updated",
+                  locale,
+                )}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 /** Pripnutý = plný zlatý špendlík, nepripnutý = obrys (nie preškrtnutý, ten čítal ako „pripnuté“). */
 function PinMark({ pinned, size }: { pinned: boolean; size: number }) {
@@ -272,6 +430,8 @@ function LibraryView(
       ) : (
         <>
           {!lawsFiltered ? (
+            <>
+            <NewsStrip {...props} />
             <section className="lw-cm-shelf-wrap" data-lawoss-commentary="pinned">
               <div className="lw-cm-h2row">
                 <h2>{t("lawoss.commentary.pinned_title", locale)}</h2>
@@ -332,6 +492,7 @@ function LibraryView(
                 </ul>
               )}
             </section>
+            </>
           ) : null}
 
           <div className="lw-cm-library-row">
@@ -699,6 +860,7 @@ function LawListItem({
 /* ── Čítačka: os predpisu, paragraf a overenie ──────────────────────────────── */
 
 function ReaderView(props: CommentaryViewProps) {
+  const [columns, setColumns] = useColumnWidths();
   const { locale } = props;
   const [lawFilter, setLawFilter] = useState("");
   const law = props.lawDetail;
@@ -782,7 +944,22 @@ function ReaderView(props: CommentaryViewProps) {
           </button>
         </div>
       ) : law ? (
-        <div className="lw-cm-reader-grid">
+        <div
+          className="lw-cm-reader-grid"
+          style={{ "--cm-rail-w": `${columns.rail}px`, "--cm-aside-w": `${columns.aside}px` } as CSSProperties}
+        >
+          <ColumnResizer
+            side="rail"
+            width={columns.rail}
+            label={t("lawoss.commentary.resize_outline", locale)}
+            onResize={(width) => setColumns((prev) => ({ ...prev, rail: width }))}
+          />
+          <ColumnResizer
+            side="aside"
+            width={columns.aside}
+            label={t("lawoss.commentary.resize_aside", locale)}
+            onResize={(width) => setColumns((prev) => ({ ...prev, aside: width }))}
+          />
           <nav className="lw-cm-rail" aria-label={t("lawoss.commentary.outline_label", locale)}>
             <label className="lw-cm-filter">
               <Search size={14} aria-hidden />
@@ -1352,7 +1529,8 @@ function renderInline(text: string, onJumpProvision?: (key: string) => void): Re
         parts.push(<Fragment key={`t-${idx++}`}>{token}</Fragment>);
       }
     } else if (/^§\s*\d+[a-z]?$/i.test(token) && onJumpProvision) {
-      const normalized = `par-${token.replace(/^§\s*/, "").toLowerCase()}`;
+      // Kľúč ako na serveri (`normalizeProvisionKey`): „§ 7a“ → „7a“ (MČ 16. 12. 2026: odkazy viedli na „par-1“).
+      const normalized = token.replace(/^§\s*/, "").toLowerCase();
       parts.push(
         <button
           key={`par-${idx++}`}

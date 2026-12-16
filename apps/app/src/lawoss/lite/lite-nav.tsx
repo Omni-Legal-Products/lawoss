@@ -13,6 +13,7 @@ import { dataBoxApi } from "../domains/integrations/datove-schranky";
 import { dataBoxNavVisible, useDataBoxNavPreference } from "../domains/integrations/data-box-nav";
 import { usePracticeJurisdiction } from "../domains/integrations/use-practice-jurisdiction";
 import { restoreOfficeScope } from "./office-scope";
+import { useCommentaryNews } from "../domains/commentary/use-commentary-news";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
 
@@ -50,7 +51,7 @@ export function LiteNav(props: NavProps) {
     restoreOfficeScope().catch((failure: unknown) => console.warn("LAWOSS-lite: office scope", failure));
   }, [pathname, mode]);
   const deadlines = deadlineAttentionCount(useClientNav()?.data);
-  return <LiteNavView {...props} mode={mode} deadlines={deadlines} dataBoxMail={useHasDataBoxes()} />;
+  return <LiteNavView {...props} mode={mode} deadlines={deadlines} dataBoxMail={useHasDataBoxes()} commentaryNews={useCommentaryNewsCount()} />;
 }
 
 /**
@@ -72,9 +73,17 @@ function useHasDataBoxes(): boolean {
   return dataBoxNavVisible({ hostAccess: client?.hasDataBoxHostAccess === true, jurisdiction, hasBox, preference });
 }
 
+/** Odznak noviniek pri Komentároch; tu beží aj systémová notifikácia, lebo panel je v appke stále (MČ 16. 12. 2026). */
+function useCommentaryNewsCount(): number {
+  const client = useOkfConnection().connection?.client ?? null;
+  const locale = useLocale();
+  const { news } = useCommentaryNews(client, { locale, announce: true });
+  return news ? news.items.length : 0;
+}
+
 const ROW_CLASS = "gap-3 text-sidebar-foreground/80 [&_svg]:size-[18px]";
 
-export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: number | null; dataBoxMail?: boolean }) {
+export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: number | null; dataBoxMail?: boolean; commentaryNews?: number }) {
   const locale = useLocale();
   const { pathname, search } = useLocation();
   const today = !props.activePane && pathname === LITE_TODAY_PATH;
@@ -100,7 +109,11 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
   const commentaryRow = <SidebarMenuItem>
     <SidebarMenuButton isActive={!props.activePane && pathname === COMMENTARY_PATH} className={ROW_CLASS} render={<NavLink to={COMMENTARY_PATH} end data-lawoss-lite-nav="commentary" />}>
       <BookOpen strokeWidth={1.5} />
-      <span>{t("lawoss.commentary.nav_title", locale)}</span>
+      <span className="min-w-0 flex-1 truncate">{t("lawoss.commentary.nav_title", locale)}</span>
+      {props.commentaryNews ? <span className="lw-nav-meta" data-tone="accent" data-lawoss-lite-nav-count="commentary">
+        <span aria-hidden>{props.commentaryNews}</span>
+        <span className="sr-only">{t("lawoss.commentary.news.nav_count", locale, { count: props.commentaryNews })}</span>
+      </span> : null}
     </SidebarMenuButton>
   </SidebarMenuItem>;
   if (props.mode === "lite") {

@@ -5,6 +5,7 @@ import type {
   CommentaryCatalogItem,
   CommentaryCatalogResponse,
   CommentaryLawDetail,
+  CommentaryNewsResponse,
   CommentaryProvisionDetail,
   CommentarySearchHit,
   CommentarySupplementDetail,
@@ -14,6 +15,8 @@ import type {
 import type { ServerConfig } from "../../types.js";
 import { OpenCommentaryDb } from "./db.js";
 import { COMMENTARY_PARSER_VERSION } from "./parser.js";
+
+const WATCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 import { OpenCommentarySync, type FetchLike } from "./sync.js";
 import { PrimarySourceVerifier } from "./verify-primary.js";
 
@@ -25,6 +28,9 @@ export class OpenCommentaryService {
   readonly db: OpenCommentaryDb;
   readonly sync: OpenCommentarySync;
   readonly verifier: PrimarySourceVerifier;
+
+  private watchTimer: ReturnType<typeof setInterval> | null = null;
+  private watchStartTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: {
     config?: Pick<ServerConfig, "configPath">;
@@ -143,7 +149,52 @@ export class OpenCommentaryService {
     });
   }
 
+  /**
+   * Sledovanie novín (MČ 16. 12. 2026): zoznam komentárov sa skontroluje pri štarte a potom každých 6 hodín,
+   * aj keď advokát Komentáre neotvorí; zmenené pripnuté komentáre sa stiahnu samé na pozadí.
+   */
+  startWatching(options: { initialDelayMs?: number; intervalMs?: number } = {}): void {
+    if (this.watchTimer) return;
+    const run = () => {
+      void this.checkForUpdates().catch(() => undefined);
+    };
+    this.watchStartTimer = setTimeout(run, options.initialDelayMs ?? 20_000);
+    this.watchTimer = setInterval(run, options.intervalMs ?? WATCH_INTERVAL_MS);
+    this.watchStartTimer.unref?.();
+    this.watchTimer.unref?.();
+  }
+
+  /** Jedna kontrola: obnoví zoznam (najviac raz za 6 hodín) a pripnuté zmenené komentáre stiahne znova. */
+  async checkForUpdates(): Promise<{ autoUpdated: string[] }> {
+    await this.sync.refreshCatalogIfStale(false);
+    const pinned = await this.db.queryCatalog({ pinnedOnly: true, limit: 1200 });
+    const autoUpdated: string[] = [];
+    for (const item of pinned.items) {
+      if (item.syncState !== "stale") continue;
+      try {
+        await this.sync.syncLaw(item.repo, true);
+        await this.db.markNewsAutoUpdated(item.repo);
+        autoUpdated.push(item.repo);
+      } catch {
+        // Bez siete ostane pôvodný obsah a stav „Obnoviť“; skúsi sa pri ďalšej kontrole.
+      }
+    }
+    return { autoUpdated };
+  }
+
+  listNews(): Promise<CommentaryNewsResponse> {
+    return this.db.listNews();
+  }
+
+  clearNews(repos?: readonly string[]): Promise<void> {
+    return this.db.clearNews(repos);
+  }
+
   close(): void {
+    if (this.watchStartTimer) clearTimeout(this.watchStartTimer);
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchStartTimer = null;
+    this.watchTimer = null;
     this.db.close();
   }
 }

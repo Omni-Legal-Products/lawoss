@@ -197,3 +197,22 @@ export const CommentaryCatalogResponseSchema = z.object({
   lastSyncedAt: z.string().nullable(),
 });
 export type CommentaryCatalogResponse = z.infer<typeof CommentaryCatalogResponseSchema>;
+
+/** Nový alebo zmenený komentár od poslednej kontroly (MČ 16. 12. 2026: appka má dať vedieť o novinkách). */
+export const CommentaryNewsItemSchema = z.object({
+  repo: z.string(),
+  kind: z.enum(["new", "updated"]),
+  at: z.string(),
+  /** Pripnutý komentár sa po zmene stiahol sám na pozadí. */
+  autoUpdated: z.boolean(),
+  item: CommentaryCatalogItemSchema,
+});
+export type CommentaryNewsItem = z.infer<typeof CommentaryNewsItemSchema>;
+
+export const CommentaryNewsResponseSchema = z.object({
+  items: z.array(CommentaryNewsItemSchema),
+  newCount: z.number().int().nonnegative(),
+  updatedCount: z.number().int().nonnegative(),
+  checkedAt: z.string().nullable(),
+});
+export type CommentaryNewsResponse = z.infer<typeof CommentaryNewsResponseSchema>;

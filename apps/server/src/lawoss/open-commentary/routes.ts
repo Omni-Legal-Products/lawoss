@@ -10,6 +10,7 @@ const PROVISION_PARAM = z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/);
 const CARD_PARAM = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/);
 const SUPPLEMENT_KIND_PARAM: z.ZodType<CommentarySupplementKind> = z.enum(["uvod", "duvodova", "zasady", "otazky", "modality", "hloubkovy", "other"]);
 const PIN_BODY = z.strictObject({ pinned: z.boolean() });
+const NEWS_SEEN_BODY = z.strictObject({ repos: z.array(z.string().min(1).max(200)).max(2000).optional() });
 
 function parseParam<T extends z.ZodType>(schema: T, value: string | undefined, name: string): z.output<T> {
   const result = schema.safeParse(value);
@@ -46,6 +47,15 @@ export function registerOpenCommentaryRoutes(options: {
 
   addRoute(routes, "POST", `${base}/catalog/refresh`, "client", async () => {
     return jsonResponse(await service.refreshCatalog());
+  });
+
+  readRoute(`${base}/news`, async () => jsonResponse(await service.listNews()));
+
+  addRoute(routes, "POST", `${base}/news/seen`, "client", async (ctx) => {
+    const body = NEWS_SEEN_BODY.safeParse(await readJsonBodyLimited(ctx.request, 64 * 1024));
+    if (!body.success) throw new ApiError(400, "invalid_commentary_news", "Provide { repos?: string[] }.");
+    await service.clearNews(body.data.repos);
+    return jsonResponse(await service.listNews());
   });
 
   addRoute(routes, "PUT", `${base}/laws/:repo/pin`, "client", async (ctx) => {

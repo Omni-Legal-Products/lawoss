@@ -9,6 +9,8 @@ import type {
   CommentaryCrossRef,
   CommentaryJurisdiction,
   CommentaryLawDetail,
+  CommentaryNewsItem,
+  CommentaryNewsResponse,
   CommentaryProvisionDetail,
   CommentaryProvisionSections,
   CommentaryProvisionSummary,
@@ -107,6 +109,11 @@ async function openSqliteAdapter(filePath: string): Promise<SqliteAdapter> {
       db.close();
     },
   };
+}
+
+export interface CatalogChanges {
+  added: string[];
+  updated: string[];
 }
 
 export interface CatalogUpsertItem {
@@ -389,9 +396,21 @@ export class OpenCommentaryDb {
     );
   }
 
-  async upsertCatalog(items: readonly CatalogUpsertItem[]): Promise<void> {
-    if (items.length === 0) return;
+  /** Vráti nové komentáre a stiahnuté komentáre, ktorých obsah sa na GitHube zmenil. */
+  async upsertCatalog(items: readonly CatalogUpsertItem[]): Promise<CatalogChanges> {
+    if (items.length === 0) return { added: [], updated: [] };
     const db = await this.ensureOpen();
+    const before = new Map(
+      db
+        .all<{ repo: string; sync_state: string; updated_at: string }>("SELECT repo, sync_state, updated_at FROM catalog")
+        .map((row) => [row.repo, row]),
+    );
+    const changes: CatalogChanges = { added: [], updated: [] };
+    for (const item of items) {
+      const previous = before.get(item.repo);
+      if (!previous) changes.added.push(item.repo);
+      else if (previous.sync_state === "indexed" && previous.updated_at !== item.updatedAt) changes.updated.push(item.repo);
+    }
     db.exec("BEGIN IMMEDIATE");
     try {
       for (const item of items) {
@@ -447,6 +466,7 @@ export class OpenCommentaryDb {
       db.exec("ROLLBACK");
       throw error;
     }
+    return changes;
   }
 
   async queryCatalog(options: {
@@ -506,6 +526,57 @@ export class OpenCommentaryDb {
       cacheBytes: stats?.bytes ?? 0,
       lastSyncedAt: await this.getMeta("catalog_synced_at"),
     };
+  }
+
+  async recordNews(changes: CatalogChanges, at = new Date().toISOString()): Promise<void> {
+    if (changes.added.length === 0 && changes.updated.length === 0) return;
+    const news = await this.readNews();
+    for (const repo of changes.added) news[repo] = { kind: "new", at, autoUpdated: false };
+    for (const repo of changes.updated) if (news[repo]?.kind !== "new") news[repo] = { kind: "updated", at, autoUpdated: false };
+    await this.setMeta("news", JSON.stringify(news));
+  }
+
+  async markNewsAutoUpdated(repo: string): Promise<void> {
+    const news = await this.readNews();
+    if (!news[repo]) return;
+    news[repo] = { ...news[repo], autoUpdated: true };
+    await this.setMeta("news", JSON.stringify(news));
+  }
+
+  async listNews(): Promise<CommentaryNewsResponse> {
+    const news = await this.readNews();
+    const items: CommentaryNewsItem[] = [];
+    for (const [repo, entry] of Object.entries(news)) {
+      const item = await this.getCatalogEntry(repo);
+      if (item) items.push({ repo, kind: entry.kind, at: entry.at, autoUpdated: entry.autoUpdated, item });
+    }
+    items.sort((a, b) => b.at.localeCompare(a.at) || a.item.title.localeCompare(b.item.title));
+    return {
+      items,
+      newCount: items.filter((entry) => entry.kind === "new").length,
+      updatedCount: items.filter((entry) => entry.kind === "updated").length,
+      checkedAt: await this.getMeta("catalog_synced_at"),
+    };
+  }
+
+  /** Bez zoznamu označí ako videné všetko. */
+  async clearNews(repos?: readonly string[]): Promise<void> {
+    if (!repos) {
+      await this.setMeta("news", "{}");
+      return;
+    }
+    const news = await this.readNews();
+    for (const repo of repos) delete news[repo];
+    await this.setMeta("news", JSON.stringify(news));
+  }
+
+  private async readNews(): Promise<Record<string, { kind: "new" | "updated"; at: string; autoUpdated: boolean }>> {
+    try {
+      const parsed = JSON.parse((await this.getMeta("news")) ?? "{}") as unknown;
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, { kind: "new" | "updated"; at: string; autoUpdated: boolean }>) : {};
+    } catch {
+      return {};
+    }
   }
 
   async getCatalogEntry(repo: string): Promise<CommentaryCatalogItem | null> {
