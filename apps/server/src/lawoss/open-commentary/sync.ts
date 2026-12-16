@@ -102,7 +102,9 @@ export class OpenCommentarySync {
             });
           }
 
-          await this.db.upsertCatalog(items);
+          const changes = await this.db.upsertCatalog(items);
+          // Prvé stiahnutie zoznamu po inštalácii nie sú novinky, len doplnenie zabudovaného katalógu.
+          if (lastSyncedRaw) await this.db.recordNews(changes);
           const nextEtag = response.headers.get("etag");
           if (nextEtag) await this.db.setMeta("catalog_etag", nextEtag);
           await this.db.setMeta("catalog_synced_at", new Date().toISOString());

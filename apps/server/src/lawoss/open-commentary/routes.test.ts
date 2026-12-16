@@ -45,12 +45,13 @@ function createTestHarness() {
     workspaces: [],
   };
 
-  const network = { offline: false };
+  const network: { offline: boolean; catalog: Array<Record<string, string>> | null } = { offline: false, catalog: null };
   const service = new OpenCommentaryService({
     config,
     fetchImpl: async (input) => {
       const url = String(input);
       if (network.offline) throw new TypeError("fetch failed");
+      if (url.includes("repos-index.json") && network.catalog) return Response.json({ repos: network.catalog });
       if (url.includes("codeload.github.com")) return new Response(Buffer.from(archive), { status: 200 });
       if (url.includes("e-sbirka.gov.cz/sbr-cache/dokumenty-sbirky/%2Fsb%2F1963%2F99") && url.includes("/fragmenty")) {
         return Response.json({
@@ -176,5 +177,46 @@ describe("Open Commentary HTTP routes", () => {
     expect(await heading()).toBe("§ 120");
     network.offline = false;
     expect(await heading()).toBe("§ 120 — Projednací zásada");
+  });
+
+  test("novinky: nový a zmenený komentár, pripnutý sa stiahne sám, označenie ako videné (MČ 16. 12. 2026)", async () => {
+    const { call, service, network } = createTestHarness();
+    const osr = (updatedAt: string) => ({
+      name: "Komentar-OSR-99-1963",
+      jurisdiction: "cz",
+      lawNumber: "99/1963 Sb.",
+      title: "Občanský soudní řád",
+      default_branch: "main",
+      updated_at: updatedAt,
+    });
+    network.catalog = [osr("2026-12-01T10:00:00Z")];
+    await call("POST", "/lawoss/commentary/catalog/refresh");
+    // Prvé stiahnutie zoznamu po inštalácii novinky nehlási.
+    expect((await call("GET", "/lawoss/commentary/news")).data.items).toEqual([]);
+
+    await call("PUT", "/lawoss/commentary/laws/Komentar-OSR-99-1963/pin", { pinned: true });
+    await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963");
+
+    network.catalog = [
+      osr("2026-12-16T10:00:00Z"),
+      { name: "Komentar-SK-ZAK-1-2026", jurisdiction: "sk", title: "Testovací zákon", default_branch: "main", updated_at: "2026-12-16T09:00:00Z" },
+    ];
+    await call("POST", "/lawoss/commentary/catalog/refresh");
+    const news = await call("GET", "/lawoss/commentary/news");
+    expect(news.data.newCount).toBe(1);
+    expect(news.data.updatedCount).toBe(1);
+    const kinds = Object.fromEntries((news.data.items as Array<{ repo: string; kind: string }>).map((entry) => [entry.repo, entry.kind]));
+    expect(kinds).toEqual({ "Komentar-OSR-99-1963": "updated", "Komentar-SK-ZAK-1-2026": "new" });
+
+    expect((await service.checkForUpdates()).autoUpdated).toEqual(["Komentar-OSR-99-1963"]);
+    const after = (await call("GET", "/lawoss/commentary/news")).data.items as Array<{ repo: string; autoUpdated: boolean; item: { syncState: string } }>;
+    const updated = after.find((entry) => entry.repo === "Komentar-OSR-99-1963")!;
+    expect(updated.autoUpdated).toBe(true);
+    expect(updated.item.syncState).toBe("indexed");
+
+    const seenOne = await call("POST", "/lawoss/commentary/news/seen", { repos: ["Komentar-SK-ZAK-1-2026"] });
+    expect((seenOne.data.items as Array<{ repo: string }>).map((entry) => entry.repo)).toEqual(["Komentar-OSR-99-1963"]);
+    const seenAll = await call("POST", "/lawoss/commentary/news/seen", {});
+    expect(seenAll.data.items).toEqual([]);
   });
 });

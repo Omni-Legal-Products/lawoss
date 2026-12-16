@@ -999,6 +999,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   await wikiStore.list();
   const openCommentary = new OpenCommentaryService({ config }); // 🟡 LAWOSS spec 0023
   cleanups.push(() => openCommentary.close());
+  // Novinky v Komentároch (MČ 16. 12. 2026): kontrola pri štarte a každých 6 hodín; v testoch sa nespúšťa.
+  if (process.env.NODE_ENV !== "test" && process.env.LAWOSS_COMMENTARY_WATCH !== "0") openCommentary.startWatching();
   // Background writers and root-bound watchers start after the engine has
   // initialized (upstream v0.3.26); until then a bootstrap needs no suppression.
   let backgroundStarted = false;

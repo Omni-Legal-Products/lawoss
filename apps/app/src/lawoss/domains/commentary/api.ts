@@ -3,6 +3,7 @@ import type {
   CommentaryCatalogItem,
   CommentaryCatalogResponse,
   CommentaryLawDetail,
+  CommentaryNewsResponse,
   CommentaryProvisionDetail,
   CommentarySearchHit,
   CommentarySupplementDetail,
@@ -54,6 +55,15 @@ export async function refreshCommentaryCatalog(
     signal,
     timeoutMs: 90_000,
   });
+}
+
+export async function fetchCommentaryNews(client: CommentaryApiClient, signal?: AbortSignal): Promise<CommentaryNewsResponse> {
+  return client.lawossCommentaryRequest<CommentaryNewsResponse>("GET", "/news", { signal });
+}
+
+/** Bez `repos` označí ako videné všetky novinky. */
+export async function markCommentaryNewsSeen(client: CommentaryApiClient, repos?: readonly string[]): Promise<CommentaryNewsResponse> {
+  return client.lawossCommentaryRequest<CommentaryNewsResponse>("POST", "/news/seen", { body: repos ? { repos } : {} });
 }
 
 export async function setCommentaryPin(

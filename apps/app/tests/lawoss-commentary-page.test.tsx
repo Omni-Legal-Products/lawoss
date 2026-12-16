@@ -181,6 +181,72 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     expect(html).not.toContain('data-lawoss-commentary="seal"');
   });
 
+  test("novinky: odznak pri Komentároch a pás nad policou s novým a automaticky aktualizovaným komentárom (MČ 16. 12. 2026)", () => {
+    const nav = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/dnes"]}>
+        <SidebarProvider>
+          <LiteNavView mode="lite" commentaryNews={2} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    );
+    expect(nav).toContain('data-lawoss-lite-nav-count="commentary"');
+    expect(nav).toContain("2 commentary updates");
+
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <CommentaryView
+          locale="sk"
+          jurisdiction="cz,sk"
+          searchQuery=""
+          searchMode="laws"
+          catalog={CATALOG}
+          searchHits={[]}
+          selectedRepo=""
+          lawDetail={null}
+          selectedProvisionKey=""
+          provisionDetail={null}
+          sideDoc={null}
+          verification={{ loading: false, result: null, error: null }}
+          news={{
+            newCount: 1,
+            updatedCount: 1,
+            checkedAt: "2026-12-16T10:00:00Z",
+            items: [
+              { repo: CATALOG.items[1]!.repo, kind: "new", at: "2026-12-16T10:00:00Z", autoUpdated: false, item: CATALOG.items[1]! },
+              { repo: CATALOG.items[0]!.repo, kind: "updated", at: "2026-12-16T10:00:00Z", autoUpdated: true, item: CATALOG.items[0]! },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('data-lawoss-commentary="news"');
+    expect(html).toContain("Nové: 1 · aktualizované: 1");
+    expect(html).toContain("Aktualizovaný automaticky");
+    expect(html).toContain("Označiť ako videné");
+    expect(html.indexOf('data-lawoss-commentary="news"')).toBeLessThan(html.indexOf('data-lawoss-commentary="pinned"'));
+
+    const quiet = renderToStaticMarkup(
+      <MemoryRouter>
+        <CommentaryView
+          locale="sk"
+          jurisdiction="cz,sk"
+          searchQuery=""
+          searchMode="laws"
+          catalog={CATALOG}
+          searchHits={[]}
+          selectedRepo=""
+          lawDetail={null}
+          selectedProvisionKey=""
+          provisionDetail={null}
+          sideDoc={null}
+          verification={{ loading: false, result: null, error: null }}
+          news={{ newCount: 0, updatedCount: 0, checkedAt: null, items: [] }}
+        />
+      </MemoryRouter>,
+    );
+    expect(quiet).not.toContain('data-lawoss-commentary="news"');
+  });
+
   test("čítačka vykreslí paragraf, pečať, porovnanie s prameňom, judikatúru a tlačidlo pre asistenta", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>

@@ -474,6 +474,7 @@ export function useCommentaryState() {
     selectedRepo && selectedProvisionKey ? `${selectedRepo}:${selectedProvisionKey}` : "";
 
   return {
+    api,
     connectionError,
     jurisdiction,
     setJurisdiction,

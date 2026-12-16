@@ -380,3 +380,18 @@ button.lw-cm-chip { cursor: pointer; }
   .lw-cm-pinmark svg, .lw-cm-pinmark::after { animation: none !important; }
   .lw-cm-book .lw-cm-book-open { transition: none; }
 }
+
+/* Novinky nad policou (MČ 16. 12. 2026). */
+.lw-cm-news { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--cm-radius); border: 1px solid color-mix(in srgb, var(--cm-gold) 38%, var(--cm-line)); background: linear-gradient(120deg, color-mix(in srgb, var(--cm-gold) 10%, transparent), transparent 70%); animation: lw-cm-rise 420ms var(--cm-ease) both; }
+.lw-cm-news-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--cm-text); }
+.lw-cm-news-head > svg { color: var(--cm-gold-hi); }
+.lw-cm-news-sum { color: var(--cm-text-2); font-size: 13px; }
+.lw-cm-news-notify { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--cm-text-2); cursor: pointer; }
+.lw-cm-news-notify input { accent-color: var(--cm-gold-hi); }
+.lw-cm-news-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lw-cm-news-item { display: inline-flex; align-items: center; gap: 8px; max-width: 420px; padding: 6px 12px 6px 8px; border-radius: 999px; border: 1px solid var(--cm-line-2); background: color-mix(in srgb, var(--cm-text) 3.5%, transparent); color: var(--cm-text); font: inherit; font-size: 13px; cursor: pointer; transition: border-color 160ms var(--cm-ease), background 160ms var(--cm-ease); }
+.lw-cm-news-item:hover { border-color: color-mix(in srgb, var(--cm-gold) 55%, transparent); }
+.lw-cm-news-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-cm-news-kind { flex: none; font-size: 11px; letter-spacing: 0.02em; color: var(--cm-text-3); }
+.lw-cm-news-kind[data-kind="new"] { color: var(--cm-gold-hi); }
+@media (prefers-reduced-motion: reduce) { .lw-cm-news { animation: none; } }
