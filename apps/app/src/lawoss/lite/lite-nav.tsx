@@ -10,6 +10,8 @@ import { useClientNav } from "./client-nav";
 import { COMMENTARY_PATH, DATA_BOX_MAIL_PATH, LEHOTY_PATH, LITE_CLIENTS_PATH, LITE_MATTER_PATH, LITE_TODAY_PATH, MEMORY_PATH, NEW_CLIENT_PATH } from "./links";
 import { useOkfConnection } from "../okf/read-model";
 import { dataBoxApi } from "../domains/integrations/datove-schranky";
+import { dataBoxNavVisible, useDataBoxNavPreference } from "../domains/integrations/data-box-nav";
+import { usePracticeJurisdiction } from "../domains/integrations/use-practice-jurisdiction";
 import { restoreOfficeScope } from "./office-scope";
 import { deadlineAttentionCount } from "./sidebar-model";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -51,17 +53,23 @@ export function LiteNav(props: NavProps) {
   return <LiteNavView {...props} mode={mode} deadlines={deadlines} dataBoxMail={useHasDataBoxes()} />;
 }
 
-/** The mail row appears once a data box is connected; reading the account list never signs in to ISDS. */
+/**
+ * Pošta dátových schránok v paneli (MČ 15. 12. 2026): pri českej jurisdikcii natrvalo s výzvou na pripojenie a s vypnutím
+ * v nastaveniach, pri slovenskej až po zapnutí v nastaveniach alebo po pripojení schránky (`data-box-nav.ts`).
+ * Zoznam schránok sa číta bez prihlásenia do ISDS.
+ */
 function useHasDataBoxes(): boolean {
   const client = useOkfConnection().connection?.client ?? null;
-  const [has, setHas] = useState(false);
+  const jurisdiction = usePracticeJurisdiction();
+  const preference = useDataBoxNavPreference();
+  const [hasBox, setHasBox] = useState(false);
   useEffect(() => {
-    if (!client?.hasDataBoxHostAccess) { setHas(false); return; }
+    if (!client?.hasDataBoxHostAccess) { setHasBox(false); return; }
     let current = true;
-    dataBoxApi(client.lawossDataBoxRequest).list().then((boxes) => { if (current) setHas(boxes.length > 0); }, () => { if (current) setHas(false); });
+    dataBoxApi(client.lawossDataBoxRequest).list().then((boxes) => { if (current) setHasBox(boxes.length > 0); }, () => { if (current) setHasBox(false); });
     return () => { current = false; };
   }, [client]);
-  return has;
+  return dataBoxNavVisible({ hostAccess: client?.hasDataBoxHostAccess === true, jurisdiction, hasBox, preference });
 }
 
 const ROW_CLASS = "gap-3 text-sidebar-foreground/80 [&_svg]:size-[18px]";
@@ -110,8 +118,8 @@ export function LiteNavView(props: NavProps & { mode?: UiMode; deadlines?: numbe
           </span> : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {memoryRow}
       {mailRow}
+      {memoryRow}
       {commentaryRow}
       <SidebarMenuItem>
         <SidebarMenuButton className={ROW_CLASS} aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? "Meta+k" : "Control+k"} data-lawoss-lite-nav="search" onClick={props.onOpenSearch} disabled={!props.onOpenSearch}>

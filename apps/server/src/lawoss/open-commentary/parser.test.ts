@@ -7,6 +7,7 @@ import {
   extractShortCode,
   normalizeProvisionKey,
   parseJurisdiction,
+  parseChapterProvisions,
   parseLawRepository,
 } from "./parser.js";
 
@@ -119,5 +120,43 @@ Navrhněte důkazy nejpozději při prvním jednání.
     expect(p120.caseNumberRefs).toContain("29 Odo 1538/2006");
     expect(parsed.supplements.map((s) => s.kind).sort()).toEqual(["duvodova", "uvod"]);
     expect(parsed.caseCards).toHaveLength(1);
+  });
+
+  test("slovenské komentáre: § pod ### a #### a citácia so štítkom Doslovné znenie (§ 420 OZ, MČ 15. 12. 2026)", () => {
+    const parsed = parseChapterProvisions({
+      repo: "Komentar-SK-OZ-40-1964",
+      defaultBranch: "main",
+      chapterFile: "03-chapter.md",
+      startOrder: 0,
+      markdown: `## Šiesta časť
+### § 419
+
+**Doslovné znenie:**
+> Kto odvracal hroziacu škodu, má právo na náhradu.
+
+Ustanovenie dopĺňa úpravu krajnej núdze.
+
+### § 420
+
+**Doslovné znenie:**
+> (1) Každý zodpovedá za škodu, ktorú spôsobil porušením právnej povinnosti.
+> (3) Zodpovednosti sa zbaví ten, kto preukáže, že škodu nezavinil.
+
+Ustanovením § 420 sa otvára Druhá hlava.
+
+#### Praktický dopad
+Poškodený nemusí zavinenie dokazovať.
+
+#### § 420a — Prevádzková činnosť
+> (1) Každý zodpovedá za škodu, ktorú spôsobí inému prevádzkovou činnosťou.
+`,
+    });
+    const keys = parsed.provisions.map((provision) => provision.provisionKey);
+    expect(keys).toEqual(["419", "420", "420a"]);
+    const p420 = parsed.provisions[1]!;
+    expect(p420.sections.wording).toContain("(1) Každý zodpovedá za škodu");
+    expect(p420.sections.wording).not.toContain("Doslovné znenie");
+    expect(p420.sections.commentary).toContain("Ustanovením § 420 sa otvára");
+    expect(parsed.provisions[2]!.heading).toBe("§ 420a — Prevádzková činnosť");
   });
 });

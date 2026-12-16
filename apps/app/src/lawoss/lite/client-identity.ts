@@ -104,3 +104,45 @@ export function registryHint(identity: ClientIdentity): "sk" | "cz" | "other" | 
   if (identity.country === "CZ") return "cz";
   return identity.country ? "other" : "unknown";
 }
+
+/** Odkaz na register v zdroji overenia (`registry_source`), napr. „ORSR: https://…“. */
+export type RegistryLink = { name: string; url: string };
+
+const URL_RE = /https?:\/\/[^\s;,()<>"']+/gu;
+
+/**
+ * Zdroj overenia ako krátky štítok (test 15. 12. 2026: „Overené: ORSR; RPO (ORSR: https://…; RPO: https://…)“ bol
+ * stena textu): mená registrov bez adries a odkazy zvlášť, aby ich prehľad schoval do malých štítkov.
+ */
+export function registrySummary(source: string | undefined): { names: string[]; links: RegistryLink[] } {
+  if (!source?.trim()) return { names: [], links: [] };
+  const links: RegistryLink[] = [];
+  for (const match of source.matchAll(URL_RE)) {
+    const url = match[0].replace(/[.)]+$/u, "");
+    const before = source.slice(0, match.index).match(/([\p{L}\p{N}][\p{L}\p{N} .-]{0,40}?)\s*:\s*$/u)?.[1]?.trim();
+    let host = url;
+    try { host = new URL(url).hostname.replace(/^www\./u, ""); } catch { /* ponechá adresu */ }
+    if (!links.some((link) => link.url === url)) links.push({ name: before || host, url });
+  }
+  const bare = source.replace(/\([^)]*\)/gu, " ").replace(URL_RE, " ").replace(/[\p{L}\p{N} .-]{1,40}:\s*(?=[;,]|$)/gu, " ");
+  const names = bare.split(/[;,/&+]|\s+(?:a|and|und)\s+/u).map((name) => name.trim().replace(/[.:]+$/u, "")).filter((name) => name && name.length <= 40);
+  const unique = [...new Set(names.length ? names : links.map((link) => link.name))];
+  return { names: unique, links };
+}
+
+/** Adresa: obec ako hlavný riadok (za PSČ), celá adresa pod ňou; bez PSČ celá adresa. */
+export function addressParts(address: string): { primary: string; secondary?: string } {
+  const city = address.match(/\b\d{3}\s?\d{2}\s+([^,–\-\d][^,–]*?)(?:\s+[–-]\s+|,|$)/u)?.[1]?.trim();
+  return city ? { primary: city, secondary: address } : { primary: address };
+}
+
+/** Kto koná: meno ako hlavný riadok, funkcia a spôsob konania pod ním; iniciály bez titulov. */
+export function personParts(actsBy: string): { name: string; role?: string; initials: string; more: number } {
+  const [first = "", ...others] = actsBy.split(";").map((part) => part.trim()).filter(Boolean);
+  const split = first.match(/^(.+?)\s+[–-]\s+(.+)$/u) ?? first.match(/^([^,]+),\s*(.+)$/u);
+  const name = (split?.[1] ?? first).trim();
+  const role = split?.[2]?.trim();
+  const words = name.split(/\s+/u).filter((word) => !/\.$/u.test(word) && /^\p{Lu}/u.test(word));
+  const initials = (words.length > 1 ? words[0]![0]! + words.at(-1)![0]! : (words[0] ?? name).slice(0, 2)).toUpperCase();
+  return { name, ...(role ? { role } : {}), initials, more: others.length };
+}

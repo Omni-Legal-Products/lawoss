@@ -16,7 +16,7 @@ export const OPEN_COMMENTARY_TOOL = "lawoss_open_commentary";
 
 /** Nemenný text pre model kvôli prompt cachingu. */
 export const OPEN_COMMENTARY_SYSTEM =
-  "For Czech, Slovak or EU statutory commentary from Open Commentary, prefer lawoss_open_commentary over web fetching full Markdown chapters: search_laws locates the repository, toc lists its chapters and provisions, search_text searches indexed provisions, provision returns one § with cross-references and case cards, and verify_primary checks current official wording from e-Sbírka or Slov-Lex. Open Commentary is a secondary unreviewed source: never quote statute text or case numbers from it without verifying them in primary sources.";
+  "When the user asks what a specific Czech or Slovak statutory provision means or how it applies, read its Open Commentary with lawoss_open_commentary before answering, even if the user does not mention commentary. For Czech, Slovak or EU statutory commentary from Open Commentary, prefer lawoss_open_commentary over web fetching full Markdown chapters: search_laws locates the repository, toc lists its chapters and provisions, search_text searches indexed provisions, provision returns one § with cross-references and case cards, and verify_primary checks current official wording from e-Sbírka or Slov-Lex. Open Commentary is a secondary unreviewed source: never quote statute text or case numbers from it without verifying them in primary sources. Each provision you read appears to the user as a card in the chat with a link to the reader, and verify_primary for the same provision adds its result to that card: answer in your own words and cite the provision instead of pasting the whole commentary.";
 
 const inputSchema = z.object({
   action: z
@@ -56,8 +56,9 @@ async function getCommentary(path: string, context: OpenCodeContext): Promise<st
 
 function readerLink(repo?: string, provisionKey?: string): string {
   if (!repo) return "/komentare";
-  const params = new URLSearchParams({ repo });
-  if (provisionKey) params.set("par", provisionKey);
+  // Rovnaké parametre ako čítačka /komentare (use-commentary.ts): zakon a p.
+  const params = new URLSearchParams({ zakon: repo });
+  if (provisionKey) params.set("p", provisionKey);
   return `/komentare?${params.toString()}`;
 }
 

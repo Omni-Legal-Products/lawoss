@@ -87,17 +87,26 @@ function Panel({ title, note, children, still, index, className }: { title: stri
   </motion.section>;
 }
 
-/** Číslo, ktoré pri prvom zobrazení dobehne od nuly. */
+/**
+ * Číslo, ktoré pri prvom zobrazení dobehne od nuly. Snímky píšu priamo do textu prvku, nie cez stav Reactu:
+ * sedem počítadiel naraz inak prekresľovali stránku v každom snímku počas vjazdu (trhanie, MČ 15. 12. 2026).
+ */
 function CountUp({ value, still, suffix = "" }: { value: number; still: boolean; suffix?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const seen = useInView(ref, { once: true });
-  const [shown, setShown] = useState(still ? value : 0);
   useEffect(() => {
-    if (still || !seen) { if (still) setShown(value); return; }
-    const control = animate(0, value, { duration: 1.4, ease: EASE, onUpdate: (v) => setShown(Math.round(v)) });
+    // Jediný textový uzol, ktorý vykreslil React: meníme jeho hodnotu, uzol ostáva Reactu.
+    const node = ref.current?.firstChild;
+    if (!node) return;
+    if (still || !seen) { if (still) node.nodeValue = `${value}${suffix}`; return; }
+    let last = -1;
+    const control = animate(0, value, { duration: 1.4, ease: EASE, onUpdate: (v) => {
+      const next = Math.round(v);
+      if (next !== last) { last = next; node.nodeValue = `${next}${suffix}`; }
+    } });
     return () => control.stop();
-  }, [value, still, seen]);
-  return <span ref={ref}>{shown}{suffix}</span>;
+  }, [value, still, seen, suffix]);
+  return <span ref={ref}>{`${still ? value : 0}${suffix}`}</span>;
 }
 
 function Kpi({ label, value, suffix, still, index, gold }: { label: string; value: number; suffix?: string; still: boolean; index: number; gold?: boolean }) {
@@ -126,7 +135,7 @@ function LayerStack({ model, text, still, locale }: { model: MemoryModel; text: 
             transition={{ duration: still ? 0 : 1.1, ease: EASE, delay: still ? 0 : 0.2 + (2 - i) * 0.16 }}>
             <span className="lw-mem-pane-name">{text(`layer_${layer}`)}</span>
             <span className="lw-mem-dots">{Array.from({ length: Math.min(DOTS, counts[layer]) }, (_, d) =>
-              <i key={d} style={{ "--d": d } as CSSProperties} />)}</span>
+              <i key={d} />)}</span>
           </motion.div>;
         })}
       </div>
@@ -179,7 +188,7 @@ function Rhythm({ activity, todayIso, locale, text, still }: { activity: Map<str
         {Array.from({ length: WEEKS * 7 }, (_, i) => {
           const w = Math.floor(i / 7), d = i % 7, n = start + w * 7 + d, v = activity.get(isoOf(n)) ?? 0;
           return <i key={i} title={`${formatDate(isoOf(n), locale)}: ${v}`} data-future={n > now || undefined} data-today={n === now || undefined} data-on={v ? "" : undefined}
-            style={{ gridColumn: w + 2, gridRow: d + 2, "--v": v ? (0.35 + 0.65 * (v / max)).toFixed(2) : "0", "--wave": w + d } as CSSProperties} />;
+            style={{ gridColumn: w + 2, gridRow: d + 2, "--v": v ? (0.35 + 0.65 * (v / max)).toFixed(2) : "0" } as CSSProperties} />;
         })}
       </div>
     </div>
