@@ -59,7 +59,9 @@ export class OpenCommentaryService {
   async getLaw(repo: string, ensureSynced = true): Promise<CommentaryLawDetail | null> {
     const existing = await this.db.getLawDetail(repo);
     if (!existing) return null;
-    if (existing.item.syncState === "indexed" && existing.chapters.length > 0) {
+    // Zákon s kapitolami, ale bez ustanovení (zaindexovaný starším parserom, MČ 16. 12. 2026: CSP 160/2015 „0 §“)
+    // sa nevracia z cache, ale stiahne a spracuje znova (`syncLaw` ho pustí ďalej).
+    if (existing.item.syncState === "indexed" && existing.chapters.length > 0 && existing.item.provisionCount > 0) {
       return existing;
     }
     if (!ensureSynced) return existing;

@@ -98,7 +98,7 @@ function createTestHarness() {
     return { status: res.status, data: (await res.json()) as Record<string, unknown> };
   };
 
-  return { call };
+  return { call, service };
 }
 
 describe("Open Commentary HTTP routes", () => {
@@ -136,5 +136,20 @@ describe("Open Commentary HTTP routes", () => {
     expect(verified.status).toBe(200);
     expect(verified.data.status).toBe("verified");
     expect(verified.data.officialText).toBe("§ 120 text");
+  });
+
+  test("zákon zaindexovaný bez ustanovení sa pri otvorení stiahne znova (MČ 16. 12. 2026)", async () => {
+    const { call, service } = createTestHarness();
+    await call("GET", "/lawoss/commentary/catalog?jurisdiction=cz-sk");
+    const first = await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963");
+    expect((first.data.item as { provisionCount: number }).provisionCount).toBeGreaterThan(0);
+    // Stav po staršom parseri: kapitoly ostali, ustanovenia nie.
+    const adapter = await (service.db as unknown as { ensureOpen: () => Promise<{ run: (sql: string, params?: unknown[]) => void }> }).ensureOpen();
+    adapter.run("DELETE FROM provisions WHERE repo = ?", ["Komentar-OSR-99-1963"]);
+    adapter.run("UPDATE catalog SET provision_count = 0 WHERE repo = ?", ["Komentar-OSR-99-1963"]);
+    const again = await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963");
+    expect(again.status).toBe(200);
+    expect((again.data.item as { provisionCount: number }).provisionCount).toBeGreaterThan(0);
+    expect((await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963/provisions/120")).status).toBe(200);
   });
 });
