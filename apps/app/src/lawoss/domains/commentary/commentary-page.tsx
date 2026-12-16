@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -202,7 +202,19 @@ export function CommentaryView(props: CommentaryViewProps) {
 
 /** Pripnutý = plný zlatý špendlík, nepripnutý = obrys (nie preškrtnutý, ten čítal ako „pripnuté“). */
 function PinMark({ pinned, size }: { pinned: boolean; size: number }) {
-  return <Pin size={size} aria-hidden fill={pinned ? "currentColor" : "none"} />;
+  // Animácia len po zmene (MČ 16. 12. 2026), nie pri prvom vykreslení; `key` ju pri každom ťuknutí spustí znova.
+  const previous = useRef(pinned);
+  const [motion, setMotion] = useState<{ kind: "pin" | "unpin"; n: number } | null>(null);
+  useEffect(() => {
+    if (previous.current === pinned) return;
+    previous.current = pinned;
+    setMotion((current) => ({ kind: pinned ? "pin" : "unpin", n: (current?.n ?? 0) + 1 }));
+  }, [pinned]);
+  return (
+    <span key={motion?.n ?? 0} className="lw-cm-pinmark" data-motion={motion?.kind}>
+      <Pin size={size} aria-hidden fill={pinned ? "currentColor" : "none"} />
+    </span>
+  );
 }
 
 function LibraryView(
