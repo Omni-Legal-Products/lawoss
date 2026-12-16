@@ -2,6 +2,7 @@
 type: klient
 title: {{KLIENT}}
 description: {{DESCRIPTION}}
+legal_name: ""
 ico: "{{KLIENT_ICO}}"
 client_type: {{CLIENT_TYPE}}
 country: "{{COUNTRY}}"

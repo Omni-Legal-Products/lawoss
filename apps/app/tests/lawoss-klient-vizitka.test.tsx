@@ -37,6 +37,19 @@ describe("vizitka klienta", () => {
     expect(out).not.toContain('class="lw-klient-id-verify"');
   });
 
+  test("obchodné meno podľa registra je nad údajmi na celú šírku (test 16. 12. 2026)", () => {
+    const out = render({ ...verified, legal_name: "SYN Príklad Technológie, s. r. o." });
+    expect(out).toContain("Obchodné meno");
+    expect(out).toMatch(/<h2 title="SYN Príklad Technológie, s\. r\. o\.">SYN Príklad Technológie, s\. r\. o\.<\/h2>/u);
+    // Meno ide pred IČO.
+    expect(out.indexOf("SYN Príklad")).toBeLessThan(out.indexOf(">46946373</button>"));
+    // Overená karta bez mena povie, že sa doplní pri novom overení; meno priečinka sa za obchodné meno nevydáva.
+    const without = render(verified);
+    expect(without).toContain('data-lawoss-client-legal-name="missing"');
+    expect(without).toContain("Doplní sa pri novom overení");
+    expect(without).not.toContain(">1olej copy</h2>");
+  });
+
   test("neoverený klient má zlatú akciu a chýbajúce údaje sú tiché", () => {
     const out = render({ client_type: "po", country: "SK" });
     expect(out).toContain('class="lw-klient-id-verify"');
