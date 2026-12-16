@@ -153,6 +153,8 @@ button.lw-cm-chip { cursor: pointer; }
 .lw-cm-book-bar { position: relative; flex: 1; max-width: 64px; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--cm-text) 10%, transparent); overflow: hidden; }
 .lw-cm-book-bar i { position: absolute; inset: 0; width: 40%; border-radius: 3px; background: var(--lw-metal, var(--cm-gold)); animation: lw-cm-flow 1.2s var(--cm-ease) infinite; }
 .lw-cm-book-pin { position: absolute; top: 10px; right: 10px; }
+.lw-cm-book[data-unpinned] .lw-cm-book-open { opacity: 0.5; }
+.lw-cm-book[data-unpinned] .lw-cm-book-pin { color: var(--cm-gold-hi); }
 
 .lw-cm-library-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
 .lw-cm-law-list, .lw-cm-hit-list, .lw-cm-prov-list, .lw-cm-case-list { list-style: none; margin: 0; padding: 0; }
