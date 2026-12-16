@@ -274,6 +274,11 @@
   box-shadow: var(--lw-gold-glow); cursor: pointer; transition: box-shadow .2s var(--lw-ease-expo), transform .2s var(--lw-ease-expo); }
 .lw-klient-id-verify:hover, .lw-matter-setup-go:hover { box-shadow: var(--lw-gold-glow-hover); transform: translateY(-1px); }
 .lw-klient-id-verify:disabled, .lw-matter-setup-go:disabled { opacity: .55; cursor: default; transform: none; }
+/* Obchodné meno alebo meno podľa registra nad údajmi, na celú šírku (test 16. 12. 2026); dlhé meno sa zalomí, neoreže. */
+.lw-klient-id-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-bottom: 14px; border-bottom: 1px solid var(--td-line); }
+.lw-klient-id-name > span { font-size: 12px; color: var(--lw-text-tertiary); }
+.lw-klient-id-name h2 { margin: 0; font-size: clamp(22px, 3.2cqi, 32px); font-weight: 600; line-height: 1.15; letter-spacing: -.02em; color: var(--lw-text-primary); overflow-wrap: anywhere; }
+.lw-klient-id-name p { margin: 0; font-size: 13px; }
 /* Štyri údaje: IČO zlatým monospace, sídlo obcou, kto koná s iniciálami; kontakt najtichší. */
 .lw-klient-id-facts { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, .8fr); margin: 0; }
 .lw-klient-id-facts > div { min-width: 0; padding: 2px 20px; border-left: 1px solid var(--td-line); }
