@@ -88,7 +88,7 @@ export async function refreshOkfSkills(
     try { await refreshOne(skill, installed); }
     catch (error) {
       // Klient pripojený pod kanceláriou dedí jej skilly: server ich ukáže, ale zápis do nich odmietne
-      // (`skill_not_found` alebo `inherited_skill_read_only`). Zdedený skill sa obnoví pri kancelárii;
+      // (`skill_not_found`, `inherited_skill_read_only`, pri SKILL.md `invalid_path`). Zdedený skill sa obnoví pri kancelárii;
       // tu by chyba zhodila celé otvorenie, napríklad „Navrhnúť prípady pomocou AI“ (skúška 16. 12. 2026).
       if (installed && INHERITED_SKILL_CODES.has((error as { code?: string } | null)?.code ?? "")) continue;
       throw error;
@@ -113,4 +113,4 @@ export async function refreshOkfSkills(
   }
 }
 
-const INHERITED_SKILL_CODES: ReadonlySet<string> = new Set(["skill_not_found", "inherited_skill_read_only", "bundled_skill_read_only"]);
+const INHERITED_SKILL_CODES: ReadonlySet<string> = new Set(["skill_not_found", "inherited_skill_read_only", "bundled_skill_read_only", "invalid_path"]);
