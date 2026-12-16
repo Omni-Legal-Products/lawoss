@@ -389,7 +389,7 @@
 .lw-klient-main > .lw-dnes-panel { --lw-i: 4; }
 
 /* Priečinok klienta ako jeden riadok pod prehľadom. */
-.lw-klient-folder-line { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
+.lw-klient-folder-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
 .lw-klient-folder-line > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Prázdny spis na stránke prípadu: výzva so zlatou akciou. */
@@ -406,3 +406,7 @@
   .lw-klient a.lw-dnes-card:hover, .lw-klient a.lw-dnes-tile:hover, .lw-klient button.lw-dnes-tile:hover { transform: none; }
   .lw-klient-card.lw-dnes-card::before, .lw-klient-setup-go { transition: none; }
 }
+
+/* Prehľad klienta využije šírku okna (MČ 16. 12. 2026: „too much empty space“). Pôvodný stĺpec 72rem ostal
+   aj na veľkom monitore úzky; od 88rem sa obsah ďalej neroztiahne, aby riadky ostali čitateľné. */
+.lw-project-page-content:has(.lw-klient) { max-width: 88rem; padding-inline: clamp(16px, 2.5vw, 40px); }

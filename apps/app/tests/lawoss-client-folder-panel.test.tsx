@@ -38,7 +38,9 @@ test("prípady navrhuje model z obsahu; návrhy z nadpisov sú len zbalené a be
   const full = render(false);
   expect(full).toContain("Propose cases with AI");
   expect(full).toContain("data-lawoss-client-folder-ai");
-  expect(full).toContain(encodeURIComponent(root));
+  // MČ 16. 12. 2026: tlačidlo spúšťa návrh modelom priamo (potvrdenie na mieste), nie dialóg „Pridať priečinok“.
+  expect(full).toMatch(/<button[^>]*data-lawoss-client-folder-ai=""/u);
+  expect(full).not.toMatch(/href="\/welcome[^"]*"[^>]*data-lawoss-client-folder-ai/u);
   expect(full).not.toContain("Register cases");
   expect(full).not.toContain("Identified cases");
   expect(full).toMatch(/<details[^>]*data-lawoss-client-folder-by-name=""[^>]*>/u);

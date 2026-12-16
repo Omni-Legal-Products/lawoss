@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { FileText, FolderSearch, FolderTree, RefreshCw, Download, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { LegalworkServerError, type LegalworkServerClient, type LegalworkWorkspaceDirectoryEntry, type LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -11,6 +11,10 @@ import type { IntakeCase } from "@legalwork/types/folder-intake";
 import type { DocumentGenerationCallback } from "@/react-app/domains/session/panel/document-processing";
 import { intakeCopy } from "./intake-copy";
 import { organizeFolderLink } from "./links";
+import { useOkfConnection } from "../okf/read-model";
+import { AI_SETTINGS_PATH, useMatterModel } from "./matter-model";
+import { startModelProposal } from "../domains/roztriedenie/triage-page";
+import { triageLink, triageStatus } from "../domains/roztriedenie/api";
 
 const preferred = ["index.md", "_status.md", "status.md", "readme.md", "agents.md", "claude.md"];
 
@@ -89,11 +93,12 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   // (test 16. 12. 2026: 35 „prípadov“ z e-mailov a poznámok); prípady navrhuje model z obsahu, tlačidlo je aj v riadku.
   const attention = scanning || Boolean(error || query.error) || data?.state === "failed";
   const organize = organizeFolderLink(root);
+  const proposal = <CaseProposal root={root} files={data?.files ?? 0} locale={locale} />;
   if (compact && data && !attention && !expanded) {
     const line = t("lawoss.lite.folder_line", locale, { files: data.files, indexed: data.indexed, partial: data.partial, skipped: data.skipped });
     return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder-line" data-lawoss-client-folder="compact">
       <FolderSearch aria-hidden size={15} /><span title={root}>{line}</span>
-      <Button variant="outline" size="sm" nativeButton={false} render={<Link to={organize} data-lawoss-client-folder-ai="" />}><Sparkles aria-hidden />{label.aiOpen}</Button>
+      {proposal}
       <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>{t("lawoss.lite.folder_show", locale)}</Button>
     </section>;
   }
@@ -114,7 +119,7 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
         <h3 className="flex items-center gap-2 text-sm font-medium"><Sparkles aria-hidden size={15} />{label.aiTitle}</h3>
         <p className="text-xs text-muted-foreground">{label.aiLead}</p>
         {data.registered ? <p className="text-xs">{label.registered.replace("{count}", String(data.registered))}</p> : null}
-        <Button size="sm" nativeButton={false} render={<Link to={organize} data-lawoss-client-folder-ai="" />}>{label.aiOpen}</Button>
+        <div className="flex flex-wrap items-center gap-2">{proposal}</div>
       </div>
       {/* Návrhy z nadpisov a názvov súborov len zbalené, po jednom, ak model nie je k dispozícii; hromadné zaevidovanie nie. */}
       {!!data.suggestions.length && <details className="text-sm" data-lawoss-client-folder-by-name=""><summary className="cursor-pointer text-muted-foreground">{label.byName} ({data.suggestions.length})</summary>
@@ -134,4 +139,43 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
     </>}
     {data?.issues.length ? <details className="text-xs"><summary>{label.issues} ({data.issues.length})</summary><ul>{data.issues.map((issue,i) => <li key={i}>{issue}</li>)}</ul></details> : null}
   </section>;
+}
+
+/**
+ * „Navrhnúť prípady pomocou AI“ (MČ 16. 12. 2026): jeden klik ukáže, čo sa modelu odošle, druhý spustí rozhovor
+ * so skillom roztried-spis, ktorý celý priečinok prečíta a prípady navrhne. Žiadny dialóg pripájania priečinka.
+ * Priečinok, ktorý LAWOSS smie usporiadať (klon alebo na mieste), dostane návrh do náhľadu („Skontrolovať návrh“);
+ * inak model ukáže tabuľku v rozhovore a prípady založí až po odpovedi advokáta.
+ */
+function CaseProposal({ root, files, locale }: { root: string; files: number; locale: keyof typeof intakeCopy }) {
+  const label = intakeCopy[locale];
+  const navigate = useNavigate();
+  const { connection } = useOkfConnection();
+  const { gap, model } = useMatterModel(connection);
+  const status = useQuery({ queryKey: ["lawoss-triage-status", connection?.baseUrl, root], enabled: Boolean(connection?.client), retry: false, staleTime: 30_000,
+    queryFn: () => triageStatus(connection!.client!, root) });
+  const [asking, setAsking] = useState(false), [starting, setStarting] = useState(false), [failure, setFailure] = useState("");
+  const organizable = status.data?.trial === true;
+  const start = async () => {
+    if (!connection) return;
+    setStarting(true); setFailure("");
+    try {
+      const mode = status.data?.trial ? (status.data.mode === "in_place" ? "in_place" : "clone") : "read";
+      navigate(await startModelProposal(connection, root, locale, mode, model));
+    } catch (e) { setFailure(e instanceof Error ? e.message : String(e)); setStarting(false); }
+  };
+  return <>
+    <Button variant={asking ? "secondary" : "outline"} size="sm" aria-expanded={asking} onClick={() => setAsking(!asking)} data-lawoss-client-folder-ai=""><Sparkles aria-hidden />{label.aiOpen}</Button>
+    {organizable ? <Button variant="ghost" size="sm" nativeButton={false} render={<Link to={triageLink(root)} data-lawoss-client-folder-review="" />}>{label.review}</Button> : null}
+    {asking ? <div className="basis-full space-y-2 rounded-lg border border-border/60 bg-muted/30 p-3 text-sm" role="group" data-lawoss-client-folder-confirm="">
+      {gap ? <p>{label.noModel} <Link className="underline" to={AI_SETTINGS_PATH}>{label.noModelLink}</Link></p> : <>
+        <p className="text-muted-foreground">{label.confirm.replace("{files}", String(files))}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={starting || !connection} onClick={() => void start()} data-lawoss-client-folder-start="">{starting ? label.starting : label.go}</Button>
+          <Button size="sm" variant="ghost" disabled={starting} onClick={() => setAsking(false)}>{label.cancel}</Button>
+        </div>
+      </>}
+      {failure ? <p role="alert" className="text-destructive">{failure}</p> : null}
+    </div> : null}
+  </>;
 }

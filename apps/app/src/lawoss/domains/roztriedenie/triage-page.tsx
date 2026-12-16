@@ -8,8 +8,8 @@ import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { normalizeDirectoryPath } from "@/app/utils";
 import { LawossLayout } from "../../shell/layout";
 import { activeWorkspace, useOkfConnection } from "../../okf/read-model";
-import { openSessionWithPrompt, type OkfConnection } from "../../okf/connection";
-import { AI_SETTINGS_PATH, useMatterModelGap } from "../../lite/matter-model";
+import { startSessionWithCommand, type OkfConnection } from "../../okf/connection";
+import { AI_SETTINGS_PATH, useMatterModel } from "../../lite/matter-model";
 import { LITE_CLIENTS_PATH, NEW_CLIENT_PATH, organizeFolderLink } from "../../lite/links";
 import { installMissingOnboardingSkills } from "../onboarding/install-pack";
 import { ensureSkillAvailable, workspaceSkillEngine } from "../../okf/skill-availability";
@@ -234,25 +234,35 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
   );
 }
 
+/**
+ * Spustí návrh prípadov modelom: doinštaluje skill, otvorí rozhovor v priečinku klienta a rovno pošle /roztried-spis
+ * (MČ 16. 12. 2026: kliknutie má návrh spustiť, nie predvyplniť správu). Volá sa až po súhlase advokáta s odoslaním obsahu.
+ * Vráti trasu rozhovoru; chybu ako vetu pre advokáta hodí výnimkou.
+ */
+export async function startModelProposal(connection: OkfConnection, root: string, locale: Language, mode: "clone" | "in_place" | "read", model?: { providerID: string; modelID: string } | null): Promise<string> {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, locale, params);
+  const workspace = connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root));
+  if (!workspace || !connection.client) throw new Error(text("model_no_workspace"));
+  await installMissingOnboardingSkills(connection.client, workspace.id, locale);
+  // Engine musí skill vidieť skôr, než príde príkaz; inak skončí „Command not found“.
+  const engine = workspaceSkillEngine(connection, workspace);
+  const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
+  if (availability === "busy" || availability === "missing") throw new Error(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing"));
+  const key = mode === "in_place" ? "model_prompt_in_place" : mode === "clone" ? "model_prompt" : "model_prompt_cases";
+  const prompt = text(key, { client: lastSegment(root) }).replace(/^\/roztried-spis\s+/u, "");
+  return startSessionWithCommand(connection, workspace, ROZTRIED_SPIS_SKILL, prompt, model ? `${model.providerID}/${model.modelID}` : undefined);
+}
+
 /** Spresnenie modelom: jasná informácia o odoslaní obsahu, súhlas, potom rozhovor so skillom /roztried-spis. */
 function ModelPanel({ root, connection, locale, preview, busy, inPlace, onOpen, onError }: { root: string; connection: OkfConnection; locale: Language; preview: TriagePreview; busy: boolean; inPlace: boolean; onOpen: (path: string) => void; onError: (message: string) => void }) {
   const text = useTriageText(locale);
-  const gap = useMatterModelGap(connection);
+  const { gap, model } = useMatterModel(connection);
   const [consent, setConsent] = useState(false);
   const [opening, setOpening] = useState(false);
-  const workspace = useMemo(() => connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root)) ?? null, [connection.workspaces, root]);
   async function open() {
-    if (!workspace || !connection.client) { onError(text("model_no_workspace")); return; }
     setOpening(true);
-    try {
-      await installMissingOnboardingSkills(connection.client, workspace.id, locale);
-      // Engine musí skill vidieť skôr, než sa rozhovor otvorí; inak prvá správa skončí „Command not found“.
-      const engine = workspaceSkillEngine(connection, workspace);
-      const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
-      if (availability === "busy" || availability === "missing") { onError(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing")); return; }
-      // Advokát vidí meno klona; cestu si skill zistí sám (`triage status` v priečinku rozhovoru).
-      onOpen(await openSessionWithPrompt(connection, workspace, text(inPlace ? "model_prompt_in_place" : "model_prompt", { client: lastSegment(root) })));
-    } catch (failure) { onError(friendlyError(failure, text)); }
+    try { onOpen(await startModelProposal(connection, root, locale, inPlace ? "in_place" : "clone", model)); }
+    catch (failure) { onError(failure instanceof Error && !(failure instanceof LegalworkServerError) ? failure.message : friendlyError(failure, text)); }
     finally { setOpening(false); }
   }
   return (

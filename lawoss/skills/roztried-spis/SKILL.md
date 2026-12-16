@@ -30,17 +30,19 @@ Skill má tri režimy:
    - `.txt`, `.md`, `.csv`, `.html`: prečítaj priamo.
    - Shell (`pdf-agent`, `docx-agent`) použi len ako poslednú možnosť, keď nástroje dokumentov zlyhajú, a viac súborov naraz v jednom príkaze. Povedz na rovinu, že karta príkazu sa pýta na celý počítač, hoci ide len o čítanie.
 3. Ukáž tabuľku: prípad, jedna veta zdôvodnenia, súbory a pri každom odkiaľ → kam. Cieľ odvoď z `PRACOVNY-PROFIL.md` klienta, ak existuje; inak daj súbor priamo do priečinka prípadu. Osobitne uveď, čo ostáva na mieste a čo si nevedel zaradiť.
-4. Opýtaj sa, ktoré prípady má založiť a či súhlasí s tabuľkou, a počkaj na odpoveď. Ak jurisdikciu prípadov nepoznáš z karty klienta ani kancelárie, spýtaj sa na ňu raz pre všetky prípady (`/novy-spis` ju vyžaduje).
+4. **Staré karty prípadov:** existujúce `matter.md` (aj tie, ktoré appka skôr založila automaticky podľa mena súboru alebo priečinka) porovnaj s návrhom. Pri každej povedz, či sedí, či ju treba premenovať, alebo či nie je prípad. Advokát karty nikdy neupravuje ručne.
+5. Opýtaj sa, ktoré prípady má založiť a či súhlasí s tabuľkou, a počkaj na odpoveď. Ak jurisdikciu prípadov nepoznáš z karty klienta ani kancelárie, spýtaj sa na ňu raz pre všetky prípady (`/novy-spis` ju vyžaduje).
 
 ## Presun v pôvodnom priečinku po schválení
 
 Platí po výslovnom schválení tabuľky alebo jej časti (napríklad „založ len prvé dva prípady“).
 
 1. **Prípady** založ cez `/novy-spis` s jurisdikciou, ktorú advokát potvrdil. Existujúci podpriečinok schválený ako prípad nechaj na mieste a doplň ho cez `/novy-spis`, ak tabuľka nehovorí o jeho presune.
-2. **Súbory** presuň alebo premenuj nástrojom `lawoss_files`, úkon `move` (`from`, `to`). Celú schválenú dávku daj do jedného volania (najviac 50 úkonov; väčšiu rozdeľ po prípadoch). Mimo YOLO appka ukáže jednu kartu so všetkými zmenami; v YOLO karta nie je. Cieľové priečinky vzniknú samy; `create_folder` netreba.
-3. **Kolízia:** ak cieľ už existuje, nástroj odmietne celú dávku ešte pred kartou a nič sa nezmení. Povedz advokátovi, ktorý cieľ koliduje, a navrhni iné meno (napríklad s príponou ` (2)` pred koncovkou) alebo ponechanie súboru na mieste. Nové meno mení tabuľku: daj ho schváliť a potom pošli opravenú dávku (mimo YOLO ju advokát uvidí aj na novej karte).
-4. **Zamietnutá karta alebo iné odmietnutie nástroja:** nič sa nezmenilo. Povedz to na rovinu, neskúšaj to znova sám ani iným nástrojom. Ponúkni úpravu tabuľky, nový pokus na výslovný pokyn alebo usporiadanie v LAWOSS: Usporiadať podľa OKF → Pokročilé → Usporiadať podľa tabuľky.
-5. **Výpis na konci:** každý vykonaný presun „odkiaľ → kam“ presne podľa výsledku nástroja (úkony so stavom hotovo). Nevykonané alebo neúspešné úkony vypíš osobitne. Presun sa vracia len ďalším presunom; tento režim nemá vrátenie celého behu.
+2. **Karta, ktorá nie je prípad** (schválené vyradenie): presuň ju nástrojom `lawoss_files`, úkon `move`, do `.lawoss/vyradene-karty/<názov priečinka karty>/matter.md`. Nemaž ju; presun sa dá vrátiť. Kartu, ktorú advokát schválil premenovať, uprav len v poli `title`.
+3. **Súbory** presuň alebo premenuj nástrojom `lawoss_files`, úkon `move` (`from`, `to`). Celú schválenú dávku daj do jedného volania (najviac 50 úkonov; väčšiu rozdeľ po prípadoch). Mimo YOLO appka ukáže jednu kartu so všetkými zmenami; v YOLO karta nie je. Cieľové priečinky vzniknú samy; `create_folder` netreba.
+4. **Kolízia:** ak cieľ už existuje, nástroj odmietne celú dávku ešte pred kartou a nič sa nezmení. Povedz advokátovi, ktorý cieľ koliduje, a navrhni iné meno (napríklad s príponou ` (2)` pred koncovkou) alebo ponechanie súboru na mieste. Nové meno mení tabuľku: daj ho schváliť a potom pošli opravenú dávku (mimo YOLO ju advokát uvidí aj na novej karte).
+5. **Zamietnutá karta alebo iné odmietnutie nástroja:** nič sa nezmenilo. Povedz to na rovinu, neskúšaj to znova sám ani iným nástrojom. Ponúkni úpravu tabuľky, nový pokus na výslovný pokyn alebo usporiadanie v LAWOSS: Usporiadať podľa OKF → Pokročilé → Usporiadať podľa tabuľky.
+6. **Výpis na konci:** každý vykonaný presun „odkiaľ → kam“ presne podľa výsledku nástroja (úkony so stavom hotovo). Nevykonané alebo neúspešné úkony vypíš osobitne. Presun sa vracia len ďalším presunom; tento režim nemá vrátenie celého behu.
 
 ### YOLO Mode
 
