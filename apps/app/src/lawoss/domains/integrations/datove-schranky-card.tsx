@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
@@ -14,6 +15,8 @@ import { Surface } from "@/react-app/design-system/surface";
 import {
   dataBoxApi, dataBoxErrorKey, passwordHint, STATE_KEYS, type DataBoxErrorKey, type DataBoxRequest, type DataBoxView, type NewDataBox,
 } from "./datove-schranky";
+import { dataBoxNavDefault, setDataBoxNavPreference, useDataBoxNavPreference } from "./data-box-nav";
+import { usePracticeJurisdiction } from "./use-practice-jurisdiction";
 
 type Notice = "lawoss.datove_schranky.added" | "lawoss.datove_schranky.removed" | "lawoss.datove_schranky.password_updated";
 
@@ -78,6 +81,8 @@ export type DatoveSchrankyPanelProps = {
   error: DataBoxErrorKey | "lawoss.datove_schranky.load_failed" | null; notice: Notice | null; restartHint: boolean;
   onAdd: (input: NewDataBox) => void; onToggleSend: (id: string, allow: boolean) => void;
   onRemove: (id: string) => void; onPassword: (id: string, password: string) => void;
+  /** Pošta v ľavom paneli (opt-in pri SK, opt-out pri CZ); bez týchto hodnôt sa prepínač nezobrazí. */
+  navShown?: boolean; onNavShown?: (shown: boolean) => void;
 };
 
 /** The whole panel from plain values, so it renders the same in the app and in a test. */
@@ -93,6 +98,13 @@ export function DatoveSchrankyPanel(props: DatoveSchrankyPanelProps) {
         <p className="text-xs leading-relaxed text-dls-secondary">{t("lawoss.datove_schranky.storage_hint", locale)}</p>
         <p className="text-xs leading-relaxed text-dls-secondary">{t("lawoss.datove_schranky.delivery_hint", locale)}</p>
       </div>
+      {props.onNavShown && <div className="flex items-start justify-between gap-4 rounded-lg border border-dls-border p-3" data-lawoss-data-box-nav-toggle="">
+        <div className="space-y-0.5">
+          <Label htmlFor="ds-nav-shown" className="text-sm font-medium text-dls-text">{t("lawoss.datove_schranky.nav_toggle", locale)}</Label>
+          <p className="text-xs leading-relaxed text-dls-secondary">{t("lawoss.datove_schranky.nav_hint", locale)}</p>
+        </div>
+        <Switch id="ds-nav-shown" checked={props.navShown === true} disabled={!available} onCheckedChange={(checked) => props.onNavShown?.(checked === true)} />
+      </div>}
       {!available && <Alert><AlertDescription>{t("lawoss.datove_schranky.unavailable", locale)}</AlertDescription></Alert>}
       {props.error && <Alert variant="destructive"><AlertDescription>{t(props.error, locale)}</AlertDescription></Alert>}
       {props.notice && <p role="status" className="text-sm text-dls-secondary">{t(props.notice, locale)}{props.restartHint ? ` ${t("lawoss.datove_schranky.restart_hint", locale)}` : ""}</p>}
@@ -140,6 +152,9 @@ export function DatoveSchrankyCard({ request }: { request: DataBoxRequest | null
   const [error, setError] = useState<DatoveSchrankyPanelProps["error"]>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [restartHint, setRestartHint] = useState(false);
+  const jurisdiction = usePracticeJurisdiction();
+  const navPreference = useDataBoxNavPreference();
+  const navShown = navPreference ? navPreference === "on" : dataBoxNavDefault({ jurisdiction, hasBox: (boxes ?? []).length > 0 });
 
   useEffect(() => {
     if (!request) return;
@@ -158,6 +173,7 @@ export function DatoveSchrankyCard({ request }: { request: DataBoxRequest | null
   const replace = (box: DataBoxView) => setBoxes((current) => (current ?? []).map((item) => item.id === box.id ? box : item));
 
   return <DatoveSchrankyPanel locale={locale} now={new Date()} boxes={boxes} busy={busy} available={request !== null} productionAvailable={productionAvailable} error={error} notice={notice} restartHint={restartHint}
+    navShown={navShown} onNavShown={(shown) => setDataBoxNavPreference(shown ? "on" : "off")}
     onAdd={(input) => void run(async (api) => {
       const added = await api.add(input);
       // The engine loads the data box tools only when a box exists, so the first one needs a restart.

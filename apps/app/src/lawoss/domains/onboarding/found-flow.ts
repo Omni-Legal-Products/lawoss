@@ -80,6 +80,12 @@ export const clientName = (client: { name: string; title?: string }): string => 
 /** Meno vybraného priečinka ako klienta: názov z jeho karty, inak meno priečinka. */
 export const rootClientName = (suggestion: { root: string; rootTitle?: string }): string => suggestion.rootTitle?.trim() || folderName(suggestion.root);
 
+/**
+ * Priečinok s kartou prípadu (`matter_card`) sa nedá pridať ako klient ani prax: server ho odmietne
+ * (`planClientConversion` z prípadu klienta neodvodí). Appka preto ponúkne len prípad alebo nadradený priečinok (test MČ 15. 12. 2026).
+ */
+export const matterOnly = (suggestion: { level: string; marked: boolean }): boolean => suggestion.level === "matter" && suggestion.marked;
+
 /** Meno klienta, pod ktorý patrí vybraný prípad (`matterClientPath`): názov z jeho karty, inak meno priečinka. */
 export const matterClientName = (suggestion: { root: string; matterClientTitle?: string }): string => suggestion.matterClientTitle?.trim() || folderName(matterClientPath(suggestion.root));
 

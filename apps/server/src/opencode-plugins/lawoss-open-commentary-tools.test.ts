@@ -56,7 +56,7 @@ describe("lawoss_open_commentary native tool", () => {
       ),
     );
     expect(provRes.provisionKey).toBe("120");
-    expect(provRes.readerLink).toBe("/komentare?repo=Komentar-OSR-99-1963&par=120");
+    expect(provRes.readerLink).toBe("/komentare?zakon=Komentar-OSR-99-1963&p=120");
     expect(asked).toEqual([]);
     expect(plugin.runtime.permissions.length).toBe(0);
     expect(requests).toEqual([

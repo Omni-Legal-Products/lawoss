@@ -7,6 +7,7 @@
 import { t } from "@/i18n";
 import { toolInputPath, truncateText } from "@/components/tools/path";
 import { marketplaceToolConnector } from "@/lawoss/domains/marketplace/mcp-servers";
+import { commentaryStepLabel } from "@/lawoss/domains/commentary/tool-steps";
 
 type Labels = { active: string; done: string };
 
@@ -71,6 +72,8 @@ function label(name: string, input: unknown, phase: keyof Labels): string | null
   // Príkaz s popisom od agenta (popis je v nástroji povinný) ukáže popis ako bežný príkaz `bash`.
   const description = name === "legalwork_shell" ? field(input, "description") : undefined;
   if (description) return truncateText(description, phase === "active" ? 64 : 80);
+  // Komentáre: krok podľa akcie a paragrafu („Čítam komentár k § 420 OZ 40/1964“), test MČ 15. 12. 2026.
+  if (name === "lawoss_open_commentary") return commentaryStepLabel(input, phase);
   const labels = (name === "lawoss_files" && createsDocument(input) ? CREATE_LABELS : undefined) ?? TOOL_LABELS[name] ?? inappLabels(name);
   if (labels) return t(labels[phase]);
   // Dopyt do verejného zdroja z LAWOSS Marketplace, nie „Čítanie súborov“ podľa `get` v mene nástroja.
@@ -95,6 +98,7 @@ const TOOL_CATEGORIES: Record<string, LawossToolCategory> = {
   lawoss_documents_validate: "read",
   lawoss_documents_export: "write",
   legalwork_project_remote_folders: "browse",
+  lawoss_open_commentary: "read",
 };
 export const lawossToolCategory = (name: string): LawossToolCategory | null =>
   TOOL_CATEGORIES[name] ?? (marketplaceToolConnector(name) ? "search" : null);

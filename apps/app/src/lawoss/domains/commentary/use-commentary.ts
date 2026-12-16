@@ -132,12 +132,8 @@ export function useCommentaryState() {
           signal,
         });
         if (signal?.aborted) return;
+        // Bez vybraného zákona sa ukáže polica (úvod), nie automaticky prvý kódex.
         setCatalog(res);
-        setSelectedRepo((current) => {
-          if (current) return current;
-          const first = res.items.find((item) => item.pinned) ?? res.items[0];
-          return first?.repo ?? "";
-        });
       } catch (err) {
         if (signal?.aborted) return;
         setCatalogError(err instanceof Error ? err.message : String(err));
@@ -341,6 +337,33 @@ export function useCommentaryState() {
     }
   }, [api, selectedRepo]);
 
+  // Stiahne pripnuté kódexy po jednom (rozpočet RAM #367), stav sa prepisuje v katalógu priebežne.
+  const [downloadingPinned, setDownloadingPinned] = useState(false);
+  const downloadPinned = useCallback(async () => {
+    if (!api || downloadingPinned) return;
+    const queue = (catalog?.items ?? []).filter((item) => item.pinned && item.syncState !== "indexed");
+    if (queue.length === 0) return;
+    setDownloadingPinned(true);
+    const patch = (next: CommentaryCatalogItem) =>
+      setCatalog((prev) =>
+        prev ? { ...prev, items: prev.items.map((item) => (item.repo === next.repo ? next : item)) } : prev,
+      );
+    try {
+      for (const item of queue) {
+        patch({ ...item, syncState: "syncing" });
+        try {
+          const detail = await syncCommentaryLaw(api, item.repo);
+          patch(detail.item);
+        } catch {
+          patch(item);
+        }
+      }
+      await loadCatalog();
+    } finally {
+      setDownloadingPinned(false);
+    }
+  }, [api, catalog, downloadingPinned, loadCatalog]);
+
   const handleClearLawCache = useCallback(
     async (repo: string) => {
       if (!api) return;
@@ -483,5 +506,7 @@ export function useCommentaryState() {
     handleRefreshCatalog,
     handleSyncSelectedLaw,
     handleClearLawCache,
+    downloadingPinned,
+    downloadPinned,
   };
 }
