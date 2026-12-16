@@ -45,10 +45,12 @@ function createTestHarness() {
     workspaces: [],
   };
 
+  const network = { offline: false };
   const service = new OpenCommentaryService({
     config,
     fetchImpl: async (input) => {
       const url = String(input);
+      if (network.offline) throw new TypeError("fetch failed");
       if (url.includes("codeload.github.com")) return new Response(Buffer.from(archive), { status: 200 });
       if (url.includes("e-sbirka.gov.cz/sbr-cache/dokumenty-sbirky/%2Fsb%2F1963%2F99") && url.includes("/fragmenty")) {
         return Response.json({
@@ -98,7 +100,7 @@ function createTestHarness() {
     return { status: res.status, data: (await res.json()) as Record<string, unknown> };
   };
 
-  return { call, service };
+  return { call, service, network };
 }
 
 describe("Open Commentary HTTP routes", () => {
@@ -151,5 +153,28 @@ describe("Open Commentary HTTP routes", () => {
     expect(again.status).toBe(200);
     expect((again.data.item as { provisionCount: number }).provisionCount).toBeGreaterThan(0);
     expect((await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963/provisions/120")).status).toBe(200);
+  });
+
+  test("komentár spracovaný starším parserom sa pri otvorení spracuje znova, bez siete ostane pôvodný (MČ 16. 12. 2026)", async () => {
+    const { call, service, network } = createTestHarness();
+    await call("GET", "/lawoss/commentary/catalog?jurisdiction=cz-sk");
+    await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963");
+    const adapter = await (service.db as unknown as { ensureOpen: () => Promise<{ run: (sql: string, params?: unknown[]) => void }> }).ensureOpen();
+    const markOld = () => {
+      adapter.run("UPDATE provisions SET heading = provision_label WHERE repo = ?", ["Komentar-OSR-99-1963"]);
+      adapter.run("UPDATE meta SET value = '1' WHERE key = ?", ["parser_version:Komentar-OSR-99-1963"]);
+    };
+    const heading = async () => {
+      const law = await call("GET", "/lawoss/commentary/laws/Komentar-OSR-99-1963");
+      expect(law.status).toBe(200);
+      expect((law.data.item as { syncState: string }).syncState).toBe("indexed");
+      return (law.data.provisions as Array<{ heading: string }>)[0]!.heading;
+    };
+
+    markOld();
+    network.offline = true;
+    expect(await heading()).toBe("§ 120");
+    network.offline = false;
+    expect(await heading()).toBe("§ 120 — Projednací zásada");
   });
 });

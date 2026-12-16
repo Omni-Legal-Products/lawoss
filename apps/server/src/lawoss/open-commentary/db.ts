@@ -20,6 +20,7 @@ import type {
 } from "@legalwork/types/open-commentary";
 import { DEFAULT_PINNED_CODICES, DEFAULT_PINNED_MAP } from "./bootstrap-catalog.js";
 import {
+  COMMENTARY_PARSER_VERSION,
   extractHumanTitle,
   extractLawNumber,
   extractShortCode,
@@ -546,6 +547,10 @@ export class OpenCommentaryDb {
       db.run("DELETE FROM supplements WHERE repo = ?", [repo]);
       db.run("DELETE FROM case_cards WHERE repo = ?", [repo]);
       db.run("DELETE FROM provisions_fts WHERE repo = ?", [repo]);
+      db.run(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [`parser_version:${repo}`, String(COMMENTARY_PARSER_VERSION)],
+      );
 
       for (const ch of parsed.chapters) {
         db.run(

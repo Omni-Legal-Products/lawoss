@@ -8,6 +8,7 @@ import {
   normalizeProvisionKey,
   parseJurisdiction,
   parseChapterProvisions,
+  parseIndexChapters,
   parseLawRepository,
 } from "./parser.js";
 
@@ -158,5 +159,85 @@ Poškodený nemusí zavinenie dokazovať.
     expect(p420.sections.wording).not.toContain("Doslovné znenie");
     expect(p420.sections.commentary).toContain("Ustanovením § 420 sa otvára");
     expect(parsed.provisions[2]!.heading).toBe("§ 420a — Prevádzková činnosť");
+  });
+
+  test("nadpisy § z doslovného znenia a z rubriky, kapitoly a názov bez surových mien súborov (MČ 16. 12. 2026)", () => {
+    const noz = parseChapterProvisions({
+      repo: "Komentar-SK-NOZ-navrh",
+      defaultBranch: "main",
+      chapterFile: "01-chapter.md",
+      startOrder: 0,
+      markdown: `## Kapitola 01
+
+Úvod kapitoly.
+
+### § 108
+**Doslovné znenie:**
+> **Rozsah zastúpenia**
+>
+> Zástupca je oprávnený zastupovať zastúpeného v rozsahu potrebnom na dosiahnutie účelu zastúpenia.
+
+Rozsah oprávnenia zástupcu je vymedzený funkčne.
+
+### § 185
+**Doslovné znenie:**
+> Súdom ustanovený opatrovník je zákonným zástupcom opatrovanca.
+
+Komentár.
+`,
+    });
+    expect(noz.chapterTitle).toBe("Kapitola 01");
+    expect(noz.provisions.map((p) => p.heading)).toEqual(["§ 108 — Rozsah zastúpenia", "§ 185"]);
+
+    const oz = parseChapterProvisions({
+      repo: "Komentar-SK-OZ-40-1964",
+      defaultBranch: "main",
+      chapterFile: "01-chapter.md",
+      startOrder: 0,
+      markdown: `### § 43
+
+**Doslovné znenie:**
+
+> Účastníci sú povinní dbať, aby sa odstránilo všetko, čo by mohlo viesť k vzniku rozporov.
+
+Ustanovenie otvára podčasť o zmluvách.
+
+Návrh na uzavretie zmluvy
+
+### § 43a
+
+Komentár.
+
+Šiesta hlava
+
+### § 879
+
+Komentár.
+
+PRÁVNE ÚKONY
+
+### § 34
+
+Komentár.
+`,
+    });
+    expect(oz.provisions.map((p) => p.heading)).toEqual(["§ 43", "§ 43a — Návrh na uzavretie zmluvy", "§ 879", "§ 34 — Právne úkony"]);
+    expect(oz.provisions[0]!.rawMarkdown).not.toContain("Návrh na uzavretie zmluvy");
+
+    const index = parseIndexChapters(`# INDEX
+- [01-chapter.md](01-chapter.md) — **Kapitola 01** (§ 1 – § 110, 110 §) · Prvá časť (Všeobecné ustanovenia): Veci; Právne úkony
+- [01-chapter.md](02-chapter.md) — Kapitola 02: Premlčanie a preklúzia (§ 53 – § 151f)
+`);
+    expect(index.get("01-chapter.md")).toEqual({
+      filename: "01-chapter.md",
+      partLabel: "Prvá časť (Všeobecné ustanovenia)",
+      title: "Kapitola 01 · § 1 – § 110",
+      rangeLabel: "§ 1 – § 110",
+    });
+    expect(index.get("02-chapter.md")?.title).toBe("Kapitola 02 · § 53 – § 151f");
+
+    const description = "Komentár k NÁVRHU nového Občianskeho zákonníka SR (rekodifikácia, § 1–2145) — NÁVRH, nie platné právo";
+    expect(extractHumanTitle("Komentar-SK-NOZ-navrh", description)).toBe("Komentár k návrhu nového Občianskeho zákonníka SR");
+    expect(extractLawNumber("Komentar-SK-NOZ-navrh", description)).toBe("návrh");
   });
 });
