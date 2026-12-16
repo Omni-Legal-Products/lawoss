@@ -10,7 +10,7 @@ import type { WorkspaceInfo } from "@/app/lib/desktop-types";
 import { createLegalworkServerClient, readLegalworkServerSettings, type LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { okfConnectionForRemount, rememberOkfConnection, storedSettingsKey, workspaceConnectionKey } from "@/lawoss/shell/route-snapshot";
 import { createClient, unwrap } from "@/app/lib/opencode";
-import { sendSessionCommand } from "@/app/lib/system-reminder";
+import { sendSessionCommand, sendSessionPrompt } from "@/app/lib/system-reminder";
 import { toSessionTransportDirectory, type TransportDirectory } from "@/app/lib/session-scope";
 import { resolveWorkspaceEndpoint } from "@/app/lib/workspace-endpoint";
 import { isDesktopRuntime } from "@/app/utils";
@@ -118,14 +118,16 @@ export async function openSessionWithPrompt(
  * Otvorí rozhovor v priečinku klienta a rovno pošle príkaz skillu (MČ 16. 12. 2026: „Navrhnúť prípady pomocou AI“ má
  * návrh spustiť sám, nie predvyplniť správu). Súhlas s odoslaním obsahu dal advokát kliknutím pred volaním.
  */
-export async function startSessionWithCommand(connection: OkfConnection, workspace: RouteWorkspace, command: string, args: string, model?: string): Promise<string> {
+export async function startSessionWithCommand(connection: OkfConnection, workspace: RouteWorkspace, command: string | null, args: string, model?: { providerID: string; modelID: string } | null): Promise<string> {
   const endpoint = resolveWorkspaceEndpoint(workspace, { baseUrl: connection.baseUrl, token: connection.token });
   if (!endpoint) throw new Error(t("lawoss.integrations.error.workspace_unavailable"));
   const directory = toSessionTransportDirectory(workspace.path);
   const opencode = createClient(endpoint.opencodeBaseUrl, directory || undefined, { token: endpoint.token, mode: "legalwork" });
   const session = await opencode.session.create(directory ? { location: { directory } } : {},
     directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : undefined);
-  await sendSessionCommand(opencode, { sessionID: session.id, command, arguments: args, model, agent: "legalwork" });
+  // Bez príkazu (engine skill nevidí, napríklad zdedený z kancelárie) ide tá istá úloha ako obyčajná správa.
+  if (command) await sendSessionCommand(opencode, { sessionID: session.id, command, arguments: args, model: model ? `${model.providerID}/${model.modelID}` : undefined, agent: "legalwork" });
+  else await sendSessionPrompt(opencode, { sessionID: session.id, directory: directory || undefined, parts: [{ type: "text", text: args }], model: model ?? undefined, agent: "legalwork" });
   writeLastSessionFor(workspace.id, session.id);
   return workspaceSessionRoute(workspace.id, session.id);
 }

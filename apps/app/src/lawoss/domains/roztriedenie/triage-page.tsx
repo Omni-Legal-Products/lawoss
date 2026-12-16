@@ -246,11 +246,13 @@ export async function startModelProposal(connection: OkfConnection, root: string
   await installMissingOnboardingSkills(connection.client, workspace.id, locale);
   // Engine musí skill vidieť skôr, než príde príkaz; inak skončí „Command not found“.
   const engine = workspaceSkillEngine(connection, workspace);
-  const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
-  if (availability === "busy" || availability === "missing") throw new Error(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing"));
+  const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL).catch(() => "missing" as const) : "missing";
+  // Engine skill nevidí (zdedený z kancelárie, alebo beží iná úloha a obnova by ju prerušila): úloha ide ako
+  // obyčajná správa a model si skill načíta sám, ak ho má (skúška 16. 12. 2026: „Asistent triedenia ešte nie je pripravený“).
+  const command = availability === "ready" || availability === "reloaded" ? ROZTRIED_SPIS_SKILL : null;
   const key = mode === "in_place" ? "model_prompt_in_place" : mode === "clone" ? "model_prompt" : "model_prompt_cases";
   const prompt = text(key, { client: lastSegment(root) }).replace(/^\/roztried-spis\s+/u, "");
-  return startSessionWithCommand(connection, workspace, ROZTRIED_SPIS_SKILL, prompt, model ? `${model.providerID}/${model.modelID}` : undefined);
+  return startSessionWithCommand(connection, workspace, command, command ? prompt : `${text("model_skill_hint")} ${prompt}`, model);
 }
 
 /** Spresnenie modelom: jasná informácia o odoslaní obsahu, súhlas, potom rozhovor so skillom /roztried-spis. */
