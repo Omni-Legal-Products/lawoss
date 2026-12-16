@@ -139,8 +139,7 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
     const next = await run(text("loading"), async () => {
       const state = await triageStatus(client, root);
       if (alive.current) setStatus(state);
-      // Server pri usporiadaní na mieste model odmietne (400 triage_model_in_place).
-      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel && state.mode !== "in_place", leaveInPlace) : null;
+      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel, leaveInPlace) : null;
     });
     if (alive.current && next !== undefined) setPreview(next);
   }, [client, root, run, text]);
@@ -252,7 +251,7 @@ function ModelPanel({ root, connection, locale, preview, busy, inPlace, onOpen, 
       const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
       if (availability === "busy" || availability === "missing") { onError(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing")); return; }
       // Advokát vidí meno klona; cestu si skill zistí sám (`triage status` v priečinku rozhovoru).
-      onOpen(await openSessionWithPrompt(connection, workspace, text("model_prompt", { client: lastSegment(root) })));
+      onOpen(await openSessionWithPrompt(connection, workspace, text(inPlace ? "model_prompt_in_place" : "model_prompt", { client: lastSegment(root) })));
     } catch (failure) { onError(friendlyError(failure, text)); }
     finally { setOpening(false); }
   }

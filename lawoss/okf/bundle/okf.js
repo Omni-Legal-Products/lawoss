@@ -6002,7 +6002,7 @@ async function prepareTriage(root, options = {}) {
 }
 
 // src/triage/cli.ts
-var usage2 = "okf triage status [<klon>] | scan [<klon>] [--out FILE] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
+var usage2 = "okf triage status [<klon>] | scan [<klon>] [--out FILE] [--in-place] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
 function parse3(argv) {
   const args = [], flags = new Map;
   for (let i = 0;i < argv.length; i++) {
@@ -6013,7 +6013,7 @@ function parse3(argv) {
     }
     if (flags.has(value))
       throw new Error(`Duplicitný prepínač ${value}`);
-    if (value === "--confirm" || value === "--json")
+    if (value === "--confirm" || value === "--json" || value === "--in-place")
       flags.set(value, true);
     else {
       const next = argv[++i];
@@ -6058,13 +6058,16 @@ async function runTriage(argv, out = console.log) {
     const trialJournalDirectory = value(flags, "--trial-journal");
     if (command === "status") {
       only2(flags, []);
-      const clone = await verifyTrialClone(root, trialJournalDirectory).then((result) => ({ trial: true, ...result }), (error) => ({ trial: false, reason: error instanceof Error ? error.message : String(error) }));
+      const clone = await verifyTrialClone(root, trialJournalDirectory).then((result) => ({ trial: true, ...result }), (error) => ({ trial: false, root, reason: error instanceof Error ? error.message : String(error) }));
       out(JSON.stringify({ ...clone, runs: clone.trial ? await listTriageRuns(clone.root) : [] }, null, 2));
       return clone.trial ? 0 : 1;
     }
     if (command === "scan") {
-      only2(flags, ["--out"]);
-      const inventory = await scanTriage(root, { trialJournalDirectory });
+      only2(flags, ["--out", "--in-place"]);
+      const inPlace = flags.get("--in-place") === true;
+      if (inPlace && value(flags, "--out"))
+        throw new Error("--in-place nezapisuje súbory; --out použi len v klone.");
+      const inventory = await scanTriage(root, { trialJournalDirectory, ...inPlace ? { allowInPlace: true } : {} });
       const { proposal } = await latestModelProposal(inventory);
       const output = value(flags, "--out");
       if (output)

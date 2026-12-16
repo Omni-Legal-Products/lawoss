@@ -915,3 +915,23 @@ test.skipIf(process.platform === "win32")("klient s 2 GB dokumentom sa usporiada
   const plan = replanTriage(inventory, undefined, [], NOW);
   expect(await applyTriagePlan(plan, HOST)).toMatchObject({ status: "applied", moved: plan.moves.length });
 }, 120_000);
+
+test("CLI scan --in-place len číta originál so súhlasom a dá ten istý inventár ako appka (MČ 16. 12. 2026)", async () => {
+  const { runTriage } = await import("../src/triage/cli.ts");
+  const root = await convertedClient();
+  const lines: string[] = [];
+  const out = (line: string) => { lines.push(line); };
+  expect(await runTriage(["scan", root, "--in-place"], out)).toBe(1);
+  const before = await documentsHash(root);
+  await grantInPlaceReorganize(root);
+  lines.length = 0;
+  expect(await runTriage(["scan", root, "--in-place"], out)).toBe(0);
+  const scanned = JSON.parse(lines[0]!) as { treeDigest: string };
+  expect(scanned.treeDigest).toBe((await scanTriage(root, { allowInPlace: true })).treeDigest);
+  expect(await runTriage(["scan", root, "--in-place", "--out", join(root, "x.json")], out)).toBe(1);
+  expect(await runTriage(["plan", root, "--in-place"], out)).toBe(1);
+  expect(await documentsHash(root)).toBe(before);
+  lines.length = 0;
+  expect(await runTriage(["status", root], out)).toBe(1);
+  expect(JSON.parse(lines[0]!)).toMatchObject({ trial: false, root });
+});
