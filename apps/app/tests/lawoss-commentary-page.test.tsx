@@ -345,4 +345,46 @@ describe("stránka Komentáře a navigace v bočním panelu", () => {
     expect(html).toContain("sekundárny analytický prameň");
     expect(html).not.toContain("sekundární analytický pramen");
   });
+
+  test("polica zobrazí priamy skok podľa CZ aj SK citácie z rejstříka", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <CommentaryView
+          locale="cs"
+          jurisdiction="cz,sk"
+          searchQuery="§ 420 OZ SK"
+          searchMode="laws"
+          catalog={CATALOG}
+          searchHits={[]}
+          citationMatches={[
+            {
+              jurisdiction: "sk",
+              law: "40/1964",
+              abbreviation: "OZ",
+              lawTitle: "Občiansky zákonník",
+              repo: "Komentar-SK-OZ-40-1964",
+              provisionKey: "420",
+              provisionLabel: "§ 420",
+              heading: "§ 420 — Všeobecná zodpovednosť za škodu",
+              chapterFile: "06.md",
+              coverage: "individual",
+              indexUrl: "https://lexaurinthedog.github.io/open-commentary-index/sk/40/1964/420/",
+              githubUrl: "https://github.com/LexaurinTheDog/Komentar-SK-OZ-40-1964",
+              sourceUrl: "https://github.com/LexaurinTheDog/Komentar-SK-OZ-40-1964",
+              alternatives: [],
+            },
+          ]}
+          selectedRepo=""
+          lawDetail={null}
+          selectedProvisionKey=""
+          provisionDetail={null}
+          sideDoc={null}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('data-lawoss-commentary="citation-matches"');
+    expect(html).toContain("§ 420 · OZ (40/1964)");
+    expect(html).toContain("Všeobecná zodpovednosť za škodu");
+    expect(html).toContain("https://lexaurinthedog.github.io/open-commentary-index/sk/40/1964/420/");
+  });
 });

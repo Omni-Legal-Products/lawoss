@@ -26,6 +26,7 @@ import type {
   CommentaryCatalogItem,
   CommentaryNewsResponse,
   CommentaryCatalogResponse,
+  CommentaryCitationMatch,
   CommentaryCrossRef,
   CommentaryLawDetail,
   CommentaryProvisionDetail,
@@ -73,6 +74,8 @@ export interface CommentaryViewProps {
   catalogError?: string | null;
   searchHits: readonly CommentarySearchHit[];
   searchLoading?: boolean;
+  citationMatches?: readonly CommentaryCitationMatch[];
+  citationLoading?: boolean;
   selectedRepo: string;
   onSelectLaw?: (repo: string, provisionKey?: string) => void;
   onTogglePin?: (item: CommentaryCatalogItem) => void;
@@ -143,6 +146,8 @@ export function CommentaryPage() {
       catalogError={state.catalogError}
       searchHits={state.searchHits}
       searchLoading={state.searchLoading}
+      citationMatches={state.citationMatches}
+      citationLoading={state.citationLoading}
       selectedRepo={state.selectedRepo}
       onSelectLaw={state.selectLaw}
       onTogglePin={state.togglePin}
@@ -425,6 +430,8 @@ function LibraryView(
         </div>
       </section>
 
+      <CitationMatches {...props} />
+
       {ftsActive ? (
         <FtsResults {...props} />
       ) : (
@@ -539,6 +546,58 @@ function LibraryView(
         </>
       )}
     </div>
+  );
+}
+
+function CitationMatches(props: CommentaryViewProps) {
+  const { locale } = props;
+  const matches = props.citationMatches ?? [];
+  if (!props.citationLoading && matches.length === 0) return null;
+  return (
+    <section className="lw-cm-citations" data-lawoss-commentary="citation-matches" aria-live="polite">
+      <div className="lw-cm-h2row">
+        <h2>{t("lawoss.commentary.index.matches_title", locale)}</h2>
+        <span className="lw-cm-count">{matches.length}</span>
+      </div>
+      {props.citationLoading && matches.length === 0 ? (
+        <p className="lw-cm-muted">{t("lawoss.commentary.searching", locale)}</p>
+      ) : (
+        <ul className="lw-cm-citation-list">
+          {matches.map((match) => (
+            <li key={`${match.jurisdiction}:${match.repo}:${match.provisionKey}:${match.heading}`} className="lw-cm-citation-row">
+              <button
+                type="button"
+                className="lw-cm-citation-btn"
+                onClick={() => props.onSelectLaw?.(match.repo, match.provisionKey)}
+              >
+                <span className="lw-cm-jur-badge" data-jur={match.jurisdiction}>
+                  {jurisdictionBadge(match.jurisdiction)}
+                </span>
+                <span className="lw-cm-citation-main">
+                  <strong>
+                    {match.provisionLabel} · {match.abbreviation} ({match.law})
+                  </strong>
+                  <span className="lw-cm-citation-heading">{match.heading}</span>
+                </span>
+                <span className="lw-cm-citation-cov" data-coverage={match.coverage}>
+                  {t(`lawoss.commentary.index.cov.${match.coverage}`, locale)}
+                </span>
+              </button>
+              <a
+                className="lw-cm-icon-btn"
+                href={match.indexUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t("lawoss.commentary.index.open_external", locale)}
+                aria-label={t("lawoss.commentary.index.open_external", locale)}
+              >
+                <ExternalLink size={14} aria-hidden />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

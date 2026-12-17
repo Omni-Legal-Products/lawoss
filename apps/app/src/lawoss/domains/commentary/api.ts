@@ -5,6 +5,7 @@ import type {
   CommentaryLawDetail,
   CommentaryNewsResponse,
   CommentaryProvisionDetail,
+  CommentaryResolveResponse,
   CommentarySearchHit,
   CommentarySupplementDetail,
   CommentarySupplementKind,
@@ -89,6 +90,20 @@ export async function searchCommentaryText(
     limit: params.limit,
   });
   return client.lawossCommentaryRequest<{ items: CommentarySearchHit[] }>("GET", `/search${query}`, {
+    signal: params.signal,
+  });
+}
+
+export async function resolveCommentaryCitation(
+  client: CommentaryApiClient,
+  params: { q: string; jurisdiction?: string; limit?: number; signal?: AbortSignal },
+): Promise<CommentaryResolveResponse> {
+  const query = encodeQuery({
+    q: params.q,
+    jurisdiction: params.jurisdiction,
+    limit: params.limit,
+  });
+  return client.lawossCommentaryRequest<CommentaryResolveResponse>("GET", `/resolve${query}`, {
     signal: params.signal,
   });
 }

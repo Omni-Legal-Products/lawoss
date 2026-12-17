@@ -1,5 +1,18 @@
 # LAWOSS downstream patches
 
+## Open Commentary — rejstřík citací CZ + SK (open-commentary-index, 2026-12-17)
+
+Napojenie na verejný statický rejstřík `https://lexaurinthedog.github.io/open-commentary-index/` (`catalog-all.json`, `catalog.json`, `sk/catalog.json`): nový serverový modul `apps/server/src/lawoss/open-commentary/citation-index.ts` parsuje české aj slovenské citácie (`§ 2910 OZ`, `čl. 36 Listiny`, `§ 137 CSP`, `§ 420 OZ SK`), kešuje JSONy v lokálnej SQLite `meta` tabuľke (`ETag` + offline fallback) a mapuje spoločné výklady rozsahov (`§ 1246` → `1245`). Pridaná read-only trasa `GET /lawoss/commentary/resolve`, akcia `resolve_citation` v nástroji `lawoss_open_commentary` a priamy skok na ustanovenie z vyhľadávania v `/komentare`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/open-commentary.ts` | Pridané schémy `CommentaryCitationCoverageSchema`, `CommentaryCitationMatchSchema`, `CommentaryResolveResponseSchema`. |
+| `apps/server/src/lawoss/open-commentary/{service,routes}.ts` | Metóda `resolveCitation`, fallback spoločných rozsahov v `getProvision`, read-only trasa `GET /lawoss/commentary/resolve`. |
+| `apps/server/src/opencode-plugins/lawoss-open-commentary-tools.ts` | Akcia `resolve_citation` a štítok kroku `lawoss.commentary.step.resolve` v `apps/app/src/lawoss/domains/commentary/tool-steps.ts`. |
+| `apps/app/src/lawoss/domains/commentary/*` + `apps/app/src/lawoss/i18n/commentary.ts` | Pás priameho skoku na citáciu v `/komentare` a 4-jazyčné texty. |
+
+Testy: `apps/server/src/lawoss/open-commentary/citation-index.test.ts`, `routes.test.ts`, `lawoss-open-commentary-tools.test.ts`, `apps/app/tests/lawoss-commentary-{model,page}.test.tsx`.
+
 ## Open Commentary — lokálny index SQLite FTS5, čítačka /komentare, živé overenie a OpenUI karta (spec 0023, 2026-12-15)
 
 Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `open-commentary.com` / `codeload.github.com` jedným tarballom (`fflate`), parsuje paragrafy a indexuje ich v lokálnej SQLite FTS5 cache (`<baseDir>/cache/open-commentary.sqlite`, 0 PII, LRU 250 MB) a priamo overuje aktuálne znenie proti e-Sbírke a Slov-Lexu. Natívny read-only plugin `lawoss-open-commentary-tools` poskytuje agentovi nástroj `lawoss_open_commentary`. V UI pribudla trojpanelová čítačka `apps/app/src/lawoss/domains/commentary/` na ceste `/komentare` (v ľavom paneli hneď pod Pamäťou), živé porovnanie vedľa seba + odovzdanie do chatu cez `requestHomePrefill`, a OpenUI karta `CommentaryExcerpt` v `packages/openui/src/lawoss/`.

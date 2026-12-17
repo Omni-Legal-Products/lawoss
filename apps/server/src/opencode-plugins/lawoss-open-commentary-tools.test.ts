@@ -19,6 +19,14 @@ describe("lawoss_open_commentary native tool", () => {
       fetch(req) {
         const url = new URL(req.url);
         requests.push(`${req.method} ${url.pathname}${url.search}`);
+        if (url.pathname === "/lawoss/commentary/resolve") {
+          return Response.json({
+            query: url.searchParams.get("q"),
+            catalogCount: 2,
+            stale: false,
+            items: [{ jurisdiction: "sk", law: "160/2015", repo: "Komentar-SK-CSP-160-2015", provisionKey: "137" }],
+          });
+        }
         if (url.pathname === "/lawoss/commentary/catalog") {
           return Response.json({ items: [{ repo: "Komentar-OSR-99-1963", title: "Občanský soudní řád" }], totalCount: 1 });
         }
@@ -63,6 +71,15 @@ describe("lawoss_open_commentary native tool", () => {
       "GET /lawoss/commentary/catalog?q=99%2F1963&limit=20",
       "GET /lawoss/commentary/laws/Komentar-OSR-99-1963/provisions/120",
     ]);
+
+    const resolvedRes = JSON.parse(
+      await plugin.tool.lawoss_open_commentary!.execute(
+        { action: "resolve_citation", query: "§ 137 CSP" },
+        { sessionID: "ses_1", directory: "/prax/Klient", ask: async (v) => { asked.push(v); } },
+      ),
+    );
+    expect(resolvedRes.items[0].readerLink).toBe("/komentare?zakon=Komentar-SK-CSP-160-2015&p=137");
+    expect(asked).toEqual([]);
   });
 
   test("systémová veta pre prompt caching učí preferovať lawoss_open_commentary a overiť v primárnom prameni", () => {

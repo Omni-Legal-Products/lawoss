@@ -79,6 +79,15 @@ export function registerOpenCommentaryRoutes(options: {
     return jsonResponse({ items });
   });
 
+  readRoute(`${base}/resolve`, async (ctx) => {
+    const q = (ctx.url.searchParams.get("q") ?? "").trim();
+    if (!q) return jsonResponse({ query: "", items: [], catalogCount: 0, stale: false });
+    const jurisdiction = ctx.url.searchParams.get("jurisdiction") ?? undefined;
+    const rawLimit = Number(ctx.url.searchParams.get("limit") ?? "8");
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 8;
+    return jsonResponse(await service.resolveCitation({ q, jurisdiction, limit }));
+  });
+
   readRoute(`${base}/laws/:repo`, async (ctx) => {
     const repo = parseParam(REPO_PARAM, ctx.params.repo, "repo");
     const ensure = ctx.url.searchParams.get("sync") !== "false";

@@ -7,6 +7,7 @@ import type {
   CommentaryLawDetail,
   CommentaryNewsResponse,
   CommentaryProvisionDetail,
+  CommentaryResolveResponse,
   CommentarySearchHit,
   CommentarySupplementDetail,
   CommentarySupplementKind,
@@ -14,6 +15,7 @@ import type {
 } from "@legalwork/types/open-commentary";
 import type { ServerConfig } from "../../types.js";
 import { OpenCommentaryDb } from "./db.js";
+import { OpenCommentaryCitationIndex } from "./citation-index.js";
 import { COMMENTARY_PARSER_VERSION } from "./parser.js";
 
 const WATCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -28,6 +30,7 @@ export class OpenCommentaryService {
   readonly db: OpenCommentaryDb;
   readonly sync: OpenCommentarySync;
   readonly verifier: PrimarySourceVerifier;
+  readonly citationIndex: OpenCommentaryCitationIndex;
 
   private watchTimer: ReturnType<typeof setInterval> | null = null;
   private watchStartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -42,6 +45,7 @@ export class OpenCommentaryService {
     this.db = new OpenCommentaryDb(baseDir);
     this.sync = new OpenCommentarySync(this.db, fetchImpl);
     this.verifier = new PrimarySourceVerifier(fetchImpl);
+    this.citationIndex = new OpenCommentaryCitationIndex(this.db, fetchImpl);
   }
 
   getCatalog(options: {
@@ -98,9 +102,20 @@ export class OpenCommentaryService {
     if (!entry) return null;
     if (entry.syncState !== "indexed") {
       await this.sync.syncLaw(repo, false);
-      return this.db.getProvision(repo, provisionKey);
+      const synced = await this.db.getProvision(repo, provisionKey);
+      if (synced) return synced;
     }
+    const sharedKey = await this.citationIndex.findSharedProvisionKey(repo, provisionKey).catch(() => null);
+    if (sharedKey) return this.db.getProvision(repo, sharedKey);
     return null;
+  }
+
+  resolveCitation(options: {
+    q: string;
+    jurisdiction?: string;
+    limit?: number;
+  }): Promise<CommentaryResolveResponse> {
+    return this.citationIndex.resolve(options);
   }
 
   async getSupplement(repo: string, kind: CommentarySupplementKind): Promise<CommentarySupplementDetail | null> {
