@@ -180,6 +180,34 @@ describe("parseZfo", () => {
     expect(parsed.kind).toBe("delivery_info");
     expect(parsed.events.map((e) => e.description)).toEqual(["EV5: dodana", "EV11: prihlaseni"]);
     expect(parsed.files).toEqual([]);
+    expect(parsed.hash).toBeNull();
+    expect(parsed.hasTimestamp).toBe(false);
+  });
+
+  test("parses dmHash and dmQTimestamp on delivery_info and message ZFOs", async () => {
+    const deliveryXml =
+      `<q:GetDeliveryInfoResponse xmlns:q="http://isds.czechpoint.cz/v20/SignedDeliveryInfo" xmlns:p="http://isds.czechpoint.cz/v20">` +
+      `<q:dmDelivery><p:dmDm><p:dmID>9002</p:dmID><p:dmAnnotation>Vec</p:dmAnnotation></p:dmDm>` +
+      `<p:dmHash algorithm="SHA-256">47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=</p:dmHash>` +
+      `<p:dmQTimestamp>MIIBase64Timestamp==</p:dmQTimestamp>` +
+      `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>Dodána</p:dmEventDescr></p:dmEvent></p:dmEvents>` +
+      `</q:dmDelivery></q:GetDeliveryInfoResponse>`;
+    const parsedDelivery = parseZfo(await signedZfo(deliveryXml));
+    expect(parsedDelivery.hash).toEqual({
+      algorithm: "SHA-256",
+      value: "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+    });
+    expect(parsedDelivery.hasTimestamp).toBe(true);
+
+    const msgXml =
+      `<q:MessageDownloadResponse xmlns:q="http://isds.czechpoint.cz/v20/message" xmlns:p="http://isds.czechpoint.cz/v20">` +
+      `<q:dmReturnedMessage><p:dmDm><p:dmID>9002</p:dmID><p:dmAnnotation>Vec</p:dmAnnotation>` +
+      `<p:dmFiles><p:dmFile dmFileDescr="a.pdf"><p:dmEncodedContent>JVBERg==</p:dmEncodedContent></p:dmFile></p:dmFiles></p:dmDm>` +
+      `<p:dmHash algorithm="SHA-256">abc123==</p:dmHash>` +
+      `</q:dmReturnedMessage></q:MessageDownloadResponse>`;
+    const parsedMessage = parseZfo(await signedZfo(msgXml));
+    expect(parsedMessage.hash).toEqual({ algorithm: "SHA-256", value: "abc123==" });
+    expect(parsedMessage.hasTimestamp).toBe(false);
   });
 
   test("reads a message near the 20 MB limit, whose ZFO is larger than 16 MiB", () => {

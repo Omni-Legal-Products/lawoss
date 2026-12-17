@@ -14,6 +14,7 @@ import { ApiError } from "../../errors.js";
 import { withFileWriteLock } from "../../file-write-lock.js";
 import { readRegister, writeRegister } from "../file-operation-inputs.js";
 import { appendInputRow, INPUT_REGISTER_FILE, inputRow, nextInputId, originalCell, receivedStamp } from "../input-register-runtime.js";
+import { renderDeliveryReceiptPdf } from "./delivery-pdf.js";
 import { IsdsFailure, parseZfo, safeAttachmentName, type DeliveryEvent, type Direction, type IsdsClient, type MessageId, type ParsedZfo } from "./isds-runtime.js";
 import { line, matterFolder, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
 import type { DataBoxAccount, DataBoxImport } from "./model.js";
@@ -51,7 +52,7 @@ export function attachmentNames(files: readonly { name: string }[], reserved: re
   });
 }
 
-type Saved = { zfo: string; deliveryInfo: { name: string; events: DeliveryEvent[] } | null; attachments: { name: string; original: string | null; mimeType: string | null }[] };
+type Saved = { zfo: string; deliveryInfo: { name: string; pdfName: string; events: DeliveryEvent[] } | null; attachments: { name: string; original: string | null; mimeType: string | null }[] };
 
 export function messageNote(account: DataBoxAccount, direction: Direction, parsed: ParsedZfo, saved: Saved): string {
   const { envelope } = parsed;
@@ -75,7 +76,9 @@ export function messageNote(account: DataBoxAccount, direction: Direction, parse
     "- **Podpis a časové razítko:** neověřeno (LAWOSS je nekontroluje)",
     "", "## Soubory", "",
     `- \`${saved.zfo}\` — podepsaná datová zpráva (originál)`,
-    saved.deliveryInfo ? `- \`${saved.deliveryInfo.name}\` — doručenka` : "- Doručenka pro tuto zprávu není k dispozici.",
+    ...(saved.deliveryInfo
+      ? [`- \`${saved.deliveryInfo.name}\` — doručenka (originál ZFO)`, `- \`${saved.deliveryInfo.pdfName}\` — doručenka (PDF opis)`]
+      : ["- Doručenka pro tuto zprávu není k dispozici."]),
     ...saved.attachments.map((file) => `- \`${file.name}\` — příloha${file.original && file.original !== file.name ? `, původní název „${line(file.original)}“` : ""}${file.mimeType ? `, ${line(file.mimeType)}` : ""}`),
     ...parsed.unreadableFiles.map((name) => `- ${line(name)} — přílohu se nepodařilo rozbalit, zůstává jen v ZFO`),
     ...(saved.deliveryInfo?.events.length ? ["", "## Události doručení", "", ...saved.deliveryInfo.events.map((event) => `- ${line(event.time)} — ${line(event.description)}`)] : []),
@@ -107,7 +110,7 @@ function verifyDeliveryBytes(bytes: Uint8Array | null, messageId: MessageId) {
   if (!bytes) return null;
   try {
     const receipt = parseZfo(bytes);
-    return receipt.kind === "delivery_info" && receipt.envelope.id === messageId ? { bytes, events: receipt.events } : null;
+    return receipt.kind === "delivery_info" && receipt.envelope.id === messageId ? { bytes, parsed: receipt } : null;
   } catch (error) {
     if (error instanceof IsdsFailure) return null;
     throw error;
@@ -127,13 +130,13 @@ export async function importMessage(input: {
   const { client, account, messageId, direction, prefetched } = input;
   const matter = await resolveMatter(input.root, input.matter);
   const stem = messageFileStem(account, messageId);
-  const zfoName = `${stem}.zfo`, deliveryName = `${stem}-dorucenka.zfo`;
+  const zfoName = `${stem}.zfo`, deliveryName = `${stem}-dorucenka.zfo`, deliveryPdfName = `${stem}-dorucenka.pdf`;
   const known = await alreadyImported(matter, zfoName);
   if (known) return known;
 
   let zfo: Uint8Array;
   let parsed: ParsedZfo;
-  let delivery: { bytes: Uint8Array; events: DeliveryEvent[] } | null;
+  let delivery: { bytes: Uint8Array; parsed: ParsedZfo } | null;
   if (prefetched) {
     zfo = prefetched.zfo;
     parsed = parseZfo(zfo);
@@ -147,9 +150,16 @@ export async function importMessage(input: {
     if (parsed.kind !== "message" || parsed.envelope.id !== messageId) throw new ApiError(502, "data_box_malformed_response", "The data box service did not return the requested message.");
     delivery = await matchingDeliveryInfo(client, messageId);
   }
-  const names = attachmentNames(parsed.files, [zfoName, deliveryName, NOTE_FILE]);
+  const deliveryPdfBytes = delivery
+    ? await renderDeliveryReceiptPdf({ direction, receipt: delivery.parsed, message: parsed, generatedAt: input.now })
+    : null;
+  const names = attachmentNames(parsed.files, [zfoName, deliveryName, deliveryPdfName, NOTE_FILE]);
   const attachments = parsed.files.map((file, index) => ({ name: names[index] ?? `attachment_${index}`, original: file.originalName, mimeType: file.mimeType, bytes: file.bytes }));
-  const note = messageNote(account, direction, parsed, { zfo: zfoName, deliveryInfo: delivery ? { name: deliveryName, events: delivery.events } : null, attachments });
+  const note = messageNote(account, direction, parsed, {
+    zfo: zfoName,
+    deliveryInfo: delivery ? { name: deliveryName, pdfName: deliveryPdfName, events: delivery.parsed.events } : null,
+    attachments,
+  });
 
   const registerPath = join(matter.dir, INPUT_REGISTER_FILE);
   return withFileWriteLock(registerPath, async () => {
@@ -162,6 +172,7 @@ export async function importMessage(input: {
     try {
       await writeCreateOnly(join(dir, zfoName), zfo);
       if (delivery) await writeCreateOnly(join(dir, deliveryName), delivery.bytes);
+      if (deliveryPdfBytes) await writeCreateOnly(join(dir, deliveryPdfName), deliveryPdfBytes);
       for (const file of attachments) await writeCreateOnly(join(dir, file.name), file.bytes);
       await writeCreateOnly(join(dir, NOTE_FILE), note);
       const row = inputRow(id, receivedStamp(input.now ?? new Date()), originalCell(`${matter.inbox}/${id}/${zfoName}`), DATA_BOX_INPUT_SOURCE);
@@ -177,7 +188,7 @@ export async function importMessage(input: {
     }
     return {
       status: "imported", inputId: id, register: shownPath(matter, INPUT_REGISTER_FILE), folder: shownPath(matter, matter.inbox, id), messageId,
-      files: [zfoName, ...(delivery ? [deliveryName] : []), ...attachments.map((file) => file.name), NOTE_FILE],
+      files: [zfoName, ...(delivery ? [deliveryName, deliveryPdfName] : []), ...attachments.map((file) => file.name), NOTE_FILE],
       deliveryInfo: delivery ? "saved" : "unavailable", unreadableFiles: parsed.unreadableFiles,
     };
   });

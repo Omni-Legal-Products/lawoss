@@ -21,17 +21,18 @@ test("a message lands in the intake folder with its ZFO, delivery info, attachme
   const result = await h.call("POST", importPath(box, "9001"), { actor: COLLABORATOR, body: { spis } });
   expect(result.json).toEqual({
     status: "imported", inputId: "IN-001", register: "Spisy/2026-001/VSTUPY.md", folder: "Spisy/2026-001/00_K_zarazeni/IN-001", messageId: "9001",
-    files: ["DS-TEST-9001.zfo", "DS-TEST-9001-dorucenka.zfo", "usneseni.pdf", "pouceni.pdf", "zprava.md"], deliveryInfo: "saved", unreadableFiles: [],
+    files: ["DS-TEST-9001.zfo", "DS-TEST-9001-dorucenka.zfo", "DS-TEST-9001-dorucenka.pdf", "usneseni.pdf", "pouceni.pdf", "zprava.md"], deliveryInfo: "saved", unreadableFiles: [],
   });
   const folder = join(h.clientDir, spis, "00_K_zarazeni", "IN-001");
-  expect((await readdir(folder)).sort()).toEqual(["DS-TEST-9001-dorucenka.zfo", "DS-TEST-9001.zfo", "pouceni.pdf", "usneseni.pdf", "zprava.md"]);
+  expect((await readdir(folder)).sort()).toEqual(["DS-TEST-9001-dorucenka.pdf", "DS-TEST-9001-dorucenka.zfo", "DS-TEST-9001.zfo", "pouceni.pdf", "usneseni.pdf", "zprava.md"]);
   expect(await readFile(join(folder, "usneseni.pdf"), "utf8")).toBe("PDF-A");
   expect(Buffer.from(await readFile(join(folder, "DS-TEST-9001.zfo"))).equals(Buffer.from(h.isds.messages.get("9001") ?? []))).toBe(true);
   expect(await readFile(join(folder, "DS-TEST-9001-dorucenka.zfo"))).toEqual(Buffer.from(receipt));
+  expect((await readFile(join(folder, "DS-TEST-9001-dorucenka.pdf"))).subarray(0, 5).toString("ascii")).toBe("%PDF-");
   const note = await readFile(join(folder, "zprava.md"), "utf8");
   expect(note).toContain("## Události doručení\n\n- 2026-04-01T09:00:00.000+02:00 — EV5: Dodání zprávy\n- 2026-04-02T08:15:00.000+02:00 — EV11: Přihlášení oprávněné osoby");
   for (const expected of ["# Datová zpráva 9001", "**Věc:** Usnesení o nařízení jednání", "**Odesílatel:** Okresní soud Syntetický (soud001)",
-    "**Doručeno:** 2026-04-02T08:15:00.000+02:00", "**Číslo jednací odesílatele:** 10 C 1/2026-15", "`usneseni.pdf` — příloha", "`DS-TEST-9001-dorucenka.zfo` — doručenka", "neověřeno"]) expect(note).toContain(expected);
+    "**Doručeno:** 2026-04-02T08:15:00.000+02:00", "**Číslo jednací odesílatele:** 10 C 1/2026-15", "`usneseni.pdf` — příloha", "`DS-TEST-9001-dorucenka.zfo` — doručenka", "`DS-TEST-9001-dorucenka.pdf` — doručenka (PDF opis)", "neověřeno"]) expect(note).toContain(expected);
   const register = await readFile(join(h.clientDir, spis, "VSTUPY.md"), "utf8");
   expect(register).toMatch(/\| IN-001 \| \S+ \| datová schránka \| 00_K_zarazeni\/IN-001\/DS-TEST-9001\.zfo \| pending \| \|/);
 });
@@ -91,6 +92,7 @@ test.each([
   const folder = join(h.clientDir, spis, "00_K_zarazeni", "IN-001");
   expect(await readFile(join(folder, "DS-TEST-9001.zfo"))).toEqual(Buffer.from(primary));
   expect(await readdir(folder)).not.toContain("DS-TEST-9001-dorucenka.zfo");
+  expect(await readdir(folder)).not.toContain("DS-TEST-9001-dorucenka.pdf");
   const note = await readFile(join(folder, "zprava.md"), "utf8");
   expect(note).toContain("Doručenka pro tuto zprávu není k dispozici.");
   expect(note).not.toContain("## Události doručení");

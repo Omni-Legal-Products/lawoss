@@ -15,7 +15,7 @@ import { OAuthVault, oauthVaultPath, vaultLock } from "../../file-storage/oauth/
 import type { ServerConfig } from "../../types.js";
 import type { Direction, MessageEnvelope, MessageId } from "./isds-runtime.js";
 import { PROCESS_STATES, mailboxStatePath, type MessageState, type ProcessState } from "./mailbox-state.js";
-import type { DataBoxAccountId } from "./model.js";
+import type { DataBoxAccountId, DataBoxDraft, DataBoxDraftInput } from "./model.js";
 
 export const DEFAULT_MAX_BLOB_BYTES = 256 * 1024 * 1024;
 const CACHE_KEY_ENTRY = JSON.stringify(["datove-schranky-cache-key", 1]);
@@ -164,6 +164,13 @@ CREATE TABLE IF NOT EXISTS ds_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ds_drafts (
+  draft_id TEXT PRIMARY KEY,
+  updated_ts INTEGER NOT NULL,
+  draft_enc BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ds_drafts_updated ON ds_drafts(updated_ts DESC);
 `;
 
 export function dataBoxCachePath(config: Pick<ServerConfig, "configPath">): string {
@@ -366,7 +373,7 @@ export function createDataBoxCache(
     return masterKeyPromise;
   };
 
-  const keyFor = async (purpose: "envelopes" | "blobs" | "contacts" | "imports"): Promise<Buffer> => {
+  const keyFor = async (purpose: "envelopes" | "blobs" | "contacts" | "imports" | "drafts"): Promise<Buffer> => {
     const cached = subkeys.get(purpose);
     if (cached) return cached;
     const master = await getMasterKey();
@@ -788,6 +795,51 @@ export function createDataBoxCache(
         if (matches.length >= limit) break;
       }
       return matches;
+    },
+
+    async listDrafts(filter?: { workspaceId?: string; matterPath?: string }): Promise<DataBoxDraft[]> {
+      const db = await getDb();
+      const draftKey = await keyFor("drafts");
+      const rows = db.prepare("SELECT draft_id, draft_enc FROM ds_drafts ORDER BY updated_ts DESC").all();
+      const out: DataBoxDraft[] = [];
+      for (const rawRow of rows) {
+        const r = asRecord(rawRow);
+        const draftId = String(r.draft_id);
+        const draft = decryptJson<DataBoxDraft>(draftKey, `lawoss-isds-v1:drafts:${draftId}`, r.draft_enc);
+        if (filter?.workspaceId !== undefined && draft.workspaceId !== filter.workspaceId) continue;
+        if (filter?.matterPath !== undefined && draft.matterPath !== filter.matterPath) continue;
+        out.push(draft);
+      }
+      return out;
+    },
+
+    async getDraft(draftId: string): Promise<DataBoxDraft | null> {
+      const db = await getDb();
+      const row = db.prepare("SELECT draft_enc FROM ds_drafts WHERE draft_id = ?").get(draftId);
+      if (!row) return null;
+      const draftKey = await keyFor("drafts");
+      return decryptJson<DataBoxDraft>(draftKey, `lawoss-isds-v1:drafts:${draftId}`, asRecord(row).draft_enc);
+    },
+
+    async upsertDraft(input: DataBoxDraftInput): Promise<DataBoxDraft> {
+      const db = await getDb();
+      const draftKey = await keyFor("drafts");
+      const ts = now();
+      const draft: DataBoxDraft = { ...input, updatedAt: ts };
+      const enc = encryptJson(draftKey, `lawoss-isds-v1:drafts:${input.id}`, draft);
+      db.prepare(
+        `INSERT INTO ds_drafts (draft_id, updated_ts, draft_enc)
+         VALUES (?, ?, ?)
+         ON CONFLICT(draft_id) DO UPDATE SET updated_ts = excluded.updated_ts, draft_enc = excluded.draft_enc`,
+      ).run(input.id, ts, enc);
+      return draft;
+    },
+
+    async deleteDraft(draftId: string): Promise<boolean> {
+      const db = await getDb();
+      const existed = Boolean(db.prepare("SELECT 1 FROM ds_drafts WHERE draft_id = ?").get(draftId));
+      db.prepare("DELETE FROM ds_drafts WHERE draft_id = ?").run(draftId);
+      return existed;
     },
 
     async wipeAccount(accountId: DataBoxAccountId): Promise<void> {

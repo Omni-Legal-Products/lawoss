@@ -12,11 +12,15 @@ export type ZfoFile = {
   bytes: Uint8Array;
 };
 
+export type MessageHash = { algorithm: string | null; value: string };
+
 export type ParsedZfo = {
   kind: "message" | "delivery_info";
   signatureVerified: false;
   envelope: MessageEnvelope;
   events: DeliveryEvent[];
+  hash: MessageHash | null;
+  hasTimestamp: boolean;
   files: ZfoFile[];
   unreadableFiles: string[];
 };
@@ -152,11 +156,17 @@ export function parseZfo(bytes: Uint8Array): ParsedZfo {
   if (holder === undefined || dm === undefined) {
     return fail({ kind: "invalid_zfo", message: "Payload contains no dmDm" });
   }
+  const rawHash = field(holder, "dmHash")?.trim() ?? "";
+  const hash: MessageHash | null = rawHash
+    ? { algorithm: field(childNode(holder, "dmHash"), "algorithm") ?? null, value: rawHash }
+    : null;
   return {
     kind: returned === undefined ? "delivery_info" : "message",
     signatureVerified: false,
     envelope: readEnvelope([dm, holder]),
     events: readEvents(holder),
+    hash,
+    hasTimestamp: Boolean(field(holder, "dmQTimestamp")),
     ...readFiles([dm, holder]),
   };
 }

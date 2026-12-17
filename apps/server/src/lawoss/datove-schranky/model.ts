@@ -125,6 +125,11 @@ export const contactsQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export const directoryQuerySchema = z.strictObject({
+  q: z.string().trim().min(2).max(200),
+  limit: z.coerce.number().int().min(1).max(50).default(15),
+});
+
 export const directionQuerySchema = z.strictObject({ smer: z.enum(["prijate", "odeslane"]).default("prijate") });
 export const attachmentIndexSchema = z.coerce.number().int().min(0).max(10_000);
 export const mailboxStateBodySchema = z.strictObject({
@@ -137,11 +142,16 @@ export const mailboxImportBodySchema = z.strictObject({
   smer: z.enum(["prijate", "odeslane"]).default("prijate"),
 });
 
+export const searchScopeSchema = z.enum(["ALL", "OVM", "PO", "PFO", "FO"]);
 export const findQuerySchema = z.strictObject({
   dbId: dataBoxIdSchema.optional(),
   ic: z.string().regex(/^\d{1,8}$/).optional(),
-  nazev: z.string().trim().min(3).max(200).optional(),
-}).refine((query) => query.dbId !== undefined || query.ic !== undefined || query.nazev !== undefined, { message: "Give dbId, ic or nazev" });
+  nazev: z.string().trim().min(2).max(200).optional(),
+  q: z.string().trim().min(2).max(200).optional(),
+  typ: searchScopeSchema.optional(),
+}).refine((query) => query.dbId !== undefined || query.ic !== undefined || query.nazev !== undefined || query.q !== undefined, {
+  message: "Give dbId, ic, nazev or q",
+});
 
 const matterPath = z.string().max(4096);
 export const importBodySchema = z.strictObject({ spis: matterPath, smer: z.enum(["prijate", "odeslane"]).default("prijate") });
@@ -170,6 +180,43 @@ export const sendBodySchema = z.strictObject({
 }).refine((body) => body.typZpravy !== "I" || body.naseCisloJednaci, { message: "An initiating postal message needs Naše č. j.", path: ["naseCisloJednaci"] })
   .refine((body) => body.typZpravy !== "O" || body.vaseCisloJednaci, { message: "A reply needs Vaše č. j. of the initiating message", path: ["vaseCisloJednaci"] });
 export type SendBody = z.output<typeof sendBodySchema>;
+
+export const draftIdSchema = z.string().regex(/^dr-[a-zA-Z0-9_-]{4,80}$/);
+export const draftListQuerySchema = z.strictObject({
+  workspaceId: z.string().max(256).optional(),
+  spis: z.string().max(4096).optional(),
+});
+export const saveDraftBodySchema = z.strictObject({
+  id: draftIdSchema,
+  workspaceId: z.string().min(1).max(256),
+  matterPath: z.string().max(4096),
+  matterTitle: z.string().max(512),
+  sender: z.string().max(128),
+  recipient: z.string().max(200),
+  pickedRecipient: z.strictObject({
+    id: z.string().max(32),
+    name: z.string().max(512).nullable(),
+    ic: z.string().max(32).nullable(),
+    type: z.string().max(32).nullable().optional(),
+    address: z.string().max(1024).nullable(),
+    publicAuthority: z.boolean().nullable(),
+  }).nullable(),
+  subject: z.string().max(255),
+  files: z.array(z.strictObject({ path: z.string().min(1).max(4096), size: z.number().int().min(0).nullable() })).max(50),
+  refs: z.record(z.string().max(64), z.string().max(50)),
+  personal: z.boolean(),
+  title: z.strictObject({
+    zakon: z.string().max(16),
+    rok: z.string().max(16),
+    paragraf: z.string().max(32),
+    odstavec: z.string().max(32),
+    pismeno: z.string().max(32),
+  }),
+  messageType: z.enum(["", "I", "O", "E"]),
+  replyToMessageId: z.string().max(64).nullable().optional(),
+});
+export type DataBoxDraftInput = z.output<typeof saveDraftBodySchema>;
+export type DataBoxDraft = DataBoxDraftInput & { updatedAt: number };
 
 export const DIRECTION = { prijate: "received", odeslane: "sent" } as const;
 

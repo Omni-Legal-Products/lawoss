@@ -22,12 +22,16 @@ export type {
   MessageType,
   OutgoingFile,
   OwnerInfo,
+  SearchDataBoxInput,
+  SearchDataBoxResult,
+  SearchDataBoxScope,
+  SearchDataBoxType,
   UploadedAttachment,
 } from "./operations.js";
 export { ATTACHMENT_FORMATS, MAX_BIG_MESSAGE_BYTES, MAX_BIG_MESSAGE_FILES, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName } from "./attachments.js";
 export type { AttachmentFormat } from "./attachments.js";
 export { parseZfo } from "./zfo.js";
-export type { ParsedZfo, ZfoFile } from "./zfo.js";
+export type { MessageHash, ParsedZfo, ZfoFile } from "./zfo.js";
 export { DEFAULT_TIMEOUT_MS, MAX_BIG_RESPONSE_BYTES, MAX_RESPONSE_BYTES, createFetchTransport, readBoundedText } from "./transport.js";
 export type { IsdsRequest, IsdsResponse, IsdsTransport } from "./transport.js";
 export { hasUnsafeText, stripUnsafeText } from "./text.js";
