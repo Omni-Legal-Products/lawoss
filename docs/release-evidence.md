@@ -85,7 +85,8 @@ Without a supported historical baseline, migration remains blocked.
 Noninteractive runs perform native preflight when possible and record incomplete journeys as blocked.
 Exit codes are 0 for complete native PASS, 1 for FAIL, and 2 for BLOCKED.
 Invalid arguments, unsafe profiles, and wrong installer bytes fail before launching.
-Windows and Linux currently have no native adapter in this command and remain blocked.
+Windows uses Authenticode verification of the final NSIS installer (`authenticode-and-installer-exe`).
+Linux verifies the final AppImage ELF magic and that `--appimage-extract` matches the installed unpacked tree (`appimage-elf-and-installed-tree`); AppImages in this pipeline are unsigned, so that method is integrity proof, not code signing.
 A successful unit test of the adapter is not a native acceptance result.
 
 Import each actual PASS receipt into a new evidence snapshot:
@@ -171,8 +172,7 @@ updates accepted canonical evidence, makes the exact release public, reads the f
 may it publish a common manifest or the corresponding alpha platform feed. Repeating the same intake is
 idempotent. A different intake replay, foreign tag target, or stale payload is refused.
 
-The original workflow target matrix defines required coverage. The current native runner supports macOS;
-missing supported Windows/Linux native receipts remain blocked. Intake transport does not invent those results.
+The original workflow target matrix defines required coverage. The native runner selects macOS, Windows, or Linux adapters by target platform; intake transport does not invent PASS results.
 
 ## Preserve canonical evidence revisions
 
@@ -209,8 +209,7 @@ Import the receipts, preserve snapshots, verify the exact uploaded payload, and 
 
 ## Open questions
 
-Assign release operators and supported baseline profiles. Define the Windows and Linux native adapters,
-and actual native final-artifact receipts before using public automation. The implemented CI handoff preserves their original source identity.
+Assign release operators and supported baseline profiles. Run actual native final-artifact receipts on each matrix target before using public automation. The implemented CI handoff preserves their original source identity.
 
 
 ## LAWOSS public alpha publisher

@@ -111,7 +111,10 @@ export function importNativeAcceptance(evidence, receipt) {
         throw new Error('Native build identity differs');
     if (!['fresh', 'migrated'].includes(receipt.profile) || receipt.native?.profileKind !== receipt.profile || receipt.native.assetSha256 !== receipt.assetSha256 || receipt.native.legalworkDevMode !== false || !evidence.assets.some(asset => installer(asset) && asset.sha256 === receipt.assetSha256))
         throw new Error('Native profile or final installer differs');
-    if (!receipt.profileOwner || !receipt.operator || !url(receipt.evidenceUrl) || !Number.isFinite(Date.parse(receipt.at)) || receipt.native.signature?.status !== 'verified' || receipt.native.signature.method !== 'codesign-spctl-and-installer-tree')
+    // Platform-native proof methods only. Linux AppImages are unsigned in this pipeline;
+    // `appimage-elf-and-installed-tree` verifies ELF + extracted-tree match, not code signing.
+    const signatureMethods = new Set(['codesign-spctl-and-installer-tree', 'authenticode-and-installer-exe', 'appimage-elf-and-installed-tree']);
+    if (!receipt.profileOwner || !receipt.operator || !url(receipt.evidenceUrl) || !Number.isFinite(Date.parse(receipt.at)) || receipt.native.signature?.status !== 'verified' || !signatureMethods.has(receipt.native.signature.method))
         throw new Error('Native operator or signature proof missing');
     for (const scenario of REQUIRED_NATIVE_SCENARIOS) {
         const results = receipt.acceptance.filter(x => x.scenario === scenario && x.profile === receipt.profile && x.assetSha256 === receipt.assetSha256);
