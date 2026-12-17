@@ -216,3 +216,40 @@ export const CommentaryNewsResponseSchema = z.object({
   checkedAt: z.string().nullable(),
 });
 export type CommentaryNewsResponse = z.infer<typeof CommentaryNewsResponseSchema>;
+
+export const CommentaryCitationCoverageSchema = z.enum(["individual", "shared", "context"]);
+export type CommentaryCitationCoverage = z.infer<typeof CommentaryCitationCoverageSchema>;
+
+export const CommentaryCitationMatchSchema = z.object({
+  jurisdiction: CommentaryJurisdictionSchema,
+  law: z.string(),
+  abbreviation: z.string(),
+  lawTitle: z.string(),
+  repo: z.string(),
+  provisionKey: z.string(),
+  provisionLabel: z.string(),
+  heading: z.string(),
+  chapterFile: z.string(),
+  coverage: CommentaryCitationCoverageSchema,
+  indexUrl: z.string(),
+  githubUrl: z.string(),
+  sourceUrl: z.string(),
+  alternatives: z
+    .array(
+      z.object({
+        repo: z.string(),
+        heading: z.string(),
+        githubUrl: z.string(),
+      }),
+    )
+    .default([]),
+});
+export type CommentaryCitationMatch = z.infer<typeof CommentaryCitationMatchSchema>;
+
+export const CommentaryResolveResponseSchema = z.object({
+  query: z.string(),
+  items: z.array(CommentaryCitationMatchSchema),
+  catalogCount: z.number().int().nonnegative(),
+  stale: z.boolean(),
+});
+export type CommentaryResolveResponse = z.infer<typeof CommentaryResolveResponseSchema>;

@@ -4,6 +4,7 @@ import type {
   CommentaryCaseCardDetail,
   CommentaryCatalogItem,
   CommentaryCatalogResponse,
+  CommentaryCitationMatch,
   CommentaryLawDetail,
   CommentaryProvisionDetail,
   CommentarySearchHit,
@@ -21,13 +22,14 @@ import {
   fetchCommentaryProvision,
   fetchCommentarySupplement,
   refreshCommentaryCatalog,
+  resolveCommentaryCitation,
   searchCommentaryText,
   setCommentaryPin,
   syncCommentaryLaw,
   verifyCommentaryPrimarySource,
   type CommentaryApiClient,
 } from "./api";
-import { DEFAULT_JURISDICTION_FILTER } from "./commentary-model";
+import { DEFAULT_JURISDICTION_FILTER, looksLikeCitationQuery } from "./commentary-model";
 
 export type SearchMode = "laws" | "fts";
 
@@ -61,6 +63,8 @@ export function useCommentaryState() {
 
   const [searchHits, setSearchHits] = useState<CommentarySearchHit[]>([]);
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
+  const [citationMatches, setCitationMatches] = useState<CommentaryCitationMatch[]>([]);
+  const [citationLoading, setCitationLoading] = useState<boolean>(false);
 
   const [selectedRepo, setSelectedRepo] = useState<string>(initialRepo);
   const [lawDetail, setLawDetail] = useState<CommentaryLawDetail | null>(null);
@@ -155,6 +159,39 @@ export function useCommentaryState() {
       ctrl.abort();
     };
   }, [api, loadCatalog, searchMode, searchQuery]);
+
+  // Citation index resolver (CZ + SK open-commentary-index) for direct jump like "§ 2910 OZ" or "§ 137 CSP".
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!api || !looksLikeCitationQuery(q)) {
+      setCitationMatches([]);
+      setCitationLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setCitationLoading(true);
+    const timer = window.setTimeout(() => {
+      resolveCommentaryCitation(api, {
+        q,
+        jurisdiction: jurisdiction === "all" ? undefined : jurisdiction,
+        limit: 6,
+        signal: ctrl.signal,
+      })
+        .then((res) => {
+          if (!ctrl.signal.aborted) setCitationMatches(res.items);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setCitationMatches([]);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setCitationLoading(false);
+        });
+    }, 140);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [api, searchQuery, jurisdiction]);
 
   // FTS5 search across commentary provisions.
   useEffect(() => {
@@ -488,6 +525,8 @@ export function useCommentaryState() {
     catalogError,
     searchHits,
     searchLoading,
+    citationMatches,
+    citationLoading,
     selectedRepo,
     selectLaw,
     lawDetail,

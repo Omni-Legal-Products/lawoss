@@ -404,3 +404,73 @@ button.lw-cm-chip { cursor: pointer; }
 .lw-cm-resizer[data-side="aside"] { right: calc(var(--cm-aside-w, 340px) - 5px); }
 .lw-cm-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1.5px; background: transparent; transition: background 160ms var(--cm-ease); }
 .lw-cm-resizer:hover::after, .lw-cm-resizer:focus-visible::after, .lw-cm-resizer[data-dragging]::after { background: color-mix(in srgb, var(--cm-gold) 70%, transparent); }
+
+.lw-cm-citations {
+  border: 1px solid var(--cm-glaze-border);
+  border-radius: var(--cm-radius);
+  background: var(--cm-glass);
+  padding: 12px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.lw-cm-citation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lw-cm-citation-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--cm-line);
+  border-radius: 10px;
+  padding: 6px 8px;
+  background: var(--cm-well);
+}
+
+.lw-cm-citation-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.lw-cm-citation-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.lw-cm-citation-heading {
+  font-size: 0.82rem;
+  color: var(--cm-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lw-cm-citation-cov {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--cm-line-2);
+  color: var(--cm-text-2);
+}
+
+.lw-cm-citation-cov[data-coverage="individual"] {
+  border-color: var(--cm-glaze-border);
+  color: var(--cm-glaze-text);
+}
