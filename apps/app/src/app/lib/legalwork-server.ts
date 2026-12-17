@@ -2039,6 +2039,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     findDataBoxes: (workspaceId: string, accountId: string, query: Record<string, string>) =>
       requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/hledat?${new URLSearchParams(query)}`,
         { token, hostToken, timeoutMs: 600_000 }),
+    // Public open-data directory (OVM + PFO) without ISDS login or consent.
+    searchDataBoxDirectory: (q: string, limit = 15) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky/rejstrik?${new URLSearchParams({ q, limit: String(limit) })}`,
+        { token, hostToken, timeoutMs: 30_000 }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),

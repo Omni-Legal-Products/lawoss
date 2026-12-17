@@ -6,6 +6,7 @@ import {
   formatSize,
   EMPTY_LEGAL_TITLE,
   legalTitle,
+  liveSearchQuery,
   MESSAGE_LIMIT_BYTES,
   missingReference,
   moveFile,
@@ -201,6 +202,13 @@ test("the search box understands an IČO, a data box ID or a name", () => {
   expect(parseFoundBoxes({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }, { id: "../x" }], truncated: true }))
     .toEqual({ boxes: [{ id: "soud001", name: "Soud", ic: null, address: "A", publicAuthority: true }], truncated: true });
   expect(() => parseFoundBoxes({ items: [] })).toThrow();
+  expect(liveSearchQuery("ab")).toEqual({ q: "ab" });
+  expect(liveSearchQuery("Alfa", "PO")).toEqual({ q: "Alfa", typ: "PO" });
+  expect(liveSearchQuery("12345678", "FO")).toEqual({ ic: "12345678", typ: "FO" });
+  expect(liveSearchQuery("Soud001")).toEqual({ dbId: "soud001" });
+  expect(liveSearchQuery("a")).toBeNull();
+  expect(parseFoundBoxes({ boxes: [{ id: "abc1234", name: "ALFA", ic: "123", address: "Praha", publicAuthority: false, type: "PO" }], truncated: false }))
+    .toEqual({ boxes: [{ id: "abc1234", name: "ALFA", ic: "123", address: "Praha", publicAuthority: false, type: "PO" }], truncated: false });
 });
 
 test("the legal basis is sent only when the act number and year are both filled", () => {

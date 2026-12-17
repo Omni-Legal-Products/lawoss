@@ -11,15 +11,16 @@ import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { createHostDecisionPort, type HostDecisionPort } from "../host-decision.js";
 import { asApiError } from "./errors.js";
 import { createDataBoxCache, type DataBoxCache } from "./cache.js";
+import { createPublicDirectory, type PublicDataBoxDirectory } from "./directory.js";
 import { importMessage } from "./import.js";
 import { createMailbox } from "./mailbox.js";
 import { plain } from "./matter.js";
 import { confirmSignIn } from "./sign-in.js";
-import type { DataBoxInfo, MessageEnvelope } from "./isds-runtime.js";
+import { parseDataBoxId, type DataBoxInfo, type MessageEnvelope } from "./isds-runtime.js";
 import {
-  accountIdSchema, addAccountSchema, agentAccount, attachmentIndexSchema, cacheQuerySchema, contactsQuerySchema, DIRECTION, directionQuerySchema,
-  findQuerySchema, importBodySchema, listMessagesQuerySchema, mailboxImportBodySchema, mailboxStateBodySchema, messageIdSchema, sendBodySchema,
-  syncBodySchema, updateAccountSchema, type DataBoxAccount,
+  accountIdSchema, addAccountSchema, agentAccount, attachmentIndexSchema, cacheQuerySchema, contactsQuerySchema, DIRECTION, directoryQuerySchema,
+  directionQuerySchema, findQuerySchema, importBodySchema, listMessagesQuerySchema, mailboxImportBodySchema, mailboxStateBodySchema,
+  messageIdSchema, sendBodySchema, syncBodySchema, updateAccountSchema, type DataBoxAccount,
 } from "./model.js";
 import { sendDataMessage, sendResponse } from "./send.js";
 import { createDataBoxStore, type DataBoxStore, type IsdsClientFactory } from "./store.js";
@@ -61,7 +62,7 @@ export function registerDataBoxRoutes(options: {
   requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
   /** Test injection only; never sourced from HTTP or configuration. */
-  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; cache?: DataBoxCache; wait?: (ms: number) => Promise<void>; now?: () => number;
+  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; cache?: DataBoxCache; directory?: PublicDataBoxDirectory; wait?: (ms: number) => Promise<void>; now?: () => number;
 }): void {
   const { routes, config, jsonResponse } = options;
   const store = options.store ?? createDataBoxStore(config, { ...(options.clientFor ? { clientFor: options.clientFor } : {}) });
@@ -100,12 +101,17 @@ export function registerDataBoxRoutes(options: {
   const box = (ctx: RequestContext) => parsed(accountIdSchema, ctx.params.box);
 
   const cache = options.cache ?? createDataBoxCache(config, { ...(options.now ? { now: options.now } : {}) });
+  const directory = options.directory ?? createPublicDirectory(config, { ...(options.now ? { now: options.now } : {}) });
   const mailbox = createMailbox({ store, host, cache, ...(options.now ? { now: options.now } : {}) });
   const signIn = (ctx: RequestContext, workspace: WorkspaceInfo, account: DataBoxAccount, purpose: string) =>
     confirmSignIn({ host, workspaceId: workspace.id, account, currentAccount: () => store.get(account.id), purpose, signal: ctx.request.signal });
 
   const settings = "/lawoss/datove-schranky";
   route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list(), environments: store.environments }));
+  route("GET", `${settings}/rejstrik`, "host-token", async (ctx) => {
+    const input = parsed(directoryQuerySchema, query(ctx));
+    return jsonResponse(await directory.search(input.q, input.limit));
+  });
   route("POST", settings, "host-token", async (ctx) => {
     options.ensureWritable(config);
     return jsonResponse({ account: await store.add(parsed(addAccountSchema, await body(ctx))) }, 201);
@@ -251,16 +257,41 @@ export function registerDataBoxRoutes(options: {
     const id = box(ctx);
     const workspace = await workspaceOf(ctx);
     const input = parsed(findQuerySchema, query(ctx));
+    const searchText = input.dbId ?? input.ic ?? input.q ?? input.nazev ?? "";
+    let truncated = false;
     const found = await store.use(id, async (client, account) => {
-      const criteria = [input.dbId && `ID ${input.dbId}`, input.ic && `IČO ${input.ic}`, input.nazev && `název „${plain(input.nazev)}“`].filter(Boolean);
-      await signIn(ctx, workspace, account, `Vyhledat datovou schránku: ${criteria.join(", ")}.`);
+      const criteria = [
+        input.dbId && `ID ${input.dbId}`,
+        input.ic && `IČO ${input.ic}`,
+        (input.q ?? input.nazev) && `dotaz „${plain(input.q ?? input.nazev)}“`,
+        input.typ && input.typ !== "ALL" && `typ ${input.typ}`,
+      ].filter(Boolean);
+      if (mailbox.status(id).openUntil === null) {
+        await signIn(ctx, workspace, account, `Vyhledat datovou schránku: ${criteria.join(", ")}.`);
+      }
+      if (typeof client.searchDataBoxes === "function" && (input.q !== undefined || input.typ !== undefined || input.nazev !== undefined)) {
+        const parsedId = input.dbId ?? parseDataBoxId(searchText);
+        const type = parsedId ? "DBID" : (input.ic || /^\d{1,8}$/.test(searchText.trim())) ? "ICO" : "GENERAL";
+        const result = await client.searchDataBoxes({
+          text: parsedId ? String(parsedId) : searchText.trim(),
+          type,
+          scope: input.typ ?? "ALL",
+          page: 0,
+          pageSize: MAX_FOUND,
+        });
+        truncated = !result.lastPage || result.totalCount > result.boxes.length;
+        return result.boxes;
+      }
       return client.findDataBox({
-        ...(input.dbId ? { dbId: input.dbId } : {}), ...(input.ic ? { ic: input.ic } : {}), ...(input.nazev ? { name: input.nazev } : {}),
+        ...(input.dbId ? { dbId: input.dbId } : {}),
+        ...(input.ic ? { ic: input.ic } : {}),
+        ...((input.nazev ?? input.q) ? { name: input.nazev ?? input.q } : {}),
       });
     });
     const rows = found.slice(0, MAX_FOUND).map(boxRow);
+    truncated = truncated || found.length > MAX_FOUND;
     await cache.upsertContacts(id, rows.flatMap((row) => (row.id ? [{ ...row, id: row.id }] : []))).catch(() => undefined);
-    return jsonResponse({ boxes: rows, truncated: found.length > MAX_FOUND });
+    return jsonResponse({ boxes: rows, truncated });
   });
   route("POST", `${scoped}/:box/zpravy/:message/import`, "client", async (ctx) => {
     options.ensureWritable(config);

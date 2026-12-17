@@ -22,6 +22,10 @@ export type {
   MessageType,
   OutgoingFile,
   OwnerInfo,
+  SearchDataBoxInput,
+  SearchDataBoxResult,
+  SearchDataBoxScope,
+  SearchDataBoxType,
   UploadedAttachment,
 } from "./operations.js";
 export { ATTACHMENT_FORMATS, MAX_BIG_MESSAGE_BYTES, MAX_BIG_MESSAGE_FILES, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName } from "./attachments.js";

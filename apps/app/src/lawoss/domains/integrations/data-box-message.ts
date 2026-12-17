@@ -169,14 +169,40 @@ export function recipientQuery(text: string): { ic: string } | { dbId: string } 
   return value.length >= 3 && value.length <= 200 ? { nazev: value } : null;
 }
 
-export type FoundBox = { id: string; name: string | null; ic: string | null; address: string | null; publicAuthority: boolean | null };
+export type SearchScope = "ALL" | "OVM" | "PO" | "PFO" | "FO";
+/** Live ISDSSearch3 query supporting 2+ character full-text, IČO, ID and scope filter. */
+export function liveSearchQuery(text: string, scope: SearchScope = "ALL"): { dbId?: string; ic?: string; q?: string; typ?: SearchScope } | null {
+  const value = text.trim();
+  const scopePart = scope !== "ALL" ? { typ: scope } : {};
+  if (/^[a-z0-9]{7}$/i.test(value) && /[a-z]/i.test(value)) return { dbId: value.toLowerCase(), ...scopePart };
+  if (/^\d{2,8}$/.test(value)) return { ic: value, ...scopePart };
+  if (value.length >= 2 && value.length <= 200) return { q: value, ...scopePart };
+  return null;
+}
+
+export type FoundBox = {
+  id: string;
+  name: string | null;
+  ic: string | null;
+  address: string | null;
+  publicAuthority: boolean | null;
+  type?: string | null;
+};
 
 export function parseFoundBoxes(value: unknown): { boxes: FoundBox[]; truncated: boolean } {
   if (!object(value) || !Array.isArray(value.boxes)) throw new Error("Unexpected data box search answer");
-  const text = (item: unknown) => typeof item === "string" ? item : null;
+  const text = (item: unknown) => (typeof item === "string" && item !== "" ? item : null);
   const boxes = value.boxes.flatMap((box): FoundBox[] => {
     if (!object(box) || typeof box.id !== "string" || !/^[a-z0-9]{7}$/.test(box.id)) return [];
-    return [{ id: box.id, name: text(box.name), ic: text(box.ic), address: text(box.address), publicAuthority: typeof box.publicAuthority === "boolean" ? box.publicAuthority : null }];
+    const boxType = text(box.type);
+    return [{
+      id: box.id,
+      name: typeof box.name === "string" ? box.name : null,
+      ic: typeof box.ic === "string" ? box.ic : null,
+      address: typeof box.address === "string" ? box.address : null,
+      publicAuthority: typeof box.publicAuthority === "boolean" ? box.publicAuthority : null,
+      ...(boxType ? { type: boxType } : {}),
+    }];
   });
   return { boxes, truncated: value.truncated === true };
 }

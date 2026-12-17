@@ -242,6 +242,17 @@ export const datoveSchrankyEn = {
   "lawoss.datove_schranky.mail_saved_client_folder": "Saved as {input} in client folder „{client}“.",
   "lawoss.datove_schranky.mail_in_client_folder": "In client folder: {client} ({input})",
   "lawoss.datove_schranky.mail_client_no_cases_hint": "This client has no case yet. Create a new case with one click below or save into the client folder.",
+  "lawoss.datove_schranky.recipient_search_label": "Recipient (name, IČO, city or 7-char ID)",
+  "lawoss.datove_schranky.search_unified_placeholder": "Start typing court, authority, company, IČO or ID…",
+  "lawoss.datove_schranky.recipient_selected": "Selected recipient",
+  "lawoss.datove_schranky.recipient_change": "Change",
+  "lawoss.datove_schranky.search_live_isds": "Search live in ISDS (companies & persons)",
+  "lawoss.datove_schranky.search_try_live": "Not in the public OVM/PFO directory yet. Click „Search live in ISDS“ above to query companies (PO) and persons (FO).",
+  "lawoss.datove_schranky.search_scope_all": "All",
+  "lawoss.datove_schranky.search_scope_po": "Companies (PO)",
+  "lawoss.datove_schranky.search_scope_fo": "Persons (FO)",
+  "lawoss.datove_schranky.search_scope_ovm": "Authorities (OVM)",
+  "lawoss.datove_schranky.search_scope_pfo": "Self-employed (PFO)",
 };
 
 export const datoveSchrankyCs = {
@@ -487,6 +498,17 @@ export const datoveSchrankyCs = {
   "lawoss.datove_schranky.mail_saved_client_folder": "Uloženo jako {input} ve složce klienta „{client}“.",
   "lawoss.datove_schranky.mail_in_client_folder": "Ve složce klienta: {client} ({input})",
   "lawoss.datove_schranky.mail_client_no_cases_hint": "Tento klient ještě nemá žádný případ. Můžete mu založit nový případ jedním klikem, nebo zprávu uložit přímo do složky klienta.",
+  "lawoss.datove_schranky.recipient_search_label": "Příjemce (název, IČO, město nebo 7znakové ID)",
+  "lawoss.datove_schranky.search_unified_placeholder": "Začněte psát název soudu, úřadu, firmy, IČO nebo ID…",
+  "lawoss.datove_schranky.recipient_selected": "Vybraný příjemce",
+  "lawoss.datove_schranky.recipient_change": "Změnit",
+  "lawoss.datove_schranky.search_live_isds": "Hledat živě v ISDS (firmy a osoby)",
+  "lawoss.datove_schranky.search_try_live": "Ve veřejném seznamu OVM/PFO nenalezeno. Klikněte výše na „Hledat živě v ISDS“ pro vyhledání firem (PO) a fyzických osob (FO).",
+  "lawoss.datove_schranky.search_scope_all": "Vše",
+  "lawoss.datove_schranky.search_scope_po": "Firmy (PO)",
+  "lawoss.datove_schranky.search_scope_fo": "Osoby (FO)",
+  "lawoss.datove_schranky.search_scope_ovm": "Úřady (OVM)",
+  "lawoss.datove_schranky.search_scope_pfo": "Podnikatelé (PFO)",
 } satisfies Record<keyof typeof datoveSchrankyEn, string>;
 
 export const datoveSchrankySk = {
@@ -732,6 +754,17 @@ export const datoveSchrankySk = {
   "lawoss.datove_schranky.mail_saved_client_folder": "Uložené ako {input} v priečinku klienta „{client}“.",
   "lawoss.datove_schranky.mail_in_client_folder": "V priečinku klienta: {client} ({input})",
   "lawoss.datove_schranky.mail_client_no_cases_hint": "Tento klient zatiaľ nemá žiadny prípad. Môžete mu založiť nový prípad jedným kliknutím, alebo správu uložiť priamo do priečinka klienta.",
+  "lawoss.datove_schranky.recipient_search_label": "Príjemca (názov, IČO, mesto alebo 7-znakové ID)",
+  "lawoss.datove_schranky.search_unified_placeholder": "Začnite písať názov súdu, úradu, firmy, IČO alebo ID…",
+  "lawoss.datove_schranky.recipient_selected": "Vybraný príjemca",
+  "lawoss.datove_schranky.recipient_change": "Zmeniť",
+  "lawoss.datove_schranky.search_live_isds": "Hľadať naživo v ISDS (firmy a osoby)",
+  "lawoss.datove_schranky.search_try_live": "Vo verejnom zozname OVM/PFO sa nenašlo. Kliknite vyššie na „Hľadať naživo v ISDS“ pre firmy (PO) a fyzické osoby (FO).",
+  "lawoss.datove_schranky.search_scope_all": "Všetko",
+  "lawoss.datove_schranky.search_scope_po": "Firmy (PO)",
+  "lawoss.datove_schranky.search_scope_fo": "Osoby (FO)",
+  "lawoss.datove_schranky.search_scope_ovm": "Úrady (OVM)",
+  "lawoss.datove_schranky.search_scope_pfo": "Podnikatelia (PFO)",
 } satisfies Record<keyof typeof datoveSchrankyEn, string>;
 
 export const datoveSchrankyDe = {
@@ -977,4 +1010,15 @@ export const datoveSchrankyDe = {
   "lawoss.datove_schranky.mail_saved_client_folder": "Als {input} im Mandantenordner „{client}“ gespeichert.",
   "lawoss.datove_schranky.mail_in_client_folder": "Im Mandantenordner: {client} ({input})",
   "lawoss.datove_schranky.mail_client_no_cases_hint": "Dieser Mandant hat noch keinen Fall. Legen Sie unten mit einem Klick einen neuen Fall an oder speichern Sie direkt im Mandantenordner.",
+  "lawoss.datove_schranky.recipient_search_label": "Empfänger (Name, IČO, Ort oder 7-stellige ID)",
+  "lawoss.datove_schranky.search_unified_placeholder": "Gericht, Behörde, Firma, IČO oder ID eingeben…",
+  "lawoss.datove_schranky.recipient_selected": "Ausgewählter Empfänger",
+  "lawoss.datove_schranky.recipient_change": "Ändern",
+  "lawoss.datove_schranky.search_live_isds": "Live in ISDS suchen (Firmen & Personen)",
+  "lawoss.datove_schranky.search_try_live": "Im öffentlichen OVM/PFO-Verzeichnis nicht gefunden. Klicken Sie oben auf „Live in ISDS suchen“ für Firmen (PO) und Personen (FO).",
+  "lawoss.datove_schranky.search_scope_all": "Alle",
+  "lawoss.datove_schranky.search_scope_po": "Firmen (PO)",
+  "lawoss.datove_schranky.search_scope_fo": "Personen (FO)",
+  "lawoss.datove_schranky.search_scope_ovm": "Behörden (OVM)",
+  "lawoss.datove_schranky.search_scope_pfo": "Selbstständige (PFO)",
 } satisfies Record<keyof typeof datoveSchrankyEn, string>;

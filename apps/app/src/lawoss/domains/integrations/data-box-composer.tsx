@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, Eye, Folder, Mail, Search, X } from "lucide-react";
+import { CheckCircle2, Eye, Folder, ArrowDown, ArrowUp, ChevronLeft, Mail, Search, X } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { FilePreviewPanel } from "./data-box-preview";
-import { mailPaths, parseContacts, type MailContact } from "./data-box-mail";
+import { mailPaths, parseContacts } from "./data-box-mail";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
@@ -15,26 +15,27 @@ import {
   EMPTY_LEGAL_TITLE,
   formatSize,
   legalTitle,
+  liveSearchQuery,
   MESSAGE_LIMIT_BYTES,
   MESSAGE_TYPES,
   missingReference,
   ORDINARY_LIMIT_BYTES,
   moveFile,
   parseFoundBoxes,
-  recipientQuery,
   totalSize,
   type DataBoxMessage,
   type DataBoxSendResult,
   type FoundBox,
   type LegalTitleDraft,
   type MessageType,
+  type SearchScope,
   type SelectedFile,
 } from "./data-box-message";
 
 type Client = Pick<
   LegalworkServerClient,
   "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage" | "findDataBoxes" | "downloadWorkspaceFile"
-> & Partial<Pick<LegalworkServerClient, "lawossDataBoxMailbox">>;
+> & Partial<Pick<LegalworkServerClient, "lawossDataBoxMailbox" | "searchDataBoxDirectory">>;
 const optionalFields = [
   ["naseCisloJednaci", "lawoss.datove_schranky.sender_ref"],
   ["naseSpisovaZnacka", "lawoss.datove_schranky.sender_ident"],
@@ -139,10 +140,13 @@ function ComposeFields({
   const [failed, setFailed] = useState(false);
   const [sender, setSender] = useState(initial?.sender ?? "");
   const [recipient, setRecipient] = useState(initial?.recipient ?? "");
+  const [pickedRecipient, setPickedRecipient] = useState<FoundBox | null>(() => (
+    initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
+      ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
+      : null
+  ));
   const [subject, setSubject] = useState(initial?.subject ?? "");
   const [files, setFiles] = useState<SelectedFile[]>([]);
-  const [contacts, setContacts] = useState<MailContact[]>([]);
-  const [searching, setSearching] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>(initial?.refs ?? {});
@@ -158,7 +162,10 @@ function ComposeFields({
       .list()
       .then(
         (list) => {
-          if (current) setBoxes(list.filter((box) => box.allowSend && box.credentialState === "ok"));
+          if (!current) return;
+          const allowed = list.filter((box) => box.allowSend && box.credentialState === "ok");
+          setBoxes(allowed);
+          setSender((chosen) => chosen || (allowed.length === 1 ? (allowed[0]?.id ?? "") : ""));
         },
         () => {
           if (current) setFailed(true);
@@ -169,19 +176,6 @@ function ComposeFields({
       alive.current = false;
     };
   }, [client]);
-
-  useEffect(() => {
-    const mailbox = client.lawossDataBoxMailbox;
-    if (!mailbox || !sender) { setContacts([]); return; }
-    let current = true;
-    const timer = setTimeout(() => {
-      void mailbox("GET", mailPaths(sender).contacts(recipient.trim(), 6)).then(
-        (answer) => { if (current) setContacts(parseContacts(answer)); },
-        () => { if (current) setContacts([]); },
-      );
-    }, 100);
-    return () => { current = false; clearTimeout(timer); };
-  }, [client, sender, recipient]);
   const size = totalSize(files);
   const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
   const largeVolume = !overLimit && size.bytes > ORDINARY_LIMIT_BYTES;
@@ -255,42 +249,16 @@ function ComposeFields({
         ) : (
           boxes.length === 0 && <p role="status">{t("lawoss.datove_schranky.no_sender", locale)}</p>
         )}
-        <label className="grid gap-1">
-          {t("lawoss.datove_schranky.recipient", locale)}
-          <Input
-            value={recipient}
-            maxLength={7}
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(event) => setRecipient(event.target.value)}
-          />
-        </label>
-        {contacts.length > 0 && !/^[a-z0-9]{7}$/.test(recipient.trim()) && (
-          <div className="grid gap-1 rounded-md border p-2" data-lawoss-data-box-contacts>
-            <span className="text-xs font-medium text-muted-foreground">{t("lawoss.datove_schranky.contacts_known", locale)}</span>
-            <ul className="grid max-h-32 gap-1 overflow-y-auto">
-              {contacts.map((contact) => (
-                <li key={contact.id}>
-                  <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted"
-                    onClick={() => setRecipient(contact.id)}>
-                    <span className="font-medium">{contact.name ?? contact.id}</span>
-                    <span className="ml-2 text-muted-foreground">{contact.id}{contact.address ? ` · ${contact.address}` : ""}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div className="grid gap-2">
-          <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={searching} onClick={() => setSearching(!searching)}>
-            <Search aria-hidden />
-            {t("lawoss.datove_schranky.search_open", locale)}
-          </Button>
-          {searching && (
-            <RecipientSearch client={client} workspaceId={workspaceId} sender={boxes?.some((box) => box.id === sender) ? sender : null}
-              choose={(id) => { setRecipient(id); setSearching(false); }} />
-          )}
-        </div>
+        <UnifiedRecipientPicker
+          client={client}
+          workspaceId={workspaceId}
+          sender={boxes?.some((box) => box.id === sender) ? sender : null}
+          recipient={recipient}
+          picked={pickedRecipient}
+          onDirectId={(id) => { setRecipient(id); setPickedRecipient(null); }}
+          onPick={(box) => { setRecipient(box.id); setPickedRecipient(box); }}
+          onClear={() => { setRecipient(""); setPickedRecipient(null); }}
+        />
         <label className="grid gap-1">
           {t("lawoss.datove_schranky.subject", locale)}
           <Input value={subject} maxLength={255} onChange={(event) => setSubject(event.target.value)} />
@@ -452,49 +420,254 @@ function ComposeFields({
   );
 }
 
-function RecipientSearch({ client, workspaceId, sender, choose }: Pick<Scope, "client" | "workspaceId"> & { sender: string | null; choose: (id: string) => void }) {
+type SuggestedBox = FoundBox & { origin: "contact" | "directory" | "isds" };
+
+const SEARCH_SCOPES: readonly { value: SearchScope; labelKey: "lawoss.datove_schranky.search_scope_all" | "lawoss.datove_schranky.search_scope_po" | "lawoss.datove_schranky.search_scope_fo" | "lawoss.datove_schranky.search_scope_ovm" | "lawoss.datove_schranky.search_scope_pfo" }[] = [
+  { value: "ALL", labelKey: "lawoss.datove_schranky.search_scope_all" },
+  { value: "PO", labelKey: "lawoss.datove_schranky.search_scope_po" },
+  { value: "FO", labelKey: "lawoss.datove_schranky.search_scope_fo" },
+  { value: "OVM", labelKey: "lawoss.datove_schranky.search_scope_ovm" },
+  { value: "PFO", labelKey: "lawoss.datove_schranky.search_scope_pfo" },
+];
+
+function UnifiedRecipientPicker({
+  client,
+  workspaceId,
+  sender,
+  recipient,
+  picked,
+  onDirectId,
+  onPick,
+  onClear,
+}: Pick<Scope, "client" | "workspaceId"> & {
+  sender: string | null;
+  recipient: string;
+  picked: FoundBox | null;
+  onDirectId: (id: string) => void;
+  onPick: (box: FoundBox) => void;
+  onClear: () => void;
+}) {
   const locale = useLocale();
-  const [text, setText] = useState("");
-  const [state, setState] = useState<{ phase: "idle" | "searching" | "failed" } | { phase: "done"; boxes: FoundBox[]; truncated: boolean }>({ phase: "idle" });
+  const [queryText, setQueryText] = useState(recipient);
+  const [scope, setScope] = useState<SearchScope>("ALL");
+  const [instantBoxes, setInstantBoxes] = useState<SuggestedBox[]>([]);
+  const [loadingInstant, setLoadingInstant] = useState(false);
+  const [liveState, setLiveState] = useState<
+    | { phase: "idle" | "searching" | "failed" }
+    | { phase: "done"; boxes: SuggestedBox[]; truncated: boolean }
+  >({ phase: "idle" });
+  const inputRef = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  const query = recipientQuery(text);
-  async function search() {
-    if (!sender || !query || state.phase === "searching") return;
-    setState({ phase: "searching" });
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (picked) return;
+    const q = queryText.trim();
+    if (q.length < 2) {
+      setInstantBoxes([]);
+      setLoadingInstant(false);
+      return;
+    }
+    let current = true;
+    setLoadingInstant(true);
+    const timer = setTimeout(() => {
+      const mailbox = client.lawossDataBoxMailbox;
+      const contactsPromise = mailbox && sender
+        ? mailbox("GET", mailPaths(sender).contacts(q, 8))
+            .then((ans) => parseContacts(ans).map((c): SuggestedBox => ({
+              id: c.id,
+              name: c.name,
+              ic: c.ic,
+              address: c.address,
+              publicAuthority: c.publicAuthority,
+              ...(c.type ? { type: c.type } : {}),
+              origin: "contact",
+            })))
+            .catch(() => [] as SuggestedBox[])
+        : Promise.resolve([] as SuggestedBox[]);
+      const directoryPromise = client.searchDataBoxDirectory
+        ? client.searchDataBoxDirectory(q, 12)
+            .then((ans) => parseFoundBoxes(ans).boxes.map((b): SuggestedBox => ({ ...b, origin: "directory" })))
+            .catch(() => [] as SuggestedBox[])
+        : Promise.resolve([] as SuggestedBox[]);
+
+      void Promise.all([contactsPromise, directoryPromise]).then(([contacts, dir]) => {
+        if (!current) return;
+        const merged = new Map<string, SuggestedBox>();
+        for (const item of contacts) merged.set(item.id, item);
+        for (const item of dir) if (!merged.has(item.id)) merged.set(item.id, item);
+        setInstantBoxes([...merged.values()]);
+        setLoadingInstant(false);
+      });
+    }, 120);
+    return () => { current = false; clearTimeout(timer); };
+  }, [client, sender, queryText, picked]);
+
+  const liveQuery = liveSearchQuery(queryText, scope);
+
+  async function runLiveSearch() {
+    if (!sender || !liveQuery || liveState.phase === "searching") return;
+    setLiveState({ phase: "searching" });
     try {
-      const found = parseFoundBoxes(await client.findDataBoxes(workspaceId, sender, query));
-      if (alive.current) setState({ phase: "done", ...found });
+      const stringParams = Object.fromEntries(
+        Object.entries(liveQuery).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+      );
+      const found = parseFoundBoxes(await client.findDataBoxes(workspaceId, sender, stringParams));
+      if (!alive.current) return;
+      setLiveState({
+        phase: "done",
+        boxes: found.boxes.map((b): SuggestedBox => ({ ...b, origin: "isds" })),
+        truncated: found.truncated,
+      });
     } catch {
-      if (alive.current) setState({ phase: "failed" });
+      if (alive.current) setLiveState({ phase: "failed" });
     }
   }
+
+  const combined = new Map<string, SuggestedBox>();
+  for (const item of instantBoxes) combined.set(item.id, item);
+  if (liveState.phase === "done") {
+    for (const item of liveState.boxes) if (!combined.has(item.id)) combined.set(item.id, item);
+  }
+  const suggestions = [...combined.values()];
+  const trimmed = queryText.trim();
+
+  if (picked) {
+    return (
+      <div className="grid gap-1.5" data-lawoss-data-box-search>
+        <span className="font-medium">{t("lawoss.datove_schranky.recipient_selected", locale)}</span>
+        <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 font-medium text-foreground">
+              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="truncate">{picked.name ?? picked.id}</span>
+            </div>
+            <p className="truncate text-muted-foreground">
+              {[picked.id, picked.ic && `IČO ${picked.ic}`, picked.type, picked.address].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <Button type="button" size="xs" variant="ghost" onClick={() => {
+            onClear();
+            setQueryText("");
+            setInstantBoxes([]);
+            setLiveState({ phase: "idle" });
+            setTimeout(() => inputRef.current?.focus(), 0);
+          }}>
+            <X className="size-3.5" />
+            {t("lawoss.datove_schranky.recipient_change", locale)}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="grid gap-2 rounded-md border p-2" data-lawoss-data-box-search>
-      <p className="text-muted-foreground">{t(sender ? "lawoss.datove_schranky.search_hint" : "lawoss.datove_schranky.search_need_sender", locale)}</p>
-      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-        <Input value={text} maxLength={200} placeholder={t("lawoss.datove_schranky.search_label", locale)} aria-label={t("lawoss.datove_schranky.search_label", locale)}
-          disabled={!sender} onChange={(event) => setText(event.target.value)} />
-        <Button type="submit" size="sm" disabled={!sender || !query || state.phase === "searching"}>{t("lawoss.datove_schranky.search_button", locale)}</Button>
-      </form>
-      {text.trim() && !query && <p className="text-muted-foreground">{t("lawoss.datove_schranky.search_short", locale)}</p>}
-      {state.phase === "searching" && <p role="status">{t("lawoss.datove_schranky.pending", locale)}</p>}
-      {state.phase === "failed" && <p role="alert">{t("lawoss.datove_schranky.search_failed", locale)}</p>}
-      {state.phase === "done" && (state.boxes.length === 0 ? <p role="status">{t("lawoss.datove_schranky.search_none", locale)}</p> : (
-        <ul className="grid max-h-52 gap-1 overflow-y-auto">
-          {state.boxes.map((box) => (
-            <li key={box.id}>
-              <button type="button" className="w-full rounded-md px-2 py-1 text-left hover:bg-muted" aria-label={t("lawoss.datove_schranky.search_use", locale, { name: box.name ?? box.id })} onClick={() => choose(box.id)}>
-                <span className="block font-medium">{box.name ?? box.id}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {[box.id, box.ic && `IČO ${box.ic}`, box.publicAuthority ? t("lawoss.datove_schranky.public_authority", locale) : null, box.address].filter(Boolean).join(" · ")}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ))}
-      {state.phase === "done" && state.truncated && <p className="text-muted-foreground">{t("lawoss.datove_schranky.search_truncated", locale)}</p>}
+    <div className="grid gap-2" data-lawoss-data-box-search>
+      <label className="grid gap-1">
+        {t("lawoss.datove_schranky.recipient_search_label", locale)}
+        <Input
+          ref={inputRef}
+          value={queryText}
+          maxLength={200}
+          placeholder={t("lawoss.datove_schranky.search_unified_placeholder", locale)}
+          aria-label={t("lawoss.datove_schranky.recipient_search_label", locale)}
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => {
+            const value = event.target.value;
+            setQueryText(value);
+            setLiveState({ phase: "idle" });
+            const trimmedVal = value.trim();
+            if (/^[a-z0-9]{7}$/i.test(trimmedVal) && /[a-z]/i.test(trimmedVal)) {
+              onDirectId(trimmedVal.toLowerCase());
+            } else {
+              onDirectId("");
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && liveQuery && sender) {
+              event.preventDefault();
+              void runLiveSearch();
+            }
+          }}
+        />
+      </label>
+
+      {trimmed.length >= 2 && (
+        <div className="grid gap-2 rounded-md border p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t("lawoss.datove_schranky.search_scope_all", locale)}>
+              {SEARCH_SCOPES.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setScope(item.value)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] ${scope === item.value ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  {t(item.labelKey, locale)}
+                </button>
+              ))}
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={!sender || !liveQuery || liveState.phase === "searching"}
+              onClick={() => void runLiveSearch()}
+            >
+              <Search aria-hidden />
+              {t(liveState.phase === "searching" ? "lawoss.datove_schranky.pending" : "lawoss.datove_schranky.search_live_isds", locale)}
+            </Button>
+          </div>
+
+          {!sender && (
+            <p className="text-[11px] text-muted-foreground">{t("lawoss.datove_schranky.search_need_sender", locale)}</p>
+          )}
+          {loadingInstant && suggestions.length === 0 && (
+            <p role="status" className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.loading", locale)}</p>
+          )}
+          {liveState.phase === "failed" && (
+            <p role="alert" className="text-xs text-destructive">{t("lawoss.datove_schranky.search_failed", locale)}</p>
+          )}
+
+          {suggestions.length > 0 ? (
+            <ul className="grid max-h-56 gap-1 overflow-y-auto" data-lawoss-data-box-contacts>
+              {suggestions.map((box) => (
+                <li key={box.id}>
+                  <button
+                    type="button"
+                    className="w-full rounded-md px-2 py-1.5 text-left hover:bg-muted"
+                    aria-label={t("lawoss.datove_schranky.search_use", locale, { name: box.name ?? box.id })}
+                    onClick={() => onPick(box)}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium">{box.name ?? box.id}</span>
+                      <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        {box.type ?? (box.origin === "contact" ? t("lawoss.datove_schranky.contacts_known", locale) : "OVM")}
+                      </span>
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {[box.id, box.ic && `IČO ${box.ic}`, box.publicAuthority ? t("lawoss.datove_schranky.public_authority", locale) : null, box.address].filter(Boolean).join(" · ")}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !loadingInstant && liveState.phase !== "searching" && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {t(liveState.phase === "done" ? "lawoss.datove_schranky.search_none" : "lawoss.datove_schranky.search_try_live", locale)}
+              </p>
+            )
+          )}
+          {liveState.phase === "done" && liveState.truncated && (
+            <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.search_truncated", locale)}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

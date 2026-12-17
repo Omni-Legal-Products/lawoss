@@ -181,6 +181,78 @@ export async function findDataBox(call: Call, input: FindDataBoxInput): Promise<
   return childNodes(childNode(result, "dbResults"), "dbOwnerInfo").map(readBox);
 }
 
+export type SearchDataBoxType = "GENERAL" | "ADDRESS" | "ICO" | "IDOVM" | "DBID";
+export type SearchDataBoxScope = "ALL" | "OVM" | "PO" | "PFO" | "FO";
+export type SearchDataBoxInput = {
+  text: string;
+  type?: SearchDataBoxType;
+  scope?: SearchDataBoxScope;
+  page?: number;
+  pageSize?: number;
+};
+export type SearchDataBoxResult = {
+  boxes: DataBoxInfo[];
+  totalCount: number;
+  lastPage: boolean;
+};
+
+const SEARCH_TYPES: readonly SearchDataBoxType[] = ["GENERAL", "ADDRESS", "ICO", "IDOVM", "DBID"];
+const SEARCH_SCOPES: readonly SearchDataBoxScope[] = ["ALL", "OVM", "PO", "PFO", "FO"];
+
+function readSearchResult(item: XmlNode): DataBoxInfo {
+  const rawId = field(item, "dbID");
+  const type = field(item, "dbType") ?? null;
+  const idOvm = field(item, "dbIdOVM") ?? null;
+  return {
+    id: rawId !== undefined && isDataBoxId(rawId) ? rawId : null,
+    name: field(item, "dbName") ?? null,
+    ic: field(item, "dbICO") ?? null,
+    type,
+    state: field(item, "dbSendOptions") ?? null,
+    effectiveOvm: Boolean(idOvm) || Boolean(type?.startsWith("OVM")),
+    address: field(item, "dbAddress") ?? null,
+  };
+}
+
+/** Full-text and typed search across all data box types via ISDSSearch3 (`db_search.wsdl`). */
+export async function searchDataBoxes(call: Call, input: SearchDataBoxInput): Promise<SearchDataBoxResult> {
+  const searchText = input.text.trim();
+  if (searchText.length < 2 || searchText.length > 200) {
+    return invalid("searchText must be between 2 and 200 characters");
+  }
+  const searchType = input.type ?? "GENERAL";
+  if (!SEARCH_TYPES.includes(searchType)) return invalid("Unknown searchType");
+  const searchScope = input.scope ?? "ALL";
+  if (!SEARCH_SCOPES.includes(searchScope)) return invalid("Unknown searchScope");
+  const page = input.page ?? 0;
+  if (!Number.isInteger(page) || page < 0) return invalid("Invalid page");
+  const pageSize = Math.min(100, Math.max(1, input.pageSize ?? 25));
+
+  const inner =
+    text("searchText", searchText) +
+    text("searchType", searchType) +
+    text("searchScope", searchScope) +
+    text("page", String(page)) +
+    text("pageSize", String(pageSize)) +
+    text("highlighting", "false");
+
+  let result: XmlNode;
+  try {
+    result = await call("ISDSSearch3", inner);
+  } catch (error) {
+    if (error instanceof IsdsFailure && (error.detail.kind === "not_found" || (error.detail.kind === "isds" && error.detail.code === "0003"))) {
+      return { boxes: [], totalCount: 0, lastPage: true };
+    }
+    throw error;
+  }
+  const boxes = childNodes(childNode(result, "dbResults"), "dbResult").map(readSearchResult);
+  const rawTotal = field(result, "totalCount");
+  const parsedTotal = rawTotal ? Number(rawTotal) : Number.NaN;
+  const totalCount = Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : boxes.length;
+  const lastPage = field(result, "lastPage") !== "false";
+  return { boxes, totalCount, lastPage };
+}
+
 export type LegalTitle = { law?: string; year?: string; sect?: string; par?: string; point?: string };
 
 export type OutgoingFile = { name: string; mimeType: string; bytes: Uint8Array };

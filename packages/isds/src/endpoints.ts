@@ -32,6 +32,7 @@ export const OPERATIONS = {
   GetSignedDeliveryInfo: "dmInfo",
   MarkMessageAsDownloaded: "dmInfo",
   FindDataBox: "dbSearch",
+  ISDSSearch3: "dbSearch",
   CreateMessage: "dmOperations",
   UploadAttachment: "vodz",
   CreateBigMessage: "vodz",

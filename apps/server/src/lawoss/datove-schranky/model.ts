@@ -125,6 +125,11 @@ export const contactsQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export const directoryQuerySchema = z.strictObject({
+  q: z.string().trim().min(2).max(200),
+  limit: z.coerce.number().int().min(1).max(50).default(15),
+});
+
 export const directionQuerySchema = z.strictObject({ smer: z.enum(["prijate", "odeslane"]).default("prijate") });
 export const attachmentIndexSchema = z.coerce.number().int().min(0).max(10_000);
 export const mailboxStateBodySchema = z.strictObject({
@@ -137,11 +142,16 @@ export const mailboxImportBodySchema = z.strictObject({
   smer: z.enum(["prijate", "odeslane"]).default("prijate"),
 });
 
+export const searchScopeSchema = z.enum(["ALL", "OVM", "PO", "PFO", "FO"]);
 export const findQuerySchema = z.strictObject({
   dbId: dataBoxIdSchema.optional(),
   ic: z.string().regex(/^\d{1,8}$/).optional(),
-  nazev: z.string().trim().min(3).max(200).optional(),
-}).refine((query) => query.dbId !== undefined || query.ic !== undefined || query.nazev !== undefined, { message: "Give dbId, ic or nazev" });
+  nazev: z.string().trim().min(2).max(200).optional(),
+  q: z.string().trim().min(2).max(200).optional(),
+  typ: searchScopeSchema.optional(),
+}).refine((query) => query.dbId !== undefined || query.ic !== undefined || query.nazev !== undefined || query.q !== undefined, {
+  message: "Give dbId, ic, nazev or q",
+});
 
 const matterPath = z.string().max(4096);
 export const importBodySchema = z.strictObject({ spis: matterPath, smer: z.enum(["prijate", "odeslane"]).default("prijate") });

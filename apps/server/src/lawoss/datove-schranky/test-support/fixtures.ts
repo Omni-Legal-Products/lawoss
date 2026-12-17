@@ -138,6 +138,14 @@ export function fakeIsds(): FakeIsds {
         return [...directory].filter(([id]) => input.dbId === undefined || input.dbId === id)
           .map(([id, name]) => ({ id: boxId(id), name, ic: null, type: "OVM", state: "1", effectiveOvm: true, address: null }));
       },
+      async searchDataBoxes(input) {
+        step("searchDataBoxes", secret);
+        const q = input.text.trim().toLowerCase();
+        const boxes = [...directory]
+          .filter(([id, name]) => input.type === "DBID" ? id === q : id === q || name.toLowerCase().includes(q))
+          .map(([id, name]) => ({ id: boxId(id), name, ic: null, type: "OVM", state: "ALL", effectiveOvm: true, address: null }));
+        return { boxes, totalCount: boxes.length, lastPage: true };
+      },
       async createMessage(input, hooks) {
         const early = state.createFailsBeforeDispatch;
         if (early) { state.createFailsBeforeDispatch = null; calls.push("uploadAttachment"); throw new IsdsFailure(early); }
