@@ -201,6 +201,10 @@ export function registerDataBoxRoutes(options: {
     const dmId = message(ctx);
     return download(await mailbox.deliveryInfo(box(ctx), direction(ctx), dmId), `DOD_${dmId}.zfo`, ZFO_TYPE);
   });
+  route("GET", `${posta}/zpravy/:message/dorucenka.pdf`, "host-token", async (ctx) => {
+    const dmId = message(ctx);
+    return download(await mailbox.deliveryPdf(box(ctx), direction(ctx), dmId), `DOD_${dmId}.pdf`, "application/pdf");
+  });
   route("PATCH", `${posta}/zpravy/:message/stav`, "host-token", async (ctx) => {
     options.ensureWritable(config);
     const id = box(ctx), dmId = message(ctx), change = parsed(mailboxStateBodySchema, await body(ctx));

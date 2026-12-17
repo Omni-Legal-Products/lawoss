@@ -195,6 +195,7 @@ export const mailPaths = (box: string) => {
     attachment: (id: string, direction: Direction, index: number) => `${message(id)}/prilohy/${index}${query(direction)}`,
     signed: (id: string, direction: Direction) => `${message(id)}/zfo${query(direction)}`,
     delivery: (id: string, direction: Direction) => `${message(id)}/dorucenka${query(direction)}`,
+    deliveryPdf: (id: string, direction: Direction) => `${message(id)}/dorucenka.pdf${query(direction)}`,
     state: (id: string, direction: Direction) => `${message(id)}/stav`,
     import: (id: string, direction: Direction) => `${message(id)}/import`,
   };

@@ -84,6 +84,9 @@ function MailShell({ locale, topControls, notices, children }: {
 
 type Client = NonNullable<NonNullable<ReturnType<typeof useOkfConnection>["connection"]>["client"]>;
 type Selected = { id: string; direction: Direction };
+type PreviewTarget =
+  | { kind: "attachment"; file: MailFile }
+  | { kind: "delivery_pdf"; messageId: string };
 
 function errorKey(failure: unknown) {
   if (failure instanceof LegalworkServerError) {
@@ -114,7 +117,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
-  const [previewFile, setPreviewFile] = useState<MailFile | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -171,7 +174,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   useEffect(() => {
     if (!paths) return;
     let current = true;
-    setRows(null); setSelected(null); setPreviewFile(null); setOpenUntil(null); setSyncNotice(null);
+    setRows(null); setSelected(null); setPreviewTarget(null); setOpenUntil(null); setSyncNotice(null);
     request("GET", paths.session).then((answer) => { if (current) setOpenUntil(parseOpenUntil(answer)); }, () => undefined);
     return () => { current = false; };
   }, [paths, request]);
@@ -305,19 +308,19 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
         return;
       }
       if (event.key === "Escape") {
-        setPreviewFile(null);
+        setPreviewTarget(null);
         return;
       }
       if ((event.key === "ArrowDown" || event.key === "j") && visible.length > 0) {
         event.preventDefault();
         const idx = selected ? visible.findIndex((r) => r.id === selected.id) : -1;
         const next = visible[Math.min(visible.length - 1, idx + 1)];
-        if (next) { setSelected({ id: next.id, direction }); setPreviewFile(null); }
+        if (next) { setSelected({ id: next.id, direction }); setPreviewTarget(null); }
       } else if ((event.key === "ArrowUp" || event.key === "k") && visible.length > 0) {
         event.preventDefault();
         const idx = selected ? visible.findIndex((r) => r.id === selected.id) : visible.length;
         const prev = visible[Math.max(0, idx - 1)];
-        if (prev) { setSelected({ id: prev.id, direction }); setPreviewFile(null); }
+        if (prev) { setSelected({ id: prev.id, direction }); setPreviewTarget(null); }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -386,13 +389,13 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   return (
     <MailShell locale={locale} topControls={topControls} notices={notices}>
       {paths && (
-        <div className="lw-ds-body" data-preview={selected && previewFile !== null ? "true" : "false"}>
+        <div className="lw-ds-body" data-preview={selected && previewTarget !== null ? "true" : "false"}>
           <section className="lw-ds-col-list" aria-label={t("lawoss.datove_schranky.mail_list", locale)}>
             <div className="lw-ds-list-head">
               <div className="lw-ds-tabs" role="tablist">
                 {(["prijate", "odeslane"] as const).map((value) => (
                   <Button key={value} type="button" role="tab" aria-selected={direction === value} size="sm" variant={direction === value ? "default" : "outline"}
-                    disabled={busy || syncing} onClick={() => { setDirection(value); setSelected(null); setPreviewFile(null); }}>
+                    disabled={busy || syncing} onClick={() => { setDirection(value); setSelected(null); setPreviewTarget(null); }}>
                     {value === "prijate" ? <Inbox aria-hidden /> : <Send aria-hidden />}
                     {t(value === "prijate" ? "lawoss.datove_schranky.mail_received" : "lawoss.datove_schranky.mail_sent", locale)}
                   </Button>
@@ -437,7 +440,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
                     <li key={row.id}>
                       <MailListRow row={row} direction={direction} locale={locale} active={selected?.id === row.id}
                         bestMatch={matchById.get(row.id)?.[0] ?? null} clientOptions={clientOptions}
-                        choose={() => { setSelected({ id: row.id, direction }); setPreviewFile(null); }} />
+                        choose={() => { setSelected({ id: row.id, direction }); setPreviewTarget(null); }} />
                     </li>
                   ))}
                   {nextOffset !== null && (
@@ -454,13 +457,13 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
             {selected
               ? <MessageView key={`${box}:${selected.direction}:${selected.id}`} client={client} account={account} paths={paths} selected={selected} locale={locale}
                   clientOptions={clientOptions} matches={matchById.get(selected.id) ?? []}
-                  previewIndex={previewFile?.index ?? null} setPreviewFile={setPreviewFile}
+                  previewTarget={previewTarget} setPreviewTarget={setPreviewTarget}
                   onLocal={handleLocal} onImported={handleImported} onOpenBox={openAndSync} onClosed={handleClosed} />
               : <div className="lw-ds-detail-placeholder"><p>{t("lawoss.datove_schranky.mail_pick", locale)}</p></div>}
           </section>
-          {selected && previewFile !== null && (
+          {selected && previewTarget !== null && (
             <section className="lw-ds-col-preview" aria-label={t("lawoss.datove_schranky.preview", locale)}>
-              <InlineAttachmentPreview client={client} paths={paths} selectedId={selected.id} selectedDirection={selected.direction} file={previewFile} close={() => setPreviewFile(null)} locale={locale} />
+              <InlineMailPreview client={client} paths={paths} selectedId={selected.id} selectedDirection={selected.direction} target={previewTarget} close={() => setPreviewTarget(null)} locale={locale} />
             </section>
           )}
         </div>
@@ -469,18 +472,25 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   );
 }
 
-function InlineAttachmentPreview({ client, paths, selectedId, selectedDirection, file, close, locale }: {
-  client: Client; paths: Paths; selectedId: string; selectedDirection: Direction; file: MailFile; close: () => void; locale: Language;
+function InlineMailPreview({ client, paths, selectedId, selectedDirection, target, close, locale }: {
+  client: Client; paths: Paths; selectedId: string; selectedDirection: Direction; target: PreviewTarget; close: () => void; locale: Language;
 }) {
+  const fileIndex = target.kind === "attachment" ? target.file.index : null;
   const loadPreview = useCallback(
-    () => client.downloadDataBoxMailboxFile(paths.attachment(selectedId, selectedDirection, file.index)),
-    [client, paths, selectedId, selectedDirection, file.index],
+    () => client.downloadDataBoxMailboxFile(
+      fileIndex !== null
+        ? paths.attachment(selectedId, selectedDirection, fileIndex)
+        : paths.deliveryPdf(selectedId, selectedDirection),
+    ),
+    [client, paths, selectedId, selectedDirection, fileIndex],
   );
+  const name = target.kind === "attachment" ? target.file.name : `DOD_${target.messageId}.pdf`;
+  const mimeType = target.kind === "attachment" ? target.file.mimeType : "application/pdf";
   return (
     <FilePreviewPanel
       inline
-      name={file.name}
-      mimeType={file.mimeType}
+      name={name}
+      mimeType={mimeType}
       load={loadPreview}
       close={close}
       heading={t("lawoss.datove_schranky.preview", locale)}
@@ -540,10 +550,10 @@ function MailListRow({ row, direction, locale, active, bestMatch, clientOptions,
 
 type Paths = ReturnType<typeof mailPaths>;
 
-function MessageView({ client, account, paths, selected, locale, clientOptions, matches, previewIndex, setPreviewFile, onLocal, onImported, onOpenBox, onClosed }: {
+function MessageView({ client, account, paths, selected, locale, clientOptions, matches, previewTarget, setPreviewTarget, onLocal, onImported, onOpenBox, onClosed }: {
   client: Client; account: DataBoxView | null; paths: Paths; selected: Selected; locale: Language;
   clientOptions: readonly ClientOption[];
-  matches: readonly MatterMatch[]; previewIndex: number | null; setPreviewFile: (file: MailFile | null) => void;
+  matches: readonly MatterMatch[]; previewTarget: PreviewTarget | null; setPreviewTarget: (target: PreviewTarget | null) => void;
   onLocal: (id: string, local: MailRow["local"]) => void;
   onImported: (id: string, imported: NonNullable<MailRow["imported"]>) => void;
   onOpenBox: () => void;
@@ -693,7 +703,20 @@ function MessageView({ client, account, paths, selected, locale, clientOptions, 
         )}
         <Button type="button" size="sm" variant="outline" onClick={() => setAction(action === "save" ? null : "save")} aria-expanded={action === "save"}><FolderInput aria-hidden />{t("lawoss.datove_schranky.mail_save_case", locale)}</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.signed(envelope.id, selected.direction), `${selected.direction === "prijate" ? "DDZ" : "ODZ"}_${envelope.id}.zfo`, ZFO_TYPE)}><FileArchive aria-hidden />{t("lawoss.datove_schranky.mail_save_zfo", locale)}</Button>
-        {detail.events && <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.delivery(envelope.id, selected.direction), `DOD_${envelope.id}.zfo`, ZFO_TYPE)}><Download aria-hidden />{t("lawoss.datove_schranky.mail_save_receipt", locale)}</Button>}
+        {detail.events && (
+          <>
+            <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.deliveryPdf(envelope.id, selected.direction), `DOD_${envelope.id}.pdf`, "application/pdf")}>
+              <Download aria-hidden />{t("lawoss.datove_schranky.mail_save_receipt_pdf", locale)}
+            </Button>
+            <Button type="button" size="sm" variant={previewTarget?.kind === "delivery_pdf" ? "secondary" : "outline"}
+              onClick={() => setPreviewTarget(previewTarget?.kind === "delivery_pdf" ? null : { kind: "delivery_pdf", messageId: envelope.id })}>
+              <Eye aria-hidden />{t("lawoss.datove_schranky.mail_preview_receipt_pdf", locale)}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.delivery(envelope.id, selected.direction), `DOD_${envelope.id}.zfo`, ZFO_TYPE)}>
+              <Download aria-hidden />{t("lawoss.datove_schranky.mail_save_receipt", locale)}
+            </Button>
+          </>
+        )}
         {selected.direction === "prijate" && (
           <select className="lw-ds-select h-8" aria-label={t("lawoss.datove_schranky.process_label", locale)} value={detail.local.process}
             onChange={(event) => setLocal({ vyrizeni: (["nevyrizeno", "vyrizuje-se", "vyrizeno"] as const).find((value) => value === event.target.value) ?? "nevyrizeno" })}>
@@ -715,19 +738,22 @@ function MessageView({ client, account, paths, selected, locale, clientOptions, 
       <section className="lw-ds-section" aria-label={t("lawoss.datove_schranky.mail_files", locale)}>
         <h3>{t("lawoss.datove_schranky.mail_files", locale)} ({detail.files.length})</h3>
         <ul className="lw-ds-attachments" data-lawoss-data-box-mail-files>
-          {detail.files.map((file) => (
-            <li key={file.index} className="lw-ds-attachment-row" data-active={previewIndex === file.index ? "true" : undefined}>
+          {detail.files.map((file) => {
+            const isPreviewActive = previewTarget?.kind === "attachment" && previewTarget.file.index === file.index;
+            return (
+            <li key={file.index} className="lw-ds-attachment-row" data-active={isPreviewActive ? "true" : undefined}>
               <span className={file.metaType === "main" ? "shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground" : "lw-ds-pill"}>
                 {t(file.metaType === "main" ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)}
               </span>
               <span className="min-w-0 flex-1 break-all">{file.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{formatSize(file.size, locale)}</span>
-              <Button type="button" size="icon-sm" variant={previewIndex === file.index ? "secondary" : "ghost"} aria-label={`${t("lawoss.datove_schranky.preview", locale)}: ${file.name}`}
-                onClick={() => setPreviewFile(previewIndex === file.index ? null : file)}><Eye /></Button>
+              <Button type="button" size="icon-sm" variant={isPreviewActive ? "secondary" : "ghost"} aria-label={`${t("lawoss.datove_schranky.preview", locale)}: ${file.name}`}
+                onClick={() => setPreviewTarget(isPreviewActive ? null : { kind: "attachment", file })}><Eye /></Button>
               <Button type="button" size="icon-sm" variant="ghost" aria-label={t("lawoss.datove_schranky.mail_save_file", locale, { name: file.name })}
                 onClick={() => void download(paths.attachment(envelope.id, selected.direction, file.index), file.name, file.mimeType)}><Download /></Button>
             </li>
-          ))}
+            );
+          })}
         </ul>
         {detail.unreadableFiles.length > 0 && <p role="alert">{t("lawoss.datove_schranky.mail_unreadable", locale, { names: detail.unreadableFiles.join(", ") })}</p>}
       </section>

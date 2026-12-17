@@ -53,8 +53,14 @@ test("one native consent opens the box for 15 minutes; list, detail, attachments
     expect(await h.call("GET", posta(box, "/zpravy/9001/prilohy/7?smer=prijate"))).toMatchObject({ status: 404 });
     expect((await h.call("GET", posta(box, "/zpravy/9001/zfo?smer=prijate"))).status).toBe(200);
     expect((await h.call("GET", posta(box, "/zpravy/9001/dorucenka?smer=prijate"))).status).toBe(200);
+    const pdfReceived = await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=prijate"));
+    expect(pdfReceived.status).toBe(200);
+    expect(pdfReceived.text.startsWith("%PDF-")).toBe(true);
     // The opened message is kept, so the attachment and ZFO did not download it again.
     expect(h.isds.calls.filter((call) => call.startsWith("downloadSignedMessage"))).toHaveLength(1);
+    const pdfSent = await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=odeslane"));
+    expect(pdfSent.status).toBe(200);
+    expect(pdfSent.text.startsWith("%PDF-")).toBe(true);
     expect(h.dialogs).toHaveLength(1);
   } finally { await h.dispose(); }
 });
@@ -155,6 +161,7 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
     });
 
     expect((await h.call("GET", posta(box, "/zpravy/9001?smer=prijate"))).status).toBe(200);
+    expect((await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=prijate"))).text.startsWith("%PDF-")).toBe(true);
     expect((await h.call("GET", posta(box, "/zpravy/9001/prilohy/1?smer=prijate"))).text).toBe("Poučení");
     expect((await h.call("GET", `/lawoss/datove-schranky/${box}/kontakty?q=okresni`)).json).toMatchObject({
       contacts: [{ id: "soud001", name: "Okresní soud Syntetický" }],

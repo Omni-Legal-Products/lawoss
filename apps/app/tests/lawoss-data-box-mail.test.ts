@@ -69,6 +69,9 @@ test("mailbox paths encode the box and message and carry the direction", () => {
   const paths = mailPaths("ds-0123456789ab");
   expect(paths.session).toBe("/ds-0123456789ab/posta");
   expect(paths.attachment("9001", "odeslane", 2)).toBe("/ds-0123456789ab/posta/zpravy/9001/prilohy/2?smer=odeslane");
+  expect(paths.delivery("9001", "prijate")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka?smer=prijate");
+  expect(paths.deliveryPdf("9001", "prijate")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka.pdf?smer=prijate");
+  expect(paths.deliveryPdf("9001", "odeslane")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka.pdf?smer=odeslane");
   expect(paths.list("prijate", { od: "2026-11-08" }, 50)).toBe("/ds-0123456789ab/posta/zpravy?smer=prijate&offset=50&limit=50&od=2026-11-08");
   expect(mailPaths("a/b").session).toBe("/a%2Fb/posta");
   expect(periodRange(30, new Date("2026-12-08T10:00:00Z"))).toEqual({ od: "2026-11-08" });

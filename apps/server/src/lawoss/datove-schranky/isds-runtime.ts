@@ -6,5 +6,5 @@ export {
 } from "@legalwork/isds";
 export type {
   CreateMessageInput, DataBoxId, DataBoxInfo, DeliveryEvent, Direction, IsdsClient, IsdsClientOptions, IsdsEnvironment, IsdsFailureDetail,
-  MessageEnvelope, MessageId, MessageType, OutgoingFile, ParsedZfo, SearchDataBoxInput, SearchDataBoxResult, SearchDataBoxScope, SearchDataBoxType,
+  MessageEnvelope, MessageHash, MessageId, MessageType, OutgoingFile, ParsedZfo, SearchDataBoxInput, SearchDataBoxResult, SearchDataBoxScope, SearchDataBoxType,
 } from "@legalwork/isds";
