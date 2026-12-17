@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FolderInput, Inbox } from "lucide-react";
 import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { DATA_BOX_MAIL_PATH } from "../../lite/links";
 import { useClientNav } from "../../lite/client-nav";
 import type { OkfConnection } from "../../okf/connection";
-import { type localMatter, type OkfScope } from "../../okf/read-model";
+import { locateInScope, revalidateOkfOverview, type localMatter, type OkfScope } from "../../okf/read-model";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import { formatTime, mailPaths, parseCachedMailPage, type MailRow } from "./data-box-mail";
@@ -29,6 +30,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
 }) {
   const locale = useLocale();
   const nav = useClientNav();
+  const queries = useQueryClient();
   const client = connection.client;
   const [open, setOpen] = useState(false);
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
@@ -63,9 +65,18 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
   }, [client, disabled]);
 
   const matterCandidate = useMemo(() => {
-    const all = candidatesFromOverview([selected], nav?.data?.inputs ?? []);
-    return all[0] ?? { path: selected.path, title: selected.title, matterRef: selected.matterRef, court: selected.court };
-  }, [selected, nav?.data?.inputs]);
+    const fullMatter = nav?.data?.matters.find((m) => {
+      const loc = locateInScope(scope, m.path);
+      return loc ? loc.workspace.id === workspace.id && loc.path === selected.path : m.path === selected.path;
+    });
+    const base = fullMatter ?? selected;
+    const all = candidatesFromOverview([base], nav?.data?.inputs ?? [], scope);
+    return {
+      ...(all[0] ?? { path: base.path, title: base.title, matterRef: base.matterRef, court: base.court }),
+      workspaceId: workspace.id,
+      localPath: selected.path,
+    };
+  }, [selected, workspace.id, nav?.data?.matters, nav?.data?.inputs, scope]);
 
   const matched = useMemo(() => {
     const rows = cached.map((item) => item.row);
@@ -102,6 +113,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
           item.row.id === row.id ? { ...item, row: { ...item.row, imported: { workspaceId: workspace.id, matterPath: selected.path, inputId } } } : item
         )));
       }
+      revalidateOkfOverview(queries);
     } catch {
       setError(t("lawoss.datove_schranky.mail_failed", locale));
     } finally {

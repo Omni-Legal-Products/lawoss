@@ -83,8 +83,9 @@ export function parseEnvelope(value: unknown): MailEnvelope | null {
 
 function parseImportRef(value: unknown): MailImportRef | null {
   if (!record(value)) return null;
-  const workspaceId = text(value.workspaceId), matterPath = text(value.matterPath), inputId = text(value.inputId);
-  return workspaceId && matterPath && inputId ? { workspaceId, matterPath, inputId } : null;
+  const workspaceId = text(value.workspaceId), inputId = text(value.inputId);
+  const matterPath = typeof value.matterPath === "string" ? value.matterPath : null;
+  return workspaceId && matterPath !== null && inputId ? { workspaceId, matterPath, inputId } : null;
 }
 
 export function parseMailPage(value: unknown): { messages: MailRow[]; nextOffset: number | null } {
@@ -284,4 +285,24 @@ export function formatTime(value: string | null, locale: string): string {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Prague" }).format(date);
+}
+
+/** Navrhne bezpečný název nového případu z předmětu, případně odesílatele a č. j. zprávy. */
+export function suggestMatterTitle(envelope: Pick<MailEnvelope, "annotation" | "senderRefNumber" | "senderName" | "id">): string {
+  const raw = envelope.annotation?.trim()
+    || [envelope.senderName, envelope.senderRefNumber].filter((item): item is string => Boolean(item?.trim())).join(" ")
+    || `Datová zpráva ${envelope.id}`;
+  const cleaned = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+  return (cleaned || `Datová zpráva ${envelope.id}`).slice(0, 80).trim();
+}
+
+/** Vytvoří relativní cestu případu uvnitř složky klienta (prázdný řetězec pro kořen klienta). */
+export function relativeMatterPath(clientRoot: string, matterRoot: string): string | null {
+  const normalize = (value: string) => value.replace(/\\+/g, "/").replace(/\/+$/, "").normalize("NFC");
+  const base = normalize(clientRoot);
+  const target = normalize(matterRoot);
+  if (!base || !target) return null;
+  if (target === base) return "";
+  if (target.startsWith(`${base}/`)) return target.slice(base.length + 1);
+  return null;
 }

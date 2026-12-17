@@ -4,9 +4,12 @@
  * soudu či protistrany.
  */
 import type { MatterInput, MatterOverview } from "../../../../../../lawoss/okf/read";
+import { locateInScope, type OkfScope } from "../../okf/read-model";
 import type { MailEnvelope, MailRow } from "./data-box-mail";
 
 export type MatterCandidate = Pick<MatterOverview, "path" | "title" | "matterRef" | "court"> & {
+  workspaceId?: string;
+  localPath?: string;
   clientTitle?: string;
   otherParty?: string;
   intakeContent?: string;
@@ -19,6 +22,7 @@ export type MatterMatch = {
   matterTitle: string;
   inputId?: string;
   workspaceId?: string;
+  isClientRoot?: boolean;
   score: number;
   reason: MatchReason;
 };
@@ -43,20 +47,27 @@ function findIntakeInputId(intakeContent: string | undefined, messageId: string)
   return null;
 }
 
-export function candidatesFromOverview(matters: readonly MatterOverview[], inputs: readonly MatterInput[] = []): MatterCandidate[] {
+export function candidatesFromOverview(
+  matters: readonly MatterOverview[],
+  inputs: readonly MatterInput[] = [],
+  scope?: OkfScope | null,
+): MatterCandidate[] {
   const byPath = new Map(inputs.map((input) => [input.path, input]));
   return matters.map((matter) => {
     const input = byPath.get(matter.path);
+    const located = scope ? locateInScope(scope, matter.path) : null;
     const subjectParty = input?.records.find(
       (r) => r.type === "subject" && typeof r.role === "string" && /counterparty|protistrana/i.test(r.role),
     )?.title;
     const otherParty = input?.cardFrontmatter?.protistrana?.trim() || subjectParty?.trim() || undefined;
+    const clientTitle = input?.clientTitle || located?.workspace.displayName || located?.workspace.name || undefined;
     return {
       path: matter.path,
       title: matter.title,
+      ...(located ? { workspaceId: located.workspace.id, localPath: located.path } : {}),
       ...(matter.matterRef ? { matterRef: matter.matterRef } : {}),
       ...(matter.court ? { court: matter.court } : {}),
-      ...(input?.clientTitle ? { clientTitle: input.clientTitle } : {}),
+      ...(clientTitle ? { clientTitle } : {}),
       ...(otherParty ? { otherParty } : {}),
       ...(input?.intake ? { intakeContent: input.intake } : {}),
     };
@@ -67,15 +78,33 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
   const matches = new Map<string, MatterMatch>();
 
   if (row.imported) {
-    const target = matters.find((m) => m.path === row.imported?.matterPath);
-    matches.set(row.imported.matterPath, {
-      matterPath: row.imported.matterPath,
-      matterTitle: target?.title ?? (row.imported.matterPath.split("/").pop() || row.imported.matterPath),
-      inputId: row.imported.inputId,
-      workspaceId: row.imported.workspaceId,
-      score: 1000,
-      reason: "imported",
-    });
+    const imp = row.imported;
+    if (imp.matterPath === "") {
+      matches.set(`client:${imp.workspaceId}`, {
+        matterPath: "",
+        matterTitle: "",
+        inputId: imp.inputId,
+        workspaceId: imp.workspaceId,
+        isClientRoot: true,
+        score: 1000,
+        reason: "imported",
+      });
+    } else {
+      const target = matters.find((m) => (
+        m.workspaceId && imp.workspaceId
+          ? m.workspaceId === imp.workspaceId && (m.localPath === imp.matterPath || m.path === imp.matterPath)
+          : m.path === imp.matterPath || m.localPath === imp.matterPath
+      ));
+      const matchedPath = target?.path ?? imp.matterPath;
+      matches.set(matchedPath, {
+        matterPath: matchedPath,
+        matterTitle: target?.title ?? (imp.matterPath.split("/").pop() || imp.matterPath),
+        inputId: imp.inputId,
+        workspaceId: imp.workspaceId,
+        score: 1000,
+        reason: "imported",
+      });
+    }
   }
 
   const refFields = [row.senderIdent, row.recipientIdent, row.senderRefNumber, row.recipientRefNumber, row.annotation]

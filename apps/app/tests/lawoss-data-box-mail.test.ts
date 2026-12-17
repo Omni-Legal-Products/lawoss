@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
-  parseSyncResult, periodRange, replyDraft, senderTypeKey, type MailEnvelope,
+  parseSyncResult, periodRange, relativeMatterPath, replyDraft, senderTypeKey, suggestMatterTitle, type MailEnvelope,
 } from "../src/lawoss/domains/integrations/data-box-mail";
+import { previewKind } from "../src/lawoss/domains/integrations/data-box-message";
 
 const envelope: MailEnvelope = {
   id: "9001", annotation: "Usnesení o nákladech řízení", senderName: "Okresní soud Syntetický", senderBoxId: "soud001", senderAddress: "Syntetická 1, Praha",
@@ -98,4 +99,34 @@ test("cached mailbox page, sync result, contacts, and new paths parse cleanly", 
     syncedCount: 4, syncedAt: 1700000001000, openUntil: null,
   });
   expect(parseContacts({ contacts: [{ id: "soud001", name: "Soud", ic: null, type: "OVM", address: "Praha", publicAuthority: true }, { id: "bad" }] })).toHaveLength(1);
+});
+
+test("parseCachedMailPage accepts client-folder imports (empty matterPath) and helpers suggest safe titles and paths", () => {
+  const cached = parseCachedMailPage({
+    messages: [{ ...envelope, imported: { workspaceId: "ws1", matterPath: "", inputId: "IN-001" }, local: { read: false, process: "nevyrizeno" } }],
+    total: 1,
+    nextOffset: null,
+    syncedAt: 1700000000000,
+    openUntil: null,
+    counts: { total: 1, unread: 1, openProcess: 1, unimported: 0 },
+  });
+  expect(cached.messages[0]?.imported).toEqual({ workspaceId: "ws1", matterPath: "", inputId: "IN-001" });
+
+  expect(suggestMatterTitle({ ...envelope, annotation: "Výzva: č.j. 10 C/2026 | příloha?" })).toBe("Výzva č.j. 10 C 2026 příloha");
+  expect(suggestMatterTitle({ ...envelope, annotation: "   ", senderName: "Městský soud", senderRefNumber: "21 Co 5/2026" })).toBe("Městský soud 21 Co 5 2026");
+  expect(suggestMatterTitle({ ...envelope, annotation: null, senderName: null, senderRefNumber: null })).toBe("Datová zpráva 9001");
+  expect(suggestMatterTitle({ ...envelope, annotation: "X".repeat(120) }).length).toBe(80);
+
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Klient/Spisy/2026-12 Vec")).toBe("Spisy/2026-12 Vec");
+  expect(relativeMatterPath("C:\\Klient\\", "C:\\Klient\\Spisy\\Vec\\")).toBe("Spisy/Vec");
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Klient")).toBe("");
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Jiny/Spis")).toBeNull();
+});
+
+test("previewKind falls back to MIME type when attachment filename lacks an extension", () => {
+  expect(previewKind("attachment_without_ext", "application/pdf")).toEqual({ kind: "pdf", type: "application/pdf" });
+  expect(previewKind("dokument", "application/pdf; charset=binary")).toEqual({ kind: "pdf", type: "application/pdf" });
+  expect(previewKind("obrazek", "image/png")).toEqual({ kind: "image", type: "image/png" });
+  expect(previewKind("dopis", "text/xml; charset=utf-8")).toEqual({ kind: "text", type: "text/plain" });
+  expect(previewKind("binarka", "application/octet-stream")).toEqual({ kind: "none", type: "" });
 });

@@ -145,12 +145,19 @@ export function formatSize(bytes: number, locale: string): string {
 }
 
 export type PreviewKind = "pdf" | "image" | "text" | "none";
-const IMAGE_TYPES: Readonly<Record<string, string>> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", tif: "image/tiff", tiff: "image/tiff" };
-export function previewKind(path: string): { kind: PreviewKind; type: string } {
-  const extension = path.split(".").pop()?.toLowerCase() ?? "";
+const IMAGE_TYPES: Readonly<Record<string, string>> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", tif: "image/tiff", tiff: "image/tiff" };
+const MIME_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"]);
+export function previewKind(path: string, mimeType?: string | null): { kind: PreviewKind; type: string } {
+  const extension = path.includes(".") ? (path.split(".").pop()?.toLowerCase() ?? "") : "";
   if (extension === "pdf") return { kind: "pdf", type: "application/pdf" };
   if (IMAGE_TYPES[extension] && extension !== "tif" && extension !== "tiff") return { kind: "image", type: IMAGE_TYPES[extension] };
   if (["txt", "xml", "isdoc", "csv"].includes(extension)) return { kind: "text", type: "text/plain" };
+  const normalized = mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (normalized === "application/pdf") return { kind: "pdf", type: "application/pdf" };
+  if (MIME_IMAGE_TYPES.has(normalized)) return { kind: "image", type: normalized === "image/jpg" ? "image/jpeg" : normalized };
+  if (normalized.startsWith("text/") || normalized === "application/xml" || normalized === "application/isdoc+xml") {
+    return { kind: "text", type: "text/plain" };
+  }
   return { kind: "none", type: "" };
 }
 

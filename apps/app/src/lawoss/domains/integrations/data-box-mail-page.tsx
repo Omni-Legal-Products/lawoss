@@ -1,9 +1,11 @@
 /** @jsxImportSource react */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2, Download, ExternalLink, Eye, FileArchive, FolderInput, HardDrive, Inbox, Lock, MailOpen, RefreshCw, Reply, Send, Unlock,
+  CheckCircle2, Download, ExternalLink, Eye, FileArchive, FolderInput, HardDrive, Inbox, Lock, MailOpen, Plus, RefreshCw, Reply, Send, Unlock,
 } from "lucide-react";
+import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,19 +13,22 @@ import { Input } from "@/components/ui/input";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { useClientNav } from "../../lite/client-nav";
-import { liteMatterLink } from "../../lite/links";
-import { localMatter, useOkfConnection } from "../../okf/read-model";
+import { clientOverviewLink, LITE_CLIENTS_PATH, liteMatterLink } from "../../lite/links";
+import { locateInScope, localMatter, revalidateOkfOverview, today, useOkfConnection } from "../../okf/read-model";
+import type { MatterOverview } from "../../../../../../lawoss/okf/read";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   formatTime, legalTitleText, mailPaths, messageTypeKey, parseCachedMailPage, parseLocal, parseMailDetail, parseOpenUntil,
-  parseSyncResult, PERIODS, replyDraft, senderTypeKey, type Direction, type MailCacheCounts, type MailDetail, type MailEnvelope,
-  type MailRow, type ProcessState,
+  parseSyncResult, PERIODS, relativeMatterPath, replyDraft, senderTypeKey, suggestMatterTitle, type Direction, type MailCacheCounts,
+  type MailDetail, type MailEnvelope, type MailFile, type MailRow, type ProcessState,
 } from "./data-box-mail";
-import { candidatesFromOverview, matchMessageToMatters, type MatterCandidate, type MatterMatch } from "./data-box-matcher";
+import { candidatesFromOverview, matchMessageToMatters, type MatterMatch } from "./data-box-matcher";
 import { formatSize } from "./data-box-message";
 import { FilePreviewPanel, saveBytes } from "./data-box-preview";
 import { MatterDataBoxComposer } from "./matter-data-box-composer";
 import type { ComposeInitial } from "./data-box-composer";
+import { usePracticeJurisdiction } from "./use-practice-jurisdiction";
+import "./data-box-mail.css";
 
 const ZFO_TYPE = "application/vnd.software602.filler.form-xml-zip";
 type PeriodOption = (typeof PERIODS)[number] | 0;
@@ -31,9 +36,19 @@ type PeriodOption = (typeof PERIODS)[number] | 0;
 export const DATA_BOX_SETTINGS_PATH = "/settings/extensions";
 
 type QuickFilter = "all" | "unread" | "open" | "unimported" | "vodz";
+type SaveMode = "existing" | "new_matter" | "client_folder";
+
+type ClientOption = {
+  workspaceId: string;
+  workspacePath: string;
+  prefix: string;
+  label: string;
+  groupKey: string | null;
+  matters: MatterOverview[];
+};
 
 /**
- * Pošta datových schránek: 3-panelové rozhraní nad šifrovanou lokální cache (offline čtení i hledání <10 ms)
+ * Pošta datových schránek: 3-panelové LAWOSS rozhraní nad šifrovanou lokální cache (offline čtení i hledání <10 ms)
  * a explicitním 15minutovým otevřením živé schránky s delta-syncem. Nic se nenačítá na pozadí (§ 17 odst. 3 z. č. 300/2008 Sb.).
  */
 export function DataBoxMailPage() {
@@ -41,18 +56,27 @@ export function DataBoxMailPage() {
   const { connection } = useOkfConnection();
   const client = connection?.client ?? null;
   if (!client?.hasDataBoxHostAccess) {
-    return <MailShell locale={locale}><Alert><AlertDescription>{t("lawoss.datove_schranky.mail_desktop_only", locale)}</AlertDescription></Alert></MailShell>;
+    return <MailShell locale={locale}><div className="lw-ds-empty-shell"><Alert><AlertDescription>{t("lawoss.datove_schranky.mail_desktop_only", locale)}</AlertDescription></Alert></div></MailShell>;
   }
   return <Mailbox client={client} locale={locale} />;
 }
 
-function MailShell({ locale, children }: { locale: Language; children: React.ReactNode }) {
+function MailShell({ locale, topControls, notices, children }: {
+  locale: Language;
+  topControls?: React.ReactNode;
+  notices?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <main className="mx-auto grid w-full max-w-[90rem] gap-4 p-4 text-sm" aria-label={t("lawoss.datove_schranky.mail_title", locale)} data-lawoss-data-box-mail>
-      <header className="grid gap-1">
-        <h1 className="text-xl font-semibold">{t("lawoss.datove_schranky.mail_title", locale)}</h1>
-        <p className="text-muted-foreground">{t("lawoss.datove_schranky.mail_lead", locale)}</p>
+    <main className="lw-ds-root" aria-label={t("lawoss.datove_schranky.mail_title", locale)} data-lawoss-data-box-mail>
+      <header className="lw-ds-topbar">
+        <div className="lw-ds-title-wrap">
+          <h1 className="lw-ds-title">{t("lawoss.datove_schranky.mail_title", locale)}</h1>
+          <p className="lw-ds-lead">{t("lawoss.datove_schranky.mail_lead", locale)}</p>
+        </div>
+        {topControls && <div className="lw-ds-controls">{topControls}</div>}
       </header>
+      {notices && <div className="lw-ds-notices">{notices}</div>}
       {children}
     </main>
   );
@@ -90,7 +114,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
-  const [preview, setPreview] = useState<number | null>(null);
+  const [previewFile, setPreviewFile] = useState<MailFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -101,9 +125,33 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   const paths = useMemo(() => (box ? mailPaths(box) : null), [box]);
 
   const candidates = useMemo(
-    () => candidatesFromOverview(nav?.data?.matters ?? [], nav?.data?.inputs ?? []),
-    [nav?.data?.matters, nav?.data?.inputs],
+    () => candidatesFromOverview(nav?.data?.matters ?? [], nav?.data?.inputs ?? [], nav?.scope),
+    [nav?.data?.matters, nav?.data?.inputs, nav?.scope],
   );
+
+  const clientOptions = useMemo<ClientOption[]>(() => {
+    const scope = nav?.scope;
+    if (!scope) return [];
+    const matters = nav?.data?.matters ?? [];
+    const clientCards = nav?.data?.clients ?? [];
+    const groups = nav?.groups ?? [];
+    return scope.members
+      .filter((member) => !isRetiredRemoteWorkspace(member.workspace))
+      .map((member) => {
+        const card = clientCards.find((item) => item.path === member.prefix);
+        const label = card?.title?.trim() || member.workspace.displayName || member.workspace.name || member.prefix || member.workspace.path;
+        const clientMatters = matters.filter((item) => locateInScope(scope, item.path)?.workspace.id === member.workspace.id);
+        const groupKey = member.prefix && groups.some((g) => g.key === `client:${member.prefix}`) ? `client:${member.prefix}` : null;
+        return {
+          workspaceId: member.workspace.id,
+          workspacePath: member.workspace.path,
+          prefix: member.prefix,
+          label,
+          groupKey,
+          matters: clientMatters,
+        };
+      });
+  }, [nav?.scope, nav?.data?.matters, nav?.data?.clients, nav?.groups]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedFilter(filterInput), 80);
@@ -123,7 +171,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   useEffect(() => {
     if (!paths) return;
     let current = true;
-    setRows(null); setSelected(null); setPreview(null); setOpenUntil(null); setSyncNotice(null);
+    setRows(null); setSelected(null); setPreviewFile(null); setOpenUntil(null); setSyncNotice(null);
     request("GET", paths.session).then((answer) => { if (current) setOpenUntil(parseOpenUntil(answer)); }, () => undefined);
     return () => { current = false; };
   }, [paths, request]);
@@ -187,6 +235,9 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
         smer: direction,
         ...(period > 0 ? { dny: period } : {}),
         ...(debouncedFilter.trim() ? { q: debouncedFilter } : {}),
+        ...(quickFilter === "unread" ? { neprectene: true } : {}),
+        ...(quickFilter === "open" ? { vyrizeni: "nevyrizeno" } : {}),
+        ...(quickFilter === "unimported" ? { nezarazene: true } : {}),
         offset: 0,
         limit: 100,
       })));
@@ -200,7 +251,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     } finally {
       setSyncing(false);
     }
-  }, [paths, request, direction, period, debouncedFilter, locale]);
+  }, [paths, request, direction, period, debouncedFilter, quickFilter, locale]);
 
   const openAndSync = useCallback(() => {
     if (!paths) return;
@@ -211,6 +262,18 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     });
   }, [paths, run, request, syncNow]);
 
+  const handleLocal = useCallback((id: string, local: MailRow["local"]) => {
+    setRows((current) => current?.map((row) => (row.id === id ? { ...row, local } : row)) ?? null);
+  }, []);
+
+  const handleImported = useCallback((id: string, imported: NonNullable<MailRow["imported"]>) => {
+    setRows((current) => current?.map((row) => (row.id === id ? { ...row, imported, hasZfo: true } : row)) ?? null);
+  }, []);
+
+  const handleClosed = useCallback(() => {
+    setOpenUntil(null);
+  }, []);
+
   const visible = useMemo(() => {
     const list = rows ?? [];
     return quickFilter === "vodz" ? list.filter((row) => row.largeVolume) : list;
@@ -218,7 +281,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
 
   const matchById = useMemo(() => {
     const map = new Map<string, MatterMatch[]>();
-    if (candidates.length === 0) return map;
+    if (candidates.length === 0 && !visible.some((row) => row.imported)) return map;
     for (const row of visible) {
       const matches = matchMessageToMatters(row, candidates);
       if (matches.length > 0) map.set(row.id, matches);
@@ -242,148 +305,163 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
         return;
       }
       if (event.key === "Escape") {
-        setPreview(null);
+        setPreviewFile(null);
         return;
       }
       if ((event.key === "ArrowDown" || event.key === "j") && visible.length > 0) {
         event.preventDefault();
         const idx = selected ? visible.findIndex((r) => r.id === selected.id) : -1;
         const next = visible[Math.min(visible.length - 1, idx + 1)];
-        if (next) { setSelected({ id: next.id, direction }); setPreview(null); }
+        if (next) { setSelected({ id: next.id, direction }); setPreviewFile(null); }
       } else if ((event.key === "ArrowUp" || event.key === "k") && visible.length > 0) {
         event.preventDefault();
         const idx = selected ? visible.findIndex((r) => r.id === selected.id) : visible.length;
         const prev = visible[Math.max(0, idx - 1)];
-        if (prev) { setSelected({ id: prev.id, direction }); setPreview(null); }
+        if (prev) { setSelected({ id: prev.id, direction }); setPreviewFile(null); }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [visible, selected, direction]);
 
-  if (boxes === null) return <MailShell locale={locale}><p role="status">{t("lawoss.datove_schranky.loading", locale)}</p></MailShell>;
+  if (boxes === null) return <MailShell locale={locale}><div className="lw-ds-empty-shell"><p role="status">{t("lawoss.datove_schranky.loading", locale)}</p></div></MailShell>;
   // Riadok pošty je v paneli aj bez schránky (MČ 15. 12. 2026), preto tu je priama cesta k pripojeniu.
-  if (boxes.length === 0) return <MailShell locale={locale}>
-    <Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_box", locale)}</AlertDescription></Alert>
-    <div><Button nativeButton={false} render={<Link to={DATA_BOX_SETTINGS_PATH} data-lawoss-data-box-connect="" />}>{t("lawoss.datove_schranky.mail_connect", locale)}</Button></div>
-  </MailShell>;
+  if (boxes.length === 0) {
+    return (
+      <MailShell locale={locale}>
+        <div className="lw-ds-empty-shell">
+          <Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_box", locale)}</AlertDescription></Alert>
+          <div><Button nativeButton={false} render={<Link to={DATA_BOX_SETTINGS_PATH} data-lawoss-data-box-connect="" />}>{t("lawoss.datove_schranky.mail_connect", locale)}</Button></div>
+        </div>
+      </MailShell>
+    );
+  }
 
-  const layoutClass = preview !== null
-    ? "grid gap-4 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_minmax(0,1fr)]"
-    : "grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]";
-
-  return (
-    <MailShell locale={locale}>
-      <section className="flex flex-wrap items-end gap-3 rounded-[var(--lw-radius-xl)] border p-3" aria-label={t("lawoss.datove_schranky.mail_box", locale)}>
-        <label className="grid gap-1">
-          {t("lawoss.datove_schranky.mail_box", locale)}
-          <select className="h-9 min-w-56 rounded-md border bg-background px-2" value={box} disabled={busy || syncing} onChange={(event) => setBox(event.target.value)}>
-            {boxes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label} ({item.ownDbId}){item.environment === "test" ? ` · ${t("lawoss.datove_schranky.test_badge", locale)}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        {open ? (
-          <>
-            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" role="status" data-lawoss-data-box-session="open">
-              <Unlock aria-hidden className="size-4" />
-              {t("lawoss.datove_schranky.mail_open_until", locale, { time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(openUntil) })}
-            </span>
-            <Button type="button" size="sm" variant="outline" disabled={busy || syncing} onClick={() => void syncNow()}>
-              <RefreshCw aria-hidden className={syncing ? "animate-spin" : undefined} />
-              {t(syncing ? "lawoss.datove_schranky.mail_syncing" : "lawoss.datove_schranky.mail_sync", locale)}
-            </Button>
-            <Button type="button" variant="outline" size="sm" disabled={busy || syncing} onClick={() => paths && void run(async () => { await request("DELETE", paths.session); setOpenUntil(null); })}>
-              <Lock aria-hidden />
-              {t("lawoss.datove_schranky.mail_close", locale)}
-            </Button>
-          </>
-        ) : (
-          <Button type="button" size="sm" disabled={busy || syncing || account?.credentialState !== "ok"} onClick={openAndSync}>
-            <MailOpen aria-hidden />
-            {t("lawoss.datove_schranky.mail_open", locale)}
-          </Button>
-        )}
-        {syncedAt !== null && (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <HardDrive aria-hidden className="size-3.5" />
-            {t("lawoss.datove_schranky.mail_cached_at", locale, { time: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(syncedAt) })}
+  const topControls = (
+    <>
+      <select className="lw-ds-select" aria-label={t("lawoss.datove_schranky.mail_box", locale)} value={box} disabled={busy || syncing} onChange={(event) => setBox(event.target.value)}>
+        {boxes.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.label} ({item.ownDbId}){item.environment === "test" ? ` · ${t("lawoss.datove_schranky.test_badge", locale)}` : ""}
+          </option>
+        ))}
+      </select>
+      {open ? (
+        <>
+          <span className="lw-ds-session-badge" role="status" data-lawoss-data-box-session="open">
+            <Unlock aria-hidden className="size-3.5" />
+            {t("lawoss.datove_schranky.mail_open_until", locale, { time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(openUntil) })}
           </span>
-        )}
-        <p className="basis-full text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_open_hint", locale)}</p>
-      </section>
+          <Button type="button" size="sm" variant="outline" disabled={busy || syncing} onClick={() => void syncNow()}>
+            <RefreshCw aria-hidden className={syncing ? "animate-spin" : undefined} />
+            {t(syncing ? "lawoss.datove_schranky.mail_syncing" : "lawoss.datove_schranky.mail_sync", locale)}
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy || syncing} onClick={() => paths && void run(async () => { await request("DELETE", paths.session); setOpenUntil(null); })}>
+            <Lock aria-hidden />
+            {t("lawoss.datove_schranky.mail_close", locale)}
+          </Button>
+        </>
+      ) : (
+        <Button type="button" size="sm" disabled={busy || syncing || account?.credentialState !== "ok"} onClick={openAndSync} title={t("lawoss.datove_schranky.mail_open_hint", locale)}>
+          <MailOpen aria-hidden />
+          {t("lawoss.datove_schranky.mail_open", locale)}
+        </Button>
+      )}
+      {syncedAt !== null && (
+        <span className="lw-ds-cache-meta" title={t("lawoss.datove_schranky.mail_open_hint", locale)}>
+          <HardDrive aria-hidden className="size-3.5" />
+          {t("lawoss.datove_schranky.mail_cached_at", locale, { time: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(syncedAt) })}
+        </span>
+      )}
+    </>
+  );
+
+  const notices = (syncNotice || error) ? (
+    <>
       {syncNotice && <p role="status" className="text-xs text-muted-foreground">{syncNotice}</p>}
       {error && <Alert variant="destructive"><AlertDescription>{t(error, locale)}</AlertDescription></Alert>}
+    </>
+  ) : undefined;
+
+  return (
+    <MailShell locale={locale} topControls={topControls} notices={notices}>
       {paths && (
-        <div className={layoutClass}>
-          <section className="grid content-start gap-2" aria-label={t("lawoss.datove_schranky.mail_list", locale)}>
-            <div className="flex flex-wrap items-center gap-2" role="tablist">
-              {(["prijate", "odeslane"] as const).map((value) => (
-                <Button key={value} type="button" role="tab" aria-selected={direction === value} size="sm" variant={direction === value ? "default" : "outline"}
-                  disabled={busy || syncing} onClick={() => { setDirection(value); setSelected(null); setPreview(null); }}>
-                  {value === "prijate" ? <Inbox aria-hidden /> : <Send aria-hidden />}
-                  {t(value === "prijate" ? "lawoss.datove_schranky.mail_received" : "lawoss.datove_schranky.mail_sent", locale)}
-                </Button>
-              ))}
-              <select className="ml-auto h-8 rounded-md border bg-background px-2" aria-label={t("lawoss.datove_schranky.mail_period", locale)} value={period} disabled={busy || syncing}
-                onChange={(event) => {
-                  const raw = Number(event.target.value);
-                  setPeriod(raw === 0 ? 0 : (PERIODS.find((days) => days === raw) ?? 30));
-                }}>
-                {PERIODS.map((days) => <option key={days} value={days}>{t("lawoss.datove_schranky.mail_period_days", locale, { days })}</option>)}
-                <option value={0}>{t("lawoss.datove_schranky.mail_period_all", locale)}</option>
-              </select>
+        <div className="lw-ds-body" data-preview={selected && previewFile !== null ? "true" : "false"}>
+          <section className="lw-ds-col-list" aria-label={t("lawoss.datove_schranky.mail_list", locale)}>
+            <div className="lw-ds-list-head">
+              <div className="lw-ds-tabs" role="tablist">
+                {(["prijate", "odeslane"] as const).map((value) => (
+                  <Button key={value} type="button" role="tab" aria-selected={direction === value} size="sm" variant={direction === value ? "default" : "outline"}
+                    disabled={busy || syncing} onClick={() => { setDirection(value); setSelected(null); setPreviewFile(null); }}>
+                    {value === "prijate" ? <Inbox aria-hidden /> : <Send aria-hidden />}
+                    {t(value === "prijate" ? "lawoss.datove_schranky.mail_received" : "lawoss.datove_schranky.mail_sent", locale)}
+                  </Button>
+                ))}
+                <select className="lw-ds-select ml-auto h-8" aria-label={t("lawoss.datove_schranky.mail_period", locale)} value={period} disabled={busy || syncing}
+                  onChange={(event) => {
+                    const raw = Number(event.target.value);
+                    setPeriod(raw === 0 ? 0 : (PERIODS.find((days) => days === raw) ?? 30));
+                  }}>
+                  {PERIODS.map((days) => <option key={days} value={days}>{t("lawoss.datove_schranky.mail_period_days", locale, { days })}</option>)}
+                  <option value={0}>{t("lawoss.datove_schranky.mail_period_all", locale)}</option>
+                </select>
+              </div>
+              <Input ref={searchRef} value={filterInput} placeholder={t("lawoss.datove_schranky.mail_filter", locale)} aria-label={t("lawoss.datove_schranky.mail_filter", locale)} onChange={(event) => setFilterInput(event.target.value)} />
+              <div className="lw-ds-chip-row">
+                {([
+                  ["all", t("lawoss.datove_schranky.mail_filter_all", locale, { count: counts.total })],
+                  ...(direction === "prijate" ? [
+                    ["unread", t("lawoss.datove_schranky.mail_filter_unread", locale, { count: counts.unread })] as const,
+                    ["open", t("lawoss.datove_schranky.mail_filter_open", locale, { count: counts.openProcess })] as const,
+                  ] : []),
+                  ["unimported", t("lawoss.datove_schranky.mail_filter_unimported", locale, { count: counts.unimported })],
+                  ["vodz", t("lawoss.datove_schranky.mail_filter_vodz", locale)],
+                ] as [QuickFilter, string][]).map(([key, label]) => (
+                  <button key={key} type="button" className="lw-ds-chip" data-active={quickFilter === key ? "true" : undefined} onClick={() => setQuickFilter(key)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <Input ref={searchRef} value={filterInput} placeholder={t("lawoss.datove_schranky.mail_filter", locale)} aria-label={t("lawoss.datove_schranky.mail_filter", locale)} onChange={(event) => setFilterInput(event.target.value)} />
-            <div className="flex flex-wrap gap-1">
-              {([
-                ["all", t("lawoss.datove_schranky.mail_filter_all", locale, { count: counts.total })],
-                ...(direction === "prijate" ? [
-                  ["unread", t("lawoss.datove_schranky.mail_filter_unread", locale, { count: counts.unread })] as const,
-                  ["open", t("lawoss.datove_schranky.mail_filter_open", locale, { count: counts.openProcess })] as const,
-                ] : []),
-                ["unimported", t("lawoss.datove_schranky.mail_filter_unimported", locale, { count: counts.unimported })],
-                ["vodz", t("lawoss.datove_schranky.mail_filter_vodz", locale)],
-              ] as [QuickFilter, string][]).map(([key, label]) => (
-                <Button key={key} type="button" size="xs" variant={quickFilter === key ? "default" : "outline"} onClick={() => setQuickFilter(key)}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-            {rows === null ? <p role="status">{t("lawoss.datove_schranky.loading", locale)}</p>
+            {rows === null ? <div className="p-4"><p role="status">{t("lawoss.datove_schranky.loading", locale)}</p></div>
               : visible.length === 0 ? (
-                <p role="status" className="text-muted-foreground">
-                  {t(syncedAt === null && !open ? "lawoss.datove_schranky.mail_cached_empty" : "lawoss.datove_schranky.mail_empty", locale)}
-                </p>
+                <div className="p-4">
+                  <p role="status" className="text-muted-foreground">
+                    {t(syncedAt === null && !open ? "lawoss.datove_schranky.mail_cached_empty" : "lawoss.datove_schranky.mail_empty", locale)}
+                  </p>
+                </div>
               )
               : (
-                <ul className="grid max-h-[70dvh] gap-1 overflow-y-auto pr-1" data-lawoss-data-box-mail-list>
+                <ul className="lw-ds-list-scroll" data-lawoss-data-box-mail-list>
                   {visible.map((row) => (
                     <li key={row.id}>
                       <MailListRow row={row} direction={direction} locale={locale} active={selected?.id === row.id}
-                        bestMatch={matchById.get(row.id)?.[0] ?? null}
-                        choose={() => { setSelected({ id: row.id, direction }); setPreview(null); }} />
+                        bestMatch={matchById.get(row.id)?.[0] ?? null} clientOptions={clientOptions}
+                        choose={() => { setSelected({ id: row.id, direction }); setPreviewFile(null); }} />
                     </li>
                   ))}
+                  {nextOffset !== null && (
+                    <li>
+                      <Button type="button" variant="outline" size="sm" className="w-full" disabled={busy} onClick={() => void loadCached(nextOffset)}>
+                        {t("lawoss.datove_schranky.mail_more", locale)}
+                      </Button>
+                    </li>
+                  )}
                 </ul>
               )}
-            {nextOffset !== null && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void loadCached(nextOffset)}>{t("lawoss.datove_schranky.mail_more", locale)}</Button>}
           </section>
-          <section aria-label={t("lawoss.datove_schranky.mail_detail", locale)}>
+          <section className="lw-ds-col-detail" aria-label={t("lawoss.datove_schranky.mail_detail", locale)}>
             {selected
               ? <MessageView key={`${box}:${selected.direction}:${selected.id}`} client={client} account={account} paths={paths} selected={selected} locale={locale}
-                  matches={matchById.get(selected.id) ?? []}
-                  preview={preview} setPreview={setPreview}
-                  onLocal={(id, local) => setRows((current) => current?.map((row) => (row.id === id ? { ...row, local } : row)) ?? null)}
-                  onImported={(id, imported) => setRows((current) => current?.map((row) => (row.id === id ? { ...row, imported, hasZfo: true } : row)) ?? null)}
-                  onOpenBox={openAndSync}
-                  onClosed={() => setOpenUntil(null)} />
-              : <p className="text-muted-foreground">{t("lawoss.datove_schranky.mail_pick", locale)}</p>}
+                  clientOptions={clientOptions} matches={matchById.get(selected.id) ?? []}
+                  previewIndex={previewFile?.index ?? null} setPreviewFile={setPreviewFile}
+                  onLocal={handleLocal} onImported={handleImported} onOpenBox={openAndSync} onClosed={handleClosed} />
+              : <div className="lw-ds-detail-placeholder"><p>{t("lawoss.datove_schranky.mail_pick", locale)}</p></div>}
           </section>
-          {selected && preview !== null && (
-            <InlineAttachmentPreview client={client} paths={paths} selected={selected} previewIndex={preview} close={() => setPreview(null)} locale={locale} />
+          {selected && previewFile !== null && (
+            <section className="lw-ds-col-preview" aria-label={t("lawoss.datove_schranky.preview", locale)}>
+              <InlineAttachmentPreview client={client} paths={paths} selectedId={selected.id} selectedDirection={selected.direction} file={previewFile} close={() => setPreviewFile(null)} locale={locale} />
+            </section>
           )}
         </div>
       )}
@@ -391,17 +469,18 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   );
 }
 
-function InlineAttachmentPreview({ client, paths, selected, previewIndex, close, locale }: {
-  client: Client; paths: Paths; selected: Selected; previewIndex: number; close: () => void; locale: Language;
+function InlineAttachmentPreview({ client, paths, selectedId, selectedDirection, file, close, locale }: {
+  client: Client; paths: Paths; selectedId: string; selectedDirection: Direction; file: MailFile; close: () => void; locale: Language;
 }) {
   const loadPreview = useCallback(
-    () => client.downloadDataBoxMailboxFile(paths.attachment(selected.id, selected.direction, previewIndex)),
-    [client, paths, selected, previewIndex],
+    () => client.downloadDataBoxMailboxFile(paths.attachment(selectedId, selectedDirection, file.index)),
+    [client, paths, selectedId, selectedDirection, file.index],
   );
   return (
     <FilePreviewPanel
       inline
-      name={`#${previewIndex + 1}`}
+      name={file.name}
+      mimeType={file.mimeType}
       load={loadPreview}
       close={close}
       heading={t("lawoss.datove_schranky.preview", locale)}
@@ -415,30 +494,42 @@ const PROCESS_KEYS = {
   vyrizeno: "lawoss.datove_schranky.process_done",
 } as const;
 
-function MailListRow({ row, direction, locale, active, bestMatch, choose }: {
-  row: MailRow; direction: Direction; locale: Language; active: boolean; bestMatch: MatterMatch | null; choose: () => void;
+function MailListRow({ row, direction, locale, active, bestMatch, clientOptions, choose }: {
+  row: MailRow; direction: Direction; locale: Language; active: boolean; bestMatch: MatterMatch | null;
+  clientOptions: readonly ClientOption[]; choose: () => void;
 }) {
   const other = direction === "prijate" ? row.senderName ?? row.senderBoxId : row.recipientName ?? row.recipientBoxId;
   const unread = direction === "prijate" && !row.local.read;
   const type = messageTypeKey(row.messageType);
+  const importedLabel = bestMatch?.reason === "imported" && bestMatch.inputId
+    ? bestMatch.isClientRoot
+      ? t("lawoss.datove_schranky.mail_in_client_folder", locale, {
+          client: clientOptions.find((c) => c.workspaceId === bestMatch.workspaceId)?.label ?? "—",
+          input: bestMatch.inputId,
+        })
+      : t("lawoss.datove_schranky.mail_in_case", locale, { matter: bestMatch.matterTitle, input: bestMatch.inputId })
+    : null;
   return (
     <button type="button" onClick={choose} aria-current={active ? "true" : undefined} data-lawoss-data-box-mail-row={row.id}
-      className={`grid w-full gap-0.5 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted ${active ? "border-primary bg-muted/40" : ""}`}>
-      <span className="flex items-center justify-between gap-2">
-        <span className={`min-w-0 truncate ${unread ? "font-semibold" : ""}`}>{row.annotation ?? "—"}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{formatTime(row.deliveryTime, locale)}</span>
+      className="lw-ds-row" data-active={active ? "true" : undefined}>
+      <span className="lw-ds-row-top">
+        <span className="lw-ds-row-subject" data-unread={unread ? "true" : undefined}>
+          {unread && <span className="lw-ds-unread-dot" aria-hidden />}
+          <span className="truncate">{row.annotation ?? "—"}</span>
+        </span>
+        <span className="lw-ds-row-time">{formatTime(row.deliveryTime, locale)}</span>
       </span>
-      <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      <span className="lw-ds-row-meta">
         <span className="min-w-0 truncate">{other ?? "—"}</span>
         {row.senderRefNumber && <span>· {row.senderRefNumber}</span>}
         {row.hasZfo && <HardDrive aria-label={t("lawoss.datove_schranky.mail_cached_badge", locale)} className="size-3 shrink-0 text-muted-foreground" />}
-        {row.largeVolume && <span className="rounded-full border px-1.5">VoDZ</span>}
-        {row.messageType && row.messageType !== "V" && type && <span className="rounded-full border px-1.5">{t(type, locale)}</span>}
-        {direction === "prijate" && <span className="rounded-full border px-1.5">{t(PROCESS_KEYS[row.local.process], locale)}</span>}
-        {bestMatch?.reason === "imported" && bestMatch.inputId && (
-          <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-emerald-700 dark:text-emerald-300">
+        {row.largeVolume && <span className="lw-ds-pill">VoDZ</span>}
+        {row.messageType && row.messageType !== "V" && type && <span className="lw-ds-pill">{t(type, locale)}</span>}
+        {direction === "prijate" && <span className="lw-ds-pill">{t(PROCESS_KEYS[row.local.process], locale)}</span>}
+        {importedLabel && (
+          <span className="lw-ds-badge-imported">
             <CheckCircle2 className="size-3" />
-            {t("lawoss.datove_schranky.mail_in_case", locale, { matter: bestMatch.matterTitle, input: bestMatch.inputId })}
+            {importedLabel}
           </span>
         )}
         {unread && <span className="sr-only">{t("lawoss.datove_schranky.mail_unread", locale)}</span>}
@@ -449,15 +540,17 @@ function MailListRow({ row, direction, locale, active, bestMatch, choose }: {
 
 type Paths = ReturnType<typeof mailPaths>;
 
-function MessageView({ client, account, paths, selected, locale, matches, preview, setPreview, onLocal, onImported, onOpenBox, onClosed }: {
+function MessageView({ client, account, paths, selected, locale, clientOptions, matches, previewIndex, setPreviewFile, onLocal, onImported, onOpenBox, onClosed }: {
   client: Client; account: DataBoxView | null; paths: Paths; selected: Selected; locale: Language;
-  matches: readonly MatterMatch[]; preview: number | null; setPreview: (index: number | null) => void;
+  clientOptions: readonly ClientOption[];
+  matches: readonly MatterMatch[]; previewIndex: number | null; setPreviewFile: (file: MailFile | null) => void;
   onLocal: (id: string, local: MailRow["local"]) => void;
   onImported: (id: string, imported: NonNullable<MailRow["imported"]>) => void;
   onOpenBox: () => void;
   onClosed: () => void;
 }) {
   const nav = useClientNav();
+  const queries = useQueryClient();
   const [detail, setDetail] = useState<MailDetail | null>(null);
   const [failure, setFailure] = useState<ReturnType<typeof errorKey> | null>(null);
   const [action, setAction] = useState<"save" | "reply" | null>(null);
@@ -465,6 +558,10 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
   const [savingQuick, setSavingQuick] = useState(false);
   const request = client.lawossDataBoxMailbox;
   const marked = useRef(false);
+  const onLocalRef = useRef(onLocal);
+  onLocalRef.current = onLocal;
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
 
   useEffect(() => {
     let current = true;
@@ -478,24 +575,24 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
         marked.current = true;
         void request("PATCH", paths.state(selected.id, selected.direction), { precteno: true }).then((state) => {
           const local = state && typeof state === "object" && "local" in state ? parseLocal(state.local) : null;
-          if (current && local) { setDetail((now) => (now ? { ...now, local } : now)); onLocal(selected.id, local); }
+          if (current && local) { setDetail((now) => (now ? { ...now, local } : now)); onLocalRef.current(selected.id, local); }
         }, () => undefined);
       }
     }, (error: unknown) => {
       if (!current) return;
       const key = errorKey(error);
-      if (key === "lawoss.datove_schranky.mail_closed") onClosed();
+      if (key === "lawoss.datove_schranky.mail_closed") onClosedRef.current();
       setFailure(key);
     });
     return () => { current = false; };
-  }, [request, paths, selected, onLocal, onClosed]);
+  }, [request, paths, selected.id, selected.direction]);
 
   const setLocal = useCallback((change: { precteno?: boolean; vyrizeni?: ProcessState }) => {
     void request("PATCH", paths.state(selected.id, selected.direction), change).then((state) => {
       const local = state && typeof state === "object" && "local" in state ? parseLocal(state.local) : null;
-      if (local) { setDetail((now) => (now ? { ...now, local } : now)); onLocal(selected.id, local); }
+      if (local) { setDetail((now) => (now ? { ...now, local } : now)); onLocalRef.current(selected.id, local); }
     }, () => setFailure("lawoss.datove_schranky.mail_failed"));
-  }, [request, paths, selected, onLocal]);
+  }, [request, paths, selected.id, selected.direction]);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -515,25 +612,27 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
 
   if (failure && !detail) {
     return (
-      <Alert variant="destructive">
-        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t(failure === "lawoss.datove_schranky.mail_closed" ? "lawoss.datove_schranky.mail_need_open_detail" : failure, locale)}</span>
-          {failure === "lawoss.datove_schranky.mail_closed" && (
-            <Button type="button" size="sm" variant="outline" onClick={onOpenBox}>
-              <MailOpen aria-hidden />
-              {t("lawoss.datove_schranky.mail_open", locale)}
-            </Button>
-          )}
-        </AlertDescription>
-      </Alert>
+      <div className="p-4">
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t(failure === "lawoss.datove_schranky.mail_closed" ? "lawoss.datove_schranky.mail_need_open_detail" : failure, locale)}</span>
+            {failure === "lawoss.datove_schranky.mail_closed" && (
+              <Button type="button" size="sm" variant="outline" onClick={onOpenBox}>
+                <MailOpen aria-hidden />
+                {t("lawoss.datove_schranky.mail_open", locale)}
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      </div>
     );
   }
-  if (!detail) return <p role="status">{t("lawoss.datove_schranky.loading", locale)}</p>;
+  if (!detail) return <div className="p-4"><p role="status">{t("lawoss.datove_schranky.loading", locale)}</p></div>;
 
   const envelope = detail.envelope;
   const draft = selected.direction === "prijate" ? replyDraft(envelope) : null;
   const importedMatch = matches.find((m) => m.reason === "imported") ?? null;
-  const suggestedMatch = !importedMatch ? (matches[0] ?? null) : null;
+  const suggestedMatch = !importedMatch ? (matches.find((m) => !m.isClientRoot) ?? null) : null;
   const matters = nav?.data?.matters ?? [];
 
   const quickSaveSuggested = async (match: MatterMatch) => {
@@ -549,6 +648,7 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
       });
       const inputId = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
       if (inputId) onImported(envelope.id, { workspaceId: target.workspace.id, matterPath: target.selected.path, inputId });
+      revalidateOkfOverview(queries);
       setNotice(t("lawoss.datove_schranky.mail_saved", locale, { input: inputId, matter: target.selected.title }));
     } catch (error) {
       setFailure(errorKey(error));
@@ -557,22 +657,33 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
     }
   };
 
+  const importedClient = importedMatch?.isClientRoot
+    ? clientOptions.find((c) => c.workspaceId === importedMatch.workspaceId) ?? null
+    : null;
+  const importedLink = importedMatch?.isClientRoot
+    ? (importedClient?.groupKey ? clientOverviewLink(importedClient.groupKey) : LITE_CLIENTS_PATH)
+    : importedMatch
+      ? liteMatterLink(importedMatch.matterPath)
+      : null;
+
   return (
-    <article className="grid gap-4 rounded-[var(--lw-radius-xl)] border p-4" data-lawoss-data-box-message={envelope.id}>
-      <header className="grid gap-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="text-lg font-semibold">{envelope.annotation ?? "—"}</h2>
-          {importedMatch && importedMatch.inputId && (
-            <Link to={liteMatterLink(importedMatch.matterPath)} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300">
+    <article className="lw-ds-detail-scroll" data-lawoss-data-box-message={envelope.id}>
+      <header className="lw-ds-detail-head">
+        <div className="lw-ds-detail-title-row">
+          <h2 className="lw-ds-detail-title">{envelope.annotation ?? "—"}</h2>
+          {importedMatch && importedMatch.inputId && importedLink && (
+            <Link to={importedLink} className="lw-ds-badge-imported">
               <CheckCircle2 className="size-3.5" />
-              {t("lawoss.datove_schranky.mail_in_case", locale, { matter: importedMatch.matterTitle, input: importedMatch.inputId })}
+              {importedMatch.isClientRoot
+                ? t("lawoss.datove_schranky.mail_in_client_folder", locale, { client: importedClient?.label ?? "—", input: importedMatch.inputId })
+                : t("lawoss.datove_schranky.mail_in_case", locale, { matter: importedMatch.matterTitle, input: importedMatch.inputId })}
               <ExternalLink className="size-3" />
             </Link>
           )}
         </div>
-        <p className="text-muted-foreground">{t("lawoss.datove_schranky.mail_message_id", locale)} {envelope.id}{envelope.statusText ? ` · ${envelope.statusText}` : ""}</p>
+        <p className="lw-ds-detail-sub">{t("lawoss.datove_schranky.mail_message_id", locale)} {envelope.id}{envelope.statusText ? ` · ${envelope.statusText}` : ""}</p>
       </header>
-      <div className="flex flex-wrap gap-2">
+      <div className="lw-ds-actions-bar">
         {draft && <Button type="button" size="sm" onClick={() => setAction(action === "reply" ? null : "reply")} aria-expanded={action === "reply"}><Reply aria-hidden />{t("lawoss.datove_schranky.mail_reply", locale)}</Button>}
         {suggestedMatch && (
           <Button type="button" size="sm" variant="secondary" disabled={savingQuick} onClick={() => void quickSaveSuggested(suggestedMatch)}>
@@ -584,7 +695,7 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
         <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.signed(envelope.id, selected.direction), `${selected.direction === "prijate" ? "DDZ" : "ODZ"}_${envelope.id}.zfo`, ZFO_TYPE)}><FileArchive aria-hidden />{t("lawoss.datove_schranky.mail_save_zfo", locale)}</Button>
         {detail.events && <Button type="button" size="sm" variant="outline" onClick={() => void download(paths.delivery(envelope.id, selected.direction), `DOD_${envelope.id}.zfo`, ZFO_TYPE)}><Download aria-hidden />{t("lawoss.datove_schranky.mail_save_receipt", locale)}</Button>}
         {selected.direction === "prijate" && (
-          <select className="h-8 rounded-md border bg-background px-2" aria-label={t("lawoss.datove_schranky.process_label", locale)} value={detail.local.process}
+          <select className="lw-ds-select h-8" aria-label={t("lawoss.datove_schranky.process_label", locale)} value={detail.local.process}
             onChange={(event) => setLocal({ vyrizeni: (["nevyrizeno", "vyrizuje-se", "vyrizeno"] as const).find((value) => value === event.target.value) ?? "nevyrizeno" })}>
             {(["nevyrizeno", "vyrizuje-se", "vyrizeno"] as const).map((value) => <option key={value} value={value}>{t(PROCESS_KEYS[value], locale)}</option>)}
           </select>
@@ -592,27 +703,27 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
         {selected.direction === "prijate" && detail.local.read && <Button type="button" size="sm" variant="ghost" onClick={() => setLocal({ precteno: false })}>{t("lawoss.datove_schranky.mail_mark_unread", locale)}</Button>}
       </div>
       {failure && <Alert variant="destructive"><AlertDescription>{t(failure, locale)}</AlertDescription></Alert>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" className="text-xs font-medium text-[var(--ds-ok)]">{notice}</p>}
       {action && (
-        <CaseAction kind={action} locale={locale} draft={draft} account={account}
-          defaultMatterPath={importedMatch?.matterPath ?? suggestedMatch?.matterPath ?? ""}
+        <CaseAction kind={action} locale={locale} client={client} envelope={envelope} draft={draft} account={account}
+          clientOptions={clientOptions} defaultMatterPath={importedMatch?.matterPath || suggestedMatch?.matterPath || ""}
           save={(workspaceId, spis) => request("POST", paths.import(envelope.id, selected.direction), { workspaceId, spis, smer: selected.direction })}
           done={(text, importedRef) => { setNotice(text); setAction(null); if (importedRef) onImported(envelope.id, importedRef); }}
           failed={(error) => setFailure(errorKey(error))} />
       )}
       <Envelope envelope={envelope} direction={selected.direction} locale={locale} />
-      <section className="grid gap-2" aria-label={t("lawoss.datove_schranky.mail_files", locale)}>
-        <h3 className="font-medium">{t("lawoss.datove_schranky.mail_files", locale)} ({detail.files.length})</h3>
-        <ul className="grid gap-1" data-lawoss-data-box-mail-files>
+      <section className="lw-ds-section" aria-label={t("lawoss.datove_schranky.mail_files", locale)}>
+        <h3>{t("lawoss.datove_schranky.mail_files", locale)} ({detail.files.length})</h3>
+        <ul className="lw-ds-attachments" data-lawoss-data-box-mail-files>
           {detail.files.map((file) => (
-            <li key={file.index} className={`flex items-center gap-2 rounded-md border px-2 py-1 ${preview === file.index ? "border-primary bg-muted/40" : ""}`}>
-              <span className={file.metaType === "main" ? "shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground" : "shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"}>
+            <li key={file.index} className="lw-ds-attachment-row" data-active={previewIndex === file.index ? "true" : undefined}>
+              <span className={file.metaType === "main" ? "shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground" : "lw-ds-pill"}>
                 {t(file.metaType === "main" ? "lawoss.datove_schranky.main_document" : "lawoss.datove_schranky.enclosure", locale)}
               </span>
               <span className="min-w-0 flex-1 break-all">{file.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{formatSize(file.size, locale)}</span>
-              <Button type="button" size="icon-sm" variant={preview === file.index ? "secondary" : "ghost"} aria-label={`${t("lawoss.datove_schranky.preview", locale)}: ${file.name}`}
-                onClick={() => setPreview(preview === file.index ? null : file.index)}><Eye /></Button>
+              <Button type="button" size="icon-sm" variant={previewIndex === file.index ? "secondary" : "ghost"} aria-label={`${t("lawoss.datove_schranky.preview", locale)}: ${file.name}`}
+                onClick={() => setPreviewFile(previewIndex === file.index ? null : file)}><Eye /></Button>
               <Button type="button" size="icon-sm" variant="ghost" aria-label={t("lawoss.datove_schranky.mail_save_file", locale, { name: file.name })}
                 onClick={() => void download(paths.attachment(envelope.id, selected.direction, file.index), file.name, file.mimeType)}><Download /></Button>
             </li>
@@ -620,11 +731,11 @@ function MessageView({ client, account, paths, selected, locale, matches, previe
         </ul>
         {detail.unreadableFiles.length > 0 && <p role="alert">{t("lawoss.datove_schranky.mail_unreadable", locale, { names: detail.unreadableFiles.join(", ") })}</p>}
       </section>
-      <section className="grid gap-1" aria-label={t("lawoss.datove_schranky.mail_events", locale)}>
-        <h3 className="font-medium">{t("lawoss.datove_schranky.mail_events", locale)}</h3>
+      <section className="lw-ds-section" aria-label={t("lawoss.datove_schranky.mail_events", locale)}>
+        <h3>{t("lawoss.datove_schranky.mail_events", locale)}</h3>
         {detail.events?.length
-          ? <ol className="grid gap-0.5">{detail.events.map((event, index) => <li key={index}><span className="text-muted-foreground">{formatTime(event.time, locale)}</span> {event.description ?? "—"}</li>)}</ol>
-          : <p className="text-muted-foreground">{t("lawoss.datove_schranky.mail_no_events", locale)}</p>}
+          ? <ol className="grid gap-1 text-xs">{detail.events.map((event, index) => <li key={index}><span className="text-muted-foreground">{formatTime(event.time, locale)}</span> {event.description ?? "—"}</li>)}</ol>
+          : <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_no_events", locale)}</p>}
       </section>
       <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_signature_note", locale)}</p>
     </article>
@@ -657,58 +768,260 @@ function Envelope({ envelope, direction, locale }: { envelope: MailEnvelope; dir
     ["lawoss.datove_schranky.mail_field_status", envelope.status === null ? null : `${envelope.status}${envelope.statusText ? ` – ${envelope.statusText}` : ""}`],
   ];
   return (
-    <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(10rem,auto)_1fr]" data-lawoss-data-box-envelope={direction}>
+    <dl className="lw-ds-envelope-grid" data-lawoss-data-box-envelope={direction}>
       {rows.filter(([, value]) => value !== null && value !== "").map(([key, value]) => (
         <div key={key} className="contents">
-          <dt className="text-muted-foreground">{t(key, locale)}</dt>
-          <dd className="break-words">{value}</dd>
+          <dt>{t(key, locale)}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-/** „Uložit do případu“ and „Odpovědět“ both start by choosing the case; the reply then opens the send dialog prefilled. */
-function CaseAction({ kind, locale, draft, account, defaultMatterPath, save, done, failed }: {
-  kind: "save" | "reply"; locale: Language; draft: ReturnType<typeof replyDraft>; account: DataBoxView | null; defaultMatterPath: string;
+/** „Uložit do případu“ (klient → případ / nový případ jedním klikem / složka klienta) a „Odpovědět“. */
+function CaseAction({ kind, locale, client, envelope, draft, account, clientOptions, defaultMatterPath, save, done, failed }: {
+  kind: "save" | "reply"; locale: Language; client: Client; envelope: MailEnvelope; draft: ReturnType<typeof replyDraft>;
+  account: DataBoxView | null; clientOptions: readonly ClientOption[]; defaultMatterPath: string;
   save: (workspaceId: string, spis: string) => Promise<unknown>;
   done: (text: string, imported?: NonNullable<MailRow["imported"]>) => void;
   failed: (error: unknown) => void;
 }) {
   const nav = useClientNav();
-  const [path, setPath] = useState(defaultMatterPath);
-  const [replying, setReplying] = useState(false);
+  const queries = useQueryClient();
+  const practiceJurisdiction = usePracticeJurisdiction();
   const matters = nav?.data?.matters ?? [];
-  const target = useMemo(() => {
-    const matter = matters.find((item) => item.path === path);
+
+  const initialClient = clientOptions.find((c) => c.matters.some((m) => m.path === defaultMatterPath)) ?? clientOptions[0] ?? null;
+  const [clientId, setClientId] = useState(initialClient?.workspaceId ?? "");
+  const selectedClient = clientOptions.find((c) => c.workspaceId === clientId) ?? clientOptions[0] ?? null;
+  const [saveMode, setSaveMode] = useState<SaveMode>(() => (initialClient && initialClient.matters.length > 0 ? "existing" : "new_matter"));
+  const [matterPath, setMatterPath] = useState(() => {
+    if (defaultMatterPath && initialClient?.matters.some((m) => m.path === defaultMatterPath)) return defaultMatterPath;
+    return initialClient?.matters[0]?.path ?? "";
+  });
+  const [newTitle, setNewTitle] = useState(() => suggestMatterTitle(envelope));
+  const [matterKind, setMatterKind] = useState<"contentious" | "non_contentious">("contentious");
+  const [matterArea, setMatterArea] = useState("");
+  const [working, setWorking] = useState(false);
+  const [replyPath, setReplyPath] = useState(defaultMatterPath || matters[0]?.path || "");
+  const [replying, setReplying] = useState(false);
+
+  const onSelectClient = (nextWorkspaceId: string) => {
+    setClientId(nextWorkspaceId);
+    const nextClient = clientOptions.find((c) => c.workspaceId === nextWorkspaceId) ?? null;
+    if (!nextClient || nextClient.matters.length === 0) {
+      setSaveMode("new_matter");
+      setMatterPath("");
+    } else {
+      setSaveMode("existing");
+      setMatterPath(nextClient.matters.some((m) => m.path === defaultMatterPath) ? defaultMatterPath : (nextClient.matters[0]?.path ?? ""));
+    }
+  };
+
+  if (kind === "reply") {
+    const replyTarget = (() => {
+      const matter = matters.find((item) => item.path === replyPath);
+      return matter && nav?.scope ? localMatter(nav.scope, matter, matters) : null;
+    })();
+    if (!nav?.scope || !nav.connection || matters.length === 0) return <p role="status">{t("lawoss.datove_schranky.mail_no_cases", locale)}</p>;
+    const initial: ComposeInitial | null = draft ? {
+      ...(account?.allowSend ? { sender: account.id } : {}), recipient: draft.recipient, subject: draft.subject, refs: draft.refs,
+      ...(draft.messageType ? { messageType: draft.messageType } : {}),
+    } : null;
+    return (
+      <div className="lw-ds-save-panel" data-lawoss-data-box-case-action="reply">
+        <label className="lw-ds-field">
+          {t("lawoss.datove_schranky.mail_choose_case", locale)}
+          <select className="lw-ds-select" value={replyPath} onChange={(event) => { setReplyPath(event.target.value); setReplying(false); }}>
+            <option value="">{t("lawoss.datove_schranky.mail_choose_case_none", locale)}</option>
+            {clientOptions.filter((c) => c.matters.length > 0).map((c) => (
+              <optgroup key={c.workspaceId} label={c.label}>
+                {c.matters.map((matter) => (
+                  <option key={matter.path} value={matter.path}>{matter.title}{matter.matterRef ? ` · ${matter.matterRef}` : ""}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        {replyTarget && initial && (
+          replying
+            ? <MatterDataBoxComposer connection={nav.connection} scope={nav.scope} target={replyTarget} initial={initial} startOpen onClosed={() => setReplying(false)} />
+            : <div><Button type="button" size="sm" onClick={() => setReplying(true)}><Reply aria-hidden />{t("lawoss.datove_schranky.mail_reply_compose", locale)}</Button></div>
+        )}
+      </div>
+    );
+  }
+
+  if (!nav?.scope || clientOptions.length === 0) return <p role="status">{t("lawoss.datove_schranky.mail_no_clients", locale)}</p>;
+
+  const effectiveMode: SaveMode = selectedClient && selectedClient.matters.length === 0 && saveMode === "existing" ? "new_matter" : saveMode;
+  const effectiveMatterPath = selectedClient?.matters.some((m) => m.path === matterPath) ? matterPath : (selectedClient?.matters[0]?.path ?? "");
+  const existingTarget = (() => {
+    const matter = matters.find((item) => item.path === effectiveMatterPath);
     return matter && nav?.scope ? localMatter(nav.scope, matter, matters) : null;
-  }, [matters, path, nav?.scope]);
-  if (!nav?.scope || !nav.connection || matters.length === 0) return <p role="status">{t("lawoss.datove_schranky.mail_no_cases", locale)}</p>;
-  const initial: ComposeInitial | null = draft ? {
-    ...(account?.allowSend ? { sender: account.id } : {}), recipient: draft.recipient, subject: draft.subject, refs: draft.refs,
-    ...(draft.messageType ? { messageType: draft.messageType } : {}),
-  } : null;
+  })();
+
+  const saveToExisting = async () => {
+    if (!existingTarget || working) return;
+    setWorking(true);
+    try {
+      const answer = await save(existingTarget.workspace.id, existingTarget.selected.path);
+      const input = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
+      revalidateOkfOverview(queries);
+      done(
+        t("lawoss.datove_schranky.mail_saved", locale, { input, matter: existingTarget.selected.title }),
+        input ? { workspaceId: existingTarget.workspace.id, matterPath: existingTarget.selected.path, inputId: input } : undefined,
+      );
+    } catch (error) {
+      failed(error);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const createAndSave = async () => {
+    if (!selectedClient || !newTitle.trim() || working) return;
+    setWorking(true);
+    try {
+      const title = newTitle.trim();
+      const docLang = locale === "sk" ? "sk" : locale === "en" ? "en" : "cs";
+      const jur = practiceJurisdiction === "sk" ? "sk" : "cz";
+      const planned = await client.planOnboarding({
+        action: "matter",
+        clientRoot: selectedClient.workspacePath,
+        parent: selectedClient.workspacePath,
+        title,
+        date: today(),
+        kind: matterKind,
+        area: matterArea.trim() || "obecné",
+        jurisdiction: jur,
+        language: docLang,
+      });
+      const applied = await client.applyOnboarding({ id: planned.id, fingerprint: planned.fingerprint, confirm: true });
+      const relPath = applied.matterRoot ? relativeMatterPath(selectedClient.workspacePath, applied.matterRoot) : null;
+      if (relPath === null || relPath === "") throw new Error("New case folder could not be resolved.");
+      const answer = await save(selectedClient.workspaceId, relPath);
+      const input = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
+      revalidateOkfOverview(queries);
+      done(
+        t("lawoss.datove_schranky.mail_created_and_saved", locale, { input, matter: title }),
+        input ? { workspaceId: selectedClient.workspaceId, matterPath: relPath, inputId: input } : undefined,
+      );
+    } catch (error) {
+      failed(error);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const saveToClientFolder = async () => {
+    if (!selectedClient || working) return;
+    setWorking(true);
+    try {
+      const answer = await save(selectedClient.workspaceId, "");
+      const input = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
+      revalidateOkfOverview(queries);
+      done(
+        t("lawoss.datove_schranky.mail_saved_client_folder", locale, { input, client: selectedClient.label }),
+        input ? { workspaceId: selectedClient.workspaceId, matterPath: "", inputId: input } : undefined,
+      );
+    } catch (error) {
+      failed(error);
+    } finally {
+      setWorking(false);
+    }
+  };
+
   return (
-    <div className="grid gap-2 rounded-md border p-3" data-lawoss-data-box-case-action={kind}>
-      <label className="grid gap-1">
-        {t("lawoss.datove_schranky.mail_choose_case", locale)}
-        <select className="h-9 rounded-md border bg-background px-2" value={path} onChange={(event) => { setPath(event.target.value); setReplying(false); }}>
-          <option value="">{t("lawoss.datove_schranky.mail_choose_case_none", locale)}</option>
-          {matters.map((matter) => <option key={matter.path} value={matter.path}>{matter.title}{matter.matterRef ? ` · ${matter.matterRef}` : ""}</option>)}
+    <div className="lw-ds-save-panel" data-lawoss-data-box-case-action="save">
+      <label className="lw-ds-field">
+        {t("lawoss.datove_schranky.mail_choose_client", locale)}
+        <select className="lw-ds-select" value={selectedClient?.workspaceId ?? ""} disabled={working} onChange={(event) => onSelectClient(event.target.value)}>
+          {clientOptions.map((c) => (
+            <option key={c.workspaceId} value={c.workspaceId}>{c.label}</option>
+          ))}
         </select>
       </label>
-      {kind === "save" && (
-        <Button type="button" size="sm" disabled={!target} onClick={() => target && void save(target.workspace.id, target.selected.path).then((answer) => {
-          const input = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
-          done(t("lawoss.datove_schranky.mail_saved", locale, { input, matter: target.selected.title }), input ? { workspaceId: target.workspace.id, matterPath: target.selected.path, inputId: input } : undefined);
-        }, failed)}>
-          <FolderInput aria-hidden />{t("lawoss.datove_schranky.mail_save_here", locale)}
-        </Button>
+
+      {selectedClient && selectedClient.matters.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_client_no_cases_hint", locale)}</p>
       )}
-      {kind === "reply" && target && initial && (
-        replying
-          ? <MatterDataBoxComposer connection={nav.connection} scope={nav.scope} target={target} initial={initial} startOpen onClosed={() => setReplying(false)} />
-          : <Button type="button" size="sm" onClick={() => setReplying(true)}><Reply aria-hidden />{t("lawoss.datove_schranky.mail_reply_compose", locale)}</Button>
+
+      <div className="lw-ds-mode-tabs" role="tablist">
+        {selectedClient && selectedClient.matters.length > 0 && (
+          <button type="button" role="tab" aria-selected={effectiveMode === "existing"} data-active={effectiveMode === "existing" ? "true" : undefined}
+            className="lw-ds-mode-btn" disabled={working} onClick={() => setSaveMode("existing")}>
+            {t("lawoss.datove_schranky.mail_save_mode_existing", locale)}
+          </button>
+        )}
+        <button type="button" role="tab" aria-selected={effectiveMode === "new_matter"} data-active={effectiveMode === "new_matter" ? "true" : undefined}
+          className="lw-ds-mode-btn" disabled={working} onClick={() => setSaveMode("new_matter")}>
+          {t("lawoss.datove_schranky.mail_save_mode_new", locale)}
+        </button>
+        <button type="button" role="tab" aria-selected={effectiveMode === "client_folder"} data-active={effectiveMode === "client_folder" ? "true" : undefined}
+          className="lw-ds-mode-btn" disabled={working} onClick={() => setSaveMode("client_folder")}>
+          {t("lawoss.datove_schranky.mail_save_mode_client_folder", locale)}
+        </button>
+      </div>
+
+      {effectiveMode === "existing" && selectedClient && (
+        <div className="grid gap-2">
+          <label className="lw-ds-field">
+            {t("lawoss.datove_schranky.mail_choose_case", locale)}
+            <select className="lw-ds-select" value={effectiveMatterPath} disabled={working} onChange={(event) => setMatterPath(event.target.value)}>
+              {selectedClient.matters.map((matter) => (
+                <option key={matter.path} value={matter.path}>{matter.title}{matter.matterRef ? ` · ${matter.matterRef}` : ""}</option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <Button type="button" size="sm" disabled={working || !existingTarget} onClick={() => void saveToExisting()}>
+              <FolderInput aria-hidden />
+              {t("lawoss.datove_schranky.mail_save_here", locale)}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {effectiveMode === "new_matter" && selectedClient && (
+        <div className="grid gap-3">
+          <label className="lw-ds-field">
+            {t("lawoss.datove_schranky.mail_new_case_title", locale)}
+            <Input value={newTitle} maxLength={80} disabled={working} onChange={(event) => setNewTitle(event.target.value)} />
+          </label>
+          <div className="lw-ds-new-case-grid">
+            <label className="lw-ds-field">
+              {t("lawoss.datove_schranky.mail_new_case_kind", locale)}
+              <select className="lw-ds-select" value={matterKind} disabled={working} onChange={(event) => setMatterKind(event.target.value === "non_contentious" ? "non_contentious" : "contentious")}>
+                <option value="contentious">{t("lawoss.datove_schranky.mail_new_case_contentious", locale)}</option>
+                <option value="non_contentious">{t("lawoss.datove_schranky.mail_new_case_non_contentious", locale)}</option>
+              </select>
+            </label>
+            <label className="lw-ds-field">
+              {t("lawoss.datove_schranky.mail_new_case_area", locale)}
+              <Input value={matterArea} placeholder="obecné" disabled={working} onChange={(event) => setMatterArea(event.target.value)} />
+            </label>
+          </div>
+          <div>
+            <Button type="button" size="sm" disabled={working || !newTitle.trim()} onClick={() => void createAndSave()}>
+              <Plus aria-hidden />
+              {t(working ? "lawoss.datove_schranky.mail_creating_and_saving" : "lawoss.datove_schranky.mail_create_and_save", locale)}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {effectiveMode === "client_folder" && selectedClient && (
+        <div className="grid gap-2">
+          <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_save_client_folder_hint", locale, { client: selectedClient.label })}</p>
+          <div>
+            <Button type="button" size="sm" disabled={working} onClick={() => void saveToClientFolder()}>
+              <FolderInput aria-hidden />
+              {t("lawoss.datove_schranky.mail_save_client_folder_btn", locale)}
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );
