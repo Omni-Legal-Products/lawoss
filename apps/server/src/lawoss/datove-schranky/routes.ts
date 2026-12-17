@@ -19,8 +19,8 @@ import { confirmSignIn } from "./sign-in.js";
 import { parseDataBoxId, type DataBoxInfo, type MessageEnvelope } from "./isds-runtime.js";
 import {
   accountIdSchema, addAccountSchema, agentAccount, attachmentIndexSchema, cacheQuerySchema, contactsQuerySchema, DIRECTION, directoryQuerySchema,
-  directionQuerySchema, findQuerySchema, importBodySchema, listMessagesQuerySchema, mailboxImportBodySchema, mailboxStateBodySchema,
-  messageIdSchema, sendBodySchema, syncBodySchema, updateAccountSchema, type DataBoxAccount,
+  directionQuerySchema, draftIdSchema, draftListQuerySchema, findQuerySchema, importBodySchema, listMessagesQuerySchema, mailboxImportBodySchema,
+  mailboxStateBodySchema, messageIdSchema, saveDraftBodySchema, sendBodySchema, syncBodySchema, updateAccountSchema, type DataBoxAccount,
 } from "./model.js";
 import { sendDataMessage, sendResponse } from "./send.js";
 import { createDataBoxStore, type DataBoxStore, type IsdsClientFactory } from "./store.js";
@@ -111,6 +111,24 @@ export function registerDataBoxRoutes(options: {
   route("GET", `${settings}/rejstrik`, "host-token", async (ctx) => {
     const input = parsed(directoryQuerySchema, query(ctx));
     return jsonResponse(await directory.search(input.q, input.limit));
+  });
+  route("GET", `${settings}/koncepty`, "host-token", async (ctx) => {
+    const input = parsed(draftListQuerySchema, query(ctx));
+    return jsonResponse({
+      drafts: await cache.listDrafts({
+        ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
+        ...(input.spis !== undefined ? { matterPath: input.spis } : {}),
+      }),
+    });
+  });
+  route("POST", `${settings}/koncepty`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    return jsonResponse({ draft: await cache.upsertDraft(parsed(saveDraftBodySchema, await body(ctx))) });
+  });
+  route("DELETE", `${settings}/koncepty/:draft`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    const id = parsed(draftIdSchema, ctx.params.draft);
+    return jsonResponse({ deleted: await cache.deleteDraft(id) });
   });
   route("POST", settings, "host-token", async (ctx) => {
     options.ensureWritable(config);

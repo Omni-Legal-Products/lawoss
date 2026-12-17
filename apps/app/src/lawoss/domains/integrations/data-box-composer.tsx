@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Eye, Folder, ArrowDown, ArrowUp, ChevronLeft, Mail, Search, X } from "lucide-react";
+import { CheckCircle2, Eye, Folder, ArrowDown, ArrowUp, ChevronLeft, FileEdit, Mail, Search, Trash2, X } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { FilePreviewPanel } from "./data-box-preview";
 import { mailPaths, parseContacts } from "./data-box-mail";
+import { dataBoxDraftApi, draftIdForMatter, draftIdForReply, hasDraftContent, type DataBoxDraftInput } from "./data-box-drafts";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import {
   caseAttachmentEntries,
@@ -59,7 +60,12 @@ type Scope = {
   client: Client;
   revalidate: () => Promise<void>;
   initial?: ComposeInitial;
-  /** Opens the dialog at once (a reply); closing it calls `onClosed`. */
+  /** Encrypted draft identifier; defaults cleanly per matter or reply message. */
+  draftId?: string;
+  replyToMessageId?: string | null;
+  hasDraft?: boolean;
+  onDraftChange?: () => void;
+  /** Opens the dialog at once (a reply or resumed draft); closing it calls `onClosed`. */
   startOpen?: boolean;
   onClosed?: () => void;
 };
@@ -68,23 +74,53 @@ export function DataBoxComposer(props: Scope) {
   const locale = useLocale();
   const [open, setOpen] = useState(props.startOpen === true);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
   const [result, setResult] = useState<DataBoxSendResult | null>(null);
   const terminal = result?.state === "sent" || result?.state === "unknown";
+
+  useEffect(() => {
+    if (!open || preview === null) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPreview(null);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [open, preview]);
+
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <Mail aria-hidden />
-        {t("lawoss.datove_schranky.compose", locale)}
-      </Button>
+      {!props.startOpen && (
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Mail aria-hidden />
+          {t("lawoss.datove_schranky.compose", locale)}
+          {props.hasDraft && (
+            <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+              <FileEdit className="size-2.5" aria-hidden />
+              {t("lawoss.datove_schranky.draft_badge", locale)}
+            </span>
+          )}
+        </Button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(value) => {
           if (busy) return;
+          if (!value && preview !== null) {
+            setPreview(null);
+            return;
+          }
+          setPreview(null);
           setOpen(value);
           if (!value) props.onClosed?.();
         }}
       >
-        <DialogContent showCloseButton={!busy} className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogContent
+          showCloseButton={!busy && preview === null}
+          className={preview !== null ? "max-h-[92dvh] overflow-y-auto sm:max-w-4xl" : "max-h-[90dvh] overflow-y-auto sm:max-w-2xl"}
+        >
           <DialogHeader>
             <DialogTitle>{t("lawoss.datove_schranky.compose", locale)}</DialogTitle>
             <DialogDescription>
@@ -110,7 +146,15 @@ export function DataBoxComposer(props: Scope) {
             </div>
           ) : (
             open && (
-              <ComposeFields {...props} busy={busy} setBusy={setBusy} result={result} setResult={setResult} />
+              <ComposeFields
+                {...props}
+                busy={busy}
+                setBusy={setBusy}
+                preview={preview}
+                setPreview={setPreview}
+                result={result}
+                setResult={setResult}
+              />
             )
           )}
         </DialogContent>
@@ -121,21 +165,31 @@ export function DataBoxComposer(props: Scope) {
 
 function ComposeFields({
   initial,
+  draftId: explicitDraftId,
+  replyToMessageId,
+  onDraftChange,
+  matterTitle,
   matterPath,
   workspaceId,
   client,
   revalidate,
   busy,
   setBusy,
+  preview,
+  setPreview,
   result,
   setResult,
 }: Scope & {
   busy: boolean;
   setBusy: (value: boolean) => void;
+  preview: string | null;
+  setPreview: (value: string | null) => void;
   result: DataBoxSendResult | null;
   setResult: (value: DataBoxSendResult | null) => void;
 }) {
   const locale = useLocale();
+  const draftId = explicitDraftId
+    ?? (replyToMessageId ? draftIdForReply(workspaceId, matterPath, replyToMessageId) : draftIdForMatter(workspaceId, matterPath));
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [sender, setSender] = useState(initial?.sender ?? "");
@@ -147,14 +201,28 @@ function ComposeFields({
   ));
   const [subject, setSubject] = useState(initial?.subject ?? "");
   const [files, setFiles] = useState<SelectedFile[]>([]);
-  const [preview, setPreview] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>(initial?.refs ?? {});
   const [personal, setPersonal] = useState(false);
   const [title, setTitle] = useState<LegalTitleDraft>(EMPTY_LEGAL_TITLE);
   const [messageType, setMessageType] = useState<MessageType | "">(initial?.messageType ?? "");
-  const running = useRef(false),
-    alive = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [hydrationSeq, setHydrationSeq] = useState(0);
+  const [draftState, setDraftState] = useState<
+    | { phase: "idle" }
+    | { phase: "saving" }
+    | { phase: "restored" | "saved"; updatedAt: number }
+  >({ phase: "idle" });
+  const running = useRef(false);
+  const alive = useRef(false);
+  const lastSavedSnapshot = useRef<string | null>(null);
+  const unsaved = useRef(false);
+  const sentSuccess = useRef(false);
+  const discarded = useRef(false);
+  const pendingDraftRef = useRef<DataBoxDraftInput | null>(null);
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+
   useEffect(() => {
     alive.current = true;
     let current = true;
@@ -171,11 +239,161 @@ function ComposeFields({
           if (current) setFailed(true);
         },
       );
+    void dataBoxDraftApi(client.lawossDataBoxRequest)
+      .list({ workspaceId, matterPath })
+      .then((drafts) => {
+        if (!current) return;
+        const found = drafts.find((item) => item.id === draftId);
+        if (found) {
+          const restoredRefs: Partial<Record<(typeof optionalFields)[number][0], string>> = {};
+          for (const [key] of optionalFields) {
+            if (typeof found.refs[key] === "string") restoredRefs[key] = found.refs[key];
+          }
+          if (found.sender) setSender(found.sender);
+          setRecipient(found.recipient);
+          setPickedRecipient(found.pickedRecipient);
+          setSubject(found.subject);
+          setFiles(found.files);
+          setRefs(restoredRefs);
+          setPersonal(found.personal);
+          setTitle(found.title);
+          setMessageType(found.messageType);
+          lastSavedSnapshot.current = JSON.stringify({
+            sender: found.sender,
+            recipient: found.recipient,
+            pickedRecipient: found.pickedRecipient,
+            subject: found.subject,
+            files: found.files,
+            refs: found.refs,
+            personal: found.personal,
+            title: found.title,
+            messageType: found.messageType,
+          });
+          setDraftState({ phase: "restored", updatedAt: found.updatedAt });
+          setHydrationSeq((n) => n + 1);
+        } else {
+          lastSavedSnapshot.current = JSON.stringify({
+            sender: initial?.sender ?? "",
+            recipient: initial?.recipient ?? "",
+            pickedRecipient:
+              initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
+                ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
+                : null,
+            subject: initial?.subject ?? "",
+            files: [],
+            refs: initial?.refs ?? {},
+            personal: false,
+            title: EMPTY_LEGAL_TITLE,
+            messageType: initial?.messageType ?? "",
+          });
+        }
+        setHydrated(true);
+      })
+      .catch(() => {
+        if (!current) return;
+        setHydrated(true);
+      });
     return () => {
       current = false;
       alive.current = false;
+      if (unsaved.current && pendingDraftRef.current && !sentSuccess.current && !discarded.current) {
+        const payload = pendingDraftRef.current;
+        void dataBoxDraftApi(client.lawossDataBoxRequest)
+          .save(payload)
+          .then(() => onDraftChangeRef.current?.())
+          .catch(() => undefined);
+      }
     };
-  }, [client]);
+  }, [client, draftId, workspaceId, matterPath]);
+
+  const snapshotRefs: Record<string, string> = {};
+  for (const [key] of optionalFields) {
+    const val = refs[key];
+    if (typeof val === "string" && val.length > 0) snapshotRefs[key] = val;
+  }
+  const currentDraftInput: DataBoxDraftInput = {
+    id: draftId,
+    workspaceId,
+    matterPath,
+    matterTitle,
+    sender,
+    recipient,
+    pickedRecipient,
+    subject,
+    files,
+    refs: snapshotRefs,
+    personal,
+    title,
+    messageType,
+    replyToMessageId: replyToMessageId ?? null,
+  };
+  const draftContentPresent = hasDraftContent(currentDraftInput);
+  const snapshotString = JSON.stringify({
+    sender,
+    recipient,
+    pickedRecipient,
+    subject,
+    files,
+    refs: snapshotRefs,
+    personal,
+    title,
+    messageType,
+  });
+
+  useEffect(() => {
+    if (!hydrated || sentSuccess.current || discarded.current) return;
+    if (snapshotString === lastSavedSnapshot.current) {
+      unsaved.current = false;
+      return;
+    }
+    if (!draftContentPresent) {
+      pendingDraftRef.current = null;
+      unsaved.current = false;
+      return;
+    }
+    pendingDraftRef.current = currentDraftInput;
+    unsaved.current = true;
+    const timer = setTimeout(() => {
+      if (!alive.current || sentSuccess.current || discarded.current) return;
+      setDraftState({ phase: "saving" });
+      void dataBoxDraftApi(client.lawossDataBoxRequest)
+        .save(currentDraftInput)
+        .then((saved) => {
+          if (!alive.current) return;
+          lastSavedSnapshot.current = snapshotString;
+          unsaved.current = false;
+          setDraftState({ phase: "saved", updatedAt: saved?.updatedAt ?? Date.now() });
+          onDraftChangeRef.current?.();
+        })
+        .catch(() => {
+          if (alive.current) setDraftState({ phase: "idle" });
+        });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [hydrated, snapshotString, draftContentPresent, client]);
+
+  async function discardDraft() {
+    discarded.current = true;
+    unsaved.current = false;
+    pendingDraftRef.current = null;
+    await dataBoxDraftApi(client.lawossDataBoxRequest).remove(draftId).catch(() => undefined);
+    setRecipient(initial?.recipient ?? "");
+    setPickedRecipient(
+      initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
+        ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
+        : null,
+    );
+    setSubject(initial?.subject ?? "");
+    setFiles([]);
+    setRefs(initial?.refs ?? {});
+    setPersonal(false);
+    setTitle(EMPTY_LEGAL_TITLE);
+    setMessageType(initial?.messageType ?? "");
+    setHydrationSeq((n) => n + 1);
+    setDraftState({ phase: "idle" });
+    onDraftChangeRef.current?.();
+    setTimeout(() => { discarded.current = false; }, 0);
+  }
   const size = totalSize(files);
   const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
   const largeVolume = !overLimit && size.bytes > ORDINARY_LIMIT_BYTES;
@@ -210,6 +428,15 @@ function ComposeFields({
       const outcome = await confirmedDataBoxSend(() =>
         client.sendDataBoxMessage(workspaceId, sender, message),
       );
+      if (outcome.state === "sent") {
+        sentSuccess.current = true;
+        unsaved.current = false;
+        pendingDraftRef.current = null;
+        void dataBoxDraftApi(client.lawossDataBoxRequest)
+          .remove(draftId)
+          .then(() => onDraftChangeRef.current?.())
+          .catch(() => undefined);
+      }
       if (alive.current) setResult(outcome);
     } catch {
       if (alive.current) setResult({ state: "not-sent" });
@@ -219,12 +446,33 @@ function ComposeFields({
     }
   }
   const limit = formatSize(MESSAGE_LIMIT_BYTES, locale);
+  const draftTimeLabel = draftState.phase === "saved" || draftState.phase === "restored"
+    ? new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(draftState.updatedAt)
+    : "";
   return (
     <div className="grid gap-4 text-sm">
       {preview !== null && (
         <FilePreview client={client} workspaceId={workspaceId} path={preview} main={files[0]?.path === preview} close={() => setPreview(null)} />
       )}
       <div hidden={preview !== null} className="grid gap-4">
+      {(draftState.phase !== "idle" || draftContentPresent) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-xs" data-lawoss-data-box-draft-bar>
+          <span className="flex items-center gap-1.5 text-muted-foreground" role="status">
+            <FileEdit className="size-3.5 shrink-0" aria-hidden />
+            {draftState.phase === "saving"
+              ? t("lawoss.datove_schranky.draft_saving", locale)
+              : draftState.phase === "restored"
+                ? t("lawoss.datove_schranky.draft_restored", locale)
+                : draftState.phase === "saved"
+                  ? t("lawoss.datove_schranky.draft_saved", locale, { time: draftTimeLabel })
+                  : t("lawoss.datove_schranky.draft_badge", locale)}
+          </span>
+          <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => void discardDraft()}>
+            <Trash2 className="size-3.5" aria-hidden />
+            {t("lawoss.datove_schranky.draft_discard", locale)}
+          </Button>
+        </div>
+      )}
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <label className="grid gap-1">
           {t("lawoss.datove_schranky.sender", locale)}
@@ -250,6 +498,7 @@ function ComposeFields({
           boxes.length === 0 && <p role="status">{t("lawoss.datove_schranky.no_sender", locale)}</p>
         )}
         <UnifiedRecipientPicker
+          key={hydrationSeq}
           client={client}
           workspaceId={workspaceId}
           sender={boxes?.some((box) => box.id === sender) ? sender : null}

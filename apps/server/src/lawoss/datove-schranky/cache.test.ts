@@ -78,6 +78,21 @@ test("raw sqlite file contains zero plaintext PII, subjects, case paths or attac
     inputId: "IN-007",
   });
   await cache.upsertContacts(acc, [{ id: "brno001", name: secretSender, address: "Husova 15, Brno", ic: "12345678", type: "OVM", publicAuthority: true }]);
+  await cache.upsertDraft({
+    id: "dr-secret01",
+    workspaceId: "ws_1",
+    matterPath: secretMatter,
+    matterTitle: "Tajný případ Novotný",
+    sender: acc,
+    recipient: "brno001",
+    pickedRecipient: { id: "brno001", name: secretSender, ic: "12345678", type: "OVM", address: "Husova 15, Brno", publicAuthority: true },
+    subject: "Tajný koncept žaloby Novotný",
+    files: [{ path: `${secretMatter}/Koncept_zaloby.pdf`, size: 1024 }],
+    refs: { naseCisloJednaci: "99-SECRET" },
+    personal: false,
+    title: { zakon: "", rok: "", paragraf: "", odstavec: "", pismeno: "" },
+    messageType: "",
+  });
   cache.close();
 
   const rawDb = await readFile(dataBoxCachePath(config));
@@ -89,6 +104,38 @@ test("raw sqlite file contains zero plaintext PII, subjects, case paths or attac
   expect(rawText).not.toContain("IN-007");
   expect(rawText).not.toContain("99 Co 12/2026");
   expect(rawText).not.toContain("Husova 15");
+  expect(rawText).not.toContain("Tajný koncept žaloby Novotný");
+  expect(rawText).not.toContain("Koncept_zaloby.pdf");
+  expect(rawText).not.toContain("99-SECRET");
+});
+
+test("encrypted message drafts support upsert, filtered list, get and delete", async () => {
+  let clock = 1_700_000_000_000;
+  const { cache, acc } = await setup({ now: () => clock });
+  const base = {
+    sender: acc,
+    recipient: "soud001",
+    pickedRecipient: { id: "soud001", name: "Okresní soud", ic: null, type: "OVM", address: "Praha", publicAuthority: true },
+    files: [{ path: "Spisy/A/podani.pdf", size: 512 }],
+    refs: {},
+    personal: false,
+    title: { zakon: "", rok: "", paragraf: "", odstavec: "", pismeno: "" },
+    messageType: "" as const,
+  };
+  await cache.upsertDraft({ ...base, id: "dr-case-a", workspaceId: "ws_1", matterPath: "Spisy/A", matterTitle: "Případ A", subject: "První koncept" });
+  clock += 5000;
+  await cache.upsertDraft({ ...base, id: "dr-case-b", workspaceId: "ws_2", matterPath: "Spisy/B", matterTitle: "Případ B", subject: "Druhý koncept" });
+
+  const all = await cache.listDrafts();
+  expect(all.map((d) => [d.id, d.subject])).toEqual([
+    ["dr-case-b", "Druhý koncept"],
+    ["dr-case-a", "První koncept"],
+  ]);
+  expect((await cache.listDrafts({ workspaceId: "ws_1", matterPath: "Spisy/A" })).map((d) => d.id)).toEqual(["dr-case-a"]);
+  expect((await cache.getDraft("dr-case-a"))?.subject).toBe("První koncept");
+  expect(await cache.deleteDraft("dr-case-a")).toBe(true);
+  expect(await cache.deleteDraft("dr-case-a")).toBe(false);
+  expect((await cache.listDrafts()).map((d) => d.id)).toEqual(["dr-case-b"]);
 });
 
 test("queryEnvelopes supports diacritic-free search, filters, period window, and accurate counts", async () => {

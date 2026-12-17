@@ -183,3 +183,53 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
     expect((await h.call("GET", posta(box, "/cache?smer=prijate"))).json).toMatchObject({ total: 0 });
   } finally { await h.dispose(); }
 });
+
+test("encrypted message drafts require host access and support save, filtered list, and delete", async () => {
+  const { h, box } = await opened();
+  try {
+    const draft = {
+      id: "dr-test01",
+      workspaceId: "ws_ds",
+      matterPath: "Spisy/2026-001",
+      matterTitle: "Testovací spis",
+      sender: box,
+      recipient: "soud001",
+      pickedRecipient: { id: "soud001", name: "Okresní soud Syntetický", ic: null, type: "OVM", address: "Praha", publicAuthority: true },
+      subject: "Rozpracované vyjádření",
+      files: [{ path: "Spisy/2026-001/vyjadreni.pdf", size: 2048 }],
+      refs: { naseCisloJednaci: "RIHA-1/2026" },
+      personal: false,
+      title: { zakon: "", rok: "", paragraf: "", odstavec: "", pismeno: "" },
+      messageType: "",
+    };
+
+    expect((await h.call("GET", "/lawoss/datove-schranky/koncepty", { actor: REMOTE })).status).toBe(401);
+    expect((await h.call("POST", "/lawoss/datove-schranky/koncepty", { actor: REMOTE, body: draft })).status).toBe(401);
+
+    const saved = await h.call("POST", "/lawoss/datove-schranky/koncepty", { body: draft });
+    expect(saved.status).toBe(200);
+    expect(saved.json).toMatchObject({ draft: { id: "dr-test01", subject: "Rozpracované vyjádření" } });
+
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty")).toMatchObject({
+      status: 200,
+      json: { drafts: [{ id: "dr-test01", matterTitle: "Testovací spis" }] },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty?workspaceId=ws_ds&spis=Spisy%2F2026-001")).toMatchObject({
+      status: 200,
+      json: { drafts: [{ id: "dr-test01" }] },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty?workspaceId=other")).toMatchObject({
+      status: 200,
+      json: { drafts: [] },
+    });
+
+    expect(await h.call("DELETE", "/lawoss/datove-schranky/koncepty/dr-test01")).toMatchObject({
+      status: 200,
+      json: { deleted: true },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty")).toMatchObject({
+      status: 200,
+      json: { drafts: [] },
+    });
+  } finally { await h.dispose(); }
+});

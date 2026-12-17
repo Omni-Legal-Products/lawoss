@@ -11,6 +11,10 @@ export function MatterDataBoxComposer({
   scope,
   target,
   initial,
+  draftId,
+  replyToMessageId,
+  hasDraft,
+  onDraftChange,
   startOpen,
   onClosed,
 }: {
@@ -19,6 +23,10 @@ export function MatterDataBoxComposer({
   target: Target;
   /** A reply from the mailbox page: prefilled and opened at once. */
   initial?: ComposeInitial;
+  draftId?: string;
+  replyToMessageId?: string | null;
+  hasDraft?: boolean;
+  onDraftChange?: () => void;
   startOpen?: boolean;
   onClosed?: () => void;
 }) {
@@ -41,6 +49,7 @@ export function MatterDataBoxComposer({
         workspace.id,
         workspace.path,
         selected.path,
+        draftId ?? "",
       ])}
       client={connection.client}
       matterTitle={selected.title}
@@ -48,6 +57,10 @@ export function MatterDataBoxComposer({
       workspaceId={workspace.id}
       revalidate={revalidate}
       {...(initial ? { initial } : {})}
+      {...(draftId ? { draftId } : {})}
+      {...(replyToMessageId !== undefined ? { replyToMessageId } : {})}
+      {...(hasDraft !== undefined ? { hasDraft } : {})}
+      {...(onDraftChange ? { onDraftChange } : {})}
       {...(startOpen ? { startOpen } : {})}
       {...(onClosed ? { onClosed } : {})}
     />
