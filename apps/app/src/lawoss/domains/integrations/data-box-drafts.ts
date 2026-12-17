@@ -42,6 +42,12 @@ export function draftIdForReply(workspaceId: string, matterPath: string, message
   return `dr-r-${fnv1aHex(`${workspaceId}\0${matterPath}`)}-${safeMsg}`;
 }
 
+/** Deterministic encrypted draft ID for forwarding an ISDS message within a matter or client folder. */
+export function draftIdForForward(workspaceId: string, matterPath: string, messageId: string): string {
+  const safeMsg = messageId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "msg";
+  return `dr-f-${fnv1aHex(`${workspaceId}\0${matterPath}`)}-${safeMsg}`;
+}
+
 export function hasDraftContent(draft: {
   recipient: string;
   subject: string;

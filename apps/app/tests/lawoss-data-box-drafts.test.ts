@@ -1,20 +1,26 @@
 import { expect, test } from "bun:test";
 import { EMPTY_LEGAL_TITLE } from "../src/lawoss/domains/integrations/data-box-message";
 import {
-  dataBoxDraftApi, draftIdForMatter, draftIdForReply, hasDraftContent, parseDataBoxDraft, parseDataBoxDraftList,
+  dataBoxDraftApi, draftIdForForward, draftIdForMatter, draftIdForReply, hasDraftContent, parseDataBoxDraft, parseDataBoxDraftList,
   type DataBoxDraftInput,
 } from "../src/lawoss/domains/integrations/data-box-drafts";
 
-test("draft IDs are deterministic, host-safe and distinct per matter or reply", () => {
+test("draft IDs are deterministic, host-safe and distinct per matter, reply or forward", () => {
   const a1 = draftIdForMatter("ws_1", "Spisy/2026-01");
   const a2 = draftIdForMatter("ws_1", "Spisy/2026-01");
   const b1 = draftIdForMatter("ws_1", "Spisy/2026-02");
   const r1 = draftIdForReply("ws_1", "Spisy/2026-01", "900123");
+  const f1 = draftIdForForward("ws_1", "Spisy/2026-01", "900123");
+  const f2 = draftIdForForward("ws_1", "", "900123");
 
   expect(a1).toBe(a2);
   expect(a1).toMatch(/^dr-m-[0-9a-f]{8}$/);
   expect(b1).not.toBe(a1);
   expect(r1).toMatch(/^dr-r-[0-9a-f]{8}-900123$/);
+  expect(f1).toMatch(/^dr-f-[0-9a-f]{8}-900123$/);
+  expect(f1).not.toBe(r1);
+  expect(f2).not.toBe(f1);
+  expect(f1).toMatch(/^dr-[a-zA-Z0-9_-]{4,80}$/);
 });
 
 test("hasDraftContent detects non-empty fields and ignores blank state", () => {

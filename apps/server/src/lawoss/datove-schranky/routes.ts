@@ -2,6 +2,7 @@
  * LAWOSS: hostiteľ appky spravuje schránky a začína odoslanie. Nástroje agenta môžu v rámci klienta
  * čítať, hľadať a importovať správy. Pred odoslaním právnik potvrdzuje prihlásenie a následne konkrétnu správu.
  */
+import { join } from "node:path";
 import { z } from "zod";
 import type { ApprovalService } from "../../approvals.js";
 import { ApiError } from "../../errors.js";
@@ -14,9 +15,9 @@ import { createDataBoxCache, type DataBoxCache } from "./cache.js";
 import { createPublicDirectory, type PublicDataBoxDirectory } from "./directory.js";
 import { importMessage } from "./import.js";
 import { createMailbox } from "./mailbox.js";
-import { plain } from "./matter.js";
+import { matterFolder, plain, resolveMatter, shownPath, writeCreateOnly } from "./matter.js";
 import { confirmSignIn } from "./sign-in.js";
-import { parseDataBoxId, type DataBoxInfo, type MessageEnvelope } from "./isds-runtime.js";
+import { attachmentFormat, parseDataBoxId, parseZfo, safeAttachmentName, type DataBoxInfo, type MessageEnvelope } from "./isds-runtime.js";
 import {
   accountIdSchema, addAccountSchema, agentAccount, attachmentIndexSchema, cacheQuerySchema, contactsQuerySchema, DIRECTION, directoryQuerySchema,
   directionQuerySchema, draftIdSchema, draftListQuerySchema, findQuerySchema, importBodySchema, listMessagesQuerySchema, mailboxImportBodySchema,
@@ -254,6 +255,38 @@ export function registerDataBoxRoutes(options: {
     });
     await cache.markImported(id, dir, dmId, { workspaceId: input.workspaceId, matterPath: input.spis, inputId: outcome.inputId }).catch(() => undefined);
     return jsonResponse(outcome);
+  });
+  route("POST", `${posta}/zpravy/:message/preposlat-priprava`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    const id = box(ctx), dmId = message(ctx), input = parsed(mailboxImportBodySchema, await body(ctx));
+    const dir = DIRECTION[input.smer];
+    const zfo = await mailbox.signedMessage(id, dir, dmId);
+    const parsedMsg = parseZfo(zfo);
+    const workspace = await options.resolveWorkspace(config, input.workspaceId);
+    const matter = await resolveMatter(workspace.path, input.spis);
+    const subfolder = `Preposlani_${dmId}`;
+    const targetDir = await matterFolder(workspace.path, matter, join(matter.correspondence, subfolder));
+    const files: { path: string; size: number }[] = [];
+    const skipped: string[] = [];
+    const usedNames = new Set<string>();
+    for (const file of parsedMsg.files) {
+      const base = safeAttachmentName(file.name);
+      if (file.bytes.byteLength === 0 || !attachmentFormat(base)) {
+        skipped.push(file.originalName || file.name);
+        continue;
+      }
+      let name = base;
+      let n = 2;
+      while (usedNames.has(name.toLowerCase())) {
+        const dot = base.lastIndexOf(".");
+        name = dot > 0 ? `${base.slice(0, dot)}_${n}${base.slice(dot)}` : `${base}_${n}`;
+        n += 1;
+      }
+      usedNames.add(name.toLowerCase());
+      await writeCreateOnly(join(targetDir, name), file.bytes);
+      files.push({ path: shownPath(matter, matter.correspondence, subfolder, name), size: file.bytes.byteLength });
+    }
+    return jsonResponse({ files, skipped, unreadableFiles: parsedMsg.unreadableFiles });
   });
 
   const scoped = "/workspace/:id/datove-schranky";

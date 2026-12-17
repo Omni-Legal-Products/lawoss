@@ -198,6 +198,7 @@ export const mailPaths = (box: string) => {
     deliveryPdf: (id: string, direction: Direction) => `${message(id)}/dorucenka.pdf${query(direction)}`,
     state: (id: string, direction: Direction) => `${message(id)}/stav`,
     import: (id: string, direction: Direction) => `${message(id)}/import`,
+    prepareForward: (id: string) => `${message(id)}/preposlat-priprava`,
   };
 };
 
@@ -280,6 +281,16 @@ export function replyDraft(message: MailEnvelope): ReplyDraft | null {
     refs,
     ...(message.messageType === "I" || message.messageType === "A" ? { messageType: "O" as const } : {}),
   };
+}
+
+/**
+ * Forward a received or sent message: keeps annotation with a single „Fwd:“ prefix (up to ISDS 255-char limit).
+ */
+export function forwardDraft(message: MailEnvelope): { subject: string } {
+  const clean = message.annotation?.trim() ?? "";
+  if (!clean) return { subject: "" };
+  const prefixed = /^(fwd|fw|přeposláno|preposlano)\s*:/i.test(clean) ? clean : `Fwd: ${clean}`;
+  return { subject: prefixed.slice(0, 255) };
 }
 
 export function formatTime(value: string | null, locale: string): string {

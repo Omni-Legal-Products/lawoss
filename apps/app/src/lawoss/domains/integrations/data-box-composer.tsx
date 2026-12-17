@@ -49,7 +49,9 @@ const optionalFields = [
 export type ComposeInitial = {
   sender?: string;
   recipient?: string;
+  recipientInfo?: FoundBox | null;
   subject?: string;
+  files?: SelectedFile[];
   refs?: Partial<Record<(typeof optionalFields)[number][0], string>>;
   messageType?: MessageType;
 };
@@ -65,6 +67,8 @@ type Scope = {
   replyToMessageId?: string | null;
   hasDraft?: boolean;
   onDraftChange?: () => void;
+  /** Optional content rendered inside the modal above the composer fields (e.g., case selector in Mail page). */
+  headerSlot?: React.ReactNode;
   /** Opens the dialog at once (a reply or resumed draft); closing it calls `onClosed`. */
   startOpen?: boolean;
   onClosed?: () => void;
@@ -128,6 +132,7 @@ export function DataBoxComposer(props: Scope) {
               {props.matterPath && <> · {props.matterPath}</>}
             </DialogDescription>
           </DialogHeader>
+          {!terminal && preview === null && props.headerSlot}
           {terminal ? (
             <div className="grid gap-4">
               <p role={result.state === "unknown" ? "alert" : "status"}>
@@ -190,17 +195,19 @@ function ComposeFields({
   const locale = useLocale();
   const draftId = explicitDraftId
     ?? (replyToMessageId ? draftIdForReply(workspaceId, matterPath, replyToMessageId) : draftIdForMatter(workspaceId, matterPath));
+  const initialPickedRecipient: FoundBox | null =
+    initial?.recipientInfo ??
+    (initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
+      ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
+      : null);
+  const initialFiles: SelectedFile[] = initial?.files ? [...initial.files] : [];
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [sender, setSender] = useState(initial?.sender ?? "");
   const [recipient, setRecipient] = useState(initial?.recipient ?? "");
-  const [pickedRecipient, setPickedRecipient] = useState<FoundBox | null>(() => (
-    initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
-      ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
-      : null
-  ));
+  const [pickedRecipient, setPickedRecipient] = useState<FoundBox | null>(initialPickedRecipient);
   const [subject, setSubject] = useState(initial?.subject ?? "");
-  const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [files, setFiles] = useState<SelectedFile[]>(initialFiles);
   const [picking, setPicking] = useState(false);
   const [refs, setRefs] = useState<Partial<Record<(typeof optionalFields)[number][0], string>>>(initial?.refs ?? {});
   const [personal, setPersonal] = useState(false);
@@ -275,12 +282,9 @@ function ComposeFields({
           lastSavedSnapshot.current = JSON.stringify({
             sender: initial?.sender ?? "",
             recipient: initial?.recipient ?? "",
-            pickedRecipient:
-              initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
-                ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
-                : null,
+            pickedRecipient: initialPickedRecipient,
             subject: initial?.subject ?? "",
-            files: [],
+            files: initialFiles,
             refs: initial?.refs ?? {},
             personal: false,
             title: EMPTY_LEGAL_TITLE,
@@ -378,13 +382,9 @@ function ComposeFields({
     pendingDraftRef.current = null;
     await dataBoxDraftApi(client.lawossDataBoxRequest).remove(draftId).catch(() => undefined);
     setRecipient(initial?.recipient ?? "");
-    setPickedRecipient(
-      initial?.recipient && /^[a-z0-9]{7}$/.test(initial.recipient)
-        ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
-        : null,
-    );
+    setPickedRecipient(initialPickedRecipient);
     setSubject(initial?.subject ?? "");
-    setFiles([]);
+    setFiles(initialFiles);
     setRefs(initial?.refs ?? {});
     setPersonal(false);
     setTitle(EMPTY_LEGAL_TITLE);

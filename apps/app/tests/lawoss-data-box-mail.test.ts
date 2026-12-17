@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
+  forwardDraft, legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
   parseSyncResult, periodRange, relativeMatterPath, replyDraft, senderTypeKey, suggestMatterTitle, type MailEnvelope,
 } from "../src/lawoss/domains/integrations/data-box-mail";
 import { previewKind } from "../src/lawoss/domains/integrations/data-box-message";
@@ -132,4 +132,14 @@ test("previewKind falls back to MIME type when attachment filename lacks an exte
   expect(previewKind("obrazek", "image/png")).toEqual({ kind: "image", type: "image/png" });
   expect(previewKind("dopis", "text/xml; charset=utf-8")).toEqual({ kind: "text", type: "text/plain" });
   expect(previewKind("binarka", "application/octet-stream")).toEqual({ kind: "none", type: "" });
+});
+
+test("forwardDraft prefixes Fwd: once and prepareForward path matches the forward-prep endpoint", () => {
+  expect(forwardDraft(envelope)).toEqual({ subject: "Fwd: Usnesení o nákladech řízení" });
+  expect(forwardDraft({ ...envelope, annotation: "Fwd: Usnesení" })).toEqual({ subject: "Fwd: Usnesení" });
+  expect(forwardDraft({ ...envelope, annotation: "FW: Příkaz" })).toEqual({ subject: "FW: Příkaz" });
+  expect(forwardDraft({ ...envelope, annotation: "Přeposláno: Rozsudek" })).toEqual({ subject: "Přeposláno: Rozsudek" });
+  expect(forwardDraft({ ...envelope, annotation: null })).toEqual({ subject: "" });
+  expect(forwardDraft({ ...envelope, annotation: "Y".repeat(300) }).subject.length).toBe(255);
+  expect(mailPaths("ds-1").prepareForward("9001")).toBe("/ds-1/posta/zpravy/9001/preposlat-priprava");
 });

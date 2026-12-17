@@ -233,3 +233,52 @@ test("encrypted message drafts require host access and support save, filtered li
     });
   } finally { await h.dispose(); }
 });
+
+test("forward preparation extracts allowed attachments into matter or client folder, works offline from cache, and stays idempotent", async () => {
+  const { h, box } = await opened();
+  try {
+    const spis = "spisy/novak";
+    await matter(h, spis);
+    await h.call("POST", posta(box));
+    expect((await h.call("GET", posta(box, "/zpravy/9001?smer=prijate"))).status).toBe(200);
+    await h.call("DELETE", posta(box));
+
+    expect((await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      actor: REMOTE,
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    })).status).toBe(401);
+
+    const first = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    });
+    expect(first.status).toBe(200);
+    expect(first.json).toEqual({
+      files: [
+        { path: `${spis}/05_Komunikace/Preposlani_9001/usneseni.pdf`, size: Buffer.byteLength("PDF usnesení") },
+        { path: `${spis}/05_Komunikace/Preposlani_9001/poucka.txt`, size: Buffer.byteLength("Poučení") },
+      ],
+      skipped: [],
+      unreadableFiles: [],
+    });
+    expect(await readFile(join(h.clientDir, spis, "05_Komunikace", "Preposlani_9001", "usneseni.pdf"), "utf8")).toBe("PDF usnesení");
+    expect(await readdir(join(h.clientDir, spis))).not.toContain("VSTUPY.md");
+
+    const second = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    });
+    expect(second.status).toBe(200);
+    expect(second.json).toEqual(first.json);
+
+    const clientRoot = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis: "", smer: "prijate" },
+    });
+    expect(clientRoot.status).toBe(200);
+    expect(clientRoot.json).toMatchObject({
+      files: [
+        { path: "05_Komunikace/Preposlani_9001/usneseni.pdf" },
+        { path: "05_Komunikace/Preposlani_9001/poucka.txt" },
+      ],
+    });
+    expect(await readFile(join(h.clientDir, "05_Komunikace", "Preposlani_9001", "poucka.txt"), "utf8")).toBe("Poučení");
+  } finally { await h.dispose(); }
+});
