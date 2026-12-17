@@ -515,12 +515,12 @@ function MailListRow({ row, direction, locale, active, bestMatch, clientOptions,
       <span className="lw-ds-row-top">
         <span className="lw-ds-row-subject" data-unread={unread ? "true" : undefined}>
           {unread && <span className="lw-ds-unread-dot" aria-hidden />}
-          <span className="truncate">{row.annotation ?? "—"}</span>
+          <span className="lw-ds-row-subject-text" title={row.annotation ?? undefined}>{row.annotation ?? "—"}</span>
         </span>
         <span className="lw-ds-row-time">{formatTime(row.deliveryTime, locale)}</span>
       </span>
       <span className="lw-ds-row-meta">
-        <span className="min-w-0 truncate">{other ?? "—"}</span>
+        <span className="lw-ds-row-sender" title={other ?? undefined}>{other ?? "—"}</span>
         {row.senderRefNumber && <span>· {row.senderRefNumber}</span>}
         {row.hasZfo && <HardDrive aria-label={t("lawoss.datove_schranky.mail_cached_badge", locale)} className="size-3 shrink-0 text-muted-foreground" />}
         {row.largeVolume && <span className="lw-ds-pill">VoDZ</span>}
