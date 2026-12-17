@@ -193,6 +193,15 @@ Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `
 | `.github/workflows/ci-tests.yml` | Overenie autentifikácie enginu a natívny ISIR: `needs.changes.outputs.engine == 'true' \|\| runner.os == 'macOS'` (macOS server buildne vždy). Načítanie modulov zabaleného servera: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. Zmeny servera, desktopu a enginu majú `engine=true`, pokrytie ostáva. |
 | `scripts/ci/workflow-selection.test.mjs` | Každý krok `unit-tests`, ktorý číta `apps/server/dist`, beží pre vzorové rozsahy zmien len vtedy, keď v tom istom OS beží build servera; zmeny enginu a desktopu ho spúšťajú na Linuxe aj macOS. |
 
+## Sandbox Linux apt: vonkajší retry pri 503 (2026-12-01)
+
+`Acquire::Retries=3` nestačí proti prechodnému 503 pri `libslirp-dev` (Package Smoke / sandbox-runtime na #647 a #615, exit 100). Vonkajší bash cyklus zopakuje `apt-get update` + `install` až 3× s krátkym backoffom. Zoznam balíkov a digest QEMU zdroja ostávajú nezmenené; macOS `source_archive` fallbacky sa netýkajú.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/sandbox-runtime.yml` | Krok Build QEMU (Linux): `APT_OPTS` + `for attempt in 1 2 3` okolo `update`/`install`; po 3. zlyhaní `exit 1`; `sleep $((attempt * 5))`. |
+| `scripts/ci/sandbox-matrix.test.mjs` | Kontrakt: outer retry, rovnaké balíky, `Acquire::Retries=3`, sha256 QEMU mimo cyklu. |
+
 ## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
 
 Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
