@@ -6,9 +6,13 @@ Pri zrušenom macOS jobe otvor jeho detail a skontroluj pridelený runner, vykon
 
 ## Príprava Macu
 
-Použi Apple Silicon s Tart 2.42.0, Softnet 0.26.0 a prihláseným GitHub CLI s právom spravovať vyhradenú skupinu runnerov. Z overenej kópie tohto postupu vykonaj jednorazovú inštaláciu sieťového pomocníka. Inštalátor skontroluje SHA-256 pred nastavením oprávnení. Heslo správcu zostáva na počítači.
+Použi Apple Silicon s Tart 2.42.0, Softnet 0.26.0 a prihláseným GitHub CLI s právom spravovať vyhradenú skupinu runnerov. Formuly Tart a Softnet sú v tape `openai/tools` (nie `cirruslabs/cli`). Softnet z Homebrew samotný nestačí — skript `one-job.py` vyžaduje privilegovaný pomocník. Z overenej kópie tohto postupu vykonaj jednorazovú inštaláciu sieťového pomocníka. Inštalátor skontroluje SHA-256 pred nastavením oprávnení. Heslo správcu zostáva na počítači.
 
 ```sh
+brew tap openai/tools
+brew trust openai/tools
+HOMEBREW_NO_AUTO_UPDATE=1 brew install openai/tools/tart
+# Softnet 0.26.0 príde cez openai/tools spolu s Tart 2.42.0
 sudo /bin/sh scripts/ci/local-mac/install-softnet.sh
 tart pull ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1
 ```
