@@ -19,6 +19,7 @@ export function MatterDataBoxComposer({
   replyToMessageId,
   hasDraft,
   onDraftChange,
+  onSent,
   headerSlot,
   startOpen,
   onClosed,
@@ -32,6 +33,7 @@ export function MatterDataBoxComposer({
   replyToMessageId?: string | null;
   hasDraft?: boolean;
   onDraftChange?: () => void;
+  onSent?: (messageId: string) => void | Promise<void>;
   headerSlot?: React.ReactNode;
   startOpen?: boolean;
   onClosed?: () => void;
@@ -67,6 +69,7 @@ export function MatterDataBoxComposer({
       {...(replyToMessageId !== undefined ? { replyToMessageId } : {})}
       {...(hasDraft !== undefined ? { hasDraft } : {})}
       {...(onDraftChange ? { onDraftChange } : {})}
+      {...(onSent ? { onSent } : {})}
       {...(headerSlot ? { headerSlot } : {})}
       {...(startOpen ? { startOpen } : {})}
       {...(onClosed ? { onClosed } : {})}

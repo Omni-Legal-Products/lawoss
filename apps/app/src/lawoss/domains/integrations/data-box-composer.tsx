@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Eye, Folder, ArrowDown, ArrowUp, ChevronLeft, FileEdit, Mail, Search, Trash2, X } from "lucide-react";
+import type { ContentSearchResult } from "@legalwork/types/search";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
+import { filterCaseSearchResults } from "./data-box-case-search";
 import { FilePreviewPanel } from "./data-box-preview";
 import { mailPaths, parseContacts } from "./data-box-mail";
 import { dataBoxDraftApi, draftIdForMatter, draftIdForReply, hasDraftContent, type DataBoxDraftInput } from "./data-box-drafts";
@@ -36,7 +38,7 @@ import {
 type Client = Pick<
   LegalworkServerClient,
   "lawossDataBoxRequest" | "listWorkspaceDirectory" | "sendDataBoxMessage" | "findDataBoxes" | "downloadWorkspaceFile"
-> & Partial<Pick<LegalworkServerClient, "lawossDataBoxMailbox" | "searchDataBoxDirectory">>;
+> & Partial<Pick<LegalworkServerClient, "lawossDataBoxMailbox" | "searchDataBoxDirectory" | "searchContents" | "statWorkspaceFile">>;
 const optionalFields = [
   ["naseCisloJednaci", "lawoss.datove_schranky.sender_ref"],
   ["naseSpisovaZnacka", "lawoss.datove_schranky.sender_ident"],
@@ -67,6 +69,8 @@ type Scope = {
   replyToMessageId?: string | null;
   hasDraft?: boolean;
   onDraftChange?: () => void;
+  /** Called right after the data message is dispatched with state `"sent"`. */
+  onSent?: (messageId: string) => void | Promise<void>;
   /** Optional content rendered inside the modal above the composer fields (e.g., case selector in Mail page). */
   headerSlot?: React.ReactNode;
   /** Opens the dialog at once (a reply or resumed draft); closing it calls `onClosed`. */
@@ -173,6 +177,7 @@ function ComposeFields({
   draftId: explicitDraftId,
   replyToMessageId,
   onDraftChange,
+  onSent,
   matterTitle,
   matterPath,
   workspaceId,
@@ -229,6 +234,8 @@ function ComposeFields({
   const pendingDraftRef = useRef<DataBoxDraftInput | null>(null);
   const onDraftChangeRef = useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
 
   useEffect(() => {
     alive.current = true;
@@ -432,6 +439,7 @@ function ComposeFields({
         sentSuccess.current = true;
         unsaved.current = false;
         pendingDraftRef.current = null;
+        void Promise.resolve(onSentRef.current?.(outcome.id)).catch(() => undefined);
         void dataBoxDraftApi(client.lawossDataBoxRequest)
           .remove(draftId)
           .then(() => onDraftChangeRef.current?.())
@@ -593,6 +601,11 @@ function ComposeFields({
                     : current.length < 50
                       ? [...current, { path, size: fileSize }]
                       : current,
+                )
+              }
+              onResolveSize={(path, fileSize) =>
+                setFiles((current) =>
+                  current.map((item) => (item.path === path && item.size === null ? { ...item, size: fileSize } : item)),
                 )
               }
             />
@@ -934,14 +947,22 @@ function CaseFiles({
   matterPath,
   selected,
   toggle,
+  onResolveSize,
 }: Pick<Scope, "client" | "workspaceId" | "matterPath"> & {
   selected: string[];
   toggle: (path: string, size: number | null) => void;
+  onResolveSize?: (path: string, size: number) => void;
 }) {
   const locale = useLocale();
   const [folder, setFolder] = useState(matterPath);
   const [page, setPage] = useState<LegalworkWorkspaceDirectoryList | null>(null);
   const [error, setError] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchState, setSearchState] = useState<
+    | { phase: "idle" | "searching" | "failed" }
+    | { phase: "done"; items: ContentSearchResult[]; preparing: number }
+  >({ phase: "idle" });
+
   useEffect(() => {
     const controller = new AbortController();
     setPage(null);
@@ -957,53 +978,156 @@ function CaseFiles({
       });
     return () => controller.abort();
   }, [client, workspaceId, matterPath, folder]);
+
+  const trimmedSearch = searchQuery.trim();
+  const searchContents = client.searchContents;
+  useEffect(() => {
+    if (!searchContents || trimmedSearch.length < 2) {
+      setSearchState({ phase: "idle" });
+      return;
+    }
+    const controller = new AbortController();
+    setSearchState({ phase: "searching" });
+    const timer = setTimeout(() => {
+      void searchContents(workspaceId, "files", trimmedSearch, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setSearchState({
+            phase: "done",
+            items: filterCaseSearchResults(res.items, matterPath),
+            preparing: res.preparing ?? 0,
+          });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setSearchState({ phase: "failed" });
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchContents, workspaceId, matterPath, trimmedSearch]);
+
+  const pickSearchResult = (path: string) => {
+    const wasSelected = selected.includes(path);
+    toggle(path, null);
+    if (!wasSelected && client.statWorkspaceFile) {
+      void client.statWorkspaceFile(workspaceId, path).then((info) => {
+        if (typeof info.size === "number" && Number.isFinite(info.size)) onResolveSize?.(path, info.size);
+      }, () => undefined);
+    }
+  };
+
   return (
-    <div className="grid max-h-52 gap-1 overflow-y-auto rounded-md border p-2">
-      {folder !== matterPath && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-start"
-          onClick={() => setFolder(folder.split("/").slice(0, -1).join("/"))}
-        >
-          <ChevronLeft />
-          {t("lawoss.datove_schranky.folder_up", locale)}
-        </Button>
+    <div className="grid gap-2 rounded-md border p-2">
+      {searchContents && (
+        <div className="relative flex items-center gap-1">
+          <Input
+            data-lawoss-data-box-file-search=""
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder={t("lawoss.datove_schranky.case_files_search_placeholder", locale)}
+            aria-label={t("lawoss.datove_schranky.case_files_search_placeholder", locale)}
+            className="h-8 pr-7 text-xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label={t("lawoss.datove_schranky.recipient_change", locale)}
+              className="absolute right-2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
       )}
-      {error ? (
-        <p role="alert">{t("lawoss.datove_schranky.compose_load_failed", locale)}</p>
-      ) : !page || page.path !== folder ? (
-        <p role="status">{t("lawoss.datove_schranky.loading", locale)}</p>
-      ) : (
-        <>
-          {!page.entries.length && <p>{t("lawoss.datove_schranky.no_files", locale)}</p>}
-          {page.entries.map((entry) =>
-            entry.kind === "dir" ? (
+      <div className="grid max-h-52 gap-1 overflow-y-auto">
+        {searchContents && trimmedSearch.length >= 2 ? (
+          searchState.phase === "searching" ? (
+            <p role="status" className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_case_search_searching", locale)}</p>
+          ) : searchState.phase === "failed" ? (
+            <p role="alert" className="text-xs text-destructive">{t("lawoss.datove_schranky.compose_load_failed", locale)}</p>
+          ) : searchState.phase === "done" && searchState.items.length === 0 ? (
+            <p role="status" className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_case_search_none", locale)}</p>
+          ) : searchState.phase === "done" ? (
+            <>
+              {searchState.items.map((item) => {
+                const path = item.path!;
+                const checked = selected.includes(path);
+                const relDisplay = matterPath && path.startsWith(`${matterPath}/`) ? path.slice(matterPath.length + 1) : path;
+                const excerpt = item.excerpt && item.excerpt !== path ? item.excerpt : "";
+                return (
+                  <label key={path} className="grid gap-0.5 rounded px-1.5 py-1 hover:bg-muted/60">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && selected.length >= 50}
+                        onChange={() => pickSearchResult(path)}
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium">{item.title || relDisplay}</span>
+                    </span>
+                    <span className="pl-5 truncate text-[11px] text-muted-foreground" title={relDisplay}>{relDisplay}</span>
+                    {excerpt && <span className="pl-5 line-clamp-2 text-[11px] text-muted-foreground">{excerpt}</span>}
+                  </label>
+                );
+              })}
+              {searchState.preparing > 0 && (
+                <p className="text-[11px] text-muted-foreground">{t("lawoss.datove_schranky.case_files_search_preparing", locale)}</p>
+              )}
+            </>
+          ) : null
+        ) : (
+          <>
+            {folder !== matterPath && (
               <Button
-                key={entry.path}
                 variant="ghost"
                 size="sm"
                 className="justify-start"
-                onClick={() => setFolder(entry.path)}
+                onClick={() => setFolder(folder.split("/").slice(0, -1).join("/"))}
               >
-                <Folder />
-                {entry.name}
+                <ChevronLeft />
+                {t("lawoss.datove_schranky.folder_up", locale)}
               </Button>
+            )}
+            {error ? (
+              <p role="alert">{t("lawoss.datove_schranky.compose_load_failed", locale)}</p>
+            ) : !page || page.path !== folder ? (
+              <p role="status">{t("lawoss.datove_schranky.loading", locale)}</p>
             ) : (
-              <label key={entry.path} className="flex min-h-8 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(entry.path)}
-                  disabled={!selected.includes(entry.path) && selected.length >= 50}
-                  onChange={() => toggle(entry.path, typeof entry.size === "number" ? entry.size : null)}
-                />
-                {entry.name}
-              </label>
-            ),
-          )}
-          {page.truncated && <p role="status">{t("lawoss.datove_schranky.file_limit", locale)}</p>}
-        </>
-      )}
+              <>
+                {!page.entries.length && <p>{t("lawoss.datove_schranky.no_files", locale)}</p>}
+                {page.entries.map((entry) =>
+                  entry.kind === "dir" ? (
+                    <Button
+                      key={entry.path}
+                      variant="ghost"
+                      size="sm"
+                      className="justify-start"
+                      onClick={() => setFolder(entry.path)}
+                    >
+                      <Folder />
+                      {entry.name}
+                    </Button>
+                  ) : (
+                    <label key={entry.path} className="flex min-h-8 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(entry.path)}
+                        disabled={!selected.includes(entry.path) && selected.length >= 50}
+                        onChange={() => toggle(entry.path, typeof entry.size === "number" ? entry.size : null)}
+                      />
+                      {entry.name}
+                    </label>
+                  ),
+                )}
+                {page.truncated && <p role="status">{t("lawoss.datove_schranky.file_limit", locale)}</p>}
+              </>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

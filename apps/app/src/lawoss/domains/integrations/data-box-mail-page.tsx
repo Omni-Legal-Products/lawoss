@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2, Download, ExternalLink, Eye, FileArchive, FileEdit, FolderInput, Forward, HardDrive, Inbox, Lock, MailOpen, Plus, RefreshCw, Reply, Send, SquarePen, Trash2, Unlock,
+  CheckCircle2, Download, ExternalLink, Eye, FileArchive, FileEdit, FolderInput, Forward, HardDrive, Inbox, Lock, MailOpen, Plus, RefreshCw, Reply, Search, Send, SquarePen, Trash2, Unlock, X,
 } from "lucide-react";
+import type { ContentSearchResult } from "@legalwork/types/search";
 import { isRetiredRemoteWorkspace } from "@legalwork/types/workspace";
 import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -27,6 +28,9 @@ import {
 import { candidatesFromOverview, matchMessageToMatters, type MatterMatch } from "./data-box-matcher";
 import { formatSize, type FoundBox, type SelectedFile } from "./data-box-message";
 import { dataBoxDraftApi, draftIdForForward, type DataBoxDraft } from "./data-box-drafts";
+import {
+  filterChoicesLocally, mapFileHitsToChoices, type CaseChoiceBase, type CaseFulltextHit,
+} from "./data-box-case-search";
 import { FilePreviewPanel, saveBytes } from "./data-box-preview";
 import { MatterDataBoxComposer, type ComposerTarget } from "./matter-data-box-composer";
 import type { ComposeInitial } from "./data-box-composer";
@@ -93,8 +97,8 @@ type PreviewTarget =
   | { kind: "delivery_pdf"; messageId: string };
 type ComposeLaunch =
   | { kind: "new" }
-  | { kind: "reply"; envelope: MailEnvelope; defaultMatterPath: string; defaultWorkspaceId?: string }
-  | { kind: "forward"; envelope: MailEnvelope; direction: Direction; defaultMatterPath: string; defaultWorkspaceId?: string };
+  | { kind: "reply"; envelope: MailEnvelope; direction: Direction; defaultMatterPath: string; defaultWorkspaceId?: string; imported?: MailRow["imported"] }
+  | { kind: "forward"; envelope: MailEnvelope; direction: Direction; defaultMatterPath: string; defaultWorkspaceId?: string; imported?: MailRow["imported"] };
 
 function errorKey(failure: unknown) {
   if (failure instanceof LegalworkServerError) {
@@ -576,6 +580,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
           scope={nav.scope}
           locale={locale}
           onDraftChange={reloadDrafts}
+          onImported={handleImported}
           onClosed={() => { setCompose(null); reloadDrafts(); }}
         />
       )}
@@ -870,6 +875,9 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
   }, [request, paths, selected.id, selected.direction]);
 
   const importedMatch = matches.find((m) => m.reason === "imported") ?? null;
+  const importedRef: MailRow["imported"] = importedMatch && importedMatch.inputId && importedMatch.workspaceId
+    ? { workspaceId: importedMatch.workspaceId, matterPath: importedMatch.matterPath, inputId: importedMatch.inputId }
+    : null;
   const suggestedMatch = !importedMatch ? (matches.find((m) => !m.isClientRoot) ?? null) : null;
   const defaultMatch = importedMatch ?? suggestedMatch;
   const defaultMatterPath = defaultMatch?.isClientRoot ? "" : (defaultMatch?.matterPath ?? "");
@@ -883,10 +891,16 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
       if (modalOpen || event.metaKey || event.ctrlKey || event.altKey || !detail) return;
       if (event.key === "r" && selected.direction === "prijate" && detail.envelope.senderBoxId && composeAvailable) {
         event.preventDefault();
-        onCompose({ kind: "reply", envelope: detail.envelope, defaultMatterPath, ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}) });
+        onCompose({
+          kind: "reply", envelope: detail.envelope, direction: selected.direction, defaultMatterPath,
+          ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}), imported: importedRef,
+        });
       } else if (event.key === "f" && composeAvailable) {
         event.preventDefault();
-        onCompose({ kind: "forward", envelope: detail.envelope, direction: selected.direction, defaultMatterPath, ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}) });
+        onCompose({
+          kind: "forward", envelope: detail.envelope, direction: selected.direction, defaultMatterPath,
+          ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}), imported: importedRef,
+        });
       } else if (event.key === "i") {
         event.preventDefault();
         setSaveOpen((cur) => !cur);
@@ -897,7 +911,7 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [detail, selected.direction, modalOpen, composeAvailable, defaultMatterPath, defaultWorkspaceId, onCompose, setLocal]);
+  }, [detail, selected.direction, modalOpen, composeAvailable, defaultMatterPath, defaultWorkspaceId, importedRef, onCompose, setLocal]);
 
   const download = (suffix: string, name: string, type: string | null) =>
     client.downloadDataBoxMailboxFile(suffix).then((file) => saveBytes(file.data, name, type), (error: unknown) => setFailure(errorKey(error)));
@@ -976,12 +990,18 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
       <div className="lw-ds-actions-bar">
         {canReply && (
           <Button type="button" size="sm" data-lawoss-data-box-reply="" disabled={!composeAvailable}
-            onClick={() => onCompose({ kind: "reply", envelope, defaultMatterPath, ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}) })}>
+            onClick={() => onCompose({
+              kind: "reply", envelope, direction: selected.direction, defaultMatterPath,
+              ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}), imported: importedRef,
+            })}>
             <Reply aria-hidden />{t("lawoss.datove_schranky.mail_reply", locale)}
           </Button>
         )}
         <Button type="button" size="sm" variant="outline" data-lawoss-data-box-forward="" disabled={!composeAvailable}
-          onClick={() => onCompose({ kind: "forward", envelope, direction: selected.direction, defaultMatterPath, ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}) })}>
+          onClick={() => onCompose({
+            kind: "forward", envelope, direction: selected.direction, defaultMatterPath,
+            ...(defaultWorkspaceId ? { defaultWorkspaceId } : {}), imported: importedRef,
+          })}>
           <Forward aria-hidden />{t("lawoss.datove_schranky.mail_forward", locale)}
         </Button>
         {suggestedMatch && (
@@ -1094,6 +1114,185 @@ function Envelope({ envelope, direction, locale }: { envelope: MailEnvelope; dir
   );
 }
 
+type ComposeChoice = CaseChoiceBase & { target: ComposerTarget };
+
+/** Kompaktní výběr spisu s vyhledáváním podle názvu, sp. zn. i fulltextem ve spisové dokumentaci. */
+function SearchableCasePicker({
+  choices,
+  selectedKey,
+  onSelect,
+  searchContents,
+  locale,
+  disabled,
+}: {
+  choices: readonly ComposeChoice[];
+  selectedKey: string;
+  onSelect: (key: string) => void;
+  searchContents?: Client["searchContents"];
+  locale: Language;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [fulltextHits, setFulltextHits] = useState<Map<string, CaseFulltextHit[]>>(() => new Map());
+
+  const selected = choices.find((c) => c.key === selectedKey) ?? choices[0] ?? null;
+  const trimmed = query.trim();
+
+  useEffect(() => {
+    if (!open || !searchContents || trimmed.length < 2) {
+      setSearching(false);
+      setFulltextHits(new Map());
+      return;
+    }
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = setTimeout(() => {
+      const wsIds = [...new Set(choices.map((c) => c.workspaceId))].slice(0, 12);
+      void (async () => {
+        const collected: ContentSearchResult[] = [];
+        for (let i = 0; i < wsIds.length; i += 4) {
+          if (controller.signal.aborted) return;
+          const batch = wsIds.slice(i, i + 4);
+          const results = await Promise.allSettled(
+            batch.map((wsId) => searchContents(wsId, "files", trimmed, controller.signal)),
+          );
+          for (const res of results) {
+            if (res.status === "fulfilled") collected.push(...res.value.items);
+          }
+        }
+        if (!controller.signal.aborted) {
+          setFulltextHits(mapFileHitsToChoices(collected, choices));
+          setSearching(false);
+        }
+      })().catch(() => {
+        if (!controller.signal.aborted) setSearching(false);
+      });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, searchContents, trimmed, choices]);
+
+  const localMatches = useMemo(() => filterChoicesLocally(choices, query), [choices, query]);
+  const combinedMatches = useMemo(() => {
+    const byKey = new Map<string, ComposeChoice>();
+    for (const item of localMatches) byKey.set(item.key, item);
+    if (trimmed.length >= 2) {
+      for (const choice of choices) {
+        if (fulltextHits.has(choice.key) && !byKey.has(choice.key)) byKey.set(choice.key, choice);
+      }
+    }
+    return [...byKey.values()];
+  }, [localMatches, choices, trimmed, fulltextHits]);
+
+  if (!open) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs" data-lawoss-data-box-case-picker>
+        <div className="min-w-0 flex-1 truncate" title={selected ? `${selected.clientLabel} · ${selected.label}` : undefined}>
+          <span className="text-muted-foreground">{t("lawoss.datove_schranky.mail_choose_case", locale)}: </span>
+          {selected ? (
+            <>
+              <span className="font-medium text-foreground">{selected.clientLabel}</span>
+              <span className="text-muted-foreground"> · </span>
+              <span className="font-medium text-foreground">{selected.label}</span>
+            </>
+          ) : (
+            <span>—</span>
+          )}
+        </div>
+        <Button type="button" size="xs" variant="outline" data-lawoss-data-box-case-picker-toggle="" disabled={disabled}
+          onClick={() => setOpen(true)}>
+          <Search className="size-3" aria-hidden />
+          {t("lawoss.datove_schranky.mail_case_change", locale)}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-2 rounded-md border bg-background p-2 text-xs" data-lawoss-data-box-case-picker="open">
+      <div className="flex items-center gap-1.5">
+        <div className="relative flex-1">
+          <Input
+            autoFocus
+            data-lawoss-data-box-case-search=""
+            value={query}
+            disabled={disabled}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("lawoss.datove_schranky.mail_case_search_placeholder", locale)}
+            aria-label={t("lawoss.datove_schranky.mail_case_search_placeholder", locale)}
+            className="h-8 pr-7 text-xs"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label={t("lawoss.datove_schranky.recipient_change", locale)}
+              className="absolute top-2 right-2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+        <Button type="button" size="xs" variant="ghost" onClick={() => { setOpen(false); setQuery(""); }}>
+          {t("lawoss.datove_schranky.mail_close", locale)}
+        </Button>
+      </div>
+      {searching && (
+        <p role="status" className="text-[11px] text-muted-foreground">{t("lawoss.datove_schranky.mail_case_search_searching", locale)}</p>
+      )}
+      <ul className="grid max-h-56 gap-1 overflow-y-auto" data-lawoss-data-box-case-results>
+        {combinedMatches.length > 0 ? combinedMatches.map((choice) => {
+          const docHits = trimmed.length >= 2 ? (fulltextHits.get(choice.key) ?? []) : [];
+          const active = choice.key === selectedKey;
+          return (
+            <li key={choice.key}>
+              <button
+                type="button"
+                className={`grid w-full gap-0.5 rounded px-2 py-1.5 text-left hover:bg-muted ${active ? "bg-muted font-medium" : ""}`}
+                onClick={() => {
+                  onSelect(choice.key);
+                  setOpen(false);
+                  setQuery("");
+                }}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {choice.clientLabel} · {choice.label}
+                  </span>
+                  {docHits.length > 0 && (
+                    <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      {t("lawoss.datove_schranky.mail_case_fulltext_badge", locale)}
+                    </span>
+                  )}
+                </span>
+                {choice.matterPath && (
+                  <span className="truncate text-[11px] text-muted-foreground">{choice.matterPath}</span>
+                )}
+                {docHits.map((hit) => (
+                  <span key={hit.filePath} className="mt-0.5 block rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground">{hit.fileName}: </span>
+                    <span className="line-clamp-2">{hit.excerpt}</span>
+                  </span>
+                ))}
+              </button>
+            </li>
+          );
+        }) : (
+          !searching && (
+            <li className="px-2 py-1.5 text-muted-foreground" role="status">
+              {t("lawoss.datove_schranky.mail_case_search_none", locale)}
+            </li>
+          )
+        )}
+      </ul>
+    </div>
+  );
+}
+
 /** Přímé odeslání nové zprávy, 1-kliková odpověď nebo přeposlání zprávy přímo z Pošty datových schránek. */
 function MailComposeModal({
   compose,
@@ -1105,6 +1304,7 @@ function MailComposeModal({
   scope,
   locale,
   onDraftChange,
+  onImported,
   onClosed,
 }: {
   compose: ComposeLaunch;
@@ -1116,39 +1316,45 @@ function MailComposeModal({
   scope: OkfScope;
   locale: Language;
   onDraftChange: () => void;
+  onImported: (id: string, imported: NonNullable<MailRow["imported"]>) => void;
   onClosed: () => void;
 }) {
   const nav = useClientNav();
+  const queries = useQueryClient();
   const allMatters = nav?.data?.matters ?? [];
 
-  const groups = useMemo(() => {
-    const out: { label: string; items: { key: string; label: string; isRoot: boolean; target: ComposerTarget }[] }[] = [];
+  const flatChoices = useMemo<ComposeChoice[]>(() => {
+    const out: ComposeChoice[] = [];
     for (const opt of clientOptions) {
       const member = scope.members.find((m) => m.workspace.id === opt.workspaceId);
       if (!member || isRetiredRemoteWorkspace(member.workspace)) continue;
-      const items: { key: string; label: string; isRoot: boolean; target: ComposerTarget }[] = [];
       for (const matter of opt.matters) {
         const lm = localMatter(scope, matter, allMatters);
         if (!lm) continue;
-        items.push({
+        out.push({
           key: `${opt.workspaceId}::${matter.path}`,
+          workspaceId: opt.workspaceId,
+          matterPath: matter.path,
+          clientLabel: opt.label,
           label: matter.matterRef ? `${matter.title} · ${matter.matterRef}` : matter.title,
+          matterRef: matter.matterRef ?? null,
           isRoot: false,
           target: lm,
         });
       }
-      items.push({
+      out.push({
         key: `${opt.workspaceId}::`,
+        workspaceId: opt.workspaceId,
+        matterPath: "",
+        clientLabel: opt.label,
         label: t("lawoss.datove_schranky.mail_client_root_option", locale, { client: opt.label }),
+        matterRef: null,
         isRoot: true,
         target: { workspace: member.workspace, selected: { path: "", title: opt.label } },
       });
-      out.push({ label: opt.label, items });
     }
     return out;
   }, [clientOptions, scope, allMatters, locale]);
-
-  const flatChoices = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
   const initialKey = useMemo(() => {
     if (flatChoices.length === 0) return "";
@@ -1171,6 +1377,13 @@ function MailComposeModal({
   }, [flatChoices, selectedKey, initialKey]);
 
   const selectedChoice = flatChoices.find((c) => c.key === selectedKey) ?? flatChoices[0] ?? null;
+
+  const [saveOnSend, setSaveOnSend] = useState(false);
+  const [savingOriginal, setSavingOriginal] = useState(false);
+  const [saveOriginalError, setSaveOriginalError] = useState<ReturnType<typeof errorKey> | null>(null);
+  const [savedRefs, setSavedRefs] = useState<NonNullable<MailRow["imported"]>[]>(() =>
+    compose.kind !== "new" && compose.imported ? [compose.imported] : [],
+  );
 
   const [prepared, setPrepared] = useState<{
     choiceKey: string;
@@ -1237,20 +1450,85 @@ function MailComposeModal({
     );
   }
 
+  const savedInSelected = savedRefs.find(
+    (ref) => ref.workspaceId === selectedChoice.workspaceId && ref.matterPath === selectedChoice.matterPath,
+  ) ?? null;
+
+  async function saveOriginalToCase(target: ComposerTarget) {
+    if (compose.kind === "new" || savingOriginal) return;
+    setSavingOriginal(true);
+    setSaveOriginalError(null);
+    try {
+      const answer = await client.lawossDataBoxMailbox("POST", paths.import(compose.envelope.id, compose.direction), {
+        workspaceId: target.workspace.id,
+        spis: target.selected.path,
+        smer: compose.direction,
+      });
+      const inputId = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string"
+        ? answer.inputId
+        : "";
+      const ref = { workspaceId: target.workspace.id, matterPath: target.selected.path, inputId };
+      if (inputId) {
+        onImported(compose.envelope.id, ref);
+        setSavedRefs((cur) => [
+          ...cur.filter((item) => !(item.workspaceId === ref.workspaceId && item.matterPath === ref.matterPath)),
+          ref,
+        ]);
+      }
+      revalidateOkfOverview(queries);
+    } catch (error) {
+      setSaveOriginalError(errorKey(error));
+    } finally {
+      setSavingOriginal(false);
+    }
+  }
+
   const caseSelector = (
     <div className="grid gap-2 border-b pb-3">
-      <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-        {t("lawoss.datove_schranky.mail_compose_case_label", locale)}
-        <select className="lw-ds-select w-full text-foreground" value={selectedChoice.key} onChange={(event) => setSelectedKey(event.target.value)}>
-          {groups.map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.items.map((item) => (
-                <option key={item.key} value={item.key}>{item.label}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+      <SearchableCasePicker
+        choices={flatChoices}
+        selectedKey={selectedChoice.key}
+        onSelect={(key) => { setSelectedKey(key); setSaveOriginalError(null); }}
+        searchContents={client.searchContents}
+        locale={locale}
+        disabled={savingOriginal}
+      />
+      {compose.kind !== "new" && (
+        <div className="grid gap-1 text-xs" data-lawoss-data-box-save-original>
+          {savedInSelected ? (
+            <p role="status" className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+              {t("lawoss.datove_schranky.mail_original_already_saved", locale, { input: savedInSelected.inputId || "—" })}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={saveOnSend}
+                  disabled={savingOriginal}
+                  onChange={(event) => setSaveOnSend(event.target.checked)}
+                />
+                <span>{t("lawoss.datove_schranky.mail_save_original_on_send", locale)}</span>
+              </label>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-lawoss-data-box-save-original-now=""
+                disabled={savingOriginal}
+                onClick={() => void saveOriginalToCase(selectedChoice.target)}
+              >
+                <FolderInput className="size-3" aria-hidden />
+                {t(savingOriginal ? "lawoss.datove_schranky.mail_save_original_saving" : "lawoss.datove_schranky.mail_save_original_now", locale)}
+              </Button>
+            </div>
+          )}
+          {saveOriginalError && (
+            <p role="alert" className="text-destructive">{t(saveOriginalError, locale)}</p>
+          )}
+        </div>
+      )}
       {compose.kind === "forward" && prepared && prepared.skipped.length > 0 && (
         <Alert>
           <AlertDescription className="text-xs">
@@ -1260,6 +1538,12 @@ function MailComposeModal({
       )}
     </div>
   );
+
+  const handleSent = compose.kind !== "new"
+    ? async () => {
+        if (saveOnSend && !savedInSelected) await saveOriginalToCase(selectedChoice.target);
+      }
+    : undefined;
 
   if (compose.kind === "forward") {
     const ready = prepared && prepared.choiceKey === selectedChoice.key && prepared.messageId === compose.envelope.id ? prepared : null;
@@ -1304,6 +1588,7 @@ function MailComposeModal({
         draftId={draftIdForForward(selectedChoice.target.workspace.id, selectedChoice.target.selected.path, compose.envelope.id)}
         headerSlot={caseSelector}
         onDraftChange={onDraftChange}
+        {...(handleSent ? { onSent: handleSent } : {})}
         startOpen
         onClosed={onClosed}
       />
@@ -1337,6 +1622,7 @@ function MailComposeModal({
         replyToMessageId={compose.envelope.id}
         headerSlot={caseSelector}
         onDraftChange={onDraftChange}
+        {...(handleSent ? { onSent: handleSent } : {})}
         startOpen
         onClosed={onClosed}
       />
@@ -1395,6 +1681,26 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
       setMatterPath(nextClient.matters.some((m) => m.path === defaultMatterPath) ? defaultMatterPath : (nextClient.matters[0]?.path ?? ""));
     }
   };
+
+  const existingChoices = useMemo<ComposeChoice[]>(() => {
+    if (!selectedClient || !nav?.scope) return [];
+    const out: ComposeChoice[] = [];
+    for (const matter of selectedClient.matters) {
+      const lm = localMatter(nav.scope, matter, matters);
+      if (!lm) continue;
+      out.push({
+        key: `${selectedClient.workspaceId}::${matter.path}`,
+        workspaceId: selectedClient.workspaceId,
+        matterPath: matter.path,
+        clientLabel: selectedClient.label,
+        label: matter.matterRef ? `${matter.title} · ${matter.matterRef}` : matter.title,
+        matterRef: matter.matterRef ?? null,
+        isRoot: false,
+        target: lm,
+      });
+    }
+    return out;
+  }, [selectedClient, nav?.scope, matters]);
 
   if (!nav?.scope || clientOptions.length === 0) return <p role="status">{t("lawoss.datove_schranky.mail_no_clients", locale)}</p>;
 
@@ -1510,14 +1816,17 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
 
       {effectiveMode === "existing" && selectedClient && (
         <div className="grid gap-2">
-          <label className="lw-ds-field">
-            {t("lawoss.datove_schranky.mail_choose_case", locale)}
-            <select className="lw-ds-select" value={effectiveMatterPath} disabled={working} onChange={(event) => setMatterPath(event.target.value)}>
-              {selectedClient.matters.map((matter) => (
-                <option key={matter.path} value={matter.path}>{matter.title}{matter.matterRef ? ` · ${matter.matterRef}` : ""}</option>
-              ))}
-            </select>
-          </label>
+          <SearchableCasePicker
+            choices={existingChoices}
+            selectedKey={`${selectedClient.workspaceId}::${effectiveMatterPath}`}
+            onSelect={(key) => {
+              const found = existingChoices.find((c) => c.key === key);
+              if (found) setMatterPath(found.matterPath);
+            }}
+            searchContents={client.searchContents}
+            locale={locale}
+            disabled={working}
+          />
           <div>
             <Button type="button" size="sm" disabled={working || !existingTarget} onClick={() => void saveToExisting()}>
               <FolderInput aria-hidden />
