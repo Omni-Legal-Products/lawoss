@@ -1,6 +1,6 @@
 /**
- * Vektorový generátor A4 PDF doručenky datové zprávy (`DOD_<dmID>.pdf`).
- * Používá vestavěný `@napi-rs/canvas` PDF backend a přibalená TrueType písma Liberation Sans s plnou českou diakritikou.
+ * Vektorový generátor A4 PDF doručenky datové zprávy (`DOD_<dmID>.pdf`)
+ * ve vizuálním stylu webové aplikace Datových schránek (`mojedatovaschranka.cz` / `datovka.gov.cz`).
  */
 import type { PDFDocument } from "@napi-rs/canvas";
 import { nativeCanvas, pdfAsset } from "../../document-preparation/lazy-assets.js";
@@ -10,35 +10,34 @@ type DrawCtx = ReturnType<PDFDocument["beginPage"]>;
 
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
-const MARGIN_X = 42;
+const MARGIN_X = 40;
 const CONTENT_W = PAGE_WIDTH - MARGIN_X * 2;
-const MARGIN_TOP = 32;
-const MAX_BODY_Y = 780;
-const FOOTER_RULE_Y = 794;
+const BANNER_H = 42;
+const STRIPE_H = 3.5;
+const FOOTER_RULE_Y = 796;
+const MAX_BODY_Y = 782;
 
 const REGULAR_FAMILY = "LawossReceiptSans";
 const BOLD_FAMILY = "LawossReceiptSansBold";
 
+// Barvy z oficialniho Gov Design Systemu portalu datovka.gov.cz / mojedatovaschranka.cz
 const COLOR = {
-  ink: "#0F172A",
-  body: "#1E293B",
-  secondary: "#475569",
-  muted: "#64748B",
-  accent: "#1E3A5F",
-  cardBg: "#F8FAFC",
-  zebraBg: "#F8FAFC",
-  tableHeadBg: "#EEF2F6",
-  border: "#CBD5E1",
-  rowRule: "#E2E8F0",
-  okBg: "#ECFDF5",
-  okBorder: "#86EFAC",
-  okText: "#166534",
-  warnBg: "#FEF2F2",
-  warnBorder: "#FCA5A5",
-  warnText: "#991B1B",
-  infoBg: "#EFF6FF",
-  infoBorder: "#BFDBFE",
-  infoText: "#1E40AF",
+  blue: "#2362A2",
+  blueDark: "#254E80",
+  gold: "#FCB713",
+  white: "#FFFFFF",
+  ink: "#222222",
+  body: "#3B3B3B",
+  muted: "#686868",
+  lightMuted: "#888888",
+  ruleStrong: "#B8C0CC",
+  ruleDashed: "#C8CED6",
+  ruleThin: "#E0E4E8",
+  cardBorder: "#DDE2E8",
+  pdfBadge: "#C52A3A",
+  docBadge: "#2362A2",
+  xlsBadge: "#2E7D32",
+  otherBadge: "#686868",
 } as const;
 
 let fontsReady: Promise<void> | undefined;
@@ -73,6 +72,27 @@ function roundedRect(ctx: DrawCtx, x: number, y: number, w: number, h: number, r
   ctx.closePath();
 }
 
+function drawDashedRule(ctx: DrawCtx, x1: number, y: number, x2: number, color: string = COLOR.ruleDashed): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 0.7;
+  ctx.setLineDash([2.5, 2]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawSolidRule(ctx: DrawCtx, x1: number, y: number, x2: number, color: string = COLOR.ruleThin, width = 0.65): void {
+  ctx.setLineDash([]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+}
+
 function wrapText(ctx: DrawCtx, text: string, maxWidth: number): string[] {
   const normalized = text.replace(/\r\n?/g, "\n").trim();
   if (!normalized) return [];
@@ -96,7 +116,7 @@ function wrapText(ctx: DrawCtx, text: string, maxWidth: number): string[] {
         current = word;
         continue;
       }
-      // Hard-split unbroken strings (base64 hashes, long IDs, URLs) so nothing crosses the margin.
+      // Deleni dlouhych retezcu bez mezer (otisky SHA-256, nazvy souboru).
       let chunk = "";
       for (const char of word) {
         const next = chunk + char;
@@ -135,8 +155,22 @@ function formatDateTime(value: string | Date | null): string {
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(".", ",")} kB`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2).replace(".", ",")} kB`;
   return `${(bytes / (1024 * 1024)).toFixed(2).replace(".", ",")} MB`;
+}
+
+function fileExtension(name: string): string {
+  const clean = name.trim();
+  const dot = clean.lastIndexOf(".");
+  if (dot <= 0 || dot === clean.length - 1) return "SOUBOR";
+  return clean.slice(dot + 1).toUpperCase().slice(0, 6);
+}
+
+function badgeColor(ext: string): string {
+  if (ext === "PDF") return COLOR.pdfBadge;
+  if (ext === "DOC" || ext === "DOCX" || ext === "ODT" || ext === "RTF") return COLOR.docBadge;
+  if (ext === "XLS" || ext === "XLSX" || ext === "ODS" || ext === "CSV") return COLOR.xlsBadge;
+  return COLOR.otherBadge;
 }
 
 function legalTitleText(title: MessageEnvelope["legalTitle"]): string | null {
@@ -152,7 +186,7 @@ function legalTitleText(title: MessageEnvelope["legalTitle"]): string | null {
 
 function messageTypeText(code: string | null): string | null {
   if (!code) return null;
-  if (code === "V") return "Běžná datová zpráva (V)";
+  if (code === "V") return "Veřejná datová zpráva (V)";
   if (code === "I") return "Iniciující poštovní datová zpráva (I)";
   if (code === "K") return "Poštovní odpověď (K)";
   if (code === "O") return "Odpověď z poštovní schránky (O)";
@@ -200,53 +234,18 @@ function mergeEnvelope(primary: MessageEnvelope, fallback?: MessageEnvelope | nu
   };
 }
 
-function statusPalette(status: number | null) {
-  if (status === 3 || status === 8) return { bg: COLOR.warnBg, border: COLOR.warnBorder, text: COLOR.warnText };
-  if (status === 5 || status === 6 || status === 7) return { bg: COLOR.okBg, border: COLOR.okBorder, text: COLOR.okText };
-  return { bg: COLOR.infoBg, border: COLOR.infoBorder, text: COLOR.infoText };
-}
-
-type StyledLine = { text: string; size: number; bold: boolean; color: string; leading: number };
-
-function partyCardLines(ctx: DrawCtx, opts: {
-  name: string | null;
-  boxId: string | null;
-  address: string | null;
-  orgUnit: string | null;
-  toHands?: string | null;
-}, maxWidth: number): StyledLine[] {
-  const lines: StyledLine[] = [];
-  ctx.font = fontSpec(10, true);
-  for (const part of wrapText(ctx, opts.name || "Neuvedeno", maxWidth)) {
-    lines.push({ text: part, size: 10, bold: true, color: COLOR.ink, leading: 13.5 });
-  }
-  ctx.font = fontSpec(8.5, true);
-  lines.push({
-    text: `ID schránky: ${opts.boxId ?? "—"}`,
-    size: 8.5,
-    bold: true,
-    color: COLOR.accent,
-    leading: 13,
-  });
-  if (opts.address) {
-    ctx.font = fontSpec(8.5, false);
-    for (const part of wrapText(ctx, opts.address, maxWidth)) {
-      lines.push({ text: part, size: 8.5, bold: false, color: COLOR.secondary, leading: 12 });
-    }
-  }
-  if (opts.orgUnit) {
-    ctx.font = fontSpec(8, false);
-    for (const part of wrapText(ctx, `Org. složka: ${opts.orgUnit}`, maxWidth)) {
-      lines.push({ text: part, size: 8, bold: false, color: COLOR.muted, leading: 11.5 });
-    }
-  }
-  if (opts.toHands) {
-    ctx.font = fontSpec(8, false);
-    for (const part of wrapText(ctx, `K rukám: ${opts.toHands}`, maxWidth)) {
-      lines.push({ text: part, size: 8, bold: false, color: COLOR.muted, leading: 11.5 });
-    }
-  }
-  return lines;
+/** Minimalisticka vektorova znacka ISDS (zluta obalka + sipka) jako v hlavicce mojedatovaschranka.cz. */
+function drawIsdsMark(ctx: DrawCtx, x: number, y: number): void {
+  ctx.save();
+  ctx.strokeStyle = COLOR.gold;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.rect(x, y, 22, 15);
+  ctx.moveTo(x, y + 1);
+  ctx.lineTo(x + 11, y + 8.5);
+  ctx.lineTo(x + 22, y + 1);
+  ctx.stroke();
+  ctx.restore();
 }
 
 type RenderPlan = {
@@ -271,43 +270,72 @@ function renderPages(
   const { direction, envelope, events, files, hash, hasTimestamp, generatedAt } = plan;
   const dmId = envelope.id ?? "—";
   const dirLabel = direction === "received" ? "Přijatá datová zpráva" : "Odeslaná datová zpráva";
+  const breadcrumbFolder = direction === "received" ? "PŘIJATÉ ZPRÁVY" : "ODESLANÉ ZPRÁVY";
   const generatedLabel = formatDateTime(generatedAt);
 
   let pageNo = 0;
   let ctx!: DrawCtx;
-  let y = MARGIN_TOP;
+  let y = BANNER_H + STRIPE_H + 14;
 
   const drawFooter = (currentCtx: DrawCtx, currentPage: number) => {
-    currentCtx.strokeStyle = COLOR.border;
-    currentCtx.lineWidth = 0.75;
-    currentCtx.beginPath();
-    currentCtx.moveTo(MARGIN_X, FOOTER_RULE_Y);
-    currentCtx.lineTo(MARGIN_X + CONTENT_W, FOOTER_RULE_Y);
-    currentCtx.stroke();
+    drawSolidRule(currentCtx, MARGIN_X, FOOTER_RULE_Y, MARGIN_X + CONTENT_W, COLOR.ruleDashed, 0.7);
 
     currentCtx.textBaseline = "alphabetic";
     currentCtx.textAlign = "left";
-    currentCtx.fillStyle = COLOR.secondary;
+    currentCtx.fillStyle = COLOR.body;
     currentCtx.font = fontSpec(7.5, true);
     currentCtx.fillText(`Čitelný opis doručenky datové zprávy ISDS · ID ${dmId}`, MARGIN_X, FOOTER_RULE_Y + 12);
 
     currentCtx.fillStyle = COLOR.muted;
     currentCtx.font = fontSpec(7, false);
     currentCtx.fillText(
-      `Originální elektronický podpis a časové razítko nese soubor DOD_${dmId}.zfo.`,
+      `Originální elektronickou pečeť a kvalifikované časové razítko nese soubor DOD_${dmId}.zfo.`,
       MARGIN_X,
       FOOTER_RULE_Y + 23,
     );
 
     currentCtx.textAlign = "right";
-    currentCtx.fillStyle = COLOR.secondary;
+    currentCtx.fillStyle = COLOR.body;
     currentCtx.font = fontSpec(7.5, true);
     currentCtx.fillText(`Strana ${currentPage} / ${hooks.totalPages}`, MARGIN_X + CONTENT_W, FOOTER_RULE_Y + 12);
 
     currentCtx.fillStyle = COLOR.muted;
     currentCtx.font = fontSpec(7, false);
-    currentCtx.fillText(`Vytvořeno: ${generatedLabel}`, MARGIN_X + CONTENT_W, FOOTER_RULE_Y + 23);
+    currentCtx.fillText(`Vytištěno: ${generatedLabel}`, MARGIN_X + CONTENT_W, FOOTER_RULE_Y + 23);
     currentCtx.textAlign = "left";
+  };
+
+  const drawBrandHeader = (c: DrawCtx, continuation: boolean) => {
+    c.fillStyle = COLOR.blue;
+    c.fillRect(0, 0, PAGE_WIDTH, BANNER_H);
+    c.fillStyle = COLOR.gold;
+    c.fillRect(0, BANNER_H, PAGE_WIDTH, STRIPE_H);
+
+    drawIsdsMark(c, MARGIN_X, 13.5);
+
+    c.textBaseline = "alphabetic";
+    c.textAlign = "left";
+    c.fillStyle = COLOR.white;
+    c.font = fontSpec(11, true);
+    c.fillText("DATOVÉ SCHRÁNKY", MARGIN_X + 30, 20);
+
+    c.fillStyle = "#DCE8F5";
+    c.font = fontSpec(8, false);
+    c.fillText(
+      continuation ? "DORUČENKA DATOVÉ ZPRÁVY (pokračování)" : "DORUČENKA DATOVÉ ZPRÁVY",
+      MARGIN_X + 30,
+      32,
+    );
+
+    c.textAlign = "right";
+    c.fillStyle = COLOR.white;
+    c.font = fontSpec(9.5, true);
+    c.fillText(`ID: ${dmId}`, MARGIN_X + CONTENT_W, 20);
+
+    c.fillStyle = "#DCE8F5";
+    c.font = fontSpec(8, false);
+    c.fillText(dirLabel, MARGIN_X + CONTENT_W, 32);
+    c.textAlign = "left";
   };
 
   const startPage = (continuation: boolean) => {
@@ -317,22 +345,8 @@ function renderPages(
     }
     pageNo += 1;
     ctx = hooks.beginPage(pageNo);
-    ctx.textBaseline = "alphabetic";
-    ctx.textAlign = "left";
-    if (!continuation) {
-      y = MARGIN_TOP;
-      return;
-    }
-    ctx.fillStyle = COLOR.secondary;
-    ctx.font = fontSpec(8.5, true);
-    ctx.fillText(`DORUČENKA DATOVÉ ZPRÁVY · ID ${dmId} (pokračování)`, MARGIN_X, MARGIN_TOP + 10);
-    ctx.strokeStyle = COLOR.border;
-    ctx.lineWidth = 0.75;
-    ctx.beginPath();
-    ctx.moveTo(MARGIN_X, MARGIN_TOP + 17);
-    ctx.lineTo(MARGIN_X + CONTENT_W, MARGIN_TOP + 17);
-    ctx.stroke();
-    y = MARGIN_TOP + 30;
+    drawBrandHeader(ctx, continuation);
+    y = BANNER_H + STRIPE_H + 14;
   };
 
   const ensureSpace = (needed: number, onBreak?: () => void) => {
@@ -342,115 +356,335 @@ function renderPages(
     return true;
   };
 
-  const drawSectionHeading = (title: string) => {
-    ctx.fillStyle = COLOR.accent;
-    ctx.font = fontSpec(8.5, true);
-    ctx.fillText(title, MARGIN_X, y + 9);
-    ctx.strokeStyle = COLOR.accent;
-    ctx.lineWidth = 0.85;
-    ctx.beginPath();
-    ctx.moveTo(MARGIN_X, y + 13);
-    ctx.lineTo(MARGIN_X + CONTENT_W, y + 13);
-    ctx.stroke();
-    y += 18;
+  const drawEyebrow = (label: string, topY: number) => {
+    ctx.fillStyle = COLOR.muted;
+    ctx.font = fontSpec(7.5, false);
+    ctx.fillText(label, MARGIN_X, topY + 8);
   };
 
-  // --- Strana 1: Hlavicka ---
+  // --- Strana 1 ---
   startPage(false);
 
-  const statusLabel = envelope.status !== null
-    ? `Stav ${envelope.status}${envelope.statusText ? ` – ${envelope.statusText}` : ""}`
-    : null;
-  if (statusLabel) {
-    const pal = statusPalette(envelope.status);
-    ctx.font = fontSpec(8, true);
-    const pillPadX = 9;
-    const pillW = Math.min(230, ctx.measureText(statusLabel).width + pillPadX * 2);
-    const pillH = 20;
-    const pillX = MARGIN_X + CONTENT_W - pillW;
-    const pillY = y + 2;
-    ctx.fillStyle = pal.bg;
-    roundedRect(ctx, pillX, pillY, pillW, pillH, 4);
-    ctx.fill();
-    ctx.strokeStyle = pal.border;
-    ctx.lineWidth = 0.75;
-    ctx.stroke();
-    ctx.fillStyle = pal.text;
-    ctx.textAlign = "center";
-    ctx.fillText(statusLabel, pillX + pillW / 2, pillY + 13, pillW - 8);
-    ctx.textAlign = "left";
-  }
-
-  ctx.fillStyle = COLOR.ink;
-  ctx.font = fontSpec(15, true);
-  ctx.fillText("DORUČENKA DATOVÉ ZPRÁVY", MARGIN_X, y + 14);
-
-  ctx.fillStyle = COLOR.secondary;
-  ctx.font = fontSpec(9.5, false);
-  ctx.fillText(`${dirLabel}  ·  ID zprávy: ${dmId}`, MARGIN_X, y + 30);
-
-  y += 38;
-  ctx.strokeStyle = COLOR.accent;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(MARGIN_X, y);
-  ctx.lineTo(MARGIN_X + CONTENT_W, y);
-  ctx.stroke();
+  // Drobeckova navigace jako v Detailu zpravy na mojedatovaschranka.cz
+  ctx.font = fontSpec(8, true);
+  ctx.fillStyle = COLOR.blue;
+  ctx.fillText(breadcrumbFolder, MARGIN_X, y + 8);
+  const w1 = ctx.measureText(breadcrumbFolder).width;
+  ctx.fillStyle = COLOR.muted;
+  ctx.font = fontSpec(8, false);
+  ctx.fillText("  ›  ", MARGIN_X + w1, y + 8);
+  const w2 = ctx.measureText("  ›  ").width;
+  ctx.fillStyle = COLOR.body;
+  ctx.font = fontSpec(8, true);
+  ctx.fillText(`DETAIL ZPRÁVY ${dmId}`, MARGIN_X + w1 + w2, y + 8);
+  y += 14;
+  drawSolidRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W, COLOR.ruleStrong, 0.9);
   y += 10;
 
-  // --- Karta odesilatele a prijemce ---
-  const colGap = 12;
-  const colW = (CONTENT_W - colGap) / 2;
-  const padX = 10;
-  const textMaxW = colW - padX * 2;
-  const senderLines = partyCardLines(measureCtx, {
-    name: envelope.senderName,
-    boxId: envelope.senderBoxId,
-    address: envelope.senderAddress,
-    orgUnit: envelope.senderOrgUnit,
-  }, textMaxW);
-  const recipientLines = partyCardLines(measureCtx, {
-    name: envelope.recipientName,
-    boxId: envelope.recipientBoxId,
-    address: envelope.recipientAddress,
-    orgUnit: envelope.recipientOrgUnit,
-    toHands: envelope.toHands,
-  }, textMaxW);
+  // Pomocnik pro blok ODESILATEL / ADRESAT
+  const drawPartySection = (
+    eyebrow: string,
+    name: string | null,
+    boxId: string | null,
+    address: string | null,
+    extraParts: (string | null)[],
+  ) => {
+    measureCtx.font = fontSpec(11.5, false);
+    const nameLines = wrapText(measureCtx, name || "Neuvedeno", CONTENT_W);
+    const metaParts = [
+      `ID: ${boxId ?? "—"}`,
+      address || null,
+      ...extraParts,
+    ].filter((item): item is string => Boolean(item && item.trim()));
+    const metaLineText = metaParts.join("  ·  ");
+    measureCtx.font = fontSpec(8, false);
+    const metaLines = wrapText(measureCtx, metaLineText, CONTENT_W);
 
-  const linesHeight = (lines: StyledLine[]) => lines.reduce((sum, line) => sum + line.leading, 0);
-  const boxH = Math.max(linesHeight(senderLines), linesHeight(recipientLines)) + 20;
-  ensureSpace(boxH + 10);
+    const h = 11 + nameLines.length * 14 + metaLines.length * 11 + 8;
+    ensureSpace(h);
 
-  const drawPartyBox = (x: number, heading: string, lines: StyledLine[]) => {
-    ctx.fillStyle = COLOR.cardBg;
-    roundedRect(ctx, x, y, colW, boxH, 4);
-    ctx.fill();
-    ctx.strokeStyle = COLOR.border;
-    ctx.lineWidth = 0.75;
-    ctx.stroke();
+    drawEyebrow(eyebrow, y);
+    y += 12;
+
+    ctx.fillStyle = COLOR.ink;
+    ctx.font = fontSpec(11.5, false);
+    for (const line of nameLines) {
+      ctx.fillText(line, MARGIN_X, y + 9);
+      y += 14;
+    }
 
     ctx.fillStyle = COLOR.muted;
-    ctx.font = fontSpec(7.5, true);
-    ctx.fillText(heading, x + padX, y + 12);
-
-    let ly = y + 24;
-    for (const line of lines) {
-      ctx.fillStyle = line.color;
-      ctx.font = fontSpec(line.size, line.bold);
-      ctx.fillText(line.text, x + padX, ly);
-      ly += line.leading;
+    ctx.font = fontSpec(8, false);
+    for (const line of metaLines) {
+      ctx.fillText(line, MARGIN_X, y + 8);
+      y += 11;
     }
-  };
-  drawPartyBox(MARGIN_X, "ODESÍLATEL", senderLines);
-  drawPartyBox(MARGIN_X + colW + colGap, "PŘÍJEMCE", recipientLines);
-  y += boxH + 12;
 
-  // --- Udaje o datove zprave ---
-  const kvRows: { label: string; value: string; boldValue?: boolean }[] = [
-    { label: "Věc (anotace)", value: envelope.annotation || "—", boldValue: true },
-    { label: "ID datové zprávy", value: dmId },
-    { label: "Směr", value: dirLabel },
-    { label: "Dodáno do schránky", value: formatDateTime(envelope.deliveryTime) },
+    y += 3;
+    drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+    y += 9;
+  };
+
+  drawPartySection(
+    "ODESÍLATEL",
+    envelope.senderName,
+    envelope.senderBoxId,
+    envelope.senderAddress,
+    [envelope.senderOrgUnit ? `Org. složka: ${envelope.senderOrgUnit}` : null],
+  );
+
+  drawPartySection(
+    "ADRESÁT",
+    envelope.recipientName,
+    envelope.recipientBoxId,
+    envelope.recipientAddress,
+    [
+      envelope.recipientOrgUnit ? `Org. složka: ${envelope.recipientOrgUnit}` : null,
+      envelope.toHands ? `K rukám: ${envelope.toHands}` : null,
+    ],
+  );
+
+  // PREDMET
+  measureCtx.font = fontSpec(11, false);
+  const subjectLines = wrapText(measureCtx, envelope.annotation || "—", CONTENT_W);
+  const subjectDrawn = subjectLines.length > 0 ? subjectLines : ["—"];
+  ensureSpace(12 + subjectDrawn.length * 14 + 10);
+  drawEyebrow("PŘEDMĚT", y);
+  y += 12;
+  ctx.fillStyle = COLOR.ink;
+  ctx.font = fontSpec(11, false);
+  for (const line of subjectDrawn) {
+    ctx.fillText(line, MARGIN_X, y + 9);
+    y += 13.5;
+  }
+  y += 3;
+  drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+  y += 9;
+
+  // DORUCENKA souhrnny radek jako ve webove aplikaci (`Doručeno dd.mm.rrrr hh:mm:ss   ID: ... · Typ: ...`)
+  const primaryStampLabel = envelope.acceptanceTime ? "Doručeno" : "Dodáno";
+  const primaryStampValue = formatDateTime(envelope.acceptanceTime ?? envelope.deliveryTime);
+  const statusSuffix = envelope.statusText ? `  ·  Stav: ${envelope.statusText}` : "";
+  const rightMetaText = `ID: ${dmId}  ·  Typ: ${dirLabel}${statusSuffix}`;
+
+  ensureSpace(36);
+  drawEyebrow("DORUČENKA", y);
+  y += 12;
+
+  ctx.fillStyle = COLOR.ink;
+  ctx.font = fontSpec(10, true);
+  ctx.fillText(primaryStampLabel, MARGIN_X, y + 9);
+  const stampLabelW = ctx.measureText(primaryStampLabel).width;
+  ctx.font = fontSpec(10, false);
+  ctx.fillText(` ${primaryStampValue}`, MARGIN_X + stampLabelW + 2, y + 9);
+  const leftSummaryW = stampLabelW + ctx.measureText(` ${primaryStampValue}`).width + 14;
+
+  ctx.font = fontSpec(8, false);
+  const availRightW = CONTENT_W - leftSummaryW;
+  if (ctx.measureText(rightMetaText).width <= availRightW) {
+    ctx.fillStyle = COLOR.muted;
+    ctx.textAlign = "right";
+    ctx.fillText(rightMetaText, MARGIN_X + CONTENT_W, y + 8.5);
+    ctx.textAlign = "left";
+    y += 14;
+  } else {
+    y += 13;
+    ctx.fillStyle = COLOR.muted;
+    for (const line of wrapText(measureCtx, rightMetaText, CONTENT_W)) {
+      ctx.fillText(line, MARGIN_X, y + 8);
+      y += 11;
+    }
+  }
+  y += 3;
+  drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+  y += 9;
+
+  // UDALOSTI ZPRAVY (cisty bezrameckovy seznam oddeleny carkovanou linkou)
+  const timeColW = 118;
+  const descX = MARGIN_X + timeColW + 8;
+  const descW = CONTENT_W - timeColW - 8;
+
+  if (events.length === 0) {
+    ensureSpace(34);
+    drawEyebrow("UDÁLOSTI ZPRÁVY", y);
+    y += 12;
+    ctx.fillStyle = COLOR.muted;
+    ctx.font = fontSpec(8.5, false);
+    ctx.fillText("ISDS pro tuto zprávu zatím neeviduje žádné události doručení.", MARGIN_X, y + 8);
+    y += 16;
+    drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+    y += 9;
+  } else {
+    const measuredEvents = events.map((event) => {
+      measureCtx.font = fontSpec(8.5, false);
+      const lines = wrapText(measureCtx, event.description || "—", descW);
+      const drawn = lines.length > 0 ? lines : ["—"];
+      return {
+        time: formatDateTime(event.time),
+        lines: drawn,
+        height: Math.max(15, drawn.length * 10.5 + 5),
+      };
+    });
+
+    ensureSpace(14 + (measuredEvents[0]?.height ?? 16));
+    drawEyebrow("UDÁLOSTI ZPRÁVY", y);
+    y += 12;
+
+    measuredEvents.forEach((ev, idx) => {
+      ensureSpace(ev.height, () => {
+        drawEyebrow("UDÁLOSTI ZPRÁVY (pokračování)", y);
+        y += 12;
+      });
+      ctx.fillStyle = COLOR.body;
+      ctx.font = fontSpec(8.5, false);
+      ctx.fillText(ev.time, MARGIN_X, y + 9);
+
+      ctx.fillStyle = COLOR.ink;
+      ev.lines.forEach((line, lineIdx) => {
+        ctx.fillText(line, descX, y + 9 + lineIdx * 10.5);
+      });
+
+      y += ev.height;
+      if (idx < measuredEvents.length - 1) {
+        drawDashedRule(ctx, MARGIN_X, y - 2, MARGIN_X + CONTENT_W, COLOR.ruleThin);
+      }
+    });
+    y += 2;
+    drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+    y += 9;
+  }
+
+  // PRILOHY (bily ramecek s typovym stitkem PDF / DOCX jako ve webove aplikaci)
+  if (files.length > 0) {
+    const badgeW = 28;
+    const metaW = 148;
+    const nameX = MARGIN_X + badgeW + 16;
+    const nameW = CONTENT_W - badgeW - metaW - 28;
+
+    const measuredFiles = files.map((file) => {
+      const displayName = file.originalName || file.name;
+      const ext = fileExtension(displayName);
+      measureCtx.font = fontSpec(8.5, true);
+      const lines = wrapText(measureCtx, displayName, nameW);
+      const drawn = lines.length > 0 ? lines : [file.name];
+      return {
+        ext,
+        badgeBg: badgeColor(ext),
+        lines: drawn,
+        meta: `${ext} · ${formatSize(file.bytes.byteLength)} · ${metaTypeText(file.metaType)}`,
+        height: Math.max(21, drawn.length * 10.5 + 9),
+      };
+    });
+
+    ensureSpace(14 + (measuredFiles[0]?.height ?? 21));
+    drawEyebrow(`PŘÍLOHY (${files.length})`, y);
+    y += 12;
+
+    const drawFileCardRow = (f: typeof measuredFiles[number], isFirstOnBlock: boolean, isLastOnPage: boolean) => {
+      ctx.fillStyle = COLOR.white;
+      ctx.fillRect(MARGIN_X, y, CONTENT_W, f.height);
+
+      // Leva, prava a spodni/horni linka karty (cista bila bunka bez pozadi)
+      ctx.strokeStyle = COLOR.cardBorder;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      if (isFirstOnBlock) {
+        ctx.moveTo(MARGIN_X, y);
+        ctx.lineTo(MARGIN_X + CONTENT_W, y);
+      }
+      ctx.moveTo(MARGIN_X, y);
+      ctx.lineTo(MARGIN_X, y + f.height);
+      ctx.moveTo(MARGIN_X + CONTENT_W, y);
+      ctx.lineTo(MARGIN_X + CONTENT_W, y + f.height);
+      if (isLastOnPage) {
+        ctx.moveTo(MARGIN_X, y + f.height);
+        ctx.lineTo(MARGIN_X + CONTENT_W, y + f.height);
+      }
+      ctx.stroke();
+
+      if (!isFirstOnBlock) {
+        drawSolidRule(ctx, MARGIN_X + 1, y, MARGIN_X + CONTENT_W - 1, COLOR.ruleThin, 0.5);
+      }
+
+      // Ikona typu souboru
+      const badgeX = MARGIN_X + 8;
+      const badgeY = y + (f.height - 13) / 2;
+      ctx.fillStyle = f.badgeBg;
+      roundedRect(ctx, badgeX, badgeY, badgeW, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = COLOR.white;
+      ctx.font = fontSpec(6.5, true);
+      ctx.textAlign = "center";
+      ctx.fillText(f.ext, badgeX + badgeW / 2, badgeY + 8.8, badgeW - 3);
+      ctx.textAlign = "left";
+
+      // Nazev souboru v modre (odkazovy styl mojedatovaschranka.cz)
+      ctx.fillStyle = COLOR.blue;
+      ctx.font = fontSpec(8.5, true);
+      f.lines.forEach((line, lineIdx) => {
+        ctx.fillText(line, nameX, y + 13 + lineIdx * 10.5);
+      });
+
+      // Prava metadata
+      ctx.fillStyle = COLOR.muted;
+      ctx.font = fontSpec(7.5, false);
+      ctx.textAlign = "right";
+      ctx.fillText(f.meta, MARGIN_X + CONTENT_W - 8, y + 13, metaW);
+      ctx.textAlign = "left";
+
+      y += f.height;
+    };
+
+    let firstInBlock = true;
+    measuredFiles.forEach((f, idx) => {
+      const nextHeight = measuredFiles[idx + 1]?.height ?? 0;
+      const broke = ensureSpace(f.height, () => {
+        drawEyebrow("PŘÍLOHY (pokračování)", y);
+        y += 12;
+        firstInBlock = true;
+      });
+      if (broke) firstInBlock = true;
+      const willBreakNext = idx < measuredFiles.length - 1 && y + f.height + nextHeight > MAX_BODY_Y;
+      drawFileCardRow(f, firstInBlock, idx === measuredFiles.length - 1 || willBreakNext);
+      firstInBlock = false;
+    });
+    y += 10;
+  }
+
+  // CISLA JEDNACI A SPISOVE ZNACKY
+  ensureSpace(48);
+  drawEyebrow("ČÍSLA JEDNACÍ A SPISOVÉ ZNAČKY", y);
+  y += 12;
+
+  const refColW = CONTENT_W / 2 - 8;
+  const refRightX = MARGIN_X + CONTENT_W / 2 + 8;
+  const drawRefPair = (leftLabel: string, leftVal: string | null, rightLabel: string, rightVal: string | null) => {
+    const drawSide = (x: number, label: string, val: string | null) => {
+      ctx.fillStyle = COLOR.muted;
+      ctx.font = fontSpec(8, false);
+      ctx.fillText(label, x, y + 8.5);
+      const lw = ctx.measureText(label).width;
+      ctx.fillStyle = COLOR.ink;
+      ctx.font = fontSpec(8, Boolean(val));
+      ctx.fillText(val || "--", x + lw + 4, y + 8.5, refColW - lw - 4);
+    };
+    drawSide(MARGIN_X, leftLabel, leftVal);
+    drawSide(refRightX, rightLabel, rightVal);
+    y += 14;
+  };
+  const ownRef = direction === "received" ? envelope.recipientRefNumber : envelope.senderRefNumber;
+  const ownIdent = direction === "received" ? envelope.recipientIdent : envelope.senderIdent;
+  const otherRef = direction === "received" ? envelope.senderRefNumber : envelope.recipientRefNumber;
+  const otherIdent = direction === "received" ? envelope.senderIdent : envelope.recipientIdent;
+  drawRefPair("Naše č. jednací:", ownRef, "Vaše č. jednací:", otherRef);
+  drawRefPair("Naše spisová značka:", ownIdent, "Vaše spisová značka:", otherIdent);
+  y += 2;
+  drawDashedRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W);
+  y += 9;
+
+  // OSTATNI PARAMETRY ZPRAVY + ZABEZPECENI (bila tabulka se tenkymi vodorovnymi linkami jako Podaci razitko)
+  const kvRows: { label: string; value: string }[] = [
+    { label: "Dodáno do datové schránky", value: formatDateTime(envelope.deliveryTime) },
     { label: "Doručeno", value: envelope.acceptanceTime ? formatDateTime(envelope.acceptanceTime) : "Zatím nedoručeno" },
   ];
   if (envelope.status !== null || envelope.statusText) {
@@ -461,257 +695,61 @@ function renderPages(
   }
   const msgType = messageTypeText(envelope.messageType);
   if (msgType) kvRows.push({ label: "Typ zprávy", value: msgType });
-  if (envelope.senderRefNumber) kvRows.push({ label: "Č. j. odesílatele", value: envelope.senderRefNumber });
-  if (envelope.senderIdent) kvRows.push({ label: "Sp. zn. odesílatele", value: envelope.senderIdent });
-  if (envelope.recipientRefNumber) kvRows.push({ label: "Č. j. příjemce", value: envelope.recipientRefNumber });
-  if (envelope.recipientIdent) kvRows.push({ label: "Sp. zn. příjemce", value: envelope.recipientIdent });
-  if (envelope.personalDelivery !== null) kvRows.push({ label: "Do vlastních rukou", value: envelope.personalDelivery ? "Ano" : "Ne" });
+  if (envelope.personalDelivery !== null) {
+    kvRows.push({ label: "Do vlastních rukou", value: envelope.personalDelivery ? "Ano" : "Ne" });
+  }
   if (envelope.allowSubstDelivery !== null) {
     kvRows.push({ label: "Náhradní doručení (fikce)", value: envelope.allowSubstDelivery ? "Povoleno" : "Vyloučeno" });
   }
   const legal = legalTitleText(envelope.legalTitle);
   if (legal) kvRows.push({ label: "Zákonné zmocnění", value: legal });
-  if (envelope.largeVolume) kvRows.push({ label: "Velkoobjemová zpráva", value: "Ano (VoDZ)" });
+  if (envelope.largeVolume) kvRows.push({ label: "Velkoobjemová zpráva (VoDZ)", value: "Ano" });
   if (envelope.attachmentSizeKb !== null) kvRows.push({ label: "Velikost příloh", value: `${envelope.attachmentSizeKb} kB` });
 
-  const labelW = 152;
-  const valX = MARGIN_X + labelW + 10;
-  const valW = CONTENT_W - labelW - 18;
-
-  const measureKvRow = (row: typeof kvRows[number]) => {
-    measureCtx.font = fontSpec(8.5, Boolean(row.boldValue));
-    const lines = wrapText(measureCtx, row.value, valW);
-    const drawnLines = lines.length > 0 ? lines : ["—"];
-    return { row, lines: drawnLines, height: Math.max(16, drawnLines.length * 11 + 5) };
-  };
-  const measuredKv = kvRows.map(measureKvRow);
-  ensureSpace(20 + (measuredKv[0]?.height ?? 18));
-  drawSectionHeading("ÚDAJE O DATOVÉ ZPRÁVĚ");
-
-  measuredKv.forEach((item, index) => {
-    ensureSpace(item.height);
-    if (index % 2 === 1) {
-      ctx.fillStyle = COLOR.zebraBg;
-      ctx.fillRect(MARGIN_X, y, CONTENT_W, item.height);
-    }
-    ctx.fillStyle = COLOR.secondary;
-    ctx.font = fontSpec(8, true);
-    ctx.fillText(item.row.label, MARGIN_X + 6, y + 11);
-
-    ctx.fillStyle = COLOR.ink;
-    ctx.font = fontSpec(8.5, Boolean(item.row.boldValue));
-    item.lines.forEach((line, lineIdx) => {
-      ctx.fillText(line, valX, y + 11 + lineIdx * 11);
-    });
-
-    ctx.strokeStyle = COLOR.rowRule;
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(MARGIN_X, y + item.height);
-    ctx.lineTo(MARGIN_X + CONTENT_W, y + item.height);
-    ctx.stroke();
-    y += item.height;
+  kvRows.push({
+    label: hash ? `Otisk zprávy (${hash.algorithm ?? "hash"})` : "Otisk zprávy",
+    value: hash ? hash.value : "Neuveden v XML doručenky",
   });
-  y += 10;
+  kvRows.push({
+    label: "Kvalifikované časové razítko",
+    value: hasTimestamp
+      ? "Přítomno v podepsané doručence ISDS (pravost pečetí LAWOSS neověřuje)"
+      : "Neuvedeno (pravost podpisu LAWOSS neověřuje)",
+  });
 
-  // --- Udalosti doruceni ---
-  const timeColW = 132;
-  const descX = MARGIN_X + timeColW + 10;
-  const descW = CONTENT_W - timeColW - 18;
+  const labelW = 158;
+  const valX = MARGIN_X + labelW + 10;
+  const valW = CONTENT_W - labelW - 12;
 
-  const drawEventsHeader = () => {
-    ctx.fillStyle = COLOR.tableHeadBg;
-    ctx.fillRect(MARGIN_X, y, CONTENT_W, 18);
-    ctx.fillStyle = COLOR.secondary;
-    ctx.font = fontSpec(8, true);
-    ctx.fillText("Datum a čas", MARGIN_X + 6, y + 12);
-    ctx.fillText("Událost ISDS", descX, y + 12);
-    ctx.strokeStyle = COLOR.border;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(MARGIN_X, y + 18);
-    ctx.lineTo(MARGIN_X + CONTENT_W, y + 18);
-    ctx.stroke();
-    y += 18;
-  };
+  const measuredKv = kvRows.map((row) => {
+    measureCtx.font = fontSpec(8, false);
+    const lines = wrapText(measureCtx, row.value, valW);
+    const drawn = lines.length > 0 ? lines : ["—"];
+    return { label: row.label, lines: drawn, height: Math.max(15, drawn.length * 10 + 5) };
+  });
 
-  if (events.length === 0) {
-    ensureSpace(44);
-    drawSectionHeading("UDÁLOSTI DORUČENÍ");
-    ctx.fillStyle = COLOR.muted;
-    ctx.font = fontSpec(8.5, false);
-    ctx.fillText("ISDS pro tuto zprávu zatím neeviduje žádné události doručení.", MARGIN_X + 4, y + 12);
-    y += 22;
-  } else {
-    const measuredEvents = events.map((event) => {
-      measureCtx.font = fontSpec(8.5, false);
-      const lines = wrapText(measureCtx, event.description || "—", descW);
-      const drawn = lines.length > 0 ? lines : ["—"];
-      return {
-        time: formatDateTime(event.time),
-        lines: drawn,
-        height: Math.max(16.5, drawn.length * 10.5 + 6),
-      };
+  ensureSpace(14 + (measuredKv[0]?.height ?? 16));
+  drawEyebrow("OSTATNÍ PARAMETRY A ZABEZPEČENÍ ZPRÁVY", y);
+  y += 11;
+
+  measuredKv.forEach((item) => {
+    ensureSpace(item.height, () => {
+      drawEyebrow("OSTATNÍ PARAMETRY A ZABEZPEČENÍ ZPRÁVY (pokračování)", y);
+      y += 11;
     });
-    ensureSpace(18 + 18 + (measuredEvents[0]?.height ?? 18));
-    drawSectionHeading("UDÁLOSTI DORUČENÍ");
-    drawEventsHeader();
+    ctx.fillStyle = COLOR.ink;
+    ctx.font = fontSpec(8, false);
+    ctx.fillText(item.label, MARGIN_X, y + 10);
 
-    measuredEvents.forEach((ev, idx) => {
-      ensureSpace(ev.height, () => {
-        drawSectionHeading("UDÁLOSTI DORUČENÍ (pokračování)");
-        drawEventsHeader();
-      });
-      if (idx % 2 === 1) {
-        ctx.fillStyle = COLOR.zebraBg;
-        ctx.fillRect(MARGIN_X, y, CONTENT_W, ev.height);
-      }
-      ctx.fillStyle = COLOR.secondary;
-      ctx.font = fontSpec(8, false);
-      ctx.fillText(ev.time, MARGIN_X + 6, y + 11);
-
-      ctx.fillStyle = COLOR.body;
-      ev.lines.forEach((line, lineIdx) => {
-        ctx.fillText(line, descX, y + 11 + lineIdx * 10.5);
-      });
-
-      ctx.strokeStyle = COLOR.rowRule;
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, y + ev.height);
-      ctx.lineTo(MARGIN_X + CONTENT_W, y + ev.height);
-      ctx.stroke();
-      y += ev.height;
-    });
-    y += 10;
-  }
-
-  // --- Prilohy zpravy ---
-  if (files.length > 0) {
-    const numW = 24;
-    const typeW = 92;
-    const sizeW = 58;
-    const nameX = MARGIN_X + numW + 6;
-    const nameW = CONTENT_W - numW - typeW - sizeW - 22;
-    const typeX = nameX + nameW + 8;
-    const sizeRightX = MARGIN_X + CONTENT_W - 6;
-
-    const drawFilesHeader = () => {
-      ctx.fillStyle = COLOR.tableHeadBg;
-      ctx.fillRect(MARGIN_X, y, CONTENT_W, 18);
-      ctx.fillStyle = COLOR.secondary;
-      ctx.font = fontSpec(8, true);
-      ctx.fillText("#", MARGIN_X + 6, y + 12);
-      ctx.fillText("Název souboru", nameX, y + 12);
-      ctx.fillText("Typ", typeX, y + 12);
-      ctx.textAlign = "right";
-      ctx.fillText("Velikost", sizeRightX, y + 12);
-      ctx.textAlign = "left";
-      ctx.strokeStyle = COLOR.border;
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, y + 18);
-      ctx.lineTo(MARGIN_X + CONTENT_W, y + 18);
-      ctx.stroke();
-      y += 18;
-    };
-
-    const measuredFiles = files.map((file, idx) => {
-      measureCtx.font = fontSpec(8.5, false);
-      const lines = wrapText(measureCtx, file.originalName || file.name, nameW);
-      const drawn = lines.length > 0 ? lines : [file.name];
-      return {
-        num: `${idx + 1}.`,
-        lines: drawn,
-        type: metaTypeText(file.metaType),
-        size: formatSize(file.bytes.byteLength),
-        height: Math.max(16.5, drawn.length * 10.5 + 6),
-      };
+    ctx.fillStyle = COLOR.body;
+    ctx.font = fontSpec(8, false);
+    item.lines.forEach((line, lineIdx) => {
+      ctx.fillText(line, valX, y + 10 + lineIdx * 10);
     });
 
-    ensureSpace(18 + 18 + (measuredFiles[0]?.height ?? 18));
-    drawSectionHeading(`PŘÍLOHY DATOVÉ ZPRÁVY (${files.length})`);
-    drawFilesHeader();
-
-    measuredFiles.forEach((f, idx) => {
-      ensureSpace(f.height, () => {
-        drawSectionHeading("PŘÍLOHY DATOVÉ ZPRÁVY (pokračování)");
-        drawFilesHeader();
-      });
-      if (idx % 2 === 1) {
-        ctx.fillStyle = COLOR.zebraBg;
-        ctx.fillRect(MARGIN_X, y, CONTENT_W, f.height);
-      }
-      ctx.fillStyle = COLOR.muted;
-      ctx.font = fontSpec(8, false);
-      ctx.fillText(f.num, MARGIN_X + 6, y + 11);
-
-      ctx.fillStyle = COLOR.body;
-      f.lines.forEach((line, lineIdx) => {
-        ctx.fillText(line, nameX, y + 11 + lineIdx * 10.5);
-      });
-
-      ctx.fillStyle = COLOR.secondary;
-      ctx.fillText(f.type, typeX, y + 11, typeW - 6);
-      ctx.textAlign = "right";
-      ctx.fillText(f.size, sizeRightX, y + 11);
-      ctx.textAlign = "left";
-
-      ctx.strokeStyle = COLOR.rowRule;
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, y + f.height);
-      ctx.lineTo(MARGIN_X + CONTENT_W, y + f.height);
-      ctx.stroke();
-      y += f.height;
-    });
-    y += 10;
-  }
-
-  // --- Otisk a casove razitko ---
-  const secPadX = 10;
-  const secTextW = CONTENT_W - secPadX * 2;
-  measureCtx.font = fontSpec(8, false);
-  const hashLabel = hash ? `Otisk zprávy (${hash.algorithm ?? "hash"}):` : "Otisk zprávy:";
-  const hashLines = hash ? wrapText(measureCtx, hash.value, secTextW) : ["Neuveden v XML doručenky"];
-  const tsText = hasTimestamp
-    ? "Přítomno v podepsané doručence ISDS (pravost podpisu a razítka aplikace LAWOSS neověřuje)"
-    : "Neuvedeno (pravost podpisu aplikace LAWOSS neověřuje)";
-  const tsLines = wrapText(measureCtx, tsText, secTextW);
-  const secH = 12 + (1 + hashLines.length) * 10.5 + 6 + (1 + tsLines.length) * 10.5 + 8;
-
-  ensureSpace(18 + secH);
-  drawSectionHeading("KRYPTOGRAFICKÉ ÚDAJE");
-
-  ctx.fillStyle = COLOR.cardBg;
-  roundedRect(ctx, MARGIN_X, y, CONTENT_W, secH, 4);
-  ctx.fill();
-  ctx.strokeStyle = COLOR.border;
-  ctx.lineWidth = 0.75;
-  ctx.stroke();
-
-  let sy = y + 12;
-  ctx.fillStyle = COLOR.secondary;
-  ctx.font = fontSpec(7.5, true);
-  ctx.fillText(hashLabel, MARGIN_X + secPadX, sy);
-  sy += 10.5;
-  ctx.fillStyle = COLOR.body;
-  ctx.font = fontSpec(7.5, false);
-  for (const line of hashLines) {
-    ctx.fillText(line, MARGIN_X + secPadX, sy);
-    sy += 10.5;
-  }
-  sy += 3;
-  ctx.fillStyle = COLOR.secondary;
-  ctx.font = fontSpec(7.5, true);
-  ctx.fillText("Kvalifikované časové razítko a pečeť:", MARGIN_X + secPadX, sy);
-  sy += 10.5;
-  ctx.fillStyle = COLOR.body;
-  ctx.font = fontSpec(7.5, false);
-  for (const line of tsLines) {
-    ctx.fillText(line, MARGIN_X + secPadX, sy);
-    sy += 10.5;
-  }
+    y += item.height;
+    drawSolidRule(ctx, MARGIN_X, y, MARGIN_X + CONTENT_W, COLOR.ruleThin, 0.55);
+  });
 
   drawFooter(ctx, pageNo);
   hooks.endPage();
@@ -719,8 +757,7 @@ function renderPages(
 }
 
 /**
- * Vygeneruje čitelnou vektorovou A4 PDF doručenku datové zprávy z rozbaleného ZFO doručenky
- * (a volitelně doplňkově z rozbalené ZFO samotné zprávy kvůli seznamu příloh a obálce).
+ * Vygeneruje čitelnou vektorovou A4 PDF doručenku datové zprávy ve stylu webové aplikace ISDS (`mojedatovaschranka.cz`).
  */
 export async function renderDeliveryReceiptPdf(input: {
   direction: Direction;
@@ -741,7 +778,7 @@ export async function renderDeliveryReceiptPdf(input: {
     generatedAt: input.generatedAt ?? new Date(),
   };
 
-  // Jeden rychly merici pruchod pro zjisteni presneho poctu stran ("Strana X / Y") bez duplikace layoutu.
+  // Jeden rychly merici pruchod pro zjisteni presneho poctu stran ("Strana X / Y").
   const scratchCanvas = createCanvas(1, 1);
   const measureCtx = scratchCanvas.getContext("2d");
   const totalPages = renderPages(plan, measureCtx, {

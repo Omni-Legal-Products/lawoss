@@ -97,7 +97,17 @@ test("renders received message delivery receipt PDF with intact Czech diacritics
   expect(numPages).toBe(1);
   const fullText = pages.join("\n");
   for (const snippet of [
+    "DATOVÉ SCHRÁNKY",
     "DORUČENKA DATOVÉ ZPRÁVY",
+    "PŘIJATÉ ZPRÁVY",
+    "DETAIL ZPRÁVY 90012345",
+    "ODESÍLATEL",
+    "ADRESÁT",
+    "PŘEDMĚT",
+    "DORUČENKA",
+    "UDÁLOSTI ZPRÁVY",
+    "PŘÍLOHY (2)",
+    "ČÍSLA JEDNACÍ A SPISOVÉ ZNAČKY",
     "Přijatá datová zpráva",
     "90012345",
     "Městský soud v Praze",
