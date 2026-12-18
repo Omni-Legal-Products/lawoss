@@ -172,7 +172,27 @@ async function writeZip(outputPath, files) {
   await writeFile(outputPath, Buffer.concat(chunks));
 }
 
+const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 5000;
+const MAX_ENTRY_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+
+async function readBoundedArchive(archivePath) {
+  const info = await stat(archivePath);
+  if (info.size > MAX_ARCHIVE_BYTES) {
+    throw new Error(`Archive exceeds maximum size of ${MAX_ARCHIVE_BYTES} bytes.`);
+  }
+  const buffer = await readFile(archivePath);
+  if (buffer.length > MAX_ARCHIVE_BYTES) {
+    throw new Error(`Archive exceeds maximum size of ${MAX_ARCHIVE_BYTES} bytes.`);
+  }
+  return buffer;
+}
+
 function findEndOfCentralDirectory(buffer) {
+  if (buffer.length < 22) {
+    throw new Error("Failed to find ZIP central directory.");
+  }
   const start = Math.max(0, buffer.length - 0xffff - 22);
   for (let offset = buffer.length - 22; offset >= start; offset -= 1) {
     if (buffer.readUInt32LE(offset) === ZIP_END_OF_CENTRAL_DIRECTORY) return offset;
@@ -183,11 +203,14 @@ function findEndOfCentralDirectory(buffer) {
 function listZipEntries(buffer) {
   const eocd = findEndOfCentralDirectory(buffer);
   const count = buffer.readUInt16LE(eocd + 10);
+  if (count > MAX_ARCHIVE_ENTRIES) {
+    throw new Error(`ZIP archive contains too many entries (${count} > ${MAX_ARCHIVE_ENTRIES}).`);
+  }
   const centralOffset = buffer.readUInt32LE(eocd + 16);
   const entries = [];
   let cursor = centralOffset;
   for (let i = 0; i < count; i += 1) {
-    if (buffer.readUInt32LE(cursor) !== ZIP_CENTRAL_DIRECTORY_HEADER) {
+    if (cursor < 0 || cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== ZIP_CENTRAL_DIRECTORY_HEADER) {
       throw new Error("Invalid ZIP central directory entry.");
     }
     const method = buffer.readUInt16LE(cursor + 10);
@@ -197,6 +220,9 @@ function listZipEntries(buffer) {
     const extraLength = buffer.readUInt16LE(cursor + 30);
     const commentLength = buffer.readUInt16LE(cursor + 32);
     const localOffset = buffer.readUInt32LE(cursor + 42);
+    if (cursor + 46 + nameLength + extraLength + commentLength > buffer.length) {
+      throw new Error("Invalid ZIP central directory entry bounds.");
+    }
     const name = buffer.toString("utf8", cursor + 46, cursor + 46 + nameLength);
     entries.push({ name, method, compressedSize, uncompressedSize, localOffset });
     cursor += 46 + nameLength + extraLength + commentLength;
@@ -204,17 +230,35 @@ function listZipEntries(buffer) {
   return entries;
 }
 
-function readZipEntryData(buffer, entry) {
+function readZipEntryData(buffer, entry, maxBytes = MAX_ENTRY_UNCOMPRESSED_BYTES) {
   const cursor = entry.localOffset;
-  if (buffer.readUInt32LE(cursor) !== ZIP_LOCAL_FILE_HEADER) {
+  if (cursor < 0 || cursor + 30 > buffer.length || buffer.readUInt32LE(cursor) !== ZIP_LOCAL_FILE_HEADER) {
     throw new Error(`Invalid ZIP local header for ${entry.name}.`);
   }
   const nameLength = buffer.readUInt16LE(cursor + 26);
   const extraLength = buffer.readUInt16LE(cursor + 28);
   const dataStart = cursor + 30 + nameLength + extraLength;
-  const compressed = buffer.subarray(dataStart, dataStart + entry.compressedSize);
-  if (entry.method === 0) return compressed;
-  if (entry.method === 8) return zlib.inflateRawSync(compressed, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  const dataEnd = dataStart + entry.compressedSize;
+  if (dataStart > buffer.length || dataEnd > buffer.length || dataEnd < dataStart) {
+    throw new Error(`Invalid ZIP entry data bounds for ${entry.name}.`);
+  }
+  const entryLimit = Math.min(maxBytes, MAX_ENTRY_UNCOMPRESSED_BYTES);
+  if (entry.uncompressedSize > entryLimit) {
+    throw new Error(`ZIP entry ${entry.name} exceeds uncompressed size limit.`);
+  }
+  const compressed = buffer.subarray(dataStart, dataEnd);
+  if (entry.method === 0) {
+    if (compressed.length > entryLimit) {
+      throw new Error(`ZIP entry ${entry.name} exceeds uncompressed size limit.`);
+    }
+    return compressed;
+  }
+  if (entry.method === 8) {
+    return zlib.inflateRawSync(compressed, {
+      finishFlush: zlib.constants.Z_SYNC_FLUSH,
+      maxOutputLength: entryLimit,
+    });
+  }
   throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.name}.`);
 }
 
@@ -275,15 +319,21 @@ export async function importWorkspaceConfig({ archivePath, targetDir, name }) {
   }
   await mkdir(targetDir, { recursive: true });
 
-  const buffer = await readFile(archivePath);
+  const buffer = await readBoundedArchive(archivePath);
+  let totalBytes = 0;
   for (const entry of listZipEntries(buffer)) {
     if (entry.name === "manifest.json" || entry.name.endsWith("/")) continue;
     if (!isSafeArchivePath(entry.name)) throw new Error("Archive contains an unsafe path");
     if (!(entry.name === "opencode.json" || entry.name.startsWith(".opencode/"))) continue;
     if (isSecretName(path.basename(entry.name))) continue;
     const outPath = path.join(targetDir, ...entry.name.split("/"));
+    const data = readZipEntryData(buffer, entry, MAX_TOTAL_UNCOMPRESSED_BYTES - totalBytes);
+    totalBytes += data.length;
+    if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error("Archive exceeds maximum uncompressed size.");
+    }
     await mkdir(path.dirname(outPath), { recursive: true });
-    await writeFile(outPath, readZipEntryData(buffer, entry));
+    await writeFile(outPath, data);
   }
 
   const opencodeDir = path.join(targetDir, ".opencode");
@@ -341,13 +391,19 @@ export async function exportSkillFolder({ skillDir, skillName, outputPath }) {
 // both layouts: SKILL.md under one top-level folder (what export produces) or
 // SKILL.md at the zip root. Unsafe entry paths (absolute, ..) are skipped.
 export async function readSkillArchive(archivePath) {
-  const buffer = await readFile(archivePath);
+  const buffer = await readBoundedArchive(archivePath);
   const files = [];
+  let totalBytes = 0;
   for (const entry of listZipEntries(buffer)) {
     if (!isSafeArchivePath(entry.name)) continue;
     const name = normalizeZipPath(entry.name);
     if (name.endsWith("/")) continue; // directory entry
-    files.push({ name, data: readZipEntryData(buffer, entry) });
+    const data = readZipEntryData(buffer, entry, MAX_TOTAL_UNCOMPRESSED_BYTES - totalBytes);
+    totalBytes += data.length;
+    if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error("Archive exceeds maximum uncompressed size.");
+    }
+    files.push({ name, data });
   }
   if (files.some((file) => file.name === "SKILL.md")) {
     return { folderName: null, files: files.map((file) => ({ rel: file.name, data: file.data })) };

@@ -56,6 +56,7 @@ async function checkRemote(check: ConnectorImportCheck, config: Record<string, u
   if (probe.auth === "none") {
     return { ...check, status: "compatible", code: "public", message: "The provider accepts connections without sign-in. Enable the connector after importing." };
   }
+  if (probe.auth === "credentials") return credentialSetup;
   if (config.oauth === false) return blocked("missing_authentication", "This provider requires authentication, but this export has no usable sign-in or credential configuration. Obtain a complete configuration from the provider.");
   if (probe.auth !== "oauth") return blocked("unknown_authentication", "The provider requires credentials but does not describe a supported sign-in method. Obtain an API key or registered OAuth configuration from the provider before importing.");
   if (probe.transport === "sse") return blocked("legacy_sse_oauth", "This connector requires OAuth on a legacy SSE-only endpoint. LegalWork's sign-in flow requires a Streamable HTTP endpoint. Ask the provider for its current HTTP configuration.");
