@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { scopedWikiRuntime } from "../wiki/scoped-runtime.test-helper.js";
 import type { ServerConfig } from "../types.js";
 
-test("LAWOSS exposes the five local view tools without wiki tools or native file hooks", async () => {
+test("LAWOSS exposes the five local view tools and the two chat cards without wiki tools or native file hooks", async () => {
   const plugin = await LawossViewTools();
-  expect(Object.keys(plugin.tool).sort()).toEqual(["view_catalog", "view_create", "view_list", "view_read", "view_update"]);
-  // Only the LAWOSS view rules: no wiki rules, wiki tools or wiki reminders.
+  expect(Object.keys(plugin.tool).sort()).toEqual(["lawoss_ask_details", "lawoss_next_steps", "view_catalog", "view_create", "view_list", "view_read", "view_update"]);
+  // Only the LAWOSS view and chat card rules: no wiki rules, wiki tools or wiki reminders.
   const output = { system: await plugin.system() };
-  expect(output.system).toHaveLength(1);
+  expect(output.system).toHaveLength(2);
+  expect(output.system.join("\n")).toContain("lawoss_next_steps");
   expect(output.system.join("\n")).not.toContain("## Markdown wikis");
   expect(output.system.join("\n")).toContain("queries: {}");
   expect(output.system.join("\n")).toContain("user chooses Save");
@@ -52,7 +53,8 @@ test("workspace preview works through the real authenticated server; another cli
 
 test("wiki owners are rejected before any API request; scoped workspace errors stay errors", async () => {
   const plugin = await LawossViewTools();
-  for (const tool of Object.values(plugin.tool)) {
+  for (const [name, tool] of Object.entries(plugin.tool)) {
+    if (!name.startsWith("view_")) continue;
     const raw = await tool.execute({ owner: { kind: "wiki", id: "private" } });
     const result = JSON.parse(raw);
     expect(result.code).toBe("view_workspace_required");
@@ -124,4 +126,16 @@ test("N-A11-24: vzor z katalógu a text so znakom = nie sú chybou", async () =>
   const base = { version: 1, title: "SYN", mode: "dashboard", catalog: "legalwork-1", queries: { clients: {} } };
   expect(viewProgramIssues({ ...base, program: 'clients = Query("wiki_query", {name:"clients"}, {rows:[],total:0})\nroot = Stack([Heading("Client engagements", 1), Metric("Clients", clients.total), Card("Engagement stages", [Board(clients.rows, "properties.stage", "title", [{field:"properties.partner",label:"Partner"}])])])' })).toEqual([]);
   expect(viewProgramIssues({ ...base, program: 'root = Stack([Text("Suma, x=1 a (y=2)")])' })).toEqual([]);
+});
+
+test("chat cards return the validated input and reject oversized or empty input (nápad 88)", async () => {
+  const plugin = await LawossViewTools();
+  const steps = JSON.parse(await plugin.tool.lawoss_next_steps!.execute({ steps: [{ label: " Pripraviť výzvu ", prompt: "Priprav predžalobnú výzvu pre SYN s.r.o." }] }));
+  expect(steps).toEqual({ ok: true, shown: true, steps: [{ label: "Pripraviť výzvu", prompt: "Priprav predžalobnú výzvu pre SYN s.r.o." }] });
+  await expect(plugin.tool.lawoss_next_steps!.execute({ steps: [] })).rejects.toThrow();
+  const five = Array.from({ length: 5 }, (_, i) => ({ label: `Krok ${i}`, prompt: "SYN" }));
+  await expect(plugin.tool.lawoss_next_steps!.execute({ steps: five })).rejects.toThrow();
+  const form = JSON.parse(await plugin.tool.lawoss_ask_details!.execute({ title: "Údaje pre výzvu", fields: [{ label: "IČO" }, { label: "Doručené", type: "date", required: true }] }));
+  expect(form.fields).toEqual([{ label: "IČO", type: "text" }, { label: "Doručené", type: "date", required: true }]);
+  await expect(plugin.tool.lawoss_ask_details!.execute({ title: "SYN", fields: [{ label: "Typ", type: "choice" }] })).rejects.toThrow();
 });
