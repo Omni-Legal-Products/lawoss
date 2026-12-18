@@ -2,7 +2,7 @@
 
 ## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
 
-Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich LAWOSS plugin `lawoss-view-tools` cez nový pomocný modul `apps/server/src/opencode-plugins/lawoss-chat-cards.ts` spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
+Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
 
 | Súbor | Zmena |
 |---|---|
