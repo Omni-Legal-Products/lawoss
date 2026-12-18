@@ -9,8 +9,9 @@ import type { LegalworkServerClient, LawossOutputStatus } from "@/app/lib/legalw
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
-import { discoverDocumentSources, selectDocumentGenerationProfile, documentProfileCopy, readDocumentWorkingDirectory, persistDocumentWorkingDirectory, documentClientIdentity, documentCoverage, documentOutputState, freshDocumentSources, listAllDocuments, type DocumentGenerationCallback, type FreshDocument } from "./document-processing";
+import { discoverDocumentSources, selectDocumentGenerationProfile, documentProfileCopy, readDocumentWorkingDirectory, persistDocumentWorkingDirectory, documentClientIdentity, documentCoverage, documentOutputState, freshDocumentSources, listAllDocuments, readDocumentGenerationSources, type DocumentGenerationCallback, type FreshDocument } from "./document-processing";
 import { profilesRefetchInterval, profilesRetry } from "@/lawoss/domains/documents/profile-polling"; // 🟡 LAWOSS #563
+import { DocumentGenerationPreflightError, documentGenerationPreflight } from "@/lawoss/domains/documents/generation-failure";
 
 export type DocumentProcessingPanelProps = {
   client: LegalworkServerClient; workspaceId: string; projectId: string; workspaceRoot: string;
@@ -25,7 +26,7 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
   const language = locale === "cs" || locale === "sk" ? locale : "en";
   const [busy, setBusy] = React.useState(false);
   const busyRef = React.useRef(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<{ workspaceId: string; cause: Error } | null>(null);
   const [readId, setReadId] = React.useState<string | null>(null);
   const projectKey = JSON.stringify([props.client.baseUrl, props.workspaceId, props.workspaceRoot]);
   const [caseDirectory, setCaseDirectory] = React.useState(() => props.isRemote ? "" : readDocumentWorkingDirectory(projectKey));
@@ -136,7 +137,7 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
       await run();
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError({ workspaceId: props.workspaceId, cause: cause instanceof Error ? cause : new Error(String(cause)) });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -153,16 +154,13 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
   const [preview, setPreview] = React.useState<{ id: string; hash: string; text: string } | null>(null);
   const previewRecord = records.find(r => r.id === preview?.id && r.hash === preview.hash && r.freshness === "current");
   const generate = (newGeneration: boolean) => action(async () => {
-    const latest = await freshDocumentSources(props.client, props.workspaceId, selection, await listAllDocuments(props.client, props.workspaceId));
+    const latest = await documentGenerationPreflight("sources", () =>
+      readDocumentGenerationSources(props.client, props.workspaceId, selection));
     const exactOriginalCoverage = selection.every(path => latest.some(record => !record.provenance.parentId && record.path === path));
     if (!exactOriginalCoverage || latest.some(record => record.freshness !== "current")) {
-      throw new Error(t("documents.sources_changed"));
+      throw new DocumentGenerationPreflightError("sources", new Error(t("documents.sources_changed")));
     }
-    if (protectedFlow) {
-      if (!model) throw new Error(profileText.unavailable);
-      const freshProfiles = await props.client.listLawossDocumentProfiles(props.workspaceId, {providerId: model.providerID, modelId: model.modelID, caseDirectory: documentExecutionDirectory(props.workspaceRoot, caseDirectory, props.isRemote).relative});
-      selectDocumentGenerationProfile(freshProfiles, profileId);
-    }
+    // The generation route reads the current model target and selected profile together before provisioning.
     await props.onGenerate!({ profileId: profileId || undefined, projectId: props.projectId, caseDirectory, sources: latest, outputLanguage: language, newGeneration });
   });
   const sourceStatusLabel = (record: FreshDocument) => {
@@ -212,6 +210,8 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
     };
     return labels[failedCurrentValidation ? "invalid" : documentOutputState(output)];
   };
+  const actionError = error?.workspaceId === props.workspaceId ? error.cause : null;
+  const preflightError = actionError instanceof DocumentGenerationPreflightError ? actionError : null;
   return <section aria-label={t("documents.title")} className="max-h-[50%] shrink-0 overflow-auto border-b border-border px-3 py-2 text-xs">
     <p className="font-semibold">{t("documents.title")}</p>
     <p className="text-muted-foreground">{t("documents.selected", { count: selection.length })}</p>
@@ -278,6 +278,10 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
       </Button>
     </div>)}
     {validationIssues.map((issue, i) => <p key={i} className="break-words text-destructive">{issue}</p>)}
-    {error || sources.error || outputs.error || lifecycle.error ? <p role="alert" className="mt-1 break-words text-destructive">{error ?? String(sources.error ?? outputs.error ?? lifecycle.error)}</p> : null}
+    {actionError || sources.error || outputs.error || lifecycle.error ? <p role="alert" className="mt-1 break-words text-destructive"
+      data-generation-failure-stage={preflightError?.stage} data-generation-failure-status={preflightError?.status ?? undefined}
+      data-generation-failure-code={preflightError?.code} data-generation-failure-workspace={preflightError ? props.workspaceId : undefined}>
+      {preflightError?.displayMessage() ?? actionError?.message ?? String(sources.error ?? outputs.error ?? lifecycle.error)}
+    </p> : null}
   </section>;
 }

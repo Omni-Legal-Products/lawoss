@@ -232,10 +232,14 @@ test("a buffered provider response waits for its outstanding inspection and cann
 // #534: engine v2 saves the provider key through `integration/:id/connect/key` (ISIR bootstrap.mjs), so the
 // v2 provider definition has no `settings.apiKey`. The wire-scope account must be that engine credential.
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-async function engineCredentials(f: Awaited<ReturnType<typeof makeFixture>>, initial: string | null) {
+async function configureEngineCredentials(f: Awaited<ReturnType<typeof makeFixture>>) {
+  await writeRuntimeOpencodeConfig(f.config, GLOBAL_PROVIDERS_ID, () => nativeRow({provider: {fixture: {npm: "@ai-sdk/openai-compatible", options: {baseURL: f.receiver.url.origin + "/v1"}, models: {fixture: {}}}}}));
+}
+async function engineCredentials(f: Awaited<ReturnType<typeof makeFixture>>, initial: string | null, authorize?: (request: Request) => boolean) {
   let key = initial, failing = false;
   const engine = Bun.serve({hostname: "127.0.0.1", port: 0, fetch(request) {
     if (new URL(request.url).pathname !== "/api/credential") return new Response(null, {status: 404});
+    if (authorize && !authorize(request)) return new Response(null, {status: 401});
     if (failing) return new Response(null, {status: 500});
     return Response.json({data: key === null ? [] : [
       {id: "cred_other", integrationID: "other", label: "Other", active: true, value: {type: "key", key: "OTHER-ACCOUNT"}},
@@ -244,7 +248,7 @@ async function engineCredentials(f: Awaited<ReturnType<typeof makeFixture>>, ini
     ]});
   }});
   f.config.opencodeBaseUrl = engine.url.toString();
-  await writeRuntimeOpencodeConfig(f.config, GLOBAL_PROVIDERS_ID, () => nativeRow({provider: {fixture: {npm: "@ai-sdk/openai-compatible", options: {baseURL: f.receiver.url.origin + "/v1"}, models: {fixture: {}}}}}));
+  await configureEngineCredentials(f);
   return {engine, rotate: (value: string | null) => {key = value;}, fail: () => {failing = true;}};
 }
 
@@ -280,4 +284,56 @@ test("rotating or disconnecting the engine credential during native review emits
     expect(String(failure?.message)).not.toContain("FIRST-ACCOUNT");
     expect(f.received).toHaveLength(0); expect(f.reviewed).toHaveLength(2);
   } finally {native.engine.stop(true);}
+}));
+
+test.each(["closed connection", "HTTP 503"])("profile discovery reads fresh credentials after %s without dispatching", async failure => fixture(async f => {
+  let successorReads = 0;
+  const successor = await engineCredentials(f, "REPLACEMENT-ACCOUNT", request => {
+    successorReads++;
+    return request.headers.get("authorization") === "Basic " + btoa("synthetic:new");
+  });
+  const attempts: string[] = [];
+  const retiring = Bun.serve({hostname: "127.0.0.1", port: 0, fetch(request) {
+    attempts.push(new URL(request.url).pathname);
+    return new Response(null, {status: 503});
+  }});
+  const waiting = Promise.withResolvers<void>(), published = Promise.withResolvers<boolean>();
+  f.config.opencodeBaseUrl = retiring.url.origin;
+  if (failure === "closed connection") await retiring.stop(true);
+  f.config.opencodeUsername = "synthetic"; f.config.opencodePassword = "old";
+  f.config.waitForManagedEngineReplacement = () => {waiting.resolve(); return published.promise;};
+  try {
+    const target = protectedAiTarget(f.config, "fixture", "fixture", new AbortController().signal);
+    await Promise.race([target, waiting.promise]);
+    expect(successorReads).toBe(0);
+    f.config.opencodeBaseUrl = successor.engine.url.origin; f.config.opencodePassword = "new";
+    published.resolve(true);
+    expect((await target).fingerprint).toBe(sha256(JSON.stringify({endpoint: f.endpoint, providerId: "fixture", modelId: "fixture", account: sha256("REPLACEMENT-ACCOUNT")})));
+    expect(attempts).toEqual(failure === "closed connection" ? [] : ["/api/credential"]);
+    expect(successorReads).toBe(1);
+    expect(f.received).toHaveLength(0);
+  } finally {published.resolve(false); await Promise.all([retiring.stop(true), successor.engine.stop(true)]);}
+}));
+
+test("profile discovery and final-wire checks keep permanent credential refusals closed", async () => fixture(async f => {
+  await configureEngineCredentials(f);
+  let response = () => Response.json({_tag: "UnauthorizedError", message: "Synthetic refusal"}, {status: 401});
+  let reads = 0, handoffs = 0;
+  const unavailable = Bun.serve({hostname: "127.0.0.1", port: 0, fetch() {reads++; return response();}});
+  f.config.opencodeBaseUrl = unavailable.url.origin;
+  f.config.waitForManagedEngineReplacement = async () => {handoffs++; return true;};
+  const refused = {status: 503, code: "protected_ai_account_unavailable"};
+  try {
+    const discovery = () => protectedAiTarget(f.config, "fixture", "fixture", new AbortController().signal);
+    await expect(discovery()).rejects.toMatchObject(refused);
+    response = () => new Response("{", {headers: {"content-type": "application/json"}});
+    await expect(discovery()).rejects.toMatchObject(refused);
+    response = () => new Response(null, {status: 503});
+    const transport = new ProtectedAiTransport({...f.options, syntheticPilot: {endpoint: f.endpoint}});
+    await expect(transport.dispatch(outbound(), AbortSignal.timeout(3000))).rejects.toMatchObject(refused);
+    expect(reads).toBe(3); expect(handoffs).toBe(0);
+    await expect(discovery()).rejects.toMatchObject(refused);
+    expect(reads).toBe(5); expect(handoffs).toBe(1);
+    expect(f.received).toHaveLength(0); expect(f.reviewed).toHaveLength(0);
+  } finally {await unavailable.stop(true);}
 }));
