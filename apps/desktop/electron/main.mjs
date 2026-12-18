@@ -2,6 +2,7 @@ import { nativeBundledDisplayId } from "./bundled-workflow-presentation.mjs";
 import { acceptUiLocaleReport, createNativeLocaleState, nativeCopy, preferredSystemLocale, systemLanguageList, systemLanguagesArgument } from "./native-locale.mjs";
 import { getAppBuildInfo } from './build-info.mjs';
 import { clearDesktopProfile } from "./reset-profile.mjs";
+import { importWorkspaceConfigToServer } from "./workspace-import-config.mjs";
 import { createShutdownGuard } from "./shutdown-guard.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { boundedShutdown } from "./bounded-shutdown.mjs";
@@ -2073,19 +2074,8 @@ const desktopCommandHandlers = {
       return workspaceStore.exportConfig(args[0] ?? {});
   },
   "workspaceImportConfig": async (event, ...args) => {
-      const input = args[0] ?? {};
-      const imported = await workspaceStore.importConfig(input);
-      const selected = imported.workspaces.find(entry => entry.id === imported.selectedId);
-      if (!selected) throw new Error("Imported project was not registered.");
       const server = assertLegalworkServerReady(await runtimeManager.legalworkServerInfo());
-      const response = await fetch(`${server.baseUrl.replace(/\/+$/, "")}/workspaces/local`, {
-        method: "POST", headers: { Authorization: `Bearer ${server.ownerToken || server.clientToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ folderPath: selected.path, name: selected.name, preset: selected.preset }),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const result = await response.json();
-      if (result.workspace.id !== selected.id) await workspaceStore.forgetWorkspace(selected.id);
-      return workspaceStore.setSelectedWorkspace(result.workspace.id);
+      return importWorkspaceConfigToServer({ input: args[0] ?? {}, workspaceStore, server });
   },
   "opencodeCommandList": async (event, ...args) => {
       return listCommandNames(String(args[0]?.scope ?? "").trim(), String(args[0]?.projectDir ?? "").trim());
