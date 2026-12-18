@@ -7,6 +7,7 @@ import { isAssistantNameTool } from "./assistant-name-card";
 import { isScheduledTaskTool } from "./scheduled-task-card";
 import { isCalculationTool } from "./calculation/calculation-card";
 import { commentaryIdentity, commentaryProvisionOf, commentaryVerificationOf } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS: karta komentára
+import { chatCardOf, type ChatCard } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88: karty ďalších krokov a formulára
 import { shouldRenderJevSearchCard, jevSearchIdentity, withLatestJevSearchProgress } from "./review/jev-search-card";
 import { isReviewCardTool, reviewCardIdentity } from "./review/review-tool";
 import { isSubagentTool } from "./subagent-tool";
@@ -154,6 +155,7 @@ type AssistantRenderGroup =
   | { kind: "commentary"; part: ToolUIPart | DynamicToolUIPart; verification?: ToolUIPart | DynamicToolUIPart }
   | { kind: "wiki-suggestion"; part: DynamicToolUIPart }
   | { kind: "view"; part: DynamicToolUIPart }
+  | { kind: "chat-card"; part: ToolUIPart | DynamicToolUIPart; card: ChatCard }
   | { kind: "subagents"; parts: Array<ToolUIPart | DynamicToolUIPart> }
   | { kind: "tools"; parts: Array<ToolUIPart | DynamicToolUIPart | ReasoningUIPart> }
 
@@ -332,6 +334,8 @@ export function getAssistantRenderGroups(
       if (isAssistantNameTool(part)) { groups.push({ kind: "assistant-name", part }); continue; }
       if (isScheduledTaskTool(part)) { groups.push({ kind: "scheduled-task", part }); continue; }
       if (isCalculationTool(part)) { groups.push({ kind: "calculation", part }); continue; }
+      // 🟡 LAWOSS nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok.
+      { const card = chatCardOf(part); if (card) { groups.push({ kind: "chat-card", part, card }); continue; } }
       // 🟡 LAWOSS: prečítaný paragraf Open Commentary je karta; overenie toho istého paragrafu sa k nej pripojí.
       if (commentaryProvisionOf(part)) { groups.push({ kind: "commentary", part }); continue; }
       if (commentaryVerificationOf(part)) {

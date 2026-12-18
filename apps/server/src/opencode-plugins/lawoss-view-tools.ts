@@ -5,6 +5,7 @@ import { registerPrimaryContext } from "./native-review-worker.js";
 import { directTool } from "./lawoss-direct-tool.js";
 import { z } from "zod";
 import { ViewInputSchema } from "@legalwork/types/views";
+import { CHAT_CARDS_RULES, chatCardTools } from "./lawoss-chat-cards.js";
 
 // Reuse the upstream preview/stream/save protocol without enabling wiki tools,
 // wiki guidance, project discovery on every file access, or a second knowledge store.
@@ -135,7 +136,9 @@ export default Plugin.define({
     // The wiki plugin's prompt and context hooks carry only wiki guidance and wiki reminders.
     const session = bound(ctx.session, { hook: inert });
     const cleanup = await WikiTools.setup(bound(ctx, { tool, session }));
-    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }); });
-    return async () => { await rules.dispose(); await cleanup?.(); };
+    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }); });
+    // Nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok (lawoss-chat-cards.ts).
+    const cards = await ctx.tool.transform((editor) => { for (const card of chatCardTools(ctx)) editor.add(card); });
+    return async () => { await Promise.all([rules.dispose(), cards.dispose()]); await cleanup?.(); };
   },
 });
