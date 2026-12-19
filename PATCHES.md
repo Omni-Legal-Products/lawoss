@@ -6,6 +6,16 @@
 |---|---|
 | `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
 
+## Časové limity testov na pomalších CI runneroch (2026-12-19)
+
+Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/serve-node.test.ts` | Prevzaté z #734 (VŘ): `largeEnvelopeTimeoutMs = win32 ? 60_000 : 10_000` pre upload 256 MiB+1 (`portable-windows`, windows-2022 ~10 s, Linux ~0,34 s). |
+| `apps/server/src/managed-opencode.test.ts` | Test cudzej verzie enginu: `timeoutMs` 15 s a limit testu 20 s; hostovaný macOS runner štartoval falošný engine dlhšie ako 5 s. |
+| `apps/server/src/wiki/store.test.ts` | Test 500 výsledkov hľadania: limit 30 s; 620 bežných zápisov trvá ~4,5 s, samotné hľadanie ~0,1 s. |
+
 ## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
 
 Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
@@ -18,6 +28,19 @@ Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (
 | `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/chat-cards.ts` (+1 import, 1 riadok). |
 
 Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-view-tools.test.ts`, `pnpm --filter legalwork-app exec bun test tests/lawoss-chat-cards.test.tsx`, `pnpm --filter legalwork-app test:i18n`.
+
+## Open Commentary — rejstřík citací CZ + SK (open-commentary-index, 2026-12-17)
+
+Napojenie na verejný statický rejstřík `https://lexaurinthedog.github.io/open-commentary-index/` (`catalog-all.json`, `catalog.json`, `sk/catalog.json`): nový serverový modul `apps/server/src/lawoss/open-commentary/citation-index.ts` parsuje české aj slovenské citácie (`§ 2910 OZ`, `čl. 36 Listiny`, `§ 137 CSP`, `§ 420 OZ SK`), kešuje JSONy v lokálnej SQLite `meta` tabuľke (`ETag` + offline fallback) a mapuje spoločné výklady rozsahov (`§ 1246` → `1245`). Pridaná read-only trasa `GET /lawoss/commentary/resolve`, akcia `resolve_citation` v nástroji `lawoss_open_commentary` a priamy skok na ustanovenie z vyhľadávania v `/komentare`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/open-commentary.ts` | Pridané schémy `CommentaryCitationCoverageSchema`, `CommentaryCitationMatchSchema`, `CommentaryResolveResponseSchema`. |
+| `apps/server/src/lawoss/open-commentary/{service,routes}.ts` | Metóda `resolveCitation`, fallback spoločných rozsahov v `getProvision`, read-only trasa `GET /lawoss/commentary/resolve`. |
+| `apps/server/src/opencode-plugins/lawoss-open-commentary-tools.ts` | Akcia `resolve_citation` a štítok kroku `lawoss.commentary.step.resolve` v `apps/app/src/lawoss/domains/commentary/tool-steps.ts`. |
+| `apps/app/src/lawoss/domains/commentary/*` + `apps/app/src/lawoss/i18n/commentary.ts` | Pás priameho skoku na citáciu v `/komentare` a 4-jazyčné texty. |
+
+Testy: `apps/server/src/lawoss/open-commentary/citation-index.test.ts`, `routes.test.ts`, `lawoss-open-commentary-tools.test.ts`, `apps/app/tests/lawoss-commentary-{model,page}.test.tsx`.
 
 ## Open Commentary — lokálny index SQLite FTS5, čítačka /komentare, živé overenie a OpenUI karta (spec 0023, 2026-12-15)
 

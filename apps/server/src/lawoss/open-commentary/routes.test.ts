@@ -51,6 +51,42 @@ function createTestHarness() {
     fetchImpl: async (input) => {
       const url = String(input);
       if (network.offline) throw new TypeError("fetch failed");
+      if (url.includes("catalog-all.json")) {
+        return Response.json([
+          {
+            jurisdiction: "CZ",
+            law: "99/1963",
+            abbreviation: "OSŘ",
+            description: "Občanský soudní řád (99/1963 Sb.)",
+            total: 1,
+            json: "99/1963/index.json",
+            sources: { "LexaurinTheDog/Komentar-OSR-99-1963": { commit: "aaa" } },
+          },
+        ]);
+      }
+      if (url.endsWith("/99/1963/index.json")) {
+        return Response.json({
+          entries: [
+            {
+              jurisdiction: "CZ",
+              law: "99/1963",
+              abbreviation: "OSŘ",
+              type: "section",
+              number: "120",
+              title: "Projednací zásada",
+              heading: "§ 120 — Projednací zásada",
+              repository: "LexaurinTheDog/Komentar-OSR-99-1963",
+              file: "08-dokazovani.md",
+              path: "/99/1963/120/",
+              width: 1,
+              coverage: "individual",
+              url: "https://github.com/LexaurinTheDog/Komentar-OSR-99-1963/blob/main/08-dokazovani.md#-120",
+              source: "https://github.com/LexaurinTheDog/Komentar-OSR-99-1963/blob/aaa/08-dokazovani.md?plain=1#L1",
+              alternatives: [],
+            },
+          ],
+        });
+      }
       if (url.includes("repos-index.json") && network.catalog) return Response.json({ repos: network.catalog });
       if (url.includes("codeload.github.com")) return new Response(Buffer.from(archive), { status: 200 });
       if (url.includes("e-sbirka.gov.cz/sbr-cache/dokumenty-sbirky/%2Fsb%2F1963%2F99") && url.includes("/fragmenty")) {
@@ -218,5 +254,13 @@ describe("Open Commentary HTTP routes", () => {
     expect((seenOne.data.items as Array<{ repo: string }>).map((entry) => entry.repo)).toEqual(["Komentar-OSR-99-1963"]);
     const seenAll = await call("POST", "/lawoss/commentary/news/seen", {});
     expect(seenAll.data.items).toEqual([]);
+  });
+
+  test("GET /lawoss/commentary/resolve vyhľadá ustanovenie podľa citácie", async () => {
+    const { call } = createTestHarness();
+    const res = await call("GET", "/lawoss/commentary/resolve?q=" + encodeURIComponent("§ 120 OSŘ"));
+    expect(res.status).toBe(200);
+    const items = res.data.items as Array<{ repo: string; provisionKey: string }>;
+    expect(items[0]).toMatchObject({ repo: "Komentar-OSR-99-1963", provisionKey: "120" });
   });
 });

@@ -13,6 +13,7 @@ import {
   DEFAULT_JURISDICTION_FILTER,
   formatCacheBytes,
   groupProvisionsByChapter,
+  looksLikeCitationQuery,
   partitionCatalog,
 } from "../src/lawoss/domains/commentary/commentary-model";
 
@@ -121,5 +122,14 @@ describe("commentary-model", () => {
     expect(buildCitationText(sampleProvision)).toContain("§ 1 — Občanský zákoník (89/2012 Sb.)");
     expect(formatCacheBytes(0)).toBe("0 MB");
     expect(formatCacheBytes(12 * 1024 * 1024)).toBe("12.0 MB");
+  });
+
+  test("looksLikeCitationQuery rozpozná CZ aj SK citácie a ignoruje obyčajné slovo", () => {
+    expect(looksLikeCitationQuery("§ 2910 OZ")).toBe(true);
+    expect(looksLikeCitationQuery("čl. 36 Listiny")).toBe(true);
+    expect(looksLikeCitationQuery("160/2015 137")).toBe(true);
+    expect(looksLikeCitationQuery("OZ 2910")).toBe(true);
+    expect(looksLikeCitationQuery("náhrada")).toBe(false);
+    expect(looksLikeCitationQuery("ob")).toBe(false);
   });
 });

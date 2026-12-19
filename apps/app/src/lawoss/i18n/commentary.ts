@@ -162,6 +162,13 @@ export const commentaryCs = {
   "lawoss.commentary.step.verify_done": "Ověřeno v prameni: {target}",
   "lawoss.commentary.step.generic": "Pracuji s komentáři",
   "lawoss.commentary.step.generic_done": "Otevřené komentáře",
+  "lawoss.commentary.step.resolve": "Hledám v rejstříku citací {target}",
+  "lawoss.commentary.step.resolve_done": "Nalezeno v rejstříku citací: {target}",
+  "lawoss.commentary.index.matches_title": "Přímý skok podle rejstříku (CZ / SK)",
+  "lawoss.commentary.index.cov.individual": "Samostatný výklad",
+  "lawoss.commentary.index.cov.shared": "Společný výklad",
+  "lawoss.commentary.index.cov.context": "Širší oddíl",
+  "lawoss.commentary.index.open_external": "Otevřít záznam v rejstříku",
 } as const;
 
 export const commentarySk: Record<keyof typeof commentaryCs, string> = {
@@ -328,6 +335,13 @@ export const commentarySk: Record<keyof typeof commentaryCs, string> = {
   "lawoss.commentary.step.verify_done": "Overené v prameni: {target}",
   "lawoss.commentary.step.generic": "Pracujem s komentármi",
   "lawoss.commentary.step.generic_done": "Otvorené komentáre",
+  "lawoss.commentary.step.resolve": "Hľadám v registri citácií {target}",
+  "lawoss.commentary.step.resolve_done": "Nájdené v registri citácií: {target}",
+  "lawoss.commentary.index.matches_title": "Priamy skok podľa registra (CZ / SK)",
+  "lawoss.commentary.index.cov.individual": "Samostatný výklad",
+  "lawoss.commentary.index.cov.shared": "Spoločný výklad",
+  "lawoss.commentary.index.cov.context": "Širší oddiel",
+  "lawoss.commentary.index.open_external": "Otvoriť záznam v registri",
 };
 
 export const commentaryEn: Record<keyof typeof commentaryCs, string> = {
@@ -494,6 +508,13 @@ export const commentaryEn: Record<keyof typeof commentaryCs, string> = {
   "lawoss.commentary.step.verify_done": "Verified in the primary source: {target}",
   "lawoss.commentary.step.generic": "Working with commentaries",
   "lawoss.commentary.step.generic_done": "Open Commentary",
+  "lawoss.commentary.step.resolve": "Resolving citation index for {target}",
+  "lawoss.commentary.step.resolve_done": "Resolved citation in index: {target}",
+  "lawoss.commentary.index.matches_title": "Direct jump via citation index (CZ / SK)",
+  "lawoss.commentary.index.cov.individual": "Individual section",
+  "lawoss.commentary.index.cov.shared": "Shared section",
+  "lawoss.commentary.index.cov.context": "Wider chapter",
+  "lawoss.commentary.index.open_external": "Open entry in citation index",
 };
 
 export const commentaryDe: Record<keyof typeof commentaryCs, string> = {
@@ -660,4 +681,11 @@ export const commentaryDe: Record<keyof typeof commentaryCs, string> = {
   "lawoss.commentary.step.verify_done": "In der Primärquelle geprüft: {target}",
   "lawoss.commentary.step.generic": "Arbeite mit Kommentaren",
   "lawoss.commentary.step.generic_done": "Offene Kommentare",
+  "lawoss.commentary.step.resolve": "Suche Zitat im Zitierregister fuer {target}",
+  "lawoss.commentary.step.resolve_done": "Zitat im Register gefunden: {target}",
+  "lawoss.commentary.index.matches_title": "Direktsprung ueber das Zitierregister",
+  "lawoss.commentary.index.cov.individual": "Einzelkommentar",
+  "lawoss.commentary.index.cov.shared": "Gemeinsamer Abschnitt",
+  "lawoss.commentary.index.cov.context": "Gesamtabschnitt",
+  "lawoss.commentary.index.open_external": "Eintrag im Zitierregister oeffnen",
 };

@@ -214,3 +214,14 @@ export function buildCitationText(provision: CommentaryProvisionDetail): string 
   const consolidation = provision.consolidationDate ? `, konsolidace ${provision.consolidationDate}` : "";
   return `${provision.provisionLabel} — ${law}${consolidation} [sekundární komentář Open Commentary: ${provision.sourceUrl}]`;
 }
+
+/** Rýchly klientsky test, či dotaz vyzerá ako citácia zákona/ustanovenia pre rejstřík (napr. „§ 2910 OZ“, „čl. 36 Listiny“, „160/2015 137“). */
+export function looksLikeCitationQuery(query: string): boolean {
+  const trimmed = query.trim();
+  if (trimmed.length < 3) return false;
+  if (/(?:§|čl\.|cl\.|článek|článok|clanek|clanok)/i.test(trimmed)) return true;
+  // Zkratka nebo číslo zákona + číslo paragrafu, např. „89/2012 2910“ nebo „OZ 2910“ / „CSP 137“
+  if (/\b\d{1,5}\/\d{4}\s+\d+[a-z]?\b/i.test(trimmed)) return true;
+  if (/\b[A-Za-zÀ-ž]{2,12}\s+\d{1,4}[a-z]?\b/.test(trimmed)) return true;
+  return false;
+}
