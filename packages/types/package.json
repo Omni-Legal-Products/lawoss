@@ -88,7 +88,8 @@
     "./timesheet-core": "./src/timesheet-core.ts",
     "./timesheet": "./src/timesheet.ts",
     "./back-office": "./src/back-office.ts",
-    "./open-commentary": "./src/open-commentary.ts"
+    "./open-commentary": "./src/open-commentary.ts",
+    "./lawoss-chat-cards": "./src/lawoss-chat-cards.ts"
   },
   "files": [
     "src",
