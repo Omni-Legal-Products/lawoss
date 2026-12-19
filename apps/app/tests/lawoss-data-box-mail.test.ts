@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import {
-  legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
-  parseSyncResult, periodRange, replyDraft, senderTypeKey, type MailEnvelope,
+  forwardDraft, legalTitleText, mailPaths, matchesFilter, messageTypeKey, parseCachedMailPage, parseContacts, parseMailDetail, parseMailPage,
+  parseSyncResult, periodRange, relativeMatterPath, replyDraft, senderTypeKey, suggestMatterTitle, type MailEnvelope,
 } from "../src/lawoss/domains/integrations/data-box-mail";
+import { previewKind } from "../src/lawoss/domains/integrations/data-box-message";
 
 const envelope: MailEnvelope = {
   id: "9001", annotation: "Usnesení o nákladech řízení", senderName: "Okresní soud Syntetický", senderBoxId: "soud001", senderAddress: "Syntetická 1, Praha",
@@ -68,6 +69,9 @@ test("mailbox paths encode the box and message and carry the direction", () => {
   const paths = mailPaths("ds-0123456789ab");
   expect(paths.session).toBe("/ds-0123456789ab/posta");
   expect(paths.attachment("9001", "odeslane", 2)).toBe("/ds-0123456789ab/posta/zpravy/9001/prilohy/2?smer=odeslane");
+  expect(paths.delivery("9001", "prijate")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka?smer=prijate");
+  expect(paths.deliveryPdf("9001", "prijate")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka.pdf?smer=prijate");
+  expect(paths.deliveryPdf("9001", "odeslane")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka.pdf?smer=odeslane");
   expect(paths.list("prijate", { od: "2026-11-08" }, 50)).toBe("/ds-0123456789ab/posta/zpravy?smer=prijate&offset=50&limit=50&od=2026-11-08");
   expect(mailPaths("a/b").session).toBe("/a%2Fb/posta");
   expect(periodRange(30, new Date("2026-12-08T10:00:00Z"))).toEqual({ od: "2026-11-08" });
@@ -98,4 +102,44 @@ test("cached mailbox page, sync result, contacts, and new paths parse cleanly", 
     syncedCount: 4, syncedAt: 1700000001000, openUntil: null,
   });
   expect(parseContacts({ contacts: [{ id: "soud001", name: "Soud", ic: null, type: "OVM", address: "Praha", publicAuthority: true }, { id: "bad" }] })).toHaveLength(1);
+});
+
+test("parseCachedMailPage accepts client-folder imports (empty matterPath) and helpers suggest safe titles and paths", () => {
+  const cached = parseCachedMailPage({
+    messages: [{ ...envelope, imported: { workspaceId: "ws1", matterPath: "", inputId: "IN-001" }, local: { read: false, process: "nevyrizeno" } }],
+    total: 1,
+    nextOffset: null,
+    syncedAt: 1700000000000,
+    openUntil: null,
+    counts: { total: 1, unread: 1, openProcess: 1, unimported: 0 },
+  });
+  expect(cached.messages[0]?.imported).toEqual({ workspaceId: "ws1", matterPath: "", inputId: "IN-001" });
+
+  expect(suggestMatterTitle({ ...envelope, annotation: "Výzva: č.j. 10 C/2026 | příloha?" })).toBe("Výzva č.j. 10 C 2026 příloha");
+  expect(suggestMatterTitle({ ...envelope, annotation: "   ", senderName: "Městský soud", senderRefNumber: "21 Co 5/2026" })).toBe("Městský soud 21 Co 5 2026");
+  expect(suggestMatterTitle({ ...envelope, annotation: null, senderName: null, senderRefNumber: null })).toBe("Datová zpráva 9001");
+  expect(suggestMatterTitle({ ...envelope, annotation: "X".repeat(120) }).length).toBe(80);
+
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Klient/Spisy/2026-12 Vec")).toBe("Spisy/2026-12 Vec");
+  expect(relativeMatterPath("C:\\Klient\\", "C:\\Klient\\Spisy\\Vec\\")).toBe("Spisy/Vec");
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Klient")).toBe("");
+  expect(relativeMatterPath("/Users/test/Klient", "/Users/test/Jiny/Spis")).toBeNull();
+});
+
+test("previewKind falls back to MIME type when attachment filename lacks an extension", () => {
+  expect(previewKind("attachment_without_ext", "application/pdf")).toEqual({ kind: "pdf", type: "application/pdf" });
+  expect(previewKind("dokument", "application/pdf; charset=binary")).toEqual({ kind: "pdf", type: "application/pdf" });
+  expect(previewKind("obrazek", "image/png")).toEqual({ kind: "image", type: "image/png" });
+  expect(previewKind("dopis", "text/xml; charset=utf-8")).toEqual({ kind: "text", type: "text/plain" });
+  expect(previewKind("binarka", "application/octet-stream")).toEqual({ kind: "none", type: "" });
+});
+
+test("forwardDraft prefixes Fwd: once and prepareForward path matches the forward-prep endpoint", () => {
+  expect(forwardDraft(envelope)).toEqual({ subject: "Fwd: Usnesení o nákladech řízení" });
+  expect(forwardDraft({ ...envelope, annotation: "Fwd: Usnesení" })).toEqual({ subject: "Fwd: Usnesení" });
+  expect(forwardDraft({ ...envelope, annotation: "FW: Příkaz" })).toEqual({ subject: "FW: Příkaz" });
+  expect(forwardDraft({ ...envelope, annotation: "Přeposláno: Rozsudek" })).toEqual({ subject: "Přeposláno: Rozsudek" });
+  expect(forwardDraft({ ...envelope, annotation: null })).toEqual({ subject: "" });
+  expect(forwardDraft({ ...envelope, annotation: "Y".repeat(300) }).subject.length).toBe(255);
+  expect(mailPaths("ds-1").prepareForward("9001")).toBe("/ds-1/posta/zpravy/9001/preposlat-priprava");
 });

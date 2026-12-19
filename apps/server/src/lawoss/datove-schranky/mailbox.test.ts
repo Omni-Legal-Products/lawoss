@@ -53,8 +53,14 @@ test("one native consent opens the box for 15 minutes; list, detail, attachments
     expect(await h.call("GET", posta(box, "/zpravy/9001/prilohy/7?smer=prijate"))).toMatchObject({ status: 404 });
     expect((await h.call("GET", posta(box, "/zpravy/9001/zfo?smer=prijate"))).status).toBe(200);
     expect((await h.call("GET", posta(box, "/zpravy/9001/dorucenka?smer=prijate"))).status).toBe(200);
+    const pdfReceived = await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=prijate"));
+    expect(pdfReceived.status).toBe(200);
+    expect(pdfReceived.text.startsWith("%PDF-")).toBe(true);
     // The opened message is kept, so the attachment and ZFO did not download it again.
     expect(h.isds.calls.filter((call) => call.startsWith("downloadSignedMessage"))).toHaveLength(1);
+    const pdfSent = await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=odeslane"));
+    expect(pdfSent.status).toBe(200);
+    expect(pdfSent.text.startsWith("%PDF-")).toBe(true);
     expect(h.dialogs).toHaveLength(1);
   } finally { await h.dispose(); }
 });
@@ -155,6 +161,7 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
     });
 
     expect((await h.call("GET", posta(box, "/zpravy/9001?smer=prijate"))).status).toBe(200);
+    expect((await h.call("GET", posta(box, "/zpravy/9001/dorucenka.pdf?smer=prijate"))).text.startsWith("%PDF-")).toBe(true);
     expect((await h.call("GET", posta(box, "/zpravy/9001/prilohy/1?smer=prijate"))).text).toBe("Poučení");
     expect((await h.call("GET", `/lawoss/datove-schranky/${box}/kontakty?q=okresni`)).json).toMatchObject({
       contacts: [{ id: "soud001", name: "Okresní soud Syntetický" }],
@@ -174,5 +181,104 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
     // Clear cache.
     expect(await h.call("DELETE", posta(box, "/cache"))).toMatchObject({ status: 200, json: { cleared: true } });
     expect((await h.call("GET", posta(box, "/cache?smer=prijate"))).json).toMatchObject({ total: 0 });
+  } finally { await h.dispose(); }
+});
+
+test("encrypted message drafts require host access and support save, filtered list, and delete", async () => {
+  const { h, box } = await opened();
+  try {
+    const draft = {
+      id: "dr-test01",
+      workspaceId: "ws_ds",
+      matterPath: "Spisy/2026-001",
+      matterTitle: "Testovací spis",
+      sender: box,
+      recipient: "soud001",
+      pickedRecipient: { id: "soud001", name: "Okresní soud Syntetický", ic: null, type: "OVM", address: "Praha", publicAuthority: true },
+      subject: "Rozpracované vyjádření",
+      files: [{ path: "Spisy/2026-001/vyjadreni.pdf", size: 2048 }],
+      refs: { naseCisloJednaci: "RIHA-1/2026" },
+      personal: false,
+      title: { zakon: "", rok: "", paragraf: "", odstavec: "", pismeno: "" },
+      messageType: "",
+    };
+
+    expect((await h.call("GET", "/lawoss/datove-schranky/koncepty", { actor: REMOTE })).status).toBe(401);
+    expect((await h.call("POST", "/lawoss/datove-schranky/koncepty", { actor: REMOTE, body: draft })).status).toBe(401);
+
+    const saved = await h.call("POST", "/lawoss/datove-schranky/koncepty", { body: draft });
+    expect(saved.status).toBe(200);
+    expect(saved.json).toMatchObject({ draft: { id: "dr-test01", subject: "Rozpracované vyjádření" } });
+
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty")).toMatchObject({
+      status: 200,
+      json: { drafts: [{ id: "dr-test01", matterTitle: "Testovací spis" }] },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty?workspaceId=ws_ds&spis=Spisy%2F2026-001")).toMatchObject({
+      status: 200,
+      json: { drafts: [{ id: "dr-test01" }] },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty?workspaceId=other")).toMatchObject({
+      status: 200,
+      json: { drafts: [] },
+    });
+
+    expect(await h.call("DELETE", "/lawoss/datove-schranky/koncepty/dr-test01")).toMatchObject({
+      status: 200,
+      json: { deleted: true },
+    });
+    expect(await h.call("GET", "/lawoss/datove-schranky/koncepty")).toMatchObject({
+      status: 200,
+      json: { drafts: [] },
+    });
+  } finally { await h.dispose(); }
+});
+
+test("forward preparation extracts allowed attachments into matter or client folder, works offline from cache, and stays idempotent", async () => {
+  const { h, box } = await opened();
+  try {
+    const spis = "spisy/novak";
+    await matter(h, spis);
+    await h.call("POST", posta(box));
+    expect((await h.call("GET", posta(box, "/zpravy/9001?smer=prijate"))).status).toBe(200);
+    await h.call("DELETE", posta(box));
+
+    expect((await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      actor: REMOTE,
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    })).status).toBe(401);
+
+    const first = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    });
+    expect(first.status).toBe(200);
+    expect(first.json).toEqual({
+      files: [
+        { path: `${spis}/05_Komunikace/Preposlani_9001/usneseni.pdf`, size: Buffer.byteLength("PDF usnesení") },
+        { path: `${spis}/05_Komunikace/Preposlani_9001/poucka.txt`, size: Buffer.byteLength("Poučení") },
+      ],
+      skipped: [],
+      unreadableFiles: [],
+    });
+    expect(await readFile(join(h.clientDir, spis, "05_Komunikace", "Preposlani_9001", "usneseni.pdf"), "utf8")).toBe("PDF usnesení");
+    expect(await readdir(join(h.clientDir, spis))).not.toContain("VSTUPY.md");
+
+    const second = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis, smer: "prijate" },
+    });
+    expect(second.status).toBe(200);
+    expect(second.json).toEqual(first.json);
+
+    const clientRoot = await h.call("POST", posta(box, "/zpravy/9001/preposlat-priprava"), {
+      body: { workspaceId: "ws_ds", spis: "", smer: "prijate" },
+    });
+    expect(clientRoot.status).toBe(200);
+    expect(clientRoot.json).toMatchObject({
+      files: [
+        { path: "05_Komunikace/Preposlani_9001/usneseni.pdf" },
+        { path: "05_Komunikace/Preposlani_9001/poucka.txt" },
+      ],
+    });
+    expect(await readFile(join(h.clientDir, "05_Komunikace", "Preposlani_9001", "poucka.txt"), "utf8")).toBe("Poučení");
   } finally { await h.dispose(); }
 });

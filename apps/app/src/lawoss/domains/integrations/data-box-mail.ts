@@ -83,8 +83,9 @@ export function parseEnvelope(value: unknown): MailEnvelope | null {
 
 function parseImportRef(value: unknown): MailImportRef | null {
   if (!record(value)) return null;
-  const workspaceId = text(value.workspaceId), matterPath = text(value.matterPath), inputId = text(value.inputId);
-  return workspaceId && matterPath && inputId ? { workspaceId, matterPath, inputId } : null;
+  const workspaceId = text(value.workspaceId), inputId = text(value.inputId);
+  const matterPath = typeof value.matterPath === "string" ? value.matterPath : null;
+  return workspaceId && matterPath !== null && inputId ? { workspaceId, matterPath, inputId } : null;
 }
 
 export function parseMailPage(value: unknown): { messages: MailRow[]; nextOffset: number | null } {
@@ -194,8 +195,10 @@ export const mailPaths = (box: string) => {
     attachment: (id: string, direction: Direction, index: number) => `${message(id)}/prilohy/${index}${query(direction)}`,
     signed: (id: string, direction: Direction) => `${message(id)}/zfo${query(direction)}`,
     delivery: (id: string, direction: Direction) => `${message(id)}/dorucenka${query(direction)}`,
+    deliveryPdf: (id: string, direction: Direction) => `${message(id)}/dorucenka.pdf${query(direction)}`,
     state: (id: string, direction: Direction) => `${message(id)}/stav`,
     import: (id: string, direction: Direction) => `${message(id)}/import`,
+    prepareForward: (id: string) => `${message(id)}/preposlat-priprava`,
   };
 };
 
@@ -280,8 +283,38 @@ export function replyDraft(message: MailEnvelope): ReplyDraft | null {
   };
 }
 
+/**
+ * Forward a received or sent message: keeps annotation with a single „Fwd:“ prefix (up to ISDS 255-char limit).
+ */
+export function forwardDraft(message: MailEnvelope): { subject: string } {
+  const clean = message.annotation?.trim() ?? "";
+  if (!clean) return { subject: "" };
+  const prefixed = /^(fwd|fw|přeposláno|preposlano)\s*:/i.test(clean) ? clean : `Fwd: ${clean}`;
+  return { subject: prefixed.slice(0, 255) };
+}
+
 export function formatTime(value: string | null, locale: string): string {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Prague" }).format(date);
+}
+
+/** Navrhne bezpečný název nového případu z předmětu, případně odesílatele a č. j. zprávy. */
+export function suggestMatterTitle(envelope: Pick<MailEnvelope, "annotation" | "senderRefNumber" | "senderName" | "id">): string {
+  const raw = envelope.annotation?.trim()
+    || [envelope.senderName, envelope.senderRefNumber].filter((item): item is string => Boolean(item?.trim())).join(" ")
+    || `Datová zpráva ${envelope.id}`;
+  const cleaned = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+  return (cleaned || `Datová zpráva ${envelope.id}`).slice(0, 80).trim();
+}
+
+/** Vytvoří relativní cestu případu uvnitř složky klienta (prázdný řetězec pro kořen klienta). */
+export function relativeMatterPath(clientRoot: string, matterRoot: string): string | null {
+  const normalize = (value: string) => value.replace(/\\+/g, "/").replace(/\/+$/, "").normalize("NFC");
+  const base = normalize(clientRoot);
+  const target = normalize(matterRoot);
+  if (!base || !target) return null;
+  if (target === base) return "";
+  if (target.startsWith(`${base}/`)) return target.slice(base.length + 1);
+  return null;
 }

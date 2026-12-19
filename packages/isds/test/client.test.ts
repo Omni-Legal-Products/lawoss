@@ -535,3 +535,30 @@ describe("identifiers", () => {
     expect(parseMessageId(-3)).toBeNull();
   });
 });
+
+describe("ISDSSearch3 fulltext search", () => {
+  test("sends ISDSSearch3 to /DS/df with XSD field order and maps tdbResult2 entries", async () => {
+    const body =
+      `<p:totalCount>2</p:totalCount><p:currentCount>2</p:currentCount><p:position>0</p:position><p:lastPage>true</p:lastPage>` +
+      `<p:dbResults>` +
+      `<p:dbResult><p:dbID>abc1234</p:dbID><p:dbType>PO</p:dbType><p:dbName>ALFA s.r.o.</p:dbName><p:dbAddress>Praha 1, Revoluční 1</p:dbAddress><p:dbICO>12345678</p:dbICO><p:dbIdOVM xsi:nil="true"/><p:dbSendOptions>ALL</p:dbSendOptions></p:dbResult>` +
+      `<p:dbResult><p:dbID>xy98765</p:dbID><p:dbType>OVM</p:dbType><p:dbName>Městský soud v Praze</p:dbName><p:dbAddress>Slezská 9, Praha 2</p:dbAddress><p:dbICO>00024465</p:dbICO><p:dbIdOVM>00024465</p:dbIdOVM><p:dbSendOptions>ALL</p:dbSendOptions></p:dbResult>` +
+      `</p:dbResults>`;
+    const { client, requests } = clientFor(() => ok(soapOk("ISDSSearch3", body)), "production");
+    const result = await client.searchDataBoxes({ text: "ALFA", type: "GENERAL", scope: "PO", page: 0, pageSize: 20 });
+
+    expect(requests[0]?.url).toBe("https://ws1.datovka.gov.cz/DS/df");
+    expect(requests[0]?.body).toContain("<v20:searchText>ALFA</v20:searchText><v20:searchType>GENERAL</v20:searchType><v20:searchScope>PO</v20:searchScope><v20:page>0</v20:page><v20:pageSize>20</v20:pageSize><v20:highlighting>false</v20:highlighting>");
+    expect(result.totalCount).toBe(2);
+    expect(result.lastPage).toBe(true);
+    expect(result.boxes).toEqual([
+      { id: boxId("abc1234"), name: "ALFA s.r.o.", ic: "12345678", type: "PO", state: "ALL", effectiveOvm: false, address: "Praha 1, Revoluční 1" },
+      { id: boxId("xy98765"), name: "Městský soud v Praze", ic: "00024465", type: "OVM", state: "ALL", effectiveOvm: true, address: "Slezská 9, Praha 2" },
+    ]);
+  });
+
+  test("returns empty result when ISDS reports 0003 / not_found", async () => {
+    const { client } = clientFor(() => ok(soapStatus("ISDSSearch3", "0003", "Nebyl nalezen žádný záznam.")));
+    expect(await client.searchDataBoxes({ text: "neexistujici" })).toEqual({ boxes: [], totalCount: 0, lastPage: true });
+  });
+});

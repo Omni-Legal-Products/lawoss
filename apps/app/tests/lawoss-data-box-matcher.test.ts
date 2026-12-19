@@ -80,3 +80,43 @@ test("candidatesFromOverview enriches matter candidates from MatterInput", () =>
   );
   expect(c[0]).toMatchObject({ clientTitle: "Klient a.s.", otherParty: "Protistrana s.r.o.", intakeContent: "x" });
 });
+
+test("matchMessageToMatters matches multi-client workspaceId+localPath and client-folder imports", () => {
+  const multiClientMatters = [
+    {
+      path: "Klient A/Spisy/2026-12 Osobní",
+      localPath: "Spisy/2026-12 Osobní",
+      workspaceId: "ws_a",
+      title: "Osobní",
+    },
+    {
+      path: "Klient B/Spisy/2026-12 Osobní",
+      localPath: "Spisy/2026-12 Osobní",
+      workspaceId: "ws_b",
+      title: "Osobní B",
+    },
+  ];
+  const byWorkspaceAndLocal = matchMessageToMatters(
+    makeRow("9010", { imported: { workspaceId: "ws_a", matterPath: "Spisy/2026-12 Osobní", inputId: "IN-001" } }),
+    multiClientMatters,
+  );
+  expect(byWorkspaceAndLocal[0]).toMatchObject({
+    matterPath: "Klient A/Spisy/2026-12 Osobní",
+    matterTitle: "Osobní",
+    inputId: "IN-001",
+    workspaceId: "ws_a",
+    reason: "imported",
+  });
+
+  const byClientRoot = matchMessageToMatters(
+    makeRow("9011", { imported: { workspaceId: "ws_b", matterPath: "", inputId: "IN-002" } }),
+    multiClientMatters,
+  );
+  expect(byClientRoot[0]).toMatchObject({
+    matterPath: "",
+    inputId: "IN-002",
+    workspaceId: "ws_b",
+    isClientRoot: true,
+    reason: "imported",
+  });
+});

@@ -46,6 +46,7 @@ export type IsdsClient = {
   downloadSignedDeliveryInfo(id: MessageId): Promise<Uint8Array>;
   markDownloaded(id: MessageId): Promise<void>;
   findDataBox(input: ops.FindDataBoxInput): Promise<ops.DataBoxInfo[]>;
+  searchDataBoxes(input: ops.SearchDataBoxInput): Promise<ops.SearchDataBoxResult>;
   /** Sends an ordinary message, or a large-volume one (VoDZ) when the attachments exceed 20 MB. */
   createMessage(input: ops.CreateMessageInput, hooks?: ops.CreateMessageHooks): Promise<MessageId>;
 };
@@ -89,6 +90,7 @@ export function createIsdsClient(options: IsdsClientOptions): IsdsClient {
     downloadSignedDeliveryInfo: (id) => ops.downloadSignedDeliveryInfo(call, id),
     markDownloaded: (id) => ops.markDownloaded(call, id),
     findDataBox: (input) => ops.findDataBox(call, input),
+    searchDataBoxes: (input) => ops.searchDataBoxes(call, input),
     createMessage: (input, hooks) => ops.createMessage(call, input, hooks),
   });
 }

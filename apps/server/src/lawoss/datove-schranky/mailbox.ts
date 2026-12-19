@@ -7,6 +7,7 @@
 import { ApiError } from "../../errors.js";
 import type { HostDecisionPort } from "../host-decision.js";
 import type { CacheQuery, DataBoxCache } from "./cache.js";
+import { renderDeliveryReceiptPdf } from "./delivery-pdf.js";
 import { IsdsFailure, parseZfo, type Direction, type MessageEnvelope, type MessageId, type ParsedZfo } from "./isds-runtime.js";
 import type { DataBoxAccount, DataBoxAccountId } from "./model.js";
 import { confirmSignIn } from "./sign-in.js";
@@ -155,6 +156,19 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
     return work;
   }
 
+  async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
+    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
+    if (existing && existing.envelope.acceptanceTime !== null) return existing;
+    if (openUntil(id) === null) return existing;
+    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
+    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
+    if (!fresh || !freshBytes) return existing;
+    entry.delivery = freshBytes;
+    remember(entry);
+    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
+    return fresh;
+  }
+
   return {
     /** The native consent for this box and its expiry. Reopening an open box asks again and starts a new period. */
     async open(account: DataBoxAccount, signal?: AbortSignal): Promise<{ openUntil: number }> {
@@ -164,7 +178,20 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
       });
       const until = now() + MAILBOX_SESSION_MS;
       sessions.set(account.id, until);
-      return { openUntil: until };
+      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
+    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
+    if (existing && existing.envelope.acceptanceTime !== null) return existing;
+    if (openUntil(id) === null) return existing;
+    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
+    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
+    if (!fresh || !freshBytes) return existing;
+    entry.delivery = freshBytes;
+    remember(entry);
+    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
+    return fresh;
+  }
+
+  return { openUntil: until };
     },
     close(id: DataBoxAccountId) { sessions.delete(id); forget(id); },
     status(id: DataBoxAccountId) { return { openUntil: openUntil(id) }; },
@@ -227,7 +254,20 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
         newestDeliveryTs,
         oldestDeliveryTs: windowStartMs,
       });
-      return { syncedCount: collected.length, syncedAt: syncNow, openUntil: openUntil(id) };
+      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
+    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
+    if (existing && existing.envelope.acceptanceTime !== null) return existing;
+    if (openUntil(id) === null) return existing;
+    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
+    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
+    if (!fresh || !freshBytes) return existing;
+    entry.delivery = freshBytes;
+    remember(entry);
+    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
+    return fresh;
+  }
+
+  return { syncedCount: collected.length, syncedAt: syncNow, openUntil: openUntil(id) };
     },
     async getCachedBytes(id: DataBoxAccountId, direction: Direction, messageId: MessageId): Promise<{ zfo: Uint8Array; delivery: Uint8Array | null } | null> {
       const hit = await tryLocalBytes(id, direction, messageId);
@@ -236,7 +276,20 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
     async detail(id: DataBoxAccountId, direction: Direction, messageId: MessageId): Promise<MailboxDetail> {
       const { zfo, parsed, delivery } = await load(id, direction, messageId);
       const events = delivery ? deliveryOf(delivery, messageId) : null;
-      return {
+      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
+    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
+    if (existing && existing.envelope.acceptanceTime !== null) return existing;
+    if (openUntil(id) === null) return existing;
+    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
+    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
+    if (!fresh || !freshBytes) return existing;
+    entry.delivery = freshBytes;
+    remember(entry);
+    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
+    return fresh;
+  }
+
+  return {
         envelope: parsed.envelope,
         files: parsed.files.map((file, index) => ({
           index, name: file.name, originalName: file.originalName, mimeType: file.mimeType, metaType: file.metaType, size: file.bytes.byteLength,
@@ -255,21 +308,32 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
       return (await load(id, direction, messageId)).zfo;
     },
     async deliveryInfo(id: DataBoxAccountId, direction: Direction, messageId: MessageId) {
-      const { delivery } = await load(id, direction, messageId);
-      if (!delivery) throw new ApiError(404, "data_box_delivery_info_unavailable", "ISDS has no delivery receipt for this message yet.");
-      return delivery;
+      const entry = await load(id, direction, messageId);
+      await ensureFreshDelivery(id, direction, messageId, entry);
+      if (!entry.delivery) throw new ApiError(404, "data_box_delivery_info_unavailable", "ISDS has no delivery receipt for this message yet.");
+      return entry.delivery;
+    },
+    async deliveryPdf(id: DataBoxAccountId, direction: Direction, messageId: MessageId) {
+      const entry = await load(id, direction, messageId);
+      const receipt = await ensureFreshDelivery(id, direction, messageId, entry);
+      if (!receipt) throw new ApiError(404, "data_box_delivery_info_unavailable", "ISDS has no delivery receipt for this message yet.");
+      return renderDeliveryReceiptPdf({ direction, receipt, message: entry.parsed });
     },
   };
 }
 
 export type Mailbox = ReturnType<typeof createMailbox>;
 
-function deliveryOf(bytes: Uint8Array, messageId: MessageId): ParsedZfo["events"] | null {
+function parseDeliveryReceipt(bytes: Uint8Array, messageId: MessageId): ParsedZfo | null {
   try {
     const receipt = parseZfo(bytes);
-    return receipt.kind === "delivery_info" && receipt.envelope.id === messageId ? receipt.events : null;
+    return receipt.kind === "delivery_info" && receipt.envelope.id === messageId ? receipt : null;
   } catch (error) {
     if (error instanceof IsdsFailure) return null;
     throw error;
   }
+}
+
+function deliveryOf(bytes: Uint8Array, messageId: MessageId): ParsedZfo["events"] | null {
+  return parseDeliveryReceipt(bytes, messageId)?.events ?? null;
 }
