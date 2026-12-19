@@ -1,5 +1,18 @@
 # LAWOSS downstream patches
 
+## oMLX ako lokálny model popri Ollama (2026-12-19)
+
+Šablóna „Lokálny model“ ponúka aj [oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible `/v1/chat/completions` a `/v1/models`, predvolene `http://localhost:8000/v1`, kľúč API voliteľný). Engine oMLX nedeteguje automaticky, preto ide cez šablónu ako vLLM a llama.cpp; port 8000 zdieľa s vLLM, takže zámok na Chat Completions a 30-min. lokálne limity platia rovnako.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/local-runtime-endpoints.ts` | Položka `omlx` v `LOCAL_RUNTIME_BASE_URLS`. |
+| `apps/app/src/react-app/domains/connections/provider-auth/local-templates.ts` | Šablóna `omlx` hneď za Ollama (`🟡 LAWOSS`), poznámka z `lawoss/i18n/shell.ts`. |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | `providers.local_model_label` uvádza aj oMLX. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` | 1 pevná veta, ako pridať oMLX (bez živého stavu, cache promptu sa nemení). |
+
+Testy: `cd apps/app && bun test tests/provider-local-templates.test.ts`, `bun scripts/i18n-check.ts`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/legalwork-capabilities-knowledge.test.ts src/native-provider-display.test.ts`.
+
 ## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
 
 | Súbor | Zmena |

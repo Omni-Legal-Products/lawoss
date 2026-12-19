@@ -10,7 +10,7 @@ import {
 describe("local runtime templates", () => {
   test("has the expected runtimes with unique ids", () => {
     const ids = localRuntimeTemplates().map((template) => template.id);
-    expect(ids).toEqual(["llamacpp", "vllm", "localai", "ollama", "lmstudio"]);
+    expect(ids).toEqual(["llamacpp", "vllm", "localai", "ollama", "omlx", "lmstudio"]);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -22,6 +22,7 @@ describe("local runtime templates", () => {
     const byId = Object.fromEntries(localRuntimeTemplates().map((t) => [t.id, t]));
     expect(byId.ollama.baseURL).toBe("http://localhost:11434/v1");
     expect(byId.lmstudio.baseURL).toBe("http://localhost:1234/v1");
+    expect(byId.omlx.baseURL).toBe("http://localhost:8000/v1");
   });
 
   test("all templates route through the chat-completions SDK", () => {
