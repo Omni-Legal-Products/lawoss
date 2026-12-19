@@ -24,6 +24,7 @@ import { HistoricalAttachmentSchema } from "@legalwork/types/session-history";
 import { CalculationToolCard } from "./calculation/calculation-card";
 import { CommentaryChatCard } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS
 import { ChatCardView } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88
+import { Chevron7ChatCard } from "@/lawoss/chat/chevron7-card"; // 🟡 LAWOSS spec 89
 import { PendingStatus } from "./pending-status";
 import { JevSearchCard } from "./review/jev-search-card";
 import { ReviewToolCard, ReviewToolGroup } from "./review/review-card";
@@ -493,6 +494,7 @@ const AssistantMessage = React.memo(
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "chat-card") return <ChatCardView key={group.part.toolCallId} card={group.card} active={isLastMessage && !isStreaming} />;
+            if (group.kind === "chevron7") return <Chevron7ChatCard key={group.part.toolCallId} part={group.part} active={isLastMessage && !isStreaming} />;
 
             if (group.kind === "file") {
               return (

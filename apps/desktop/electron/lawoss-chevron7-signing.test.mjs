@@ -23,6 +23,7 @@ test("signing requires one valid chosen PDF and native confirmation; duplicate r
   });
   try {
     assert.equal((await bridge.status()).signingAvailable, true);
+    assert.equal((await bridge.status()).helper, "/test/Chevron7.app/Contents/Helpers/chevron7");
     assert.equal(calls.length, 0);
     const input = { relativePath: "SYN example.pdf", resolveWorkspace: async () => dir };
     assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => false }), { status: "cancelled" });

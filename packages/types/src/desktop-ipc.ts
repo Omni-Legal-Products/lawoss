@@ -367,6 +367,8 @@ export type Chevron7Status = {
   installed: boolean;
   version?: string;
   signingAvailable?: boolean;
+  /** Absolute path of the bundled `chevron7` helper (CLI and MCP server), when present. */
+  helper?: string;
 };
 export type Chevron7SignResult =
   // `output` is the signed sibling inside the same client folder, as a relative path.

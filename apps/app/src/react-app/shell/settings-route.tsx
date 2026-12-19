@@ -2359,7 +2359,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             initialSection={route.extensionsSection}
             onRefresh={refreshNativeIntegrations}
             lawossIntro={<LawossOfficeTools requests={officeToolRequests} /* 🟡 LAWOSS: dlaždice nástrojov kancelárie */ details={{
-              chevron7: <Chevron7IntegrationCard />,
+              chevron7: <Chevron7IntegrationCard client={selectedWorkspaceEndpoint?.client ?? legalworkClient} workspaceId={runtimeWorkspaceId} /* 🟡 LAWOSS #89: Chevron7 pre asistenta */ />,
               "slovensko-sk": <SlovenskoSkCard request={officeToolRequests.slovenskoSkRequest} /* 🟡 LAWOSS #722 */ />,
               "datove-schranky": <DatoveSchrankyCard request={officeToolRequests.dataBoxRequest} /* 🟡 LAWOSS: datové schránky (ISDS) */ />,
             }}>

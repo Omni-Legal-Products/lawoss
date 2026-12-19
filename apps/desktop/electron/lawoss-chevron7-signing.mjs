@@ -6,7 +6,8 @@ import { realpath, stat, open } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
-import { CHEVRON7_BUNDLE_ID, CHEVRON7_REQUIREMENT, chevron7Session, findChevron7App, findChevron7Helper, runChevron7Cli } from "./lawoss-chevron7.mjs";
+import { CHEVRON7_BUNDLE_ID, CHEVRON7_REQUIREMENT, findChevron7App } from "./lawoss-chevron7.mjs";
+import { chevron7Session, findChevron7Helper, runChevron7Cli } from "./lawoss-chevron7-helper.mjs";
 import { resolveProjectFolder } from "./project-file-copy.mjs";
 
 const exec = promisify(execFile);
@@ -141,7 +142,9 @@ export function createChevron7Signing(options, dependencies = {}) {
   return {
     async status() {
       const installation = await find();
-      return installation ? { installed: true, version: installation.version, signingAvailable: installation.available }
+      // `helper` is the bundled MCP/CLI executable inside the installed app; a path, not a secret.
+      return installation ? { installed: true, version: installation.version, signingAvailable: installation.available,
+        ...(installation.helper ? { helper: installation.helper } : {}) }
         : { ...await findChevron7App(options), signingAvailable: false };
     },
     async sign({ relativePath, resolveWorkspace, confirmFile }) {

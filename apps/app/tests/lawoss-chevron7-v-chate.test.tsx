@@ -1,0 +1,139 @@
+// LAWOSS (MČ 19. 12. 2026, návrh #89): Chevron7 pre asistenta. Výsledky MCP nástrojov chevron7_* sú karty v chate,
+// karta v Integráciách zapína rovnaký MCP server ako plugin pre Codex a Claude Code, ale len v priečinku klienta.
+import { afterEach, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { DynamicToolUIPart } from "ai";
+import { setLocale } from "../src/i18n";
+import { getAssistantRenderGroups } from "../src/components/chat/utils";
+import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Proof, chevron7ToolOf } from "../src/lawoss/chat/chevron7-card";
+import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
+import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
+
+afterEach(() => setLocale("en"));
+
+const envelope = (result: Record<string, unknown>, ok = true) => JSON.stringify({ apiVersion: 1, ok, requestId: "r", result, error: ok ? null : { code: "failed", message: "Chevron7 odmietol súbor." } });
+const tool = (id: string, name: string, input: Record<string, unknown>, output: string): DynamicToolUIPart =>
+  ({ type: "dynamic-tool", toolName: name, toolCallId: id, state: "output-available", input, output });
+
+const SIGNER = { signerDisplayName: "Ján Novák OPRÁVNENIE advokát", state: "valid", certificateQualification: "QESIG", hasTimestamp: true,
+  hasQualifiedTimestamp: true, signatureTimestamp: { time: "2026-12-19T10:00:00Z", authority: "TSA" }, format: "PAdES_BASELINE_T" };
+const VALID = { validationPerformed: true, validationError: null, validationState: "valid", signatureCount: 1, unverifiedDocumentCount: 0,
+  tree: { signatures: [SIGNER], documents: [] } };
+
+describe("Chevron7 v chate", () => {
+  test("rozpozná nástroje Chevron7 s predponou servera aj bez nej", () => {
+    expect(chevron7ToolOf("chevron7_validate")).toBe("validate");
+    expect(chevron7ToolOf("chevron7_chevron7_sign")).toBe("sign");
+    expect(chevron7ToolOf("chevron7_overenie_chevron7_pdfa_check")).toBe("pdfa_check");
+    expect(chevron7ToolOf("chevron7_choose_document")).toBeNull();
+    expect(chevron7ToolOf("other_validate")).toBeNull();
+  });
+
+  test("bez platnej obálky API v1 nie je karta", () => {
+    expect(chevron7CardOf(tool("a", "chevron7_validate", {}, "not json"))).toBeNull();
+    expect(chevron7CardOf(tool("a", "chevron7_validate", {}, JSON.stringify({ ok: true })))).toBeNull();
+    expect(chevron7CardOf(tool("a", "chevron7_validate", { file: "/k/zmluva.pdf" }, envelope(VALID)))?.file).toBe("/k/zmluva.pdf");
+  });
+
+  test("KEP len pri overenom platnom kvalifikovanom podpise", () => {
+    const proof = chevron7Proof(VALID);
+    expect(proof.complete).toBe(true);
+    expect(proof.signatures[0]).toMatchObject({ signer: "Ján Novák", role: "OPRÁVNENIE advokát", qualified: true, qualifiedTimestamp: true, format: "PAdES-T" });
+    const structure = chevron7Proof({ ...VALID, validationPerformed: false });
+    expect(structure.complete).toBe(false);
+    expect(structure.signatures[0]).toMatchObject({ state: "notValidated", qualified: false });
+    const failed = chevron7Proof({ ...VALID, validationError: "TSL" });
+    expect(failed.tone).toBe("warn");
+    expect(failed.signatures[0]?.qualified).toBe(false);
+    expect(chevron7Proof({ validationPerformed: true, validationState: "invalid", tree: { signatures: [{ ...SIGNER, state: "invalid" }] } }).tone).toBe("bad");
+    expect(chevron7Proof({ validationPerformed: true, validationState: "unsigned", signatureCount: 0, tree: { signatures: [] } }).tone).toBe("muted");
+  });
+
+  test("podpisy v prílohách sa počítajú a označia", () => {
+    const proof = chevron7Proof({ ...VALID, signatureCount: 2, tree: { signatures: [SIGNER], documents: [{ name: "priloha.pdf", nested: { signatures: [SIGNER] } }] } });
+    expect(proof.complete).toBe(true);
+    expect(proof.signatures[1]?.source).toBe("priloha.pdf");
+  });
+
+  test("úloha podpisu prejde krokmi a neistý výsledok sa neopakuje naslepo", () => {
+    setLocale("sk");
+    const card = (result: Record<string, unknown>, ok = true) => ({ tool: "job_get" as const, ok, result });
+    expect(chevron7Job(card({ state: "awaitingConfirmation" }))).toMatchObject({ step: 1, terminal: false });
+    expect(chevron7Job(card({ state: "completed", result: { verification: VALID } }))).toMatchObject({ step: 3, tone: "good" });
+    expect(chevron7Job(card({ state: "completed", result: {} }))).toMatchObject({ step: 2, tone: "warn" });
+    expect(chevron7Job(card({ state: "cancelled" }))).toMatchObject({ tone: "muted", terminal: true });
+    const unknown = chevron7Job(card({ state: "outcomeUnknown" }));
+    expect(unknown.tone).toBe("warn");
+    expect(unknown.detail).toContain("neopakujte");
+  });
+
+  test("volania jednej úlohy sú jedna karta s posledným stavom", () => {
+    const sign = tool("s", "chevron7_chevron7_sign", { file: "/k/zmluva.pdf" }, envelope({ jobId: "J1", state: "awaitingConfirmation" }));
+    const done = tool("g", "chevron7_chevron7_job_get", { jobId: "J1" }, envelope({ jobId: "J1", state: "completed", result: { verification: VALID } }));
+    expect(chevron7JobId(sign)).toBe("J1");
+    const groups = getAssistantRenderGroups([sign, done], false);
+    expect(groups.map(group => group.kind)).toEqual(["chevron7"]);
+    const [group] = groups;
+    expect(group?.kind === "chevron7" ? group.part.toolCallId : null).toBe("g");
+  });
+
+  test("karta overenia ukáže podpisujúceho, KEP a kvalifikovanú pečiatku", () => {
+    setLocale("sk");
+    const html = renderToStaticMarkup(<Chevron7ChatCard part={tool("v", "chevron7_chevron7_validate", { file: "/k/zmluva.pdf" }, envelope(VALID))} active={false} />);
+    expect(html).toContain("Chevron7 · Podpisy");
+    expect(html).toContain("zmluva.pdf");
+    expect(html).toContain("Ján Novák");
+    expect(html).toContain("KEP");
+    expect(html).toContain("kvalifikovaná časová pečiatka");
+    expect(html).toContain('data-tone="good"');
+    expect(html).not.toContain("lw-c7-action");
+  });
+
+  test("karta podpisu čaká na potvrdenie v Chevron7, nie na PIN v chate", () => {
+    setLocale("sk");
+    const html = renderToStaticMarkup(<Chevron7ChatCard part={tool("s", "chevron7_chevron7_sign", { file: "/k/zmluva.pdf" }, envelope({ jobId: "J1", state: "awaitingConfirmation" }))} active={false} />);
+    expect(html).toContain("Žiadosť o podpis");
+    expect(html).toContain("Potvrďte podpis v Chevron7.");
+    expect(html).toContain("PIN nikdy nepíšte do chatu");
+  });
+});
+
+describe("Chevron7 pre asistenta", () => {
+  const HELPER = "/Applications/Chevron7.app/Contents/Helpers/chevron7";
+
+  test("príkaz MCP je pomocník Chevron7 obmedzený na priečinok klienta", () => {
+    expect(chevron7McpCommand(HELPER, "full")).toEqual([HELPER, "mcp", "--root", "."]);
+    expect(chevron7McpCommand(HELPER, "read-only")).toEqual([HELPER, "mcp", "--root", ".", "--read-only"]);
+    expect(isChevron7Helper(HELPER)).toBe(true);
+    expect(isChevron7Helper("/tmp/chevron7")).toBe(false);
+    expect(isChevron7Helper("/Applications/Chevron7.app/Contents/Helpers/chevron7; rm -rf ~")).toBe(false);
+  });
+
+  test("režim podľa zapnutého servera", () => {
+    expect(chevron7AssistantMode(["github"])).toBe("off");
+    expect(chevron7AssistantMode(["chevron7"])).toBe("full");
+    expect(chevron7AssistantMode(["chevron7_overenie"])).toBe("read-only");
+  });
+
+  test("prepnutie na Len overovanie odstráni plný server a reštartuje engine", async () => {
+    const calls: string[] = [];
+    const client = {
+      listMcp: async () => ({ items: [{ name: "chevron7" }] }),
+      removeMcp: async (_: string, name: string) => { calls.push(`remove:${name}`); },
+      addMcp: async (_: string, input: { name: string; config: { command: string[] } }) => { calls.push(`add:${input.name}:${input.config.command.at(-1)}`); },
+      upsertSkill: async (_: string, input: { name: string }) => { calls.push(`skill:${input.name}`); },
+      reloadEngine: async () => { calls.push("reload"); },
+    };
+    // @ts-expect-error minimal test double for the four connector calls the helper uses
+    await setChevron7Assistant(client, "w", HELPER, "read-only");
+    expect(calls).toEqual(["remove:chevron7", "add:chevron7_overenie:--read-only", "skill:chevron7", "reload"]);
+  });
+
+  test("karta v Integráciách ukáže prepínače a upozornenie na súkromie", () => {
+    setLocale("sk");
+    const html = renderToStaticMarkup(<Chevron7AssistantRows locale="sk" mode="full" busy={false} canEnable onChange={() => undefined} />);
+    expect(html).toContain("Chevron7 pre asistenta");
+    expect(html).toContain("Len overovanie");
+    expect(html).toContain("PIN zadávate len v Chevron7");
+  });
+});

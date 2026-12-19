@@ -6,7 +6,8 @@ import { realpath, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
-import { CHEVRON7_REQUIREMENT, chevron7Session, findChevron7Helper, runChevron7Cli } from "./lawoss-chevron7.mjs";
+import { CHEVRON7_REQUIREMENT } from "./lawoss-chevron7.mjs";
+import { chevron7Session, findChevron7Helper, runChevron7Cli } from "./lawoss-chevron7-helper.mjs";
 import { findChevron7Signing, isSigningPdf } from "./lawoss-chevron7-signing.mjs";
 
 export { CHEVRON7_REQUIREMENT, chevron7Session, findChevron7Helper, runChevron7Cli };
