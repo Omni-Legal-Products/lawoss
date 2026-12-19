@@ -370,6 +370,9 @@ export type Chevron7Status = {
   /** Absolute path of the bundled `chevron7` helper (CLI and MCP server), when present. */
   helper?: string;
 };
+export type Chevron7WatchResult =
+  | { status: "signed"; output: string; validation: { status: "validated"; validationState: string; fullyValid: boolean; signatureCount: number } | { status: Exclude<Chevron7SignResult["status"], "signed" | "returned"> | "timeout" } }
+  | { status: "timeout" | "cancelled" | "busy" | "invalid-file" | "unavailable" };
 export type Chevron7SignResult =
   // `output` is the signed sibling inside the same client folder, as a relative path.
   | { status: "signed"; output: string }
@@ -558,6 +561,8 @@ export type DesktopCommandMap = {
   // LAWOSS: installation status and an explicitly selected workspace PDF.
   chevron7Status: { args: []; result: Chevron7Status };
   chevron7SignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: Chevron7SignResult };
+  /** LAWOSS #89: waits for the signed copy the assistant asked Chevron7 for (absolute path in the open client), then validates it. */
+  chevron7WatchSigned: { args: [{ workspaceId: string; serverUrl: string; file: string }]; result: Chevron7WatchResult };
   autogramSigningStatus: { args: []; result: AutogramSigningStatus };
   autogramSignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: AutogramSignResult };
   lawossChromeExtensionStatus: { args: []; result: LawossChromeExtensionStatus | null };

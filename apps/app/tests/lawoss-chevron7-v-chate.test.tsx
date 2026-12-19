@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DynamicToolUIPart } from "ai";
 import { setLocale } from "../src/i18n";
 import { getAssistantRenderGroups } from "../src/components/chat/utils";
-import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7ToolOf, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
+import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
 import { chatToolResult, codeModeWidgetResults } from "@legalwork/types/chat-tool-results";
 import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
 import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
@@ -76,6 +76,26 @@ describe("Chevron7 v chate", () => {
     expect(groups.map(group => group.kind)).toEqual(["chevron7"]);
     const [group] = groups;
     expect(group?.kind === "chevron7" ? group.part.toolCallId : null).toBe("g");
+    expect(group?.kind === "chevron7" ? group.origin?.toolCallId : null).toBe("s");
+  });
+
+  test("sleduje sa len absolútny PDF výstup žiadosti o podpis", () => {
+    const sign = (output: unknown) => tool("s", "chevron7_chevron7_sign", { file: "/k/zmluva.pdf", output }, envelope({ jobId: "J1", state: "awaitingConfirmation" }));
+    expect(chevron7SignOutput(sign("/k/zmluva_podpisane.pdf"))).toBe("/k/zmluva_podpisane.pdf");
+    expect(chevron7SignOutput(sign("zmluva_podpisane.pdf"))).toBeNull();
+    expect(chevron7SignOutput(sign("/k/zmluva.asice"))).toBeNull();
+    expect(chevron7SignOutput(tool("g", "chevron7_chevron7_job_get", { output: "/k/a.pdf" }, envelope({ jobId: "J1" })))).toBeNull();
+    expect(chevron7SignOutput(undefined)).toBeNull();
+  });
+
+  test("nájdená a overená kópia je posledný krok úlohy", () => {
+    setLocale("sk");
+    expect(chevron7WatchedJob(undefined)).toBeNull();
+    expect(chevron7WatchedJob({ status: "timeout" })).toBeNull();
+    const valid = chevron7WatchedJob({ status: "signed", output: "zmluva_podpisane.pdf", validation: { status: "validated", validationState: "valid", fullyValid: true, signatureCount: 1 } });
+    expect(valid).toMatchObject({ step: 3, tone: "good", terminal: true, title: "Podpísané a overené." });
+    expect(chevron7WatchedJob({ status: "signed", output: "a.pdf", validation: { status: "validated", validationState: "invalid", fullyValid: false, signatureCount: 1 } })?.tone).toBe("bad");
+    expect(chevron7WatchedJob({ status: "signed", output: "a.pdf", validation: { status: "busy" } })).toMatchObject({ step: 2, tone: "warn" });
   });
 
   test("karta overenia ukáže podpisujúceho, KEP a kvalifikovanú pečiatku", () => {

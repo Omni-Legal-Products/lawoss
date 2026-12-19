@@ -8,9 +8,13 @@
  * Grouped by `components/chat/utils.ts`, rendered by `components/chat/message-list.tsx` (PATCHES.md).
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 import { AlertTriangle, ArrowUpRight, Check, Clock, FileCheck2, FileSignature, PenLine, ShieldCheck } from "lucide-react";
+import { desktopBridge } from "@/app/lib/desktop";
+import { isDesktopRuntime, isMacPlatform } from "@/app/utils";
 import { useMessageList } from "@/components/chat/message-list-provider";
+import type { Chevron7WatchResult } from "@legalwork/types/desktop-ipc";
 import { t } from "@/i18n";
 import "./chat-cards.css";
 import "./chevron7-card.css";
@@ -125,6 +129,24 @@ export function chevron7Job(card: Chevron7Card): JobView {
   }
 }
 
+/** The signed copy the host found and validated (spec 89), shown as the job's last step. */
+export function chevron7WatchedJob(watch: Chevron7WatchResult | undefined): JobView | null {
+  if (watch?.status !== "signed") return null;
+  const check = watch.validation;
+  if (check.status !== "validated") return { step: 2, tone: "warn", title: t("lawoss.chevron7_card.saved"), detail: t("lawoss.chevron7_card.saved_detail"), terminal: true };
+  if (check.fullyValid) return { step: 3, tone: "good", title: t("lawoss.chevron7_card.signed"), detail: t("lawoss.chevron7_card.all_valid", { count: check.signatureCount }), terminal: true };
+  const invalid = check.validationState === "invalid";
+  return { step: 3, tone: invalid ? "bad" : "warn", title: t("lawoss.chevron7_card.saved"), detail: t(invalid ? "lawoss.chevron7_card.invalid" : "lawoss.chevron7_card.incomplete"), terminal: true };
+}
+
+/** The absolute output the assistant asked Chevron7 to write; LAWOSS watches only a PDF. */
+export function chevron7SignOutput(part: Part | undefined): string | null {
+  if (!part || chevron7ToolOf(getToolName(part)) !== "sign") return null;
+  const input: unknown = part.input;
+  const output = isRecord(input) ? text(input.output) : undefined;
+  return output?.startsWith("/") && /\.pdf$/i.test(output) ? output : null;
+}
+
 type Action = { label: string; prompt: string; primary?: boolean };
 
 /** Buttons exist only in the last message, so older cards and tests need no message list. */
@@ -209,11 +231,58 @@ function useChevron7Notification(card: Chevron7Card | null, title: string, body:
   }, [card, title, body, enabled]);
 }
 
-export function Chevron7ChatCard({ part, active }: { part: Part; active: boolean }) {
+/** Remember a job the host already announced, so the card does not notify about it again. */
+function markNotified(job: string | undefined) {
+  if (!job || typeof window === "undefined") return;
+  try {
+    const seen: unknown = JSON.parse(window.sessionStorage.getItem(NOTIFIED_KEY) ?? "[]");
+    const list = Array.isArray(seen) ? seen.filter(item => typeof item === "string") : [];
+    if (!list.includes(job)) window.sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify([...list, job].slice(-50)));
+  } catch { /* Private storage off. */ }
+}
+
+/**
+ * Spec 89: while a signing request waits in Chevron7, the desktop host watches for the named copy in
+ * the open client's folder, validates it with the Chevron7 CLI and posts the native notification.
+ * The card then shows the saved and verified state without asking the assistant.
+ */
+function WatchedChevron7Card({ card, output }: { card: Chevron7Card; output: string }) {
+  const { workspaceId, legalworkClient } = useMessageList();
+  const cache = useQueryClient();
+  const serverUrl = legalworkClient?.baseUrl;
+  const watch = useQuery({
+    queryKey: ["lawoss", "chevron7", "watch", workspaceId, serverUrl, output] as const,
+    queryFn: async () => {
+      const result = await desktopBridge.chevron7WatchSigned({ workspaceId, serverUrl: serverUrl ?? "", file: output });
+      if (result.status === "signed") {
+        markNotified(text(card.result.jobId));
+        void cache.invalidateQueries({ queryKey: ["workspace-files", workspaceId, serverUrl] });
+      }
+      return result;
+    },
+    enabled: Boolean(workspaceId && serverUrl),
+    staleTime: Infinity,
+    gcTime: 60 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return <Chevron7CardView card={card} active watched={watch.data} watching={watch.isFetching} />;
+}
+
+export function Chevron7ChatCard({ part, origin, active }: { part: Part; origin?: Part; active: boolean }) {
   const card = chevron7CardOf(part);
-  const signing = card && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) ? chevron7Job(card) : null;
+  const output = chevron7SignOutput(origin) ?? chevron7SignOutput(part);
+  const live = card && output && active && !chevron7Job(card).terminal && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) &&
+    isDesktopRuntime() && isMacPlatform();
+  if (card && output && live) return <WatchedChevron7Card card={card} output={output} />;
+  return <Chevron7CardView card={card} active={active} />;
+}
+
+function Chevron7CardView({ card, active, watched, watching = false }: { card: Chevron7Card | null; active: boolean; watched?: Chevron7WatchResult; watching?: boolean }) {
+  const found = chevron7WatchedJob(watched);
+  const signing = card && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) ? found ?? chevron7Job(card) : null;
   useChevron7Notification(card, `Chevron7 · ${card ? chevron7Name(card) ?? t("lawoss.chevron7_card.document") : ""}`,
-    signing ? `${signing.title} ${signing.detail}` : "", Boolean(signing?.terminal) && active);
+    signing ? `${signing.title} ${signing.detail}` : "", Boolean(signing?.terminal) && !found && active);
   if (!card) return null;
   const name = chevron7Name(card);
   const subject = name ?? t("lawoss.chevron7_card.document");
@@ -246,11 +315,12 @@ export function Chevron7ChatCard({ part, active }: { part: Part; active: boolean
     </Shell>;
   }
 
-  const job = chevron7Job(card);
+  const ownJob = chevron7Job(card);
+  const job = found ?? (watching && !ownJob.terminal ? { ...ownJob, detail: `${ownJob.detail} ${t("lawoss.chevron7_card.watching")}` } : ownJob);
   const delivered = isRecord(card.result.result) ? card.result.result : undefined;
   const verification = isRecord(delivered?.verification) ? chevron7Proof(delivered.verification) : undefined;
   return <Shell tone={job.tone} icon={job.tone === "good" ? <ShieldCheck aria-hidden size={16} /> : job.terminal ? <FileSignature aria-hidden size={16} /> : <Clock aria-hidden size={16} />}
-    kicker={t("lawoss.chevron7_card.signing_request")} name={name}>
+    kicker={t("lawoss.chevron7_card.signing_request")} name={watched?.status === "signed" ? baseName(watched.output) ?? name : name}>
     <ol className="lw-c7-steps" aria-label={t("lawoss.chevron7_card.progress")}>{STEPS.map((step, index) =>
       <li key={step.id} data-done={index < job.step || (index === job.step && job.tone === "good") || undefined} data-current={index === job.step && job.tone !== "good" || undefined}>
         {t(step.label)}</li>)}</ol>

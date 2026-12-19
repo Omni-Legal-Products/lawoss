@@ -3079,10 +3079,13 @@ Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex
 
 | Súbor | Zmena |
 |---|---|
-| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `chevron7` a 6 riadkov v `getAssistantRenderGroups`: úspešný výsledok `chevron7_*` je samostatná karta; ďalší výsledok tej istej úlohy podpisu (`jobId`) nahradí predchádzajúci v tej istej karte. |
-| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` (aktívne tlačidlá len v poslednej správe). |
+| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `chevron7` a 6 riadkov v `getAssistantRenderGroups`: úspešný výsledok `chevron7_*` je samostatná karta; ďalší výsledok tej istej úlohy podpisu (`jobId`) nahradí predchádzajúci v tej istej karte, prvý (`origin`, žiadosť o podpis s cieľovou cestou) ostane v skupine. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` s `origin` (aktívne tlačidlá a sledovanie podpisu len v poslednej správe). |
 | `apps/app/src/react-app/shell/settings-route.tsx` | Karta Chevron7 v Integráciách dostane klienta a `runtimeWorkspaceId` (1 zmenený riadok) pre prepínače „Chevron7 pre asistenta“ a „Len overovanie“. |
 | `packages/types/src/chat-tool-results.ts` | +1 import a 2 riadky v `chatToolResult`: obálka Chevron7 API v1 (`chevron7ToolResult` v `lawoss-chat-cards.ts`) sa zaznamená aj z Code Mode (`execute`, nástroj `chevron7.chevron7_*`, výstup MCP ako `[{type:"text"}]`), takže karta sa ukáže ako pri priamom volaní. |
-| `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP). |
+| `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP), typ `Chevron7WatchResult` a kanál `chevron7WatchSigned`. |
+| `apps/desktop/electron/main.mjs` | +2 importy, inštancie `chevron7Cli` a `chevron7Watch` (natívna notifikácia po overení), `dispose()` pri `will-quit` a v `before-quit`, handler `chevron7WatchSigned` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
+| `apps/desktop/electron/native-locale.mjs` | `chevron7SignedTitle`, `chevron7SignedValid`, `chevron7SignedInvalid`, `chevron7SignedUnchecked` (en, cs, sk, de). |
+| `apps/desktop/package.json` | Test `electron/lawoss-chevron7-watch.test.mjs` v zozname. |
 
-LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.
+LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Živé sledovanie: asistentova úloha MCP patrí jeho relácii Chevron7, ktorú hostiteľ nevidí, preto `lawoss-chevron7-watch.mjs` sleduje cieľový PDF (len v priečinku otvoreného klienta, najviac 4 naraz, 15 minút), po ustálení veľkosti ho overí cez CLI a karta zobrazí výsledok bez otázky asistentovi. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.

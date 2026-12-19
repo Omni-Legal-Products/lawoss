@@ -494,7 +494,7 @@ const AssistantMessage = React.memo(
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "chat-card") return <ChatCardView key={group.part.toolCallId} card={group.card} active={isLastMessage && !isStreaming} />;
-            if (group.kind === "chevron7") return <Chevron7ChatCard key={group.part.toolCallId} part={group.part} active={isLastMessage && !isStreaming} />;
+            if (group.kind === "chevron7") return <Chevron7ChatCard key={group.part.toolCallId} part={group.part} origin={group.origin} active={isLastMessage && !isStreaming} />;
 
             if (group.kind === "file") {
               return (

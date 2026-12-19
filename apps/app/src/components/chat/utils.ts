@@ -157,7 +157,7 @@ type AssistantRenderGroup =
   | { kind: "wiki-suggestion"; part: DynamicToolUIPart }
   | { kind: "view"; part: DynamicToolUIPart }
   | { kind: "chat-card"; part: ToolUIPart | DynamicToolUIPart; card: ChatCard }
-  | { kind: "chevron7"; part: ToolUIPart | DynamicToolUIPart }
+  | { kind: "chevron7"; part: ToolUIPart | DynamicToolUIPart; origin?: ToolUIPart | DynamicToolUIPart }
   | { kind: "subagents"; parts: Array<ToolUIPart | DynamicToolUIPart> }
   | { kind: "tools"; parts: Array<ToolUIPart | DynamicToolUIPart | ReasoningUIPart> }
 
@@ -342,7 +342,7 @@ export function getAssistantRenderGroups(
       if (chevron7CardOf(part)) {
         const job = chevron7JobId(part);
         const same = job ? groups.find(group => group.kind === "chevron7" && chevron7JobId(group.part) === job) : undefined;
-        if (same?.kind === "chevron7") same.part = part; else groups.push({ kind: "chevron7", part });
+        if (same?.kind === "chevron7") { same.origin ??= same.part; same.part = part; } else groups.push({ kind: "chevron7", part });
         continue;
       }
       // 🟡 LAWOSS: prečítaný paragraf Open Commentary je karta; overenie toho istého paragrafu sa k nej pripojí.

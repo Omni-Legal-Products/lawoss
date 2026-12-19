@@ -85,6 +85,8 @@ import { requireBrowserNetwork } from "./browser-network-policy.mjs";
 import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app-url.mjs";
 import { createSafeOpen } from "./safe-open.mjs";
 import { createChevron7Signing, signingWorkspaceRoot } from "./lawoss-chevron7-signing.mjs";
+import { createChevron7Cli } from "./lawoss-chevron7-cli.mjs"; // 🟡 LAWOSS #89
+import { createChevron7Watch } from "./lawoss-chevron7-watch.mjs";
 import { createChromeExtension } from "./lawoss-chrome-extension.mjs"; // 🟡 LAWOSS #727
 import { createAutogramSigning } from "./lawoss-autogram-signing.mjs";
 import { getApplicationsForFile } from "./file-applications.mjs";
@@ -182,7 +184,17 @@ const autogramSigning = createAutogramSigning({ platform: process.platform }, {
   protocolApp: () => app.getApplicationNameForProtocol("autogram://"),
   launch: url => shell.openExternal(url),
 });
-app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); });
+// 🟡 LAWOSS #89: podpis, o ktorý požiadal asistent; hostiteľ sleduje podpísanú kópiu v priečinku klienta a overí ju.
+const chevron7Cli = createChevron7Cli({ platform: process.platform, roots: ["/Applications", path.join(os.homedir(), "Applications")] });
+const chevron7Watch = createChevron7Watch({ validate: (file, root) => chevron7Cli.validate(file, root), notify: result => {
+  if (!Notification.isSupported()) return;
+  const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+  const name = path.basename(result.output);
+  const body = result.validation?.status !== "validated" ? copy.chevron7SignedUnchecked
+    : result.validation.fullyValid ? copy.chevron7SignedValid : copy.chevron7SignedInvalid;
+  void showNativeNotification(new Notification({ title: copy.chevron7SignedTitle, body: body.replace("{name}", name) }));
+} });
+app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); chevron7Watch.dispose(); chevron7Cli.dispose(); });
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ len po zapnutí v Nastaveniach).
 const chromeExtension = createChromeExtension({
   app, dialog, shell, getMainWindow: () => mainWindow, readWorkspaceState: () => workspaceStore.readWorkspaceState(),
@@ -3102,6 +3114,16 @@ const desktopCommandHandlers = {
         },
       });
   },
+  "chevron7WatchSigned": async (event, request) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const frame = event.senderFrame;
+      const trusted = window && !window.isDestroyed() && (window === mainWindow || secondaryWindows.has(window)) &&
+        frame && frame === window.webContents.mainFrame && isAppUrl(frame.url);
+      if (!trusted || process.platform !== "darwin") return { status: "unavailable" };
+      const [state, server] = await Promise.all([workspaceStore.readWorkspaceState(), runtimeManager.legalworkServerInfo()]);
+      const root = await signingWorkspaceRoot(request, frame.url, state, server);
+      return root ? chevron7Watch.watch(request?.file, root) : { status: "invalid-file" };
+  },
   "autogramSigningStatus": async () => autogramSigning.status(),
   "autogramSignPdf": async (event, request) => {
       const window = BrowserWindow.fromWebContents(event.sender);
@@ -3531,7 +3553,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     // Lets the window 'close' handler distinguish quit from close-to-hide.
     appIsQuitting = true;
-    chevron7Signing.dispose();
+    chevron7Signing.dispose(); chevron7Watch.dispose(); chevron7Cli.dispose();
     autogramSigning.dispose();
     if (runtimeDisposedForQuit) return;
     event.preventDefault();
