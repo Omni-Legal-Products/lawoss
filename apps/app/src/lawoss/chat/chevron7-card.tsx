@@ -7,9 +7,9 @@
  * Buttons only insert a sentence into the message field (spec 88); the lawyer sends it.
  * Grouped by `components/chat/utils.ts`, rendered by `components/chat/message-list.tsx` (PATCHES.md).
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
+import { getToolName, isToolUIPart, type DynamicToolUIPart, type ToolUIPart, type UIMessage } from "ai";
 import { AlertTriangle, BadgeCheck, ChevronDown, ChevronUp, FileSignature, FileText, MoreHorizontal, PenLine } from "lucide-react";
 import { desktopBridge } from "@/app/lib/desktop";
 import { isDesktopRuntime, isMacPlatform } from "@/app/utils";
@@ -312,13 +312,47 @@ function WatchedChevron7Card({ card, output }: { card: Chevron7Card; output: str
   return <Chevron7CardView card={card} active watched={watch.data} watching={watch.isFetching} />;
 }
 
+/** One signing job across the whole chat: the assistant often calls sign and job_get in separate steps. */
+export type Chevron7JobEntry = { output?: string; file?: string; latest: string; current: boolean };
+
+/**
+ * Signing jobs of the conversation by jobId: the sign call's output and file, the latest card's call id
+ * and whether that card belongs to the last turn (after the last user message), where LAWOSS still watches.
+ */
+export function chevron7Jobs(messages: readonly Pick<UIMessage, "role" | "parts">[]): Map<string, Chevron7JobEntry> {
+  const jobs = new Map<string, Chevron7JobEntry>();
+  const lastUser = messages.findLastIndex(message => message.role === "user");
+  messages.forEach((message, index) => {
+    for (const part of message.parts) {
+      if (!isToolUIPart(part)) continue;
+      const job = chevron7JobId(part);
+      if (!job) continue;
+      const input: unknown = part.input;
+      const previous = jobs.get(job);
+      jobs.set(job, { output: chevron7SignOutput(part) ?? previous?.output, file: previous?.file ?? (isRecord(input) ? text(input.file) : undefined),
+        latest: part.toolCallId, current: index > lastUser });
+    }
+  });
+  return jobs;
+}
+
+const Chevron7JobsContext = createContext<Map<string, Chevron7JobEntry>>(new Map());
+export const Chevron7JobsProvider = Chevron7JobsContext.Provider;
+
 export function Chevron7ChatCard({ part, origin, active }: { part: Part; origin?: Part; active: boolean }) {
-  const card = chevron7CardOf(part);
-  const output = chevron7SignOutput(origin) ?? chevron7SignOutput(part);
-  const live = card && output && active && !chevron7Job(card).terminal && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) &&
+  const jobs = useContext(Chevron7JobsContext);
+  const found = chevron7CardOf(part);
+  const job = chevron7JobId(part);
+  const entry = job ? jobs.get(job) : undefined;
+  // A later step already shows this job's newer state.
+  if (entry && entry.latest !== part.toolCallId) return null;
+  const card = found && !found.file && entry?.file ? { ...found, file: entry.file } : found;
+  const now = active || Boolean(entry?.current);
+  const output = chevron7SignOutput(origin) ?? chevron7SignOutput(part) ?? entry?.output ?? null;
+  const live = card && output && now && !chevron7Job(card).terminal && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) &&
     isDesktopRuntime() && isMacPlatform();
   if (card && output && live) return <WatchedChevron7Card card={card} output={output} />;
-  return <Chevron7CardView card={card} active={active} />;
+  return <Chevron7CardView card={card} active={now} />;
 }
 
 function Chevron7CardView({ card, active, watched, watching = false }: { card: Chevron7Card | null; active: boolean; watched?: Chevron7WatchResult; watching?: boolean }) {

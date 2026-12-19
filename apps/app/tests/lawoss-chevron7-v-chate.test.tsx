@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DynamicToolUIPart } from "ai";
 import { setLocale } from "../src/i18n";
 import { getAssistantRenderGroups } from "../src/components/chat/utils";
-import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7Time, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
+import { Chevron7ChatCard, Chevron7JobsProvider, chevron7Jobs, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7Time, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
 import { chatToolResult, codeModeWidgetResults } from "@legalwork/types/chat-tool-results";
 import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
 import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
@@ -77,6 +77,27 @@ describe("Chevron7 v chate", () => {
     const [group] = groups;
     expect(group?.kind === "chevron7" ? group.part.toolCallId : null).toBe("g");
     expect(group?.kind === "chevron7" ? group.origin?.toolCallId : null).toBe("s");
+  });
+
+  test("podpis a stav úlohy v dvoch krokoch: karta stavu pozná výstup a súbor, staršia karta sa skryje", () => {
+    setLocale("sk");
+    const sign = tool("s", "chevron7_chevron7_sign", { file: "/k/zmluva.pdf", output: "/k/zmluva-podpisane.pdf" }, envelope({ jobId: "J1", state: "awaitingConfirmation" }));
+    const get = tool("g", "chevron7_chevron7_job_get", { jobId: "J1" }, envelope({ jobId: "J1", state: "awaitingConfirmation" }));
+    const say = (role: "user" | "assistant", parts: DynamicToolUIPart[]) => ({ role, parts });
+    const messages = [say("user", []), say("assistant", [sign]), say("assistant", [get]), say("assistant", [])];
+    const groups = getAssistantRenderGroups([get], false);
+    expect(groups[0]?.kind === "chevron7" ? groups[0].origin : "none").toBeUndefined();
+    const jobs = chevron7Jobs(messages);
+    expect(jobs.get("J1")).toEqual({ output: "/k/zmluva-podpisane.pdf", file: "/k/zmluva.pdf", latest: "g", current: true });
+    const earlier = chevron7Jobs([...messages, say("user", [])]);
+    expect(earlier.get("J1")?.current).toBe(false);
+    // Server markup without the message list: the earlier turn has no prompt buttons.
+    const html = (part: DynamicToolUIPart) => renderToStaticMarkup(<Chevron7JobsProvider value={earlier}><Chevron7ChatCard part={part} active={false} /></Chevron7JobsProvider>);
+    expect(html(sign)).toBe("");
+    const card = html(get);
+    expect(card).toContain("zmluva.pdf");
+    expect(card).toContain("Čaká na vás");
+    expect(card).toContain("lw-c7-foot");
   });
 
   test("sleduje sa len absolútny PDF výstup žiadosti o podpis", () => {
