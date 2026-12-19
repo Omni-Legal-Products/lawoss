@@ -16,13 +16,13 @@ export const OPEN_COMMENTARY_TOOL = "lawoss_open_commentary";
 
 /** Nemenný text pre model kvôli prompt cachingu. */
 export const OPEN_COMMENTARY_SYSTEM =
-  "When the user asks what a specific Czech or Slovak statutory provision means or how it applies, read its Open Commentary with lawoss_open_commentary before answering, even if the user does not mention commentary. For Czech, Slovak or EU statutory commentary from Open Commentary, prefer lawoss_open_commentary over web fetching full Markdown chapters: search_laws locates the repository, toc lists its chapters and provisions, search_text searches indexed provisions, provision returns one § with cross-references and case cards, and verify_primary checks current official wording from e-Sbírka or Slov-Lex. Open Commentary is a secondary unreviewed source: never quote statute text or case numbers from it without verifying them in primary sources. Each provision you read appears to the user as a card in the chat with a link to the reader, and verify_primary for the same provision adds its result to that card: answer in your own words and cite the provision instead of pasting the whole commentary.";
+  "When the user asks what a specific Czech or Slovak statutory provision means or how it applies, read its Open Commentary with lawoss_open_commentary before answering, even if the user does not mention commentary. For Czech, Slovak or EU statutory commentary from Open Commentary, prefer lawoss_open_commentary over web fetching full Markdown chapters: resolve_citation directly resolves Czech or Slovak citations like '§ 2910 OZ' or '§ 137 CSP' via the CZ/SK Open Commentary index to exact repos and provisionKeys, search_laws locates the repository, toc lists its chapters and provisions, search_text searches indexed provisions, provision returns one § with cross-references and case cards, and verify_primary checks current official wording from e-Sbírka or Slov-Lex. Open Commentary is a secondary unreviewed source: never quote statute text or case numbers from it without verifying them in primary sources. Each provision you read appears to the user as a card in the chat with a link to the reader, and verify_primary for the same provision adds its result to that card: answer in your own words and cite the provision instead of pasting the whole commentary.";
 
 const inputSchema = z.object({
   action: z
-    .enum(["search_laws", "search_text", "toc", "provision", "case_card", "supplement", "verify_primary"])
+    .enum(["resolve_citation", "search_laws", "search_text", "toc", "provision", "case_card", "supplement", "verify_primary"])
     .describe(
-      "search_laws: find commentary repo by law number, abbreviation or title. search_text: full-text search across indexed provisions. toc: law chapters, provisions and consolidation date. provision: read one §. case_card: read a judikatura card. supplement: read uvod, duvodova, zasady, otazky, modality or hloubkovy. verify_primary: live check of current official wording in e-Sbírka (CZ) or Slov-Lex (SK).",
+      "resolve_citation: resolve CZ/SK statutory citation (e.g. '§ 2910 OZ', '§ 137 CSP', 'čl. 36 Listiny') directly to repo + provisionKey using open-commentary-index. search_laws: find commentary repo by law number, abbreviation or title. search_text: full-text search across indexed provisions. toc: law chapters, provisions and consolidation date. provision: read one §. case_card: read a judikatura card. supplement: read uvod, duvodova, zasady, otazky, modality or hloubkovy. verify_primary: live check of current official wording in e-Sbírka (CZ) or Slov-Lex (SK).",
     ),
   repo: z.string().min(1).max(200).optional().describe("Commentary repository name, e.g. Komentar-OSR-99-1963 or Komentar-SK-TZ-300-2005."),
   provision: z.string().min(1).max(64).optional().describe("Provision key or § number, e.g. 120, 118b, cl-5."),
@@ -73,6 +73,25 @@ async function runOpenCommentary(raw: unknown, context: OpenCodeContext): Promis
   const args = parsed.data;
   try {
     switch (args.action) {
+      case "resolve_citation": {
+        if (!args.query) return JSON.stringify({ error: "resolve_citation requires query (e.g. § 2910 OZ)." });
+        const params = new URLSearchParams({ q: args.query, limit: String(args.limit ?? 8) });
+        if (args.jurisdiction) params.set("jurisdiction", args.jurisdiction);
+        const body = await getCommentary(`/lawoss/commentary/resolve?${params.toString()}`, context);
+        const resolved = JSON.parse(body) as {
+          query?: string;
+          items?: Array<Record<string, unknown> & { repo?: string; provisionKey?: string }>;
+          catalogCount?: number;
+          stale?: boolean;
+        };
+        return JSON.stringify({
+          ...resolved,
+          items: (resolved.items ?? []).map((item) => ({
+            ...item,
+            readerLink: readerLink(item.repo, item.provisionKey),
+          })),
+        });
+      }
       case "search_laws": {
         const params = new URLSearchParams();
         if (args.query) params.set("q", args.query);
