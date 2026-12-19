@@ -122,6 +122,22 @@ export function newClientRules(rules: readonly LawossPermissionRule[]): LawossPe
 }
 
 /**
+ * The permission `lawoss_client_card_update` asks with before it changes fields of the client card
+ * (opencode-plugins/lawoss-client-card.ts). Its own key, so YOLO and the app's "allow for this chat" never cover it.
+ */
+export const CLIENT_CARD_PERMISSION = "lawoss_client_card";
+
+/**
+ * A changed client card (business name, IČO, who acts, register verification) is the lawyer's statement about the
+ * client, which the lawyer asked to approve (MČ 19. 12. 2026): its card always asks, also after a `*` allow and in
+ * YOLO Mode; placed after every other rule, like `newClientRules`. A forbidden file change forbids it too.
+ */
+export function clientCardRules(rules: readonly LawossPermissionRule[]): LawossPermissionRule[] {
+  const forbidden = fileChangeRules(rules, false).some(rule => rule.resource === "*" && rule.effect === "deny");
+  return [{ action: CLIENT_CARD_PERMISSION, resource: "*", effect: forbidden ? "deny" : "ask" }];
+}
+
+/**
  * The permission `lawoss_office_memory_write` asks with before it writes an L1 or L3 record into the practice's
  * office memory (koord. #115, B; opencode-plugins/lawoss-memory-tools.ts). Its own key, so YOLO and the app's
  * "allow for this chat" never cover it.

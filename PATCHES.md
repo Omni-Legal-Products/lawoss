@@ -3078,3 +3078,12 @@ Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,night
 |---|---|
 | `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `commentary` a 5 riadkov v `getAssistantRenderGroups`: úspešne prečítaný paragraf z `lawoss_open_commentary` (akcia `provision`) je samostatná karta, `verify_primary` toho istého paragrafu sa k nej pripojí. Chyba a prebiehajúce čítanie ostávajú bežným krokom. Logika je v `apps/app/src/lawoss/chat/commentary-card.tsx`. |
 | `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `commentary` sa vykreslí ako `CommentaryChatCard` (kovový § štítok, zhrnutie, dlaždice, pečať overenia v Slov-Lexe alebo e-Sbírke, tlačidlo „Otvoriť v čítačke“). Test `apps/app/tests/lawoss-komentare-v-chate.test.tsx`. |
+
+## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
+
+Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepísal natívnou úpravou (v YOLO bez karty). Nový nástroj `lawoss_client_card_update` (`apps/server/src/opencode-plugins/lawoss-client-card.ts`, `apps/server/src/lawoss/client-card-update.ts`) mení len polia hlavičky `client.md` po karte s vlastným povolením `lawoss_client_card`, ktorá sa pýta vždy, aj v YOLO (`clientCardRules`). Karta v appke: `apps/app/src/lawoss/lite/client-card-update-card.ts`, tlačidlo „Upraviť“ `client-card-edit-action.tsx`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |

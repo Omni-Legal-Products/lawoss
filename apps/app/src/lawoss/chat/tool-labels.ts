@@ -24,6 +24,7 @@ const TOOL_LABELS: Record<string, Labels> = {
   lawoss_memory_write: { active: "lawoss.tool.memory_write", done: "lawoss.tool.memory_write_done" },
   lawoss_memory_deadline: { active: "lawoss.tool.memory_deadline", done: "lawoss.tool.memory_deadline_done" },
   lawoss_office_memory_write: { active: "lawoss.tool.office_memory_write", done: "lawoss.tool.office_memory_write_done" },
+  lawoss_client_card_update: { active: "lawoss.tool.client_card", done: "lawoss.tool.client_card_done" },
   legalwork_project_remote_folders: { active: "lawoss.tool.linked_folders", done: "lawoss.tool.linked_folders_done" },
   // Pripojené priečinky klienta sú často lokálne: nie „cloudový súbor“.
   storage_read_file: { active: "lawoss.tool.file_read", done: "lawoss.tool.file_read_done" },
@@ -92,6 +93,7 @@ const TOOL_CATEGORIES: Record<string, LawossToolCategory> = {
   lawoss_memory_write: "write",
   lawoss_memory_deadline: "write",
   lawoss_office_memory_write: "write",
+  lawoss_client_card_update: "write",
   lawoss_documents_prepare: "read",
   lawoss_documents_list: "read",
   lawoss_documents_read: "read",
