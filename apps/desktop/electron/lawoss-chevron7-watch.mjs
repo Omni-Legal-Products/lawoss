@@ -34,6 +34,7 @@ export async function watchTarget(file, clientRoot) {
  */
 export function createChevron7Watch({ validate, notify = () => {}, interval = INTERVAL, timeout = TIMEOUT, now = Date.now }) {
   const watches = new Map();
+  let reserved = 0;
   const controller = new AbortController();
 
   async function follow(target, signal) {
@@ -65,11 +66,15 @@ export function createChevron7Watch({ validate, notify = () => {}, interval = IN
   return {
     /** One watch per file; a repeat call joins the running one. */
     async watch(file, clientRoot) {
-      const target = await watchTarget(file, clientRoot);
+      // Reserve the slot before resolving paths, so the limit follows call order, not file-system timing.
+      const full = watches.size + reserved >= MAX_WATCHES || controller.signal.aborted;
+      if (!full) reserved++;
+      let target;
+      try { target = await watchTarget(file, clientRoot); } finally { if (!full) reserved--; }
       if (!target) return { status: "invalid-file" };
       const running = watches.get(target.file);
       if (running) return running;
-      if (watches.size >= MAX_WATCHES || controller.signal.aborted) return { status: "busy" };
+      if (full || controller.signal.aborted) return { status: "busy" };
       const promise = follow(target, controller.signal).finally(() => watches.delete(target.file));
       watches.set(target.file, promise);
       return promise;
