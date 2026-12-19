@@ -152,3 +152,11 @@ describe("native catalog rendering", () => {
     expect(html).not.toContain('data-lawoss-installed="workspace"');
   });
 });
+
+// LAWOSS (MČ 19. 12. 2026): názvy doplnkov v Marketplace sa neskracujú, zalomia sa celé.
+import { readFileSync as readCatalogSource } from "node:fs";
+test("karta doplnku ukáže celý názov", () => {
+  const source = readCatalogSource(new URL("../src/lawoss/domains/marketplace/native-catalog.tsx", import.meta.url), "utf8");
+  expect(source).not.toContain('<span className="truncate">{entry.name}</span>');
+  expect(source).toContain("[overflow-wrap:anywhere]\">{entry.name}</span>");
+});

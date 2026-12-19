@@ -7,7 +7,7 @@
  * Buttons only insert a sentence into the message field (spec 88); the lawyer sends it.
  * Grouped by `components/chat/utils.ts`, rendered by `components/chat/message-list.tsx` (PATCHES.md).
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 import { AlertTriangle, ArrowUpRight, Check, Clock, FileCheck2, FileSignature, PenLine, ShieldCheck } from "lucide-react";
 import { useMessageList } from "@/components/chat/message-list-provider";
@@ -173,12 +173,49 @@ function ProofBody({ proof, summary = true }: { proof: Proof; summary?: boolean 
   </>;
 }
 
+/** The saved copy, else the signed or checked document; a job_get call carries only the job ID. */
+export function chevron7Name(card: Chevron7Card): string | undefined {
+  const delivered = isRecord(card.result.result) ? card.result.result : undefined;
+  const pathOf = (value: unknown) => isRecord(value) ? text(value.path) : text(value);
+  const firstInput = Array.isArray(delivered?.inputs) ? delivered.inputs.find(isRecord) : undefined;
+  return baseName(pathOf(card.result.output) ?? pathOf(delivered?.output))
+    ?? (isRecord(card.result.input) ? text(card.result.input.name) : undefined)
+    ?? text(firstInput?.name) ?? baseName(card.file);
+}
+
+const NOTIFIED_KEY = "lawoss.chevron7.notified";
+const RECENT_MS = 15 * 60_000;
+
+/** A native notification once per finished job, only while the result is fresh (not when reopening an old chat). */
+export function shouldNotifyChevron7(card: Chevron7Card, now: number, seen: readonly string[]): string | null {
+  const job = text(card.result.jobId);
+  const state = text(card.result.state);
+  const finished = Date.parse(text(card.result.finishedAt) ?? "");
+  if (!job || !["completed", "failed", "outcomeUnknown"].includes(state ?? "") || seen.includes(job)) return null;
+  return Number.isFinite(finished) && now - finished >= 0 && now - finished < RECENT_MS ? job : null;
+}
+
+function useChevron7Notification(card: Chevron7Card | null, title: string, body: string, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled || !card || typeof window === "undefined") return;
+    let seen: string[] = [];
+    try { seen = JSON.parse(window.sessionStorage.getItem(NOTIFIED_KEY) ?? "[]"); } catch { seen = []; }
+    const job = shouldNotifyChevron7(card, Date.now(), Array.isArray(seen) ? seen : []);
+    if (!job) return;
+    try { window.sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify([...seen, job].slice(-50))); } catch { /* Private storage off. */ }
+    if (typeof Notification === "function" && Notification.permission !== "denied") {
+      try { new Notification(title, { body, silent: false }); } catch { /* Notifications unavailable. */ }
+    }
+  }, [card, title, body, enabled]);
+}
+
 export function Chevron7ChatCard({ part, active }: { part: Part; active: boolean }) {
   const card = chevron7CardOf(part);
+  const signing = card && !["pdfa_check", "pdfa_convert", "validate", "inspect"].includes(card.tool) ? chevron7Job(card) : null;
+  useChevron7Notification(card, `Chevron7 · ${card ? chevron7Name(card) ?? t("lawoss.chevron7_card.document") : ""}`,
+    signing ? `${signing.title} ${signing.detail}` : "", Boolean(signing?.terminal) && active);
   if (!card) return null;
-  const output = isRecord(card.result.output) ? text(card.result.output.path) : text(card.result.output);
-  const inputName = isRecord(card.result.input) ? text(card.result.input.name) : undefined;
-  const name = baseName(output) ?? inputName ?? baseName(card.file);
+  const name = chevron7Name(card);
   const subject = name ?? t("lawoss.chevron7_card.document");
 
   if (card.tool === "pdfa_check" || card.tool === "pdfa_convert") {

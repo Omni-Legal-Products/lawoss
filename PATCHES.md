@@ -3082,6 +3082,7 @@ Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex
 | `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `chevron7` a 6 riadkov v `getAssistantRenderGroups`: úspešný výsledok `chevron7_*` je samostatná karta; ďalší výsledok tej istej úlohy podpisu (`jobId`) nahradí predchádzajúci v tej istej karte. |
 | `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` (aktívne tlačidlá len v poslednej správe). |
 | `apps/app/src/react-app/shell/settings-route.tsx` | Karta Chevron7 v Integráciách dostane klienta a `runtimeWorkspaceId` (1 zmenený riadok) pre prepínače „Chevron7 pre asistenta“ a „Len overovanie“. |
+| `packages/types/src/chat-tool-results.ts` | +1 import a 2 riadky v `chatToolResult`: obálka Chevron7 API v1 (`chevron7ToolResult` v `lawoss-chat-cards.ts`) sa zaznamená aj z Code Mode (`execute`, nástroj `chevron7.chevron7_*`, výstup MCP ako `[{type:"text"}]`), takže karta sa ukáže ako pri priamom volaní. |
 | `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP). |
 
 LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.

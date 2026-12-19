@@ -2,6 +2,7 @@ import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -222,20 +223,21 @@ function CatalogRow({ entry, context, installed, installedGlobal, globalReady, o
     <div className="flex min-w-0 items-center gap-3">
     <PluginIcon entry={entry} />
     <div className="min-w-0 flex-1">
-      <h4 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-dls-text">
-        <span className="truncate">{entry.name}</span>
+      <h4 className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-semibold leading-snug text-dls-text">
+        {/* LAWOSS (MČ 19. 12.): celý názov, zalomí sa namiesto skrátenia */}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{entry.name}</span>
         {entry.featured ? <span className="shrink-0 rounded-full border border-[var(--lw-gold)] bg-[var(--lw-accent-soft)] px-1.5 text-[10px] font-medium text-dls-text">{t("lawoss.marketplace.badge.featured", locale)}</span> : null}
         {entry.jurisdictions.map((code) => <span key={code} data-lawoss-jurisdiction={code} className="shrink-0 rounded-full border border-dls-border px-1.5 text-[10px] font-medium text-dls-secondary">{code}</span>)}
       </h4>
-      <p className="truncate text-xs text-dls-secondary" title={entry.description}>{entry.description}</p>
+      <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-dls-secondary" title={entry.description}>{entry.description}</p>
       {status && (status.message || status.messageKey) ? <p role={status.ok ? "status" : "alert"} className="mt-0.5 text-xs text-dls-secondary">{status.messageKey ? t(status.messageKey, locale) : status.message}</p> : null}
     </div>
     {done ? <Button size="sm" variant="outline" onClick={() => setOpen(true)}
       data-lawoss-installed={installedGlobal ? "global" : "workspace"}
-      className={updatable ? "border-[rgba(201,162,74,0.45)] text-[var(--lw-gold)]" : "border-[rgba(74,222,128,0.28)] text-green-11"}>
+      className={cn("shrink-0", updatable ? "border-[rgba(201,162,74,0.45)] text-[var(--lw-gold)]" : "border-[rgba(74,222,128,0.28)] text-green-11")}>
       {updatable ? <RefreshCw aria-hidden className="size-3.5" /> : <Check aria-hidden className="size-3.5" />}
       {t(updatable ? "lawoss.marketplace.row.update" : "lawoss.marketplace.row.installed", locale)}
-    </Button> : <Button size="sm" className={GOLD_BUTTON} disabled={context.busy || !permitted} onClick={() => setOpen(true)}>
+    </Button> : <Button size="sm" className={cn("shrink-0", GOLD_BUTTON)} disabled={context.busy || !permitted} onClick={() => setOpen(true)}>
       <Download aria-hidden className="size-3.5" />{t("lawoss.marketplace.row.install", locale)}
     </Button>}
     </div>

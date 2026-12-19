@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DynamicToolUIPart } from "ai";
 import { setLocale } from "../src/i18n";
 import { getAssistantRenderGroups } from "../src/components/chat/utils";
-import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Proof, chevron7ToolOf } from "../src/lawoss/chat/chevron7-card";
+import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7ToolOf, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
+import { chatToolResult, codeModeWidgetResults } from "@legalwork/types/chat-tool-results";
 import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
 import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
 
@@ -95,6 +96,40 @@ describe("Chevron7 v chate", () => {
     expect(html).toContain("Žiadosť o podpis");
     expect(html).toContain("Potvrďte podpis v Chevron7.");
     expect(html).toContain("PIN nikdy nepíšte do chatu");
+  });
+});
+
+describe("Chevron7 v Code Mode", () => {
+  // Skutočný tvar z appky 19. 12.: asistent volá tools.chevron7.chevron7_job_get vnútri `execute`.
+  const DONE = { apiVersion: 1, ok: true, requestId: "R", result: { createdAt: "2026-12-19T18:39:08Z", done: true, finishedAt: "2026-12-19T18:39:34Z",
+    jobId: "A4C3", state: "completed", result: { format: "pades", inputs: [{ name: "zmluva.pdf" }], output: { path: "/k/zmluva-podpisane.pdf" },
+      signed: true, verification: VALID } } };
+  const content = [{ type: "text", text: JSON.stringify(DONE, null, 2) }];
+
+  test("výsledok MCP z obsahu text sa zaznamená ako karta", () => {
+    expect(chatToolResult("chevron7.chevron7_job_get", { jobId: "A4C3" }, content)).toMatchObject({ apiVersion: 1, ok: true });
+    expect(chatToolResult("chevron7.chevron7_job_get", {}, JSON.stringify(DONE))).toMatchObject({ ok: true });
+    expect(chatToolResult("chevron7.chevron7_job_get", {}, { structuredContent: DONE })).toMatchObject({ ok: true });
+    expect(chatToolResult("chevron7.chevron7_job_get", {}, "nie JSON")).toBeUndefined();
+    expect(chatToolResult("chevron7.chevron7_status", {}, content)).toBeUndefined();
+    const metadata = { toolCalls: [{ tool: "chevron7.chevron7_job_get", status: "completed", input: { jobId: "A4C3" } }],
+      legalworkToolResults: [{ tool: "chevron7.chevron7_job_get", input: { jobId: "A4C3" }, output: chatToolResult("chevron7.chevron7_job_get", {}, content) }] };
+    const [widget] = codeModeWidgetResults("call", metadata, "script output");
+    expect(widget?.tool).toBe("chevron7.chevron7_job_get");
+    const part = tool("call", widget!.tool, { jobId: "A4C3" }, JSON.stringify(widget!.output));
+    const card = chevron7CardOf(part);
+    expect(card?.tool).toBe("job_get");
+    expect(chevron7Name(card!)).toBe("zmluva-podpisane.pdf");
+    expect(chevron7Job(card!).tone).toBe("good");
+  });
+
+  test("notifikácia raz a len pre čerstvý výsledok", () => {
+    const card = { tool: "job_get" as const, ok: true, result: DONE.result };
+    const finished = Date.parse("2026-12-19T18:39:34Z");
+    expect(shouldNotifyChevron7(card, finished + 5_000, [])).toBe("A4C3");
+    expect(shouldNotifyChevron7(card, finished + 5_000, ["A4C3"])).toBeNull();
+    expect(shouldNotifyChevron7(card, finished + 60 * 60_000, [])).toBeNull();
+    expect(shouldNotifyChevron7({ ...card, result: { ...DONE.result, state: "awaitingConfirmation" } }, finished, [])).toBeNull();
   });
 });
 
