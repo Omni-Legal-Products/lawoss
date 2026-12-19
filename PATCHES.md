@@ -1364,7 +1364,7 @@ Podklad: plán alfa2 úloha B2, nálezy N-3, N-6, N-11, F1, K5, K6. Nový LAWOSS
 | Súbory | Downstream doplnenie a dôvod |
 | --- | --- |
 | `apps/app/src/i18n/index.ts` | `TRANSLATIONS.en` / `.de` = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
-| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). |
+| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). +1 riadok v `GERMAN_KEEPS_ENGLISH`: `lawoss.chevron7_card.qes` (QES podľa eIDAS) a `lawoss.chevron7_card.detail` (Details) sú po nemecky rovnaké. |
 | `apps/app/src/react-app/domains/session/surface/use-model-behavior.ts` | `useLocale()` a jazyk v deps memoizácie, inak ostane „Miera uvažovania“ zo starého jazyka (N-11). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | `useLocale()` a jazyk v deps oboch `useMemo(describePermissionRequest)`, inak karta ostane v pôvodnom jazyku (K6). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/home/app-home.tsx` | Chyba odoslania sa ukladá ako druh (`SendError`), text sa vykreslí pri renderi (K5). |
