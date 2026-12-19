@@ -71,7 +71,7 @@ export const localRuntimeTemplates = (): LocalRuntimeTemplate[] => [
     autoDetected: true,
     note: t("local_templates.ollama_note"),
   },
-  // 🟡 LAWOSS: oMLX, an MLX server for Apple Silicon Macs (OpenAI-compatible, optional API key).
+  // 🟡 LAWOSS: oMLX (Apple Silicon Macs) is auto-detected by lawoss-omlx; the template covers remote hosts.
   {
     id: "omlx",
     label: "oMLX",
@@ -79,6 +79,7 @@ export const localRuntimeTemplates = (): LocalRuntimeTemplate[] => [
     baseURL: LOCAL_RUNTIME_BASE_URLS.omlx,
     placeholder: LOCAL_RUNTIME_BASE_URLS.omlx,
     apiType: "chat",
+    autoDetected: true,
     note: t("lawoss.local_templates.omlx_note"),
   },
   {
