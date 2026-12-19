@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DynamicToolUIPart } from "ai";
 import { setLocale } from "../src/i18n";
 import { getAssistantRenderGroups } from "../src/components/chat/utils";
-import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
+import { Chevron7ChatCard, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7Time, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
 import { chatToolResult, codeModeWidgetResults } from "@legalwork/types/chat-tool-results";
 import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
 import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
@@ -105,18 +105,27 @@ describe("Chevron7 v chate", () => {
     expect(html).toContain("zmluva.pdf");
     expect(html).toContain("Ján Novák");
     expect(html).toContain("KEP");
-    expect(html).toContain("kvalifikovaná časová pečiatka");
+    expect(html).toContain("S kvalifikovanou pečiatkou");
+    expect(html).toContain("Platný podpis");
+    expect(html).toContain("Detail");
     expect(html).toContain('data-tone="good"');
-    expect(html).not.toContain("lw-c7-action");
+    expect(html).not.toContain("lw-c7-dots");
   });
 
   test("karta podpisu čaká na potvrdenie v Chevron7, nie na PIN v chate", () => {
     setLocale("sk");
     const html = renderToStaticMarkup(<Chevron7ChatCard part={tool("s", "chevron7_chevron7_sign", { file: "/k/zmluva.pdf" }, envelope({ jobId: "J1", state: "awaitingConfirmation" }))} active={false} />);
     expect(html).toContain("Žiadosť o podpis");
-    expect(html).toContain("Potvrďte podpis v Chevron7.");
+    expect(html).toContain("Potvrďte podpis v Chevron7<");
+    expect(html).toContain("Čaká na vás");
     expect(html).toContain("PIN nikdy nepíšte do chatu");
   });
+});
+
+test("čas podpisu v tvare z návrhu", () => {
+  expect(chevron7Time("2026-12-19T16:08:42Z")).toBe("19. 12. 2026 · 16:08:42 UTC");
+  expect(chevron7Time("2026-12-19T16:08:43.120Z")).toBe("19. 12. 2026 · 16:08:43 UTC");
+  expect(chevron7Time("včera")).toBe("včera");
 });
 
 describe("Chevron7 v Code Mode", () => {

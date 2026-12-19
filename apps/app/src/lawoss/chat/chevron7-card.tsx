@@ -10,7 +10,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
-import { AlertTriangle, ArrowUpRight, Check, Clock, FileCheck2, FileSignature, PenLine, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BadgeCheck, ChevronDown, ChevronUp, FileSignature, FileText, MoreHorizontal, PenLine } from "lucide-react";
 import { desktopBridge } from "@/app/lib/desktop";
 import { isDesktopRuntime, isMacPlatform } from "@/app/utils";
 import { useMessageList } from "@/components/chat/message-list-provider";
@@ -66,7 +66,7 @@ export function chevron7JobId(part: Part): string | null {
 const baseName = (path: string | undefined): string | undefined => path?.split("/").filter(Boolean).pop();
 
 type Signature = { signer: string; role?: string; source?: string; state: string; qualified: boolean; format?: string;
-  timestamp: boolean; qualifiedTimestamp: boolean; time?: string };
+  timestamp: boolean; qualifiedTimestamp: boolean; time?: string; signingTime?: string; stampTime?: string; authority?: string };
 export type Proof = { tone: "good" | "bad" | "warn" | "muted"; verified: boolean; complete: boolean; signatures: Signature[]; summary: string };
 
 /** The same reading as the plugin's card: QES only per signature, after a validation without error. */
@@ -80,7 +80,8 @@ export function chevron7Proof(check: Json): Proof {
       return { signer, role, source, state: verified ? text(signature.state) ?? "unknown" : "notValidated",
         qualified: verified && signature.certificateQualification === "QESIG" && signature.state === "valid",
         format: text(signature.format)?.replace("_BASELINE_", "-"), timestamp: signature.hasTimestamp === true,
-        qualifiedTimestamp: verified && signature.hasQualifiedTimestamp === true, time: text(stamp?.time) ?? text(signature.signingTime) };
+        qualifiedTimestamp: verified && signature.hasQualifiedTimestamp === true, time: text(stamp?.time) ?? text(signature.signingTime),
+        signingTime: text(signature.signingTime), stampTime: text(stamp?.time), authority: text(stamp?.authority) };
     }) : [];
     const nested = Array.isArray(tree.documents) ? tree.documents.filter(isRecord).flatMap(document => list(document.nested, text(document.name))) : [];
     return [...own, ...nested];
@@ -101,12 +102,6 @@ export function chevron7Proof(check: Json): Proof {
   return { tone: complete ? "good" : invalid ? "bad" : unsigned ? "muted" : "warn", verified, complete, signatures, summary };
 }
 
-const STEPS = [
-  { id: "prepared", label: "lawoss.chevron7_card.step_prepared" },
-  { id: "confirm", label: "lawoss.chevron7_card.step_confirm" },
-  { id: "saved", label: "lawoss.chevron7_card.step_saved" },
-  { id: "verified", label: "lawoss.chevron7_card.step_verified" },
-] as const;
 type JobView = { step: number; tone: "info" | "good" | "bad" | "warn" | "muted"; title: string; detail: string; terminal: boolean };
 
 export function chevron7Job(card: Chevron7Card): JobView {
@@ -147,52 +142,100 @@ export function chevron7SignOutput(part: Part | undefined): string | null {
   return output?.startsWith("/") && /\.pdf$/i.test(output) ? output : null;
 }
 
-type Action = { label: string; prompt: string; primary?: boolean };
+type Tone = JobView["tone"];
+type Action = { label: string; prompt: string };
 
-/** Buttons exist only in the last message, so older cards and tests need no message list. */
-function Actions({ actions, active }: { actions: Action[]; active: boolean }) {
-  return active && actions.length ? <ActiveActions actions={actions} /> : null;
+/** Badge text for a signing job, from its step and tone (design E: one status label, top right). */
+function jobBadge(job: JobView, state: string | undefined): string {
+  if (job.tone === "good") return t("lawoss.chevron7_card.badge_valid");
+  if (job.tone === "info") return t(state === "signing" ? "lawoss.chevron7_card.badge_signing" : "lawoss.chevron7_card.badge_waiting");
+  if (job.tone === "muted") return t("lawoss.chevron7_card.badge_cancelled");
+  if (job.tone === "bad") return t(job.step === 3 ? "lawoss.chevron7_card.badge_invalid" : "lawoss.chevron7_card.badge_failed");
+  return t(job.step === 2 ? "lawoss.chevron7_card.badge_saved" : "lawoss.chevron7_card.badge_uncertain");
 }
 
-function ActiveActions({ actions }: { actions: Action[] }) {
+const signatureTone = (state: string): Tone => state === "valid" ? "good" : state === "invalid" ? "bad" : "warn";
+const signatureBadge = (state: string) => t(state === "valid" ? "lawoss.chevron7_card.badge_valid" : state === "invalid" ? "lawoss.chevron7_card.badge_invalid"
+  : state === "notValidated" ? "lawoss.chevron7_card.badge_unverified" : "lawoss.chevron7_card.badge_uncertain");
+const untitled = (value: string) => value.replace(/\.$/, "");
+
+/** `2026-12-19T16:08:42.120Z` → `19. 12. 2026 · 16:08:42 UTC`; other text stays as it is. */
+export function chevron7Time(value: string | undefined): string | undefined {
+  const match = value ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value) : null;
+  return match ? `${Number(match[3])}. ${Number(match[2])}. ${match[1]} · ${match[4]} UTC` : value;
+}
+
+/** Buttons that write into the message field exist only in the last message, so older cards need no message list. */
+function PromptButton({ action, primary }: { action: Action; primary?: boolean }) {
   const { setPrompt, readOnly } = useMessageList();
-  const [picked, setPicked] = useState<number | null>(null);
   if (readOnly) return null;
-  return <div className="lw-c7-actions">{actions.map((action, index) =>
-    <button key={action.label} type="button" className="lw-c7-action" data-primary={action.primary || undefined} data-picked={picked === index || undefined}
-      title={action.prompt} onClick={() => { setPrompt(action.prompt); setPicked(index); }}>
-      {picked === index ? <Check aria-hidden size={13} /> : null}{action.label}{picked === index ? null : <ArrowUpRight aria-hidden size={13} />}
-    </button>)}</div>;
+  return <button type="button" className="lw-c7-btn" data-primary={primary || undefined} title={action.prompt} onClick={() => setPrompt(action.prompt)}>{action.label}</button>;
 }
 
-function Shell({ tone, icon, kicker, name, children }: { tone: string; icon: ReactNode; kicker: string; name?: string; children: ReactNode }) {
+function MoreMenu({ actions }: { actions: Action[] }) {
+  const { setPrompt, readOnly } = useMessageList();
+  const [open, setOpen] = useState(false);
+  if (readOnly) return null;
+  return <div className="lw-c7-more">
+    <button type="button" className="lw-c7-dots" aria-label={t("lawoss.chevron7_card.more")} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <MoreHorizontal aria-hidden size={18} /></button>
+    {open ? <div className="lw-c7-menu" role="menu">{actions.map(action =>
+      <button key={action.label} type="button" role="menuitem" title={action.prompt} onClick={() => { setPrompt(action.prompt); setOpen(false); }}>{action.label}</button>)}</div> : null}
+  </div>;
+}
+
+function Top({ tone, icon, title, role, subtitle, badge }: { tone: Tone; icon: ReactNode; title: string; role?: string; subtitle?: ReactNode; badge?: string }) {
+  return <div className="lw-c7-top" data-tone={tone}>
+    <span className="lw-c7-icon">{icon}</span>
+    <div className="lw-c7-text">
+      <strong>{title}{role ? <small>{role}</small> : null}</strong>
+      {subtitle ? <span>{subtitle}</span> : null}
+    </div>
+    {badge ? <b className="lw-c7-badge">{badge}</b> : null}
+  </div>;
+}
+
+/** Design E: status blocks on top, then the file, `…` and one main action below a line. */
+function Card({ tone, kicker, file, active, primary, menu = [], detail, children }: { tone: Tone; kicker: string; file?: string; active: boolean;
+  primary?: Action; menu?: Action[]; detail?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const tools = active && (menu.length || primary);
   return <section className="lw-ccard lw-c7" data-active data-tone={tone} aria-label={`Chevron7 · ${kicker}`}>
-    <header className="lw-c7-head">
-      <span className="lw-c7-icon">{icon}</span>
-      <div className="lw-c7-title"><small>Chevron7 · {kicker}</small>{name ? <strong title={name}>{name}</strong> : null}</div>
-    </header>
     {children}
+    {detail && open ? <div className="lw-c7-detail">{detail}</div> : null}
+    {file || tools || detail ? <footer className="lw-c7-foot">
+      <span className="lw-c7-file" title={file}><FileText aria-hidden size={15} /><span>{file ?? t("lawoss.chevron7_card.document")}</span></span>
+      <div className="lw-c7-tools">
+        {active && menu.length ? <MoreMenu actions={menu} /> : null}
+        {detail ? <button type="button" className="lw-c7-btn lw-c7-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+          {t(open ? "lawoss.chevron7_card.collapse" : "lawoss.chevron7_card.detail")}{open ? <ChevronUp aria-hidden size={14} /> : <ChevronDown aria-hidden size={14} />}</button>
+          : active && primary ? <PromptButton action={primary} primary /> : null}
+      </div>
+    </footer> : null}
   </section>;
 }
 
-function ProofBody({ proof, summary = true }: { proof: Proof; summary?: boolean }) {
-  return <>
-    {summary ? <p className="lw-c7-summary">{proof.summary}</p> : null}
-    {proof.signatures.length ? <ul className="lw-c7-signers">{proof.signatures.map((signature, index) =>
-      <li key={index} className="lw-c7-signer" data-state={signature.state}>
-        <div className="lw-c7-who"><span>{signature.signer}</span>{signature.role ? <small>{signature.role}</small> : null}
-          <b className="lw-c7-badge">{t(signature.state === "valid" ? "lawoss.chevron7_card.state_valid" : signature.state === "invalid" ? "lawoss.chevron7_card.state_invalid"
-            : signature.state === "notValidated" ? "lawoss.chevron7_card.state_not_validated" : "lawoss.chevron7_card.state_uncertain")}</b></div>
-        <div className="lw-c7-chips">
-          {signature.qualified ? <span data-good>{t("lawoss.chevron7_card.qes")}</span> : signature.state === "valid" ? <span data-warn>{t("lawoss.chevron7_card.not_qes")}</span> : null}
-          {signature.qualifiedTimestamp ? <span data-good>{t("lawoss.chevron7_card.qts")}</span>
-            : signature.timestamp ? <span>{t("lawoss.chevron7_card.timestamp")}</span> : <span data-warn>{t("lawoss.chevron7_card.no_timestamp")}</span>}
-          {signature.format ? <span>{signature.format}</span> : null}
-          {signature.source ? <span>{t("lawoss.chevron7_card.inside", { name: signature.source })}</span> : null}
-          {signature.time ? <span>{signature.time.replace("T", " ").replace(/(\.\d+)?Z$/, " UTC")}</span> : null}
-        </div>
-      </li>)}</ul> : null}
-  </>;
+function signatureSubtitle(signature: Signature): string {
+  const stamp = signature.qualifiedTimestamp ? t("lawoss.chevron7_card.with_qts") : signature.timestamp ? t("lawoss.chevron7_card.with_stamp") : t("lawoss.chevron7_card.no_timestamp");
+  return [signature.format, signature.qualified ? t("lawoss.chevron7_card.qes") : signature.state === "valid" ? t("lawoss.chevron7_card.not_qes") : undefined, stamp,
+    signature.source ? t("lawoss.chevron7_card.inside", { name: signature.source }) : undefined].filter(Boolean).join(" · ");
+}
+
+function SignatureTops({ proof }: { proof: Proof }) {
+  return <>{proof.signatures.map((signature, index) =>
+    <Top key={index} tone={signatureTone(signature.state)} icon={signature.state === "valid" ? <BadgeCheck aria-hidden size={26} /> : <AlertTriangle aria-hidden size={24} />}
+      title={signature.signer} role={signature.role} subtitle={signatureSubtitle(signature)} badge={signatureBadge(signature.state)} />)}</>;
+}
+
+function SignatureDetail({ proof }: { proof: Proof }) {
+  return <>{proof.signatures.map((signature, index) => {
+    const rows = [[t("lawoss.chevron7_card.signing_time"), chevron7Time(signature.signingTime)], [t("lawoss.chevron7_card.stamp_time"), chevron7Time(signature.stampTime)],
+      [t("lawoss.chevron7_card.authority"), signature.authority],
+      [t("lawoss.chevron7_card.qualification"), signature.qualified ? t("lawoss.chevron7_card.qes") : signature.state === "valid" ? t("lawoss.chevron7_card.not_qes") : undefined]]
+      .filter((row): row is [string, string] => Boolean(row[1]));
+    return <dl key={index} className="lw-c7-rows">{proof.signatures.length > 1 ? <dt className="lw-c7-who">{signature.signer}</dt> : null}
+      {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  })}<p className="lw-c7-note">{proof.summary}</p></>;
 }
 
 /** The saved copy, else the signed or checked document; a job_get call carries only the job ID. */
@@ -286,53 +329,61 @@ function Chevron7CardView({ card, active, watched, watching = false }: { card: C
   if (!card) return null;
   const name = chevron7Name(card);
   const subject = name ?? t("lawoss.chevron7_card.document");
+  const sign = { label: t("lawoss.chevron7_card.sign"), prompt: t("lawoss.chevron7_card.prompt_sign", { name: subject }) };
+  const validate = { label: t("lawoss.chevron7_card.validate"), prompt: t("lawoss.chevron7_card.prompt_validate", { name: subject }) };
+  const pdfa = { label: t("lawoss.chevron7_card.make_pdfa"), prompt: t("lawoss.chevron7_card.prompt_pdfa", { name: subject }) };
 
   if (card.tool === "pdfa_check" || card.tool === "pdfa_convert") {
     const good = card.ok && card.result.matches2b === true;
     const pages = count(card.result.pages);
     const facts = [pages === undefined ? undefined : t("lawoss.chevron7_card.pages", { count: pages }),
       card.result.signed === true ? t("lawoss.chevron7_card.has_signature") : undefined,
-      card.result.unchanged === true ? t("lawoss.chevron7_card.unchanged") : undefined].filter(Boolean);
-    return <Shell tone={good ? "good" : card.ok ? "warn" : "bad"} icon={<FileCheck2 aria-hidden size={16} />} kicker={t(card.tool === "pdfa_convert" ? "lawoss.chevron7_card.pdfa_copy" : "lawoss.chevron7_card.pdfa_check")} name={name}>
-      <p className="lw-c7-summary">{!card.ok ? card.error ?? t("lawoss.chevron7_card.check_app") : good ? t("lawoss.chevron7_card.pdfa_ok") : t("lawoss.chevron7_card.pdfa_no")}</p>
-      {facts.length ? <div className="lw-c7-chips">{facts.map(fact => <span key={fact}>{fact}</span>)}</div> : null}
-      <Actions active={active} actions={card.tool === "pdfa_convert" && good ? [{ label: t("lawoss.chevron7_card.sign_copy"), prompt: t("lawoss.chevron7_card.prompt_sign", { name: subject }), primary: true }]
-        : card.tool === "pdfa_check" && card.ok && !good ? [{ label: t("lawoss.chevron7_card.make_pdfa"), prompt: t("lawoss.chevron7_card.prompt_pdfa", { name: subject }) }] : []} />
-    </Shell>;
+      card.result.unchanged === true ? t("lawoss.chevron7_card.unchanged") : undefined].filter(Boolean).join(" · ");
+    const tone: Tone = good ? "good" : card.ok ? "warn" : "bad";
+    return <Card tone={tone} kicker={t("lawoss.chevron7_card.pdfa_check")} file={name} active={active}
+      primary={card.tool === "pdfa_convert" && good ? { label: t("lawoss.chevron7_card.sign_copy"), prompt: sign.prompt }
+        : card.tool === "pdfa_check" && card.ok && !good ? { label: t("lawoss.chevron7_card.convert"), prompt: pdfa.prompt } : undefined}
+      menu={[sign, validate]}>
+      <Top tone={tone} icon={<FileText aria-hidden size={26} />} title={t(card.tool === "pdfa_convert" ? "lawoss.chevron7_card.pdfa_copy" : "lawoss.chevron7_card.pdfa_check")}
+        subtitle={!card.ok ? card.error ?? t("lawoss.chevron7_card.check_app") : facts || undefined}
+        badge={t(!card.ok ? "lawoss.chevron7_card.badge_failed" : good ? "lawoss.chevron7_card.badge_pass" : "lawoss.chevron7_card.badge_fail")} />
+    </Card>;
   }
 
   if (card.tool === "validate" || card.tool === "inspect") {
-    if (!card.ok) return <Shell tone="bad" icon={<AlertTriangle aria-hidden size={16} />} kicker={t("lawoss.chevron7_card.signatures")} name={name}>
-      <p className="lw-c7-summary">{card.error ?? t("lawoss.chevron7_card.validation_failed")}</p></Shell>;
+    const menu = card.tool === "inspect" ? [sign, validate, pdfa] : [sign, pdfa];
+    if (!card.ok) return <Card tone="bad" kicker={t("lawoss.chevron7_card.signatures")} file={name} active={active} primary={validate} menu={[sign, pdfa]}>
+      <Top tone="bad" icon={<AlertTriangle aria-hidden size={24} />} title={t("lawoss.chevron7_card.signatures")}
+        subtitle={card.error ?? t("lawoss.chevron7_card.validation_failed")} badge={t("lawoss.chevron7_card.badge_failed")} />
+    </Card>;
     const proof = chevron7Proof(card.result);
-    return <Shell tone={proof.tone} icon={proof.complete ? <ShieldCheck aria-hidden size={16} /> : <PenLine aria-hidden size={16} />} kicker={t("lawoss.chevron7_card.signatures")} name={name}>
-      <ProofBody proof={proof} />
-      <Actions active={active} actions={[
-        { label: t("lawoss.chevron7_card.sign"), prompt: t("lawoss.chevron7_card.prompt_sign", { name: subject }), primary: true },
-        ...(card.tool === "inspect" ? [{ label: t("lawoss.chevron7_card.validate"), prompt: t("lawoss.chevron7_card.prompt_validate", { name: subject }) }] : []),
-        { label: t("lawoss.chevron7_card.make_pdfa"), prompt: t("lawoss.chevron7_card.prompt_pdfa", { name: subject }) },
-      ]} />
-    </Shell>;
+    if (!proof.signatures.length) return <Card tone={proof.tone} kicker={t("lawoss.chevron7_card.signatures")} file={name} active={active} primary={sign} menu={[pdfa]}>
+      <Top tone={proof.tone} icon={<FileText aria-hidden size={26} />} title={t("lawoss.chevron7_card.no_signature")} subtitle={proof.summary}
+        badge={t(proof.tone === "muted" ? "lawoss.chevron7_card.badge_unsigned" : "lawoss.chevron7_card.badge_uncertain")} />
+    </Card>;
+    return <Card tone={proof.tone} kicker={t("lawoss.chevron7_card.signatures")} file={name} active={active} menu={menu} detail={<SignatureDetail proof={proof} />}>
+      <SignatureTops proof={proof} />
+    </Card>;
   }
 
-  const ownJob = chevron7Job(card);
-  const job = found ?? (watching && !ownJob.terminal ? { ...ownJob, detail: `${ownJob.detail} ${t("lawoss.chevron7_card.watching")}` } : ownJob);
+  const own = chevron7Job(card);
+  const job = found ?? (watching && !own.terminal ? { ...own, detail: `${own.detail} ${t("lawoss.chevron7_card.watching")}` } : own);
   const delivered = isRecord(card.result.result) ? card.result.result : undefined;
   const verification = isRecord(delivered?.verification) ? chevron7Proof(delivered.verification) : undefined;
-  return <Shell tone={job.tone} icon={job.tone === "good" ? <ShieldCheck aria-hidden size={16} /> : job.terminal ? <FileSignature aria-hidden size={16} /> : <Clock aria-hidden size={16} />}
-    kicker={t("lawoss.chevron7_card.signing_request")} name={watched?.status === "signed" ? baseName(watched.output) ?? name : name}>
-    <ol className="lw-c7-steps" aria-label={t("lawoss.chevron7_card.progress")}>{STEPS.map((step, index) =>
-      <li key={step.id} data-done={index < job.step || (index === job.step && job.tone === "good") || undefined} data-current={index === job.step && job.tone !== "good" || undefined}>
-        {t(step.label)}</li>)}</ol>
-    <p className="lw-c7-summary"><strong>{job.title}</strong> {job.detail}</p>
-    {verification && verification.signatures.length ? <ProofBody proof={verification} summary={false} /> : null}
-    <Actions active={active} actions={!job.terminal ? [
-      { label: t("lawoss.chevron7_card.refresh"), prompt: t("lawoss.chevron7_card.prompt_status", { name: subject }), primary: true },
-      { label: t("lawoss.chevron7_card.cancel"), prompt: t("lawoss.chevron7_card.prompt_cancel", { name: subject }) },
-    ] : job.tone === "warn" && job.step === 1 ? [
-      { label: t("lawoss.chevron7_card.check"), prompt: t("lawoss.chevron7_card.prompt_status", { name: subject }) },
-    ] : job.tone === "warn" ? [
-      { label: t("lawoss.chevron7_card.validate"), prompt: t("lawoss.chevron7_card.prompt_validate", { name: subject }) },
-    ] : []} />
-  </Shell>;
+  const file = watched?.status === "signed" ? baseName(watched.output) ?? name : name;
+  const state = text(card.result.state);
+  const primary = !job.terminal ? { label: t("lawoss.chevron7_card.refresh"), prompt: t("lawoss.chevron7_card.prompt_status", { name: subject }) }
+    : job.tone === "warn" && job.step === 1 ? { label: t("lawoss.chevron7_card.check"), prompt: t("lawoss.chevron7_card.prompt_status", { name: subject }) }
+    : job.tone === "warn" ? validate : undefined;
+  const menu = !job.terminal ? [{ label: t("lawoss.chevron7_card.cancel"), prompt: t("lawoss.chevron7_card.prompt_cancel", { name: subject }) }]
+    : job.tone === "good" ? [validate, pdfa] : [];
+  if (!found && verification?.signatures.length && job.terminal)
+    return <Card tone={job.tone} kicker={t("lawoss.chevron7_card.signing_request")} file={file} active={active} menu={menu} detail={<SignatureDetail proof={verification} />}>
+      <SignatureTops proof={verification} />
+    </Card>;
+  return <Card tone={job.tone} kicker={t("lawoss.chevron7_card.signing_request")} file={file} active={active} primary={primary} menu={menu}>
+    <Top tone={job.tone} icon={job.tone === "good" ? <BadgeCheck aria-hidden size={26} /> : job.tone === "info" ? <PenLine aria-hidden size={24} />
+      : job.terminal && job.tone !== "warn" ? <AlertTriangle aria-hidden size={24} /> : <FileSignature aria-hidden size={24} />}
+      title={untitled(job.title)} subtitle={job.detail} badge={jobBadge(job, state)} />
+  </Card>;
 }
