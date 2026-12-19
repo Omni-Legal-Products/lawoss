@@ -24,6 +24,7 @@ import { HistoricalAttachmentSchema } from "@legalwork/types/session-history";
 import { CalculationToolCard } from "./calculation/calculation-card";
 import { CommentaryChatCard } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS
 import { ChatCardView } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88
+import { Chevron7ChatCard, Chevron7JobsProvider, chevron7Jobs } from "@/lawoss/chat/chevron7-card"; // 🟡 LAWOSS spec 89
 import { PendingStatus } from "./pending-status";
 import { JevSearchCard } from "./review/jev-search-card";
 import { ReviewToolCard, ReviewToolGroup } from "./review/review-card";
@@ -493,6 +494,7 @@ const AssistantMessage = React.memo(
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "chat-card") return <ChatCardView key={group.part.toolCallId} card={group.card} active={isLastMessage && !isStreaming} />;
+            if (group.kind === "chevron7") return <Chevron7ChatCard key={group.part.toolCallId} part={group.part} origin={group.origin} active={isLastMessage && !isStreaming} />;
 
             if (group.kind === "file") {
               return (
@@ -1128,6 +1130,7 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
   const error = useSessionErrorMessage();
   const hasSessionErrorMessage = React.useMemo(() => messages.some(isSessionErrorMessage), [messages])
   const errorStates = React.useMemo(() => ({ states: sessionErrorStates(messages), idle: status === "ready" }), [messages, status])
+  const signingJobs = React.useMemo(() => chevron7Jobs(messages), [messages]) // 🟡 LAWOSS spec 89
   const showAssistantTyping = assistantChat && (status === "submitted" || status === "streaming") && !error &&
     (assistantTyping ?? assistantIsWriting(rawMessages, null, true))
   const lastItem = items.at(-1)
@@ -1175,6 +1178,7 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
     <EigenweltBudgetPlanContext.Provider value={eigenweltPlan}>
     <ChatInlineViewBudget messages={messages}>
     <SessionErrorStatesContext.Provider value={errorStates}>
+    <Chevron7JobsProvider value={signingJobs}>
     <div className={messageListClass}>
       {showWelcome && messages.length === 0 && <SessionWelcome variant={welcomeVariant} />}
 
@@ -1188,6 +1192,7 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
       {retryStatus ? <Message className="not-prose flex w-full min-w-0"><RetryStatusCard status={retryStatus} /></Message> : null}
       {error && !hasSessionErrorMessage ? <ErrorMessage error={aiBoundariesRefusal(error) ?? error} /> : null}
     </div>
+    </Chevron7JobsProvider>
     </SessionErrorStatesContext.Provider>
     </ChatInlineViewBudget>
     </EigenweltBudgetPlanContext.Provider>

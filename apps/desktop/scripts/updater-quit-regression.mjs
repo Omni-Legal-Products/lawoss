@@ -94,6 +94,8 @@ if (!process.versions.electron) {
       uiControlServer: { stop: async () => disposed.push("control-server") },
       // LAWOSS: before-quit also releases the Chevron7 signing helper.
       chevron7Signing: { dispose: () => {} },
+      chevron7Watch: { dispose: () => {} },
+      chevron7Cli: { dispose: () => {} },
       autogramSigning: { dispose: () => {} },
       // LAWOSS #561/#568: before-quit ends window streams and requests before the server closes.
       eventStreams: { closeAll: () => disposed.push("event-streams") }, httpRequests: { closeAll: () => disposed.push("http-requests") },

@@ -114,7 +114,7 @@ async function shutdownNavigationFixture(t,{publish=publishNativeQuitAcceptance,
     runtimeDisposedForQuit:false,runtimeDisposeInProgress:false,appIsQuitting:false,
     // LAWOSS #561: before-quit ends the windows' streams and requests through the real main-process bridges.
     eventStreams:createEventStreams(),httpRequests:createHttpRequests(),
-    recorderServiceInstance:noop,chevron7Signing:noop,autogramSigning:noop,appAudioTap:noop,callOverlay:noop,systemDictation:noop,dictationHud:noop,meetingMonitor:noop,appTray:noop,powerSessions:noop,
+    recorderServiceInstance:noop,chevron7Signing:noop,chevron7Watch:noop,chevron7Cli:noop,autogramSigning:noop,appAudioTap:noop,callOverlay:noop,systemDictation:noop,dictationHud:noop,meetingMonitor:noop,appTray:noop,powerSessions:noop,
     disposeRuntimeBeforeQuit:async()=>{disposed=true;events.push('leader-exit');child.exitCode=0;child.emit('exit',0);},uiControlServer:{stop:async()=>{}},
     // Upstream before-quit ohraničí upratovanie skutočným boundedShutdown; vynútené ukončenie by test zlyhalo.
     boundedShutdown,runtimeManager:{forceStopOwnedChildren(){throw new Error('bounded shutdown forced');}},

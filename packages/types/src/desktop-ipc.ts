@@ -367,8 +367,17 @@ export type Chevron7Status = {
   installed: boolean;
   version?: string;
   signingAvailable?: boolean;
+  /** Absolute path of the bundled `chevron7` helper (CLI and MCP server), when present. */
+  helper?: string;
 };
-export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
+export type Chevron7Validation = { status: "validated"; validationState: string; fullyValid: boolean; signatureCount: number } | { status: Exclude<Chevron7SignResult["status"], "signed" | "returned"> | "timeout" };
+export type Chevron7WatchResult =
+  | { status: "signed"; output: string; validation: Chevron7Validation }
+  | { status: "timeout" | "cancelled" | "busy" | "invalid-file" | "unavailable" };
+export type Chevron7SignResult =
+  // `output` is the signed sibling inside the same client folder, as a relative path.
+  | { status: "signed"; output: string; validation?: Chevron7Validation }
+  | { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ, len macOS).
 export type LawossChromeExtensionStatus = { supported: boolean; enabled: boolean; listening: boolean; extensionId: string; extensionPath: string };
 
@@ -553,6 +562,8 @@ export type DesktopCommandMap = {
   // LAWOSS: installation status and an explicitly selected workspace PDF.
   chevron7Status: { args: []; result: Chevron7Status };
   chevron7SignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: Chevron7SignResult };
+  /** LAWOSS #89: waits for the signed copy the assistant asked Chevron7 for (absolute path in the open client), then validates it. */
+  chevron7WatchSigned: { args: [{ workspaceId: string; serverUrl: string; file: string }]; result: Chevron7WatchResult };
   autogramSigningStatus: { args: []; result: AutogramSigningStatus };
   autogramSignPdf: { args: [{ workspaceId: string; serverUrl: string; relativePath: string }]; result: AutogramSignResult };
   lawossChromeExtensionStatus: { args: []; result: LawossChromeExtensionStatus | null };

@@ -40,3 +40,35 @@ export function detailsMessage(input: AskDetailsInput, values: readonly string[]
   const lines = input.fields.map((field, index) => `- ${field.label}: ${values[index]?.trim() || unanswered}`);
   return `${input.title}\n${lines.join("\n")}`;
 }
+
+/**
+ * LAWOSS návrh 89: výsledok nástroja Chevron7 (MCP API v1) pre kartu v chate, aj keď ho asistent
+ * volal vnútri Code Mode (`chevron7.chevron7_sign`). Prijme len obálku `{ apiVersion: 1, ok }`
+ * z textového obsahu MCP, z reťazca JSON alebo zo `structuredContent`; inak `undefined`.
+ */
+export const CHEVRON7_TOOL = /(?:^|[._])chevron7_(?:inspect|validate|sign|job_get|job_cancel|job_save|pdfa_check|pdfa_convert)$/;
+
+export function chevron7ToolResult(tool: string, output: unknown): Record<string, unknown> | undefined {
+  if (!CHEVRON7_TOOL.test(tool)) return undefined;
+  const envelope = (value: unknown, depth = 0): Record<string, unknown> | undefined => {
+    if (depth > 3) return undefined;
+    if (typeof value === "string") {
+      if (value.length > 2_000_000) return undefined;
+      try { return envelope(JSON.parse(value), depth + 1); } catch { return undefined; }
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const text = item && typeof item === "object" && "type" in item && item.type === "text" && "text" in item ? item.text : undefined;
+        const found = envelope(text, depth + 1);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    if (!value || typeof value !== "object") return undefined;
+    if ("apiVersion" in value && value.apiVersion === 1 && "ok" in value && typeof value.ok === "boolean") return { ...value };
+    if ("structuredContent" in value) return envelope(value.structuredContent, depth + 1);
+    if ("content" in value) return envelope(value.content, depth + 1);
+    return undefined;
+  };
+  return envelope(output);
+}
