@@ -370,12 +370,13 @@ export type Chevron7Status = {
   /** Absolute path of the bundled `chevron7` helper (CLI and MCP server), when present. */
   helper?: string;
 };
+export type Chevron7Validation = { status: "validated"; validationState: string; fullyValid: boolean; signatureCount: number } | { status: Exclude<Chevron7SignResult["status"], "signed" | "returned"> | "timeout" };
 export type Chevron7WatchResult =
-  | { status: "signed"; output: string; validation: { status: "validated"; validationState: string; fullyValid: boolean; signatureCount: number } | { status: Exclude<Chevron7SignResult["status"], "signed" | "returned"> | "timeout" } }
+  | { status: "signed"; output: string; validation: Chevron7Validation }
   | { status: "timeout" | "cancelled" | "busy" | "invalid-file" | "unavailable" };
 export type Chevron7SignResult =
   // `output` is the signed sibling inside the same client folder, as a relative path.
-  | { status: "signed"; output: string }
+  | { status: "signed"; output: string; validation?: Chevron7Validation }
   | { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ, len macOS).
 export type LawossChromeExtensionStatus = { supported: boolean; enabled: boolean; listening: boolean; extensionId: string; extensionPath: string };

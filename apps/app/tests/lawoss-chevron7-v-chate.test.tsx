@@ -143,6 +143,29 @@ describe("Chevron7 v Code Mode", () => {
     expect(chevron7Job(card!).tone).toBe("good");
   });
 
+  test("skutočné názvy z appky: toolCalls s bodkou, záznam servera s podčiarkovníkom, dve volania v jednom execute", () => {
+    const sign = { apiVersion: 1, ok: true, requestId: "S", result: { createdAt: "2026-12-19T19:08:00Z", done: false, jobId: "6A18", state: "awaitingConfirmation" } };
+    const check = { apiVersion: 1, ok: true, requestId: "V", result: VALID };
+    const signInput = { file: "/k/zmluva.pdf", output: "/k/zmluva-podpisane.pdf", format: "pades", level: "T", requestKey: "k1" };
+    const metadata = {
+      toolCalls: [
+        { tool: "chevron7.chevron7_sign", status: "completed", input: signInput },
+        { tool: "chevron7.chevron7_validate", status: "completed", input: { file: "/k/zmluva-podpisane.pdf" } },
+      ],
+      legalworkToolResults: [
+        { tool: "chevron7_chevron7_sign", input: signInput, output: chatToolResult("chevron7_chevron7_sign", signInput, sign) },
+        { tool: "chevron7_chevron7_validate", input: { file: "/k/zmluva-podpisane.pdf" }, output: chatToolResult("chevron7_chevron7_validate", {}, check) },
+      ],
+    };
+    const widgets = codeModeWidgetResults("call", metadata, "script output");
+    expect(widgets.map(widget => widget.tool)).toEqual(["chevron7_chevron7_sign", "chevron7_chevron7_validate"]);
+    const signPart = tool("call:0", widgets[0]!.tool, signInput, JSON.stringify(widgets[0]!.output));
+    expect(chevron7Job(chevron7CardOf(signPart)!).title).toBeTruthy();
+    expect(chevron7SignOutput(signPart)).toBe("/k/zmluva-podpisane.pdf");
+    const checkPart = tool("call:1", widgets[1]!.tool, { file: "/k/zmluva-podpisane.pdf" }, JSON.stringify(widgets[1]!.output));
+    expect(chevron7CardOf(checkPart)?.tool).toBe("validate");
+  });
+
   test("notifikácia raz a len pre čerstvý výsledok", () => {
     const card = { tool: "job_get" as const, ok: true, result: DONE.result };
     const finished = Date.parse("2026-12-19T18:39:34Z");

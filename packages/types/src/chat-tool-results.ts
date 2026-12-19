@@ -76,7 +76,8 @@ export function codeModeWidgetResults(callId: string, metadata: Record<string, u
   const recorded = z.array(z.object({ tool: z.string(), input: z.unknown().optional(), output: z.unknown() })).safeParse(metadata.legalworkToolResults);
   if (recorded.success) for (const item of recorded.data) {
     const payload = chatToolResult(item.tool, item.input, item.output);
-    const index = calls.findIndex(call => call.tool === item.tool && call.status === "completed");
+    // Code Mode names MCP tools `server.tool`; the engine records them as `server_tool`.
+    const index = calls.findIndex(call => call.tool.replaceAll(".", "_") === item.tool.replaceAll(".", "_") && call.status === "completed");
     if (payload === undefined || index < 0) continue;
     calls.splice(index, 1);
     result.push({ callId, ...item, input: item.input, output: payload });
