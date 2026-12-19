@@ -1,5 +1,6 @@
 import { nativePluginTools } from "./native-plugin-test-support.js";
 import { nativeToolBefore } from "./native-plugin-test-support.js";
+import { waitForNativeFixture } from "../native-mcp.test-support.js";
 const LegalWorkWikiTools = (context = {}) => nativePluginTools(LegalWorkWikiToolsDefinition, context);
 import { afterEach, expect, test } from "bun:test";
 import { adoptWikiAgentSecret, wikiAgentSecret } from "./wiki-agent-secret.js";
@@ -130,8 +131,12 @@ test("an agent captures an authorized source into real Markdown through the serv
     base_revision: replacement.revision, patch: { set: { status: "reviewed", score: 0 } } }), "wiki.properties.update")));
   expect(patched.content).toContain('status: "reviewed"');
   expect(patched.content).toContain("Review each signature block.");
-  const fields = JSON.parse(await tool.wiki_fields.execute({ wiki_id: wiki.id }));
-  expect(fields.fields.some((field: { id: string }) => field.id === "properties.score")).toBe(true);
+  // The patch went through the independent scoped server; this server's index learns it from its file
+  // watcher, whose delivery is asynchronous (macOS FSEvents can lag behind the HTTP response).
+  const hasScore = (fields: { fields: { id: string }[] }) => fields.fields.some(field => field.id === "properties.score");
+  const fields = await waitForNativeFixture(async () => JSON.parse(await tool.wiki_fields.execute({ wiki_id: wiki.id })), hasScore,
+    "the watched properties.score field", { timeoutMs: 3_000, retryError: () => false });
+  expect(hasScore(fields)).toBe(true);
   const query = { fields: ["title", "properties.status", "properties.score"], filters: [{ field: "properties.status", op: "eq", value: "reviewed" }] };
   const queried = JSON.parse(await tool.wiki_query.execute({ wiki_id: wiki.id, query }));
   expect(queried.sourceOwner).toEqual({ kind: "wiki", id: wiki.id });

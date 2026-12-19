@@ -1,5 +1,21 @@
 # LAWOSS downstream patches
 
+## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
+
+## Časové limity testov na pomalších CI runneroch (2026-12-19)
+
+Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/serve-node.test.ts` | Prevzaté z #734 (VŘ): `largeEnvelopeTimeoutMs = win32 ? 60_000 : 10_000` pre upload 256 MiB+1 (`portable-windows`, windows-2022 ~10 s, Linux ~0,34 s). |
+| `apps/server/src/managed-opencode.test.ts` | Test cudzej verzie enginu: `timeoutMs` 15 s a limit testu 20 s; hostovaný macOS runner štartoval falošný engine dlhšie ako 5 s. |
+| `apps/server/src/wiki/store.test.ts` | Test 500 výsledkov hľadania: limit 30 s; 620 bežných zápisov trvá ~4,5 s, samotné hľadanie ~0,1 s. |
+
 ## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
 
 Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
@@ -3090,3 +3106,12 @@ Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex
 | `apps/desktop/scripts/shutdown-regression.mjs`, `apps/desktop/scripts/updater-quit-regression.mjs` | Zástupné `chevron7Watch` a `chevron7Cli` v izolovanom kontexte `before-quit` (inak ReferenceError). |
 
 LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Živé sledovanie: asistentova úloha MCP patrí jeho relácii Chevron7, ktorú hostiteľ nevidí, preto `lawoss-chevron7-watch.mjs` sleduje cieľový PDF (len v priečinku otvoreného klienta, najviac 4 naraz, 15 minút), po ustálení veľkosti ho overí cez CLI a karta zobrazí výsledok bez otázky asistentovi. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.
+
+## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
+
+Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepísal natívnou úpravou (v YOLO bez karty). Nový nástroj `lawoss_client_card_update` (`apps/server/src/opencode-plugins/lawoss-client-card.ts`, `apps/server/src/lawoss/client-card-update.ts`) mení len polia hlavičky `client.md` po karte s vlastným povolením `lawoss_client_card`, ktorá sa pýta vždy, aj v YOLO (`clientCardRules`). Karta v appke: `apps/app/src/lawoss/lite/client-card-update-card.ts`, tlačidlo „Upraviť“ `client-card-edit-action.tsx`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |
