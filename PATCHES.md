@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
+
 ## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
 
 Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
