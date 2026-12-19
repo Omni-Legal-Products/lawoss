@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
+
 ## Časové limity testov na pomalších CI runneroch (2026-12-19)
 
 Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.

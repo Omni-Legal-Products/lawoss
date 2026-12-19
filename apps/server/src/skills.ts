@@ -1,5 +1,5 @@
 import { composedSkill, SkillLessonInputSchema } from "./skill-composition.js";
-import { cp, lstat, readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { cp, lstat, readdir, readFile, realpath, writeFile, mkdir, rm } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -345,7 +345,8 @@ export async function upsertSkill(
         const info = await lstat(path).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
         if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new ApiError(409, "skill_override_conflict", "Choose another skill name: its destination must be an ordinary folder.");
       }
-      if (await exists(skillDir) && (scope !== "project" || !await unchangedCoreSkill(workspaceRoot, skillPath, coreRoot))) {
+      // skillDir is canonical (resolveWorkspaceFilePath); compare it with the canonical root, not a symlinked spelling.
+      if (await exists(skillDir) && (scope !== "project" || !await unchangedCoreSkill(await realpath(workspaceRoot), skillPath, coreRoot))) {
         throw new ApiError(409, "skill_override_conflict", "Choose another skill name to preserve the existing package.");
       }
       await cp(dirname(source), skillDir, { recursive: true });
