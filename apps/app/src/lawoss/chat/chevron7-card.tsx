@@ -153,9 +153,9 @@ function Shell({ tone, icon, kicker, name, children }: { tone: string; icon: Rea
   </section>;
 }
 
-function ProofBody({ proof }: { proof: Proof }) {
+function ProofBody({ proof, summary = true }: { proof: Proof; summary?: boolean }) {
   return <>
-    <p className="lw-c7-summary">{proof.summary}</p>
+    {summary ? <p className="lw-c7-summary">{proof.summary}</p> : null}
     {proof.signatures.length ? <ul className="lw-c7-signers">{proof.signatures.map((signature, index) =>
       <li key={index} className="lw-c7-signer" data-state={signature.state}>
         <div className="lw-c7-who"><span>{signature.signer}</span>{signature.role ? <small>{signature.role}</small> : null}
@@ -218,7 +218,7 @@ export function Chevron7ChatCard({ part, active }: { part: Part; active: boolean
       <li key={step.id} data-done={index < job.step || (index === job.step && job.tone === "good") || undefined} data-current={index === job.step && job.tone !== "good" || undefined}>
         {t(step.label)}</li>)}</ol>
     <p className="lw-c7-summary"><strong>{job.title}</strong> {job.detail}</p>
-    {verification && verification.signatures.length ? <ProofBody proof={verification} /> : null}
+    {verification && verification.signatures.length ? <ProofBody proof={verification} summary={false} /> : null}
     <Actions active={active} actions={!job.terminal ? [
       { label: t("lawoss.chevron7_card.refresh"), prompt: t("lawoss.chevron7_card.prompt_status", { name: subject }), primary: true },
       { label: t("lawoss.chevron7_card.cancel"), prompt: t("lawoss.chevron7_card.prompt_cancel", { name: subject }) },
