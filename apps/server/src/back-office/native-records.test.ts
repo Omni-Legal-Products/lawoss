@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { backOfficeTestConfig } from "./config.test-support.js";
@@ -13,7 +13,8 @@ import { ANONYMOUS_ACTOR } from "../task-store.js";
 import { runtimeDbPath } from "../runtime-db.js";
 
 test("native tables edit original records, preserve deadline receipts and resolve links from either side", async () => {
-  const root = await mkdtemp(join(tmpdir(), "legalwork-native-records-"));
+  // Canonical root: macOS tmpdir() is /var, a symlink to /private/var.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-native-records-")));
   const config = backOfficeTestConfig(root, {
     workspaces: [{ id: "project", name: "Example", path: root, preset: "starter", workspaceType: "local" }],
   });
