@@ -74,7 +74,8 @@ export function createChevron7Watch({ validate, notify = () => {}, interval = IN
       if (!target) return { status: "invalid-file" };
       const running = watches.get(target.file);
       if (running) return running;
-      if (full || controller.signal.aborted) return { status: "busy" };
+      if (full) return { status: "busy" };
+      if (controller.signal.aborted) return { status: "cancelled" };
       const promise = follow(target, controller.signal).finally(() => watches.delete(target.file));
       watches.set(target.file, promise);
       return promise;
