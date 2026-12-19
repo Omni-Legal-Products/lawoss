@@ -1380,7 +1380,7 @@ Podklad: plán alfa2 úloha B2, nálezy N-3, N-6, N-11, F1, K5, K6. Nový LAWOSS
 | Súbory | Downstream doplnenie a dôvod |
 | --- | --- |
 | `apps/app/src/i18n/index.ts` | `TRANSLATIONS.en` / `.de` = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
-| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). |
+| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). +1 riadok v `GERMAN_KEEPS_ENGLISH`: `lawoss.chevron7_card.qes` (QES podľa eIDAS) a `lawoss.chevron7_card.detail` (Details) sú po nemecky rovnaké. |
 | `apps/app/src/react-app/domains/session/surface/use-model-behavior.ts` | `useLocale()` a jazyk v deps memoizácie, inak ostane „Miera uvažovania“ zo starého jazyka (N-11). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | `useLocale()` a jazyk v deps oboch `useMemo(describePermissionRequest)`, inak karta ostane v pôvodnom jazyku (K6). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/home/app-home.tsx` | Chyba odoslania sa ukladá ako druh (`SendError`), text sa vykreslí pri renderi (K5). |
@@ -3078,6 +3078,34 @@ Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,night
 |---|---|
 | `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `commentary` a 5 riadkov v `getAssistantRenderGroups`: úspešne prečítaný paragraf z `lawoss_open_commentary` (akcia `provision`) je samostatná karta, `verify_primary` toho istého paragrafu sa k nej pripojí. Chyba a prebiehajúce čítanie ostávajú bežným krokom. Logika je v `apps/app/src/lawoss/chat/commentary-card.tsx`. |
 | `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `commentary` sa vykreslí ako `CommentaryChatCard` (kovový § štítok, zhrnutie, dlaždice, pečať overenia v Slov-Lexe alebo e-Sbírke, tlačidlo „Otvoriť v čítačke“). Test `apps/app/tests/lawoss-komentare-v-chate.test.tsx`. |
+
+## Chevron7: podpis cez `sign-files` namiesto skriptu rýchlej akcie (MČ 19. 12. 2026)
+
+Chevron7 PR #155 (14. 12.) odstránil z Finder Quick Action skript `chevron7-cli-sign.sh`, preto LAWOSS hlásil „Táto inštalácia nepodporuje podpisovanie PDF“. Podpis teraz ide cez pomocníka API v1 `Contents/Helpers/chevron7 --session lawoss-<hash> sign-files <pdf> --root <klient> --json`, rovnakú požiadavku, akú posiela rýchla akcia Chevron7.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/desktop-ipc.ts` | `Chevron7SignResult` má navyše `{ status: "signed"; output }` (relatívna cesta podpísanej kópie v tom istom priečinku). |
+
+LAWOSS súbory: `apps/desktop/electron/lawoss-chevron7{,-cli,-signing,-helper}.mjs` (spúšťač pomocníka je v novom `lawoss-chevron7-helper.mjs`, aby detekcia v `lawoss-chevron7.mjs` nič nespúšťala; `cli` ho reexportuje), `apps/app/src/lawoss/domains/integrations/chevron7-file-action.ts`, `apps/app/src/lawoss/i18n/integrations.ts`. Test `node --test apps/desktop/electron/lawoss-chevron7-signing.test.mjs apps/desktop/electron/lawoss-chevron7-cli.test.mjs`.
+
+## Chevron7 pre asistenta a karty Chevron7 v chate (MČ 19. 12. 2026, návrh #89)
+
+Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex a Claude Code (`Contents/Helpers/chevron7 mcp`), ale s `--root .`, teda len v priečinku otvoreného klienta a bez výberu súboru. Výsledky nástrojov `chevron7_*` LAWOSS kreslí vlastnou kartou (MCP Apps karty Chevron7 sa v LAWOSS nevykresľujú).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `chevron7` a 6 riadkov v `getAssistantRenderGroups`: úspešný výsledok `chevron7_*` je samostatná karta; ďalší výsledok tej istej úlohy podpisu (`jobId`) nahradí predchádzajúci v tej istej karte, prvý (`origin`, žiadosť o podpis s cieľovou cestou) ostane v skupine. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` s `origin`. `SessionMessageList`: 1 riadok `chevron7Jobs(messages)` a obal `Chevron7JobsProvider`, lebo asistent volá `chevron7_sign` a `chevron7_job_get` v rôznych krokoch: karta stavu tak pozná výstup podpisu a súbor, staršia karta tej istej úlohy sa skryje a sledovanie podpisu beží pre úlohu z posledného ťahu (po poslednej správe používateľa). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Karta Chevron7 v Integráciách dostane klienta a `runtimeWorkspaceId` (1 zmenený riadok) pre prepínače „Chevron7 pre asistenta“ a „Len overovanie“. |
+| `packages/types/src/chat-tool-results.ts` | +1 import a 2 riadky v `chatToolResult`: obálka Chevron7 API v1 (`chevron7ToolResult` v `lawoss-chat-cards.ts`) sa zaznamená aj z Code Mode (`execute`, nástroj `chevron7.chevron7_*`, výstup MCP ako `[{type:"text"}]`), takže karta sa ukáže ako pri priamom volaní. V `codeModeWidgetResults` sa názvy porovnávajú bez rozdielu `.`/`_` (Code Mode volá `chevron7.chevron7_sign`, engine zaznamená `chevron7_chevron7_sign`). |
+| `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP), typ `Chevron7WatchResult` a kanál `chevron7WatchSigned`. |
+| `apps/desktop/electron/main.mjs` | +2 importy, inštancie `chevron7Cli` a `chevron7Watch` (natívna notifikácia po overení), `dispose()` pri `will-quit` a v `before-quit`, handler `chevron7WatchSigned` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. `chevron7SignPdf` už nezobrazuje natívny dialóg (potvrdenie robí okno Chevron7) a podpísanú kópiu overí cez CLI a ohlási notifikáciou. |
+| `apps/desktop/electron/native-locale.mjs` | `chevron7SignedTitle`, `chevron7SignedValid`, `chevron7SignedInvalid`, `chevron7SignedUnchecked` (en, cs, sk, de). |
+| `apps/desktop/package.json` | Test `electron/lawoss-chevron7-watch.test.mjs` v zozname. |
+| `apps/desktop/scripts/shutdown-regression.mjs`, `apps/desktop/scripts/updater-quit-regression.mjs` | Zástupné `chevron7Watch` a `chevron7Cli` v izolovanom kontexte `before-quit` (inak ReferenceError). |
+
+LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Živé sledovanie: asistentova úloha MCP patrí jeho relácii Chevron7, ktorú hostiteľ nevidí, preto `lawoss-chevron7-watch.mjs` sleduje cieľový PDF (len v priečinku otvoreného klienta, najviac 4 naraz, 15 minút), po ustálení veľkosti ho overí cez CLI a karta zobrazí výsledok bez otázky asistentovi. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.
 
 ## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
 
