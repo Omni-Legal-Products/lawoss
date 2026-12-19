@@ -3062,3 +3062,13 @@ Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,night
 |---|---|
 | `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `commentary` a 5 riadkov v `getAssistantRenderGroups`: úspešne prečítaný paragraf z `lawoss_open_commentary` (akcia `provision`) je samostatná karta, `verify_primary` toho istého paragrafu sa k nej pripojí. Chyba a prebiehajúce čítanie ostávajú bežným krokom. Logika je v `apps/app/src/lawoss/chat/commentary-card.tsx`. |
 | `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `commentary` sa vykreslí ako `CommentaryChatCard` (kovový § štítok, zhrnutie, dlaždice, pečať overenia v Slov-Lexe alebo e-Sbírke, tlačidlo „Otvoriť v čítačke“). Test `apps/app/tests/lawoss-komentare-v-chate.test.tsx`. |
+
+## Chevron7: podpis cez `sign-files` namiesto skriptu rýchlej akcie (MČ 19. 12. 2026)
+
+Chevron7 PR #155 (14. 12.) odstránil z Finder Quick Action skript `chevron7-cli-sign.sh`, preto LAWOSS hlásil „Táto inštalácia nepodporuje podpisovanie PDF“. Podpis teraz ide cez pomocníka API v1 `Contents/Helpers/chevron7 --session lawoss-<hash> sign-files <pdf> --root <klient> --json`, rovnakú požiadavku, akú posiela rýchla akcia Chevron7.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/desktop-ipc.ts` | `Chevron7SignResult` má navyše `{ status: "signed"; output }` (relatívna cesta podpísanej kópie v tom istom priečinku). |
+
+LAWOSS súbory: `apps/desktop/electron/lawoss-chevron7{,-cli,-signing}.mjs` (spúšťač pomocníka presunutý do `lawoss-chevron7.mjs`, `cli` ho reexportuje), `apps/app/src/lawoss/domains/integrations/chevron7-file-action.ts`, `apps/app/src/lawoss/i18n/integrations.ts`. Test `node --test apps/desktop/electron/lawoss-chevron7-signing.test.mjs apps/desktop/electron/lawoss-chevron7-cli.test.mjs`.

@@ -64,8 +64,14 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
         return;
       }
       if (install) return await openDesktopUrl(CHEVRON7_INSTALL_URL);
-      const { status } = await desktopBridge.chevron7SignPdf(selection);
+      const result = await desktopBridge.chevron7SignPdf(selection);
+      const { status } = result;
       if (status === "cancelled") return;
+      if (result.status === "signed") {
+        refreshChevron7Files(cache, selection);
+        toast.success(t("lawoss.integrations.chevron7.signed", { name: result.output.split("/").pop() ?? result.output }));
+        return;
+      }
       if (status === "unavailable") {
         const fresh = await statusQuery.refetch();
         if (!fresh.isError && fresh.data?.installed === false) {

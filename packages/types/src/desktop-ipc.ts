@@ -368,7 +368,10 @@ export type Chevron7Status = {
   version?: string;
   signingAvailable?: boolean;
 };
-export type Chevron7SignResult = { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
+export type Chevron7SignResult =
+  // `output` is the signed sibling inside the same client folder, as a relative path.
+  | { status: "signed"; output: string }
+  | { status: "returned" | "cancelled" | "busy" | "unavailable" | "invalid-file" | "failed" | "interrupted" };
 // 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ, len macOS).
 export type LawossChromeExtensionStatus = { supported: boolean; enabled: boolean; listening: boolean; extensionId: string; extensionPath: string };
 
