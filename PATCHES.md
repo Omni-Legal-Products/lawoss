@@ -1,5 +1,18 @@
 # LAWOSS downstream patches
 
+## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
+
+Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/package.json` | Export `./lawoss-chat-cards`. |
+| `apps/app/src/components/chat/utils.ts` | Skupina `chat-card` pred kartou komentára (+1 import, 1 typ, 2 riadky). |
+| `apps/app/src/components/chat/message-list.tsx` | Vykreslenie skupiny `chat-card`; `AssistantMessage` číta aj `isLastMessage` (+1 import, 2 riadky). |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/chat-cards.ts` (+1 import, 1 riadok). |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-view-tools.test.ts`, `pnpm --filter legalwork-app exec bun test tests/lawoss-chat-cards.test.tsx`, `pnpm --filter legalwork-app test:i18n`.
+
 ## Open Commentary — rejstřík citací CZ + SK (open-commentary-index, 2026-12-17)
 
 Napojenie na verejný statický rejstřík `https://lexaurinthedog.github.io/open-commentary-index/` (`catalog-all.json`, `catalog.json`, `sk/catalog.json`): nový serverový modul `apps/server/src/lawoss/open-commentary/citation-index.ts` parsuje české aj slovenské citácie (`§ 2910 OZ`, `čl. 36 Listiny`, `§ 137 CSP`, `§ 420 OZ SK`), kešuje JSONy v lokálnej SQLite `meta` tabuľke (`ETag` + offline fallback) a mapuje spoločné výklady rozsahov (`§ 1246` → `1245`). Pridaná read-only trasa `GET /lawoss/commentary/resolve`, akcia `resolve_citation` v nástroji `lawoss_open_commentary` a priamy skok na ustanovenie z vyhľadávania v `/komentare`.

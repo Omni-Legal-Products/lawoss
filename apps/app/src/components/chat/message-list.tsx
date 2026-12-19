@@ -23,6 +23,7 @@ import { parseScheduledRunMessage } from "@/react-app/domains/scheduled-tasks/sc
 import { HistoricalAttachmentSchema } from "@legalwork/types/session-history";
 import { CalculationToolCard } from "./calculation/calculation-card";
 import { CommentaryChatCard } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS
+import { ChatCardView } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88
 import { PendingStatus } from "./pending-status";
 import { JevSearchCard } from "./review/jev-search-card";
 import { ReviewToolCard, ReviewToolGroup } from "./review/review-card";
@@ -445,7 +446,7 @@ function AssistantMessageBubble({ text, markdown = false }: { text: string; mark
 }
 
 const AssistantMessage = React.memo(
-  ({ message, isStreaming }: AssistantMessageProps) => {
+  ({ message, isStreaming, isLastMessage }: AssistantMessageProps) => {
     const { showThinking } = useMessageList()
     const assistantRenderGroups = React.useMemo(
       () => getAssistantRenderGroups(message.parts, showThinking),
@@ -491,6 +492,7 @@ const AssistantMessage = React.memo(
             if (group.kind === "commentary") return <CommentaryChatCard key={group.part.toolCallId} part={group.part} verification={group.verification} />;
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
+            if (group.kind === "chat-card") return <ChatCardView key={group.part.toolCallId} card={group.card} active={isLastMessage && !isStreaming} />;
 
             if (group.kind === "file") {
               return (
