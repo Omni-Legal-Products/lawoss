@@ -2434,6 +2434,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
                     respondPermission={props.respondPermission}
                     safeStringify={props.safeStringify}
                     chatDirectory={props.workspaceRoot}
+                    onEditProposal={handleMessageListSetPrompt}
                   />
                 ) : null}
               </div>

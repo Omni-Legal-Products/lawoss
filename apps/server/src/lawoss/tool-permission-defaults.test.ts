@@ -10,7 +10,7 @@ import {
   closeRuntimeOpencodeConfig, GLOBAL_TOOL_PERMISSIONS_ID, readGlobalToolPermissions, readRuntimeOpencodeConfigText, writeRuntimeOpencodeConfig,
 } from "../runtime-opencode-config-store.js";
 import type { ServerConfig } from "../types.js";
-import { BROWSER_LOGIN_PERMISSION, LAWOSS_MEMORY_TOOL, NEW_CLIENT_PERMISSION, OFFICE_MEMORY_PERMISSION, fileChangeRule, fileChangeRules, newClientRules, officeMemoryRules, withLawossToolDefaultRules, withLawossToolDefaults } from "./tool-permission-defaults.js";
+import { BROWSER_LOGIN_PERMISSION, LAWOSS_MEMORY_TOOL, NEW_CLIENT_PERMISSION, OFFICE_MEMORY_PERMISSION, fileChangeRule, fileChangeRules, newClientRules, officeMemoryRules, withLawossToolDefaultRules, withLawossToolDefaults, CLIENT_CARD_PERMISSION, clientCardRules} from "./tool-permission-defaults.js";
 import { permissionAction, type NativePermissionRule } from "../agent-sandbox/permissions.js";
 import { writeYoloMode } from "./yolo-mode.js";
 import { engineSettings, hasBundledPlugin } from "./test-support/native-config.js";
@@ -149,6 +149,19 @@ test("a new client of the office asks a card always: after a broad allow, for sc
   expect(evaluate([...denied.permissions, ...denied.agents.legalwork?.permissions ?? []], NEW_CLIENT_PERMISSION)).toBe("deny");
   expect(newClientRules([{ action: "*", resource: "*", effect: "deny" }])).toEqual([{ action: NEW_CLIENT_PERMISSION, resource: "*", effect: "deny" }]);
   expect(newClientRules([{ action: "edit", resource: "Zmluvy/*", effect: "deny" }])).toEqual([{ action: NEW_CLIENT_PERMISSION, resource: "*", effect: "ask" }]);
+});
+
+test("a change of the client card asks a card always: after a broad allow, for scheduled runs and in YOLO Mode (MČ 19. 12. 2026)", async () => {
+  const { config } = await setup();
+  expect(evaluate((await engineFile(config)).permissions, CLIENT_CARD_PERMISSION)).toBe("ask");
+  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, rules([{ action: "*", resource: "*", effect: "allow" }, { action: CLIENT_CARD_PERMISSION, resource: "*", effect: "allow" }]));
+  const broad = await engineFile(config);
+  expect(evaluate(broad.permissions, CLIENT_CARD_PERMISSION)).toBe("ask");
+  expect(evaluate(broad.agents["legalwork-scheduled-all"]?.permissions ?? [], CLIENT_CARD_PERMISSION)).toBe("ask");
+  await writeYoloMode(config, true);
+  const yolo = await engineFile(config);
+  expect(evaluate([...yolo.permissions, ...yolo.agents.legalwork?.permissions ?? []], CLIENT_CARD_PERMISSION)).toBe("ask");
+  expect(clientCardRules([{ action: "*", resource: "*", effect: "deny" }])).toEqual([{ action: CLIENT_CARD_PERMISSION, resource: "*", effect: "deny" }]);
 });
 
 test("koord. #115: an office memory record (L1/L3) asks a card always: after a broad allow, for scheduled runs and in YOLO Mode", async () => {
