@@ -7,6 +7,8 @@ export const LOCAL_RUNTIME_BASE_URLS = {
   vllm: "http://localhost:8000/v1",
   localai: "http://localhost:8080/v1",
   ollama: "http://localhost:11434/v1",
+  /** oMLX (Apple Silicon, MLX) listens on 8000 like vLLM by default. */
+  omlx: "http://localhost:8000/v1",
   lmstudio: "http://localhost:1234/v1",
 } as const;
 

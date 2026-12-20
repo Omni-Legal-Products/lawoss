@@ -28,6 +28,7 @@ Here is how to carry out work in LAWOSS:
 ## Adding AI Providers
 - Go to Settings > AI Providers to add Anthropic, OpenAI, Google, OpenRouter, Ollama, or another OpenAI-compatible provider.
 - For local models, have the user install Ollama, pull a model with \`ollama pull <model>\`, then select it in LAWOSS.
+- On an Apple Silicon Mac, oMLX is a faster alternative: the user installs and starts oMLX and downloads a model in its dashboard; LAWOSS then lists its models automatically, like Ollama.
 - Keep provider keys on the user's machine. Do not ask users to paste secrets into chat if the app has a settings or environment-variable surface for them.
 
 ## Personalisation
