@@ -6733,7 +6733,7 @@ export default {
   "providers.aki_desc":
     "Connect Aki Cloud, EU-hosted, GDPR-compliant inference for open-source models. Add your API key and connect.",
   "providers.local_model_name": "Local model",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Custom (OpenAI-compatible)",
   "providers.oauth_start_failed": "Failed to start OAuth",
   "providers.eigenwelt_signin_failed": "Failed to complete the Eigenwelt sign-in.",

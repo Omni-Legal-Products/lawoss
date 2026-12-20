@@ -2254,7 +2254,7 @@ export default {
   "providers.apertus_desc": "Pripojte svoju spravovanú bránu Apertus. Európske open-source modely, vlastný endpoint a kľúč.",
   "providers.aki_desc": "Pripojte Aki Cloud, inferenciu open-source modelov hostovanú v EÚ v súlade s GDPR. Pridajte svoj API kľúč a pripojte sa.",
   "providers.local_model_name": "Lokálny model",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Vlastný (kompatibilný s OpenAI)",
   "providers.oauth_start_failed": "OAuth sa nepodarilo spustiť",
   "providers.eigenwelt_signin_failed": "Prihlásenie do Eigenwelt sa nepodarilo dokončiť.",

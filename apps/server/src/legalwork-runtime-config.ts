@@ -689,6 +689,8 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
       combined["legalwork-plugins-original-capture"],
       { package: combined["legalwork-plugins-mandatory-tail"], options: { plugins: [
         { id: "legalwork.tool-image-originals" },
+        // LAWOSS: oMLX (Mac s Apple Silicon) ako Ollama, pred výberom modelov projektu (lawoss-omlx.ts).
+        { id: "lawoss.omlx" },
         { id: "legalwork.managed-config", options: { settingsPath } },
         // LAWOSS: hooks run in setup order; the linked-folders decision must follow the managed folder permissions,
         // which otherwise raise its `allow` of a client's linked folder back to `ask` (lawoss-linked-folders.ts).

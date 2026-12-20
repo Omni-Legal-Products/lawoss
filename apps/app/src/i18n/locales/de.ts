@@ -6998,7 +6998,7 @@ const de = {
   "providers.aki_desc":
     "Verbinden Sie Aki Cloud: in der EU gehostete, DSGVO-konforme Inferenz für Open-Source-Modelle. Hinterlegen Sie Ihren API-Schlüssel und verbinden Sie sich.",
   "providers.local_model_name": "Lokales Modell",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Eigener Provider (OpenAI-kompatibel)",
   "providers.oauth_start_failed": "OAuth konnte nicht gestartet werden",
   "providers.eigenwelt_signin_failed": "Die Eigenwelt-Anmeldung konnte nicht abgeschlossen werden.",
