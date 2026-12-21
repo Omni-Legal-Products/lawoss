@@ -50,6 +50,8 @@ import { isDesktopRuntime } from "../../../../app/utils";
 import { hideCommercialTabs } from "@/lawoss/feature-flags";
 import { currentUiMode, useUiMode } from "@/lawoss/lite/ui-mode";
 import { isWorkspaceSwitcherVisible, liteSettingsTabs } from "@/lawoss/lite/visibility";
+import { groupSettingsTabs } from "@/lawoss/domains/settings/settings-map";
+import { SettingsNavMark } from "@/lawoss/domains/settings/nav-mark";
 import type { SettingsTab } from "../../../../app/types";
 import {
   SettingsContent,
@@ -365,6 +367,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                   aria-current={props.activeTab === "general" ? "page" : undefined}
                   onClick={() => props.onSelectTab("general")}
                 >
+                  {props.activeTab === "general" ? <SettingsNavMark /> : null}
                   <Cog />
                   <span>{getSettingsTabLabel("general")}</span>
                 </SidebarMenuButton>
@@ -373,13 +376,13 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup hidden={workspaceTabs.length === 0}>
-          <SidebarGroupLabel>{t("settings.group_workspace")}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {workspaceTabs.map((tab) => {
-                const Icon = getSettingsTabIcon(tab);
-                return (
+        {/* 🟡 LAWOSS: skupiny z jednej mapy, rovnaké ako v prehľade (lawoss/domains/settings/settings-map.ts) */}
+        {groupSettingsTabs([...workspaceTabs, ...globalTabs]).map((group) => (
+          <SidebarGroup key={group.id}>
+            <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.tabs.map((tab) => (
                   <SidebarMenuItem key={tab}>
                     <SidebarMenuButton
                       type="button"
@@ -387,36 +390,16 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                       aria-current={props.activeTab === tab ? "page" : undefined}
                       onClick={() => props.onSelectTab(tab)}
                     >
-                      <Icon />
+                      {props.activeTab === tab ? <SettingsNavMark /> : null}
+                      <SettingsTabIcon tab={tab} assistantIcon={props.assistantIcon} />
                       <span>{getSettingsTabLabel(tab)}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarGroup>
-          <SidebarGroupLabel>{t("settings.group_global")}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {globalTabs.map((tab) => (
-                <SidebarMenuItem key={tab}>
-                  <SidebarMenuButton
-                    type="button"
-                    isActive={props.activeTab === tab}
-                    aria-current={props.activeTab === tab ? "page" : undefined}
-                    onClick={() => props.onSelectTab(tab)}
-                  >
-                    <SettingsTabIcon tab={tab} assistantIcon={props.assistantIcon} />
-                    <span>{getSettingsTabLabel(tab)}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
     </nav>
   );
@@ -426,7 +409,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const library = props.activeTab === "extensions" || props.activeTab === "workflows" || props.activeTab === "skills";
   return (
     <SettingsContent scrollable={!library}>
-      {!library ? <SettingsPanel key={props.activeTab} className="lw-enter shrink-0">
+      {!library ? <SettingsPanel key={props.activeTab} className={props.activeTab === "general" ? "lw-enter shrink-0 lg:max-w-[1080px]" /* 🟡 LAWOSS: šírka prehľadu */ : "lw-enter shrink-0"}>
         <SettingsPanelHeading>
           <SettingsPanelTitle>{getSettingsTabLabel(props.activeTab)}</SettingsPanelTitle>
           <SettingsPanelDescription>{getSettingsTabDescription(props.activeTab)}</SettingsPanelDescription>

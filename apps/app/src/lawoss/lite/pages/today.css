@@ -119,6 +119,8 @@
 .lw-today-day[data-overdue] .lw-today-dow, .lw-today-day[data-overdue] .lw-today-dom { color: var(--td-hot); }
 .lw-today-dots { display: flex; gap: 4px; min-height: 7px; }
 .lw-today-dots i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--td-gold) 55%, var(--td-calm)); }
+/* Bodky lehôt sa raz ukážu po dňoch zľava, až keď pás stojí. */
+.lw-today-day[data-busy] .lw-today-dots { animation: lw-pop 360ms calc(320ms + var(--lw-day, 0) * 35ms) var(--lw-ease-spring) both; }
 .lw-today-dots i[data-kind="task"] { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--td-gold) 75%, transparent); }
 .lw-today-tip span[data-kind="task"] b::before { content: "○ "; color: var(--td-gold); }
 .lw-today-dots i[data-urgency="near"] { background: var(--td-near); box-shadow: 0 0 10px color-mix(in srgb, var(--td-near) 80%, transparent); }
@@ -155,6 +157,7 @@
 .lw-today-day:is(:nth-child(-n + 2), :nth-last-child(-n + 2)) > a:is(:hover, :focus-visible) .lw-today-tip { transform: translate(0, 0); }
 
 .lw-today-empty { display: flex; align-items: center; gap: 8px; margin: 4px 2px 2px; font-size: 13px; color: var(--lw-text-tertiary); }
+.lw-dnes .lw-today-empty[data-done] { flex: 1; flex-direction: column; justify-content: center; gap: 10px; padding: 8px 0 14px; text-align: center; }
 .lw-today-empty svg { color: var(--lw-success, #7fb38a); }
 
 .lw-today-strip { min-width: 0; }
@@ -218,6 +221,7 @@
   font-size: clamp(24px, 3.6cqi, 38px); line-height: 1.2; white-space: nowrap;
 }
 .lw-dnes .lw-today-greeting > span { flex: none; }
+.lw-dnes .lw-today-greeting > .lw-day-sky { width: 1.05em; height: 1.05em; margin-right: 0.35em; align-self: center; }
 .lw-dnes .lw-today-greeting > .lw-today-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lw-dnes .lw-today-lead { grid-area: lead; }
 .lw-dnes .lw-today-actions { grid-area: actions; flex-wrap: nowrap; }
@@ -296,17 +300,26 @@ a.lw-dnes-tile:hover, button.lw-dnes-tile:hover, a.lw-dnes-card:hover, a.lw-dnes
 .lw-dnes .lw-today-strip::after { content: none; }
 .lw-dnes .lw-today-days::after { display: none; }
 .lw-dnes .lw-today-day > a, .lw-dnes .lw-today-day > span { border-radius: var(--dn-radius-sm); background: color-mix(in srgb, var(--lw-text-primary) 3.5%, transparent); }
-.lw-dnes .lw-today-dots i[data-kind="task"] { background: var(--td-gold); box-shadow: none; }
+.lw-dnes /* Bodky lehôt sa raz ukážu po dňoch zľava, až keď pás stojí. */
+.lw-today-day[data-busy] .lw-today-dots { animation: lw-pop 360ms calc(320ms + var(--lw-day, 0) * 35ms) var(--lw-ease-spring) both; }
+.lw-today-dots i[data-kind="task"] { background: var(--td-gold); box-shadow: none; }
 
 /* „Čo horí“ | „Čaká na vás“: dva stĺpce, na úzkom obsahu jeden. */
-.lw-dnes-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.lw-dnes-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 /* ~1100 px okno = 256 px bočný panel + 2 × 44 px okraj stránky + ~756 px obsahu; pod 900 px okna je obsah ~570 px. */
 @container (min-width: 740px) { .lw-dnes-cols { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); } }
 .lw-dnes-panel { padding: 18px 20px; }
+/* Oba panely sú rovnako vysoké, aby pod kratším neostala diera. */
+.lw-dnes-cols > .lw-dnes-panel { display: flex; flex-direction: column; }
 .lw-dnes-h2 { margin: 0 0 10px; font-size: 16px; font-weight: 600; color: var(--lw-text-primary); }
 .lw-dnes-continue > .lw-dnes-h2 { margin-bottom: 12px; }
 .lw-dnes-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .lw-dnes-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--dn-radius-sm); color: inherit; text-decoration: none; transition: background 160ms var(--td-ease); }
+.lw-dnes-list > li { animation: lw-okf-rise 380ms 260ms var(--td-ease) both; }
+.lw-dnes-list > li:nth-child(2) { animation-delay: 315ms; }
+.lw-dnes-list > li:nth-child(3) { animation-delay: 370ms; }
+.lw-dnes-list > li:nth-child(4) { animation-delay: 425ms; }
+.lw-dnes-list > li:nth-child(n + 5) { animation-delay: 480ms; }
 .lw-dnes-item:hover { background: color-mix(in srgb, var(--lw-text-primary) 5%, transparent); }
 .lw-dnes-item-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .lw-dnes-item-text b { font-weight: 500; color: var(--lw-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -330,6 +343,8 @@ a.lw-dnes-tile:hover, button.lw-dnes-tile:hover, a.lw-dnes-card:hover, a.lw-dnes
 .lw-dnes-mini { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: var(--dn-radius-sm); }
 .lw-dnes-mini b { font-size: 22px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
 .lw-dnes-mini > span:last-child { font-size: 12px; color: var(--lw-text-secondary); }
+.lw-dnes-mini-icon svg { transition: transform 260ms var(--lw-ease-spring); }
+.lw-dnes-mini:hover .lw-dnes-mini-icon svg { transform: translateY(-2px) scale(1.12); }
 .lw-dnes-mini-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--lw-radius-md, 10px); color: var(--td-gold); background: color-mix(in srgb, var(--td-gold) 12%, transparent); }
 .lw-dnes-mini[data-tone="red"] .lw-dnes-mini-icon { color: var(--td-hot); background: color-mix(in srgb, var(--td-hot) 13%, transparent); }
 .lw-dnes-mini[data-tone="red"] b { color: var(--td-hot); }
@@ -337,6 +352,15 @@ a.lw-dnes-tile:hover, button.lw-dnes-tile:hover, a.lw-dnes-card:hover, a.lw-dnes
 .lw-dnes-mini[data-tone="amber"] b { color: var(--dn-amber); }
 .lw-dnes-mini[data-zero] b { color: var(--lw-text-tertiary); }
 .lw-dnes-mini[data-zero] .lw-dnes-mini-icon { color: var(--lw-text-tertiary); background: color-mix(in srgb, var(--lw-text-primary) 6%, transparent); }
+/* Užšie okno: štyri dlaždice ako 2 × 2, štvrtá neostane sama v riadku. */
+@container (max-width: 739px) { .lw-dnes-tiles:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Vedľa „Čo horí“ sú to riadky na celú výšku panela, číslo vpravo. */
+@container (min-width: 740px) {
+  .lw-dnes-cols .lw-dnes-minis { flex: 1; grid-template-columns: minmax(0, 1fr); }
+  .lw-dnes-cols .lw-dnes-mini { flex-direction: row; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; }
+  .lw-dnes-cols .lw-dnes-mini > span:last-child { font-size: 13px; }
+  .lw-dnes-cols .lw-dnes-mini > :is(b, .lw-dnes-skel) { order: 1; margin-left: auto; font-size: 24px; }
+}
 
 /* „Pokračovať“ */
 .lw-dnes-continue { display: grid; gap: 12px; }

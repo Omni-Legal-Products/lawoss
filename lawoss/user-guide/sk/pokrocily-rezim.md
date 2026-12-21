@@ -22,6 +22,6 @@ Karta **Doplnky Office** (len v desktopovej aplikácii na macOS a Windows) nain�
 
 ## Ďalšie karty nastavení
 
-**Oprávnenia nástrojov**, **Upozornenia**, **Prispôsobenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
+**Oprávnenia nástrojov**, **Upozornenia**, **Zobrazenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
 
 Súvisí: [Mapa obrazoviek](obrazovky.md), [Nastavenia](nastavenia.md).

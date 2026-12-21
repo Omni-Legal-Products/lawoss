@@ -93,7 +93,7 @@ import { NotificationsView } from "@/react-app/domains/settings/pages/notificati
 import { PreferencesView } from "@/react-app/domains/settings/pages/preferences-view";
 import { PersonalisationView } from "@/react-app/domains/settings/pages/personalisation-view";
 import { ShellCustomizationView } from "@/react-app/domains/settings/pages/shell-view";
-import { GeneralSettingsView } from "@/react-app/domains/settings/pages/general-view";
+import { LawossSettingsOverview } from "@/lawoss/domains/settings/overview"; // 🟡 LAWOSS: prehľad so stavom a hľadaním
 import { AuthorizedFoldersPanel } from "@/react-app/domains/settings/panels/authorized-folders-panel";
 import { ToolPermissionsPanel } from "@/react-app/domains/settings/panels/tool-permissions-panel";
 import { YoloModeRow } from "@/lawoss/domains/yolo/yolo-mode";
@@ -1956,10 +1956,17 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
     switch (route.tab) {
       case "general":
         return (
-          <GeneralSettingsView
+          <LawossSettingsOverview
             assistantIcon={assistantIcon}
-            onNavigateTab={(tab) => navigateSettingsPath(tab)}
             developerMode={developerMode}
+            client={legalworkClient}
+            baseUrl={legalworkClient?.baseUrl ?? ""}
+            providers={providerListLoaded ? connectedProviders.map((provider) => provider.name) : null}
+            mcpStatuses={connectionsSnapshot.mcpLastUpdatedAt && (Object.keys(connectionsSnapshot.mcpStatuses).length || !connectionsSnapshot.mcpServers.length) ? connectionsSnapshot.mcpStatuses : null}
+            version={electronUpdaterState.appVersion}
+            update={["available", "downloading", "ready"].includes(electronUpdaterState.updateStatus?.state ?? "") ? electronUpdaterState.updateStatus?.version ?? null : null}
+            workspace={selectedWorkspaceName}
+            onNavigate={navigateSettingsPath}
           />
         );
       case "permissions":

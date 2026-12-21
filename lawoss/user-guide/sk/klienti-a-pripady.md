@@ -1,6 +1,6 @@
 # Klienti a prípady
 
-Otvoriť v LAWOSS: [Klienti](legalwork://app/projects), [Oprávnenia](legalwork://app/settings/permissions).
+Otvoriť v LAWOSS: [Klienti](legalwork://app/projects), [Prístup k priečinkom](legalwork://app/settings/permissions).
 
 ## Bočný panel
 

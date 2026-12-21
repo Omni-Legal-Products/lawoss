@@ -19,7 +19,7 @@ Neskôr pridáte ďalšieho klienta v bočnom paneli cez **Pridať klienta**. Po
 
 V hlavičke nastavení je prepínač **Pokročilé**. Pridá ďalšie nástroje a podrobnosti; dáta ostávajú rovnaké a prepnutím nič nestratíte. Nová inštalácia začína s vypnutým prepínačom, kto LAWOSS už používal, ostáva v pokročilom režime.
 
-Bez pokročilého režimu sú v nastaveniach len karty **Nastavenia**, **Poskytovatelia AI**, **Integrácie**, **Oprávnenia**, **Personalizácia**, **Jazyk** a **Aktualizácie**. Čo pribudne v pokročilom režime, opisuje [Pokročilý režim](pokrocily-rezim.md).
+Bez pokročilého režimu sú v nastaveniach len karty **Nastavenia**, **Poskytovatelia AI**, **Integrácie**, **Prístup k priečinkom**, **Kancelária a štýl**, **Jazyk** a **Aktualizácie**. Čo pribudne v pokročilom režime, opisuje [Pokročilý režim](pokrocily-rezim.md).
 
 ## Jazyk
 

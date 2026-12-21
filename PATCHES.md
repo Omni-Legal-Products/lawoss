@@ -1,5 +1,21 @@
 # LAWOSS downstream patches
 
+## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
+
+Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/shell/settings-page.tsx` | Bočný panel: dve skupiny nahradené `groupSettingsTabs(...)` a značkou `SettingsNavMark`; nadpis prehľadu má šírku prehľadu (+2 importy). |
+| `apps/app/src/react-app/domains/settings/shell/settings-shell.tsx` | Úzka ponuka berie tie isté skupiny (+1 import); ľavá časť úzkej hlavičky má `overflow-hidden`, aby sa názov klienta neprekrýval s prepínačom Pokročilé. |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Karta `general` vykreslí `LawossSettingsOverview` namiesto `GeneralSettingsView` (1 import, 1 vetva). |
+| `apps/app/src/react-app/domains/settings/pages/general-view.tsx` | Bez zmeny, appka ho už nepoužíva; ostáva kvôli syncu. |
+| `apps/app/src/settings-preview.tsx` | Vývojový náhľad: tmavá téma, režim Lite/Pro a nový prehľad s ukážkovým stavom. |
+
+Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
+
+Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
+
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 
 [oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible) sa správa ako Ollama: engine 2.1.4 deteguje vlastným pluginom len Ollamu a LM Studio, preto nový plugin `apps/server/src/opencode-plugins/lawoss-omlx.ts` (len macOS arm64) zo `settings.json` oMLX (súbor `base-path` aplikácie, inak `~/.omlx`) vezme port a kľúč API, na `127.0.0.1` načíta `GET /v1/models` a pridá poskytovateľa `omlx` s modelmi `owned_by: "omlx"` typu `llm`/`vlm` (vLLM na porte 8000 sa nepridá). Jedna požiadavka s limitom 1 s najviac raz za 30 s pre celý proces enginu, časovač `unref`. Poskytovateľa `omlx`, ktorého si používateľ nastavil sám, plugin nemení. Kľúč ide len na loopback do tej istej aplikácie, neukladá sa. Šablóna „oMLX“ v Lokálny model ostáva pre oMLX na inom počítači.
