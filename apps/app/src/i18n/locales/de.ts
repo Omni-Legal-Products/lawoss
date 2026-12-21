@@ -9,6 +9,7 @@ import { mattersDe } from "../../lawoss/i18n/matters";
 import { integrationsDe } from "../../lawoss/i18n/integrations";
 import { slovenskoSkDe } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
 import { datoveSchrankyDe } from "../../lawoss/i18n/datove-schranky";
+import { settingsOverviewDe } from "../../lawoss/i18n/settings-overview";
 import { shellDe } from "../../lawoss/i18n/shell";
 import { alphaReportDe } from "../../lawoss/i18n/alpha-report";
 import { ocrDe } from "../../lawoss/i18n/ocr";
@@ -42,6 +43,7 @@ const de = {
   ...integrationsDe,
   ...slovenskoSkDe,
   ...datoveSchrankyDe,
+  ...settingsOverviewDe,
   ...shellDe,
   ...alphaReportDe,
   ...ocrDe,

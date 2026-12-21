@@ -1,6 +1,6 @@
 /**
  * Texty prehľadu Nastavení (lawoss/domains/settings). `kw_*` sú slová, ktoré by advokát mohol napísať do
- * hľadania; nikde sa nezobrazujú. Slovníky zapája `shell.ts`.
+ * hľadania; nikde sa nezobrazujú. Slovníky zapájajú priamo `i18n/locales/{en,de,sk,cs}.ts`.
  */
 export const settingsOverviewEn = {
   "lawoss.settings.nav_label": "Settings overview",

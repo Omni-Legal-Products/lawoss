@@ -11,6 +11,7 @@ Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, reg
 | `apps/app/src/react-app/shell/settings-route.tsx` | Karta `general` vykreslí `LawossSettingsOverview` namiesto `GeneralSettingsView` (1 import, 1 vetva). |
 | `apps/app/src/react-app/domains/settings/pages/general-view.tsx` | Bez zmeny, appka ho už nepoužíva; ostáva kvôli syncu. |
 | `apps/app/src/settings-preview.tsx` | Vývojový náhľad: tmavá téma, režim Lite/Pro a nový prehľad s ukážkovým stavom. |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/settings-overview.ts` (+1 import, 1 riadok). |
 
 Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
 
