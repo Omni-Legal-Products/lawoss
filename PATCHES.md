@@ -3130,3 +3130,15 @@ Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepí
 |---|---|
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
 | `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |
+
+
+## Mapa priečinka a cesta nového klienta (MČ 21. 12. 2026)
+
+Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient videl prázdne dlaždice. Prehľad teraz ukáže kroky priečinok, prípady, spracovanie (živé čítanie, jedna hlavná akcia), mapu dokumentov a dokumenty na kartách prípadov. Dáta sú z existujúceho `lawoss/folder-intake`, bez nového endpointu a bez modelu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/workspace/project-home.tsx` | V bežnom režime je slot `extra` (prehľad klienta) nad `ClientFolderPanel`, v Pokročilom ostáva pod ním (2 podmienky). „Detaily klienta“ sú v bežnom režime na začiatku zbalené (počiatočná hodnota `detailsOpen`). |
+| `apps/server/src/reviews/evidence.ts` | Čakanie na prípravu dokumentu začína na 15 ms a zdvojuje sa do pôvodných 750 ms. Pevných 750 ms na každé PDF robilo z opakovaného prečítania malého priečinka 9 sekúnd, hoci pri `cachedOnly` je výsledok hneď. |
+
+LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey,count-up}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.

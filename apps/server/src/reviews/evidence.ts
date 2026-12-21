@@ -132,10 +132,13 @@ export async function prepareReviewEvidence(options: {
   try {
     let status = job;
     const document = () => { const entry = status.documents.find(entry => entry.file === source.path); if (!entry) throw new Error("The source is not part of this preparation run."); return entry; };
+    // 🟡 LAWOSS: hľadanie už pripraveného dokumentu trvá milisekundy; pevných 750 ms na súbor spomaľovalo prečítanie priečinka.
+    let wait = 15;
     while (["queued", "running"].includes(document().status) && ["queued", "running"].includes(status.status)) {
       options.signal.throwIfAborted();
       await options.onProgress(document());
-      await new Promise<void>(resolve => setTimeout(resolve, 750));
+      await new Promise<void>(resolve => setTimeout(resolve, wait));
+      wait = Math.min(750, wait * 2);
       status = await options.preparation.status(options.workspace, job.id);
     }
     options.signal.throwIfAborted();

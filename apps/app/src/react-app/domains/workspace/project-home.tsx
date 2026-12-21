@@ -118,7 +118,7 @@ export function ProjectHome(props: {
   const [deletingNote, setDeletingNote] = useState<LegalworkWorkspaceDirectoryEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(!noteTaskHidden); // 🟡 LAWOSS: v bežnom režime sú prázdne polia nového klienta zbalené
   const [editMetadata, setEditMetadata] = useState<ProjectDetails | null>(null);
   useEffect(() => { setEditMetadata(null); }, [workspaceId, client.baseUrl]);
   const [sessionStarting, setSessionStarting] = useState(false);
@@ -274,7 +274,8 @@ export function ProjectHome(props: {
         </Surface> : null}
 
         <ClientSettingsWarning client={client} workspaceId={workspaceId} />{/* 🟡 LAWOSS #554 */}
-        {/* 🟡 LAWOSS (skúška 30. 11. 2026): v bežnom režime je priečinok jeden riadok; rozbalí sa, keď treba niečo skontrolovať. */}
+        {/* 🟡 LAWOSS (21. 12. 2026): v bežnom režime je prvý prehľad klienta (`extra`) a pod ním mapa priečinka. */}
+        {noteTaskHidden && props.extra}
         {props.localFolder && <ClientFolderPanel compact={noteTaskHidden} key={workspaceId} client={client} workspaceId={workspaceId} generate={props.intakeGeneration} root={props.localFolder} projectId={props.projectId}
           listing={rootFiles.isError ? undefined : rootFiles.data} onOpen={props.onOpenFile} onRefresh={async () => {
             await Promise.all([
@@ -284,7 +285,7 @@ export function ProjectHome(props: {
               queryClient.invalidateQueries({ queryKey: ["project-notes", workspaceId] }, { throwOnError: true }),
             ]);
           }} />}
-        {props.extra}
+        {!noteTaskHidden && props.extra}
         <div className="grid grid-cols-1 items-stretch gap-4 @min-[640px]/project-page:grid-cols-2">
           <div className="min-w-0">{props.tasksView}</div>
           {isProjectViewHidden("calendar") ? null : <UpcomingDeadlines onViewAll={props.onViewAllDeadlines} client={client} workspaceId={workspaceId} projectId={props.projectId} projectName={props.name} />}

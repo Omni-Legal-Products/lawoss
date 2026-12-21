@@ -33,6 +33,9 @@ import { DeadlineStrip, liteText } from "./pages/today-page";
 import { useMinuteTick } from "./live";
 import { useUiMode, type UiMode } from "./ui-mode";
 import { ClientDashboardView } from "./client-dashboard";
+import { CaseProposal, useFolderIntake } from "./client-folder-panel";
+import { ClientJourney } from "./client-journey";
+import { caseDocuments, clientJourney, folderDocs } from "./folder-map-model";
 import { clientInitials } from "./client-cards";
 import { MissingFolder } from "../domains/missing-folder";
 import { unavailableWorkspaceIds } from "../okf/missing-folder";
@@ -107,6 +110,18 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
     const appTasks = appTodayTasks(rawAppTasks.filter((task) => task.projectId === workspaceId), appTaskClient(nav.connection?.workspaces ?? [], scope, data.clients ?? []));
     return { foreignFolders, own, ownInputs, ownClients, kinds, statuses, events: agendaEvents(source, appTasks), todayModel: buildToday(source, todayIso, undefined, appTasks), inputs: inputCounts(ownInputs, own.matters.map((m) => m.path), ownClients), intakeFailed, folderMissing };
   }, [allowed, scope, data, model, nav.connection, nav.groups, workspaceId, todayIso, locale, rawAppTasks]);
+  const workspaceRoot = nav.connection?.workspaces.find((w) => w.id === workspaceId)?.path ?? "";
+  // Ten istý záznam, ktorý načítal panel priečinka pod prehľadom (`ClientFolderPanel`); druhé čítanie sa nespúšťa.
+  const intake = useFolderIntake(nav.connection?.baseUrl ?? "", workspaceRoot);
+  const documents = useMemo(() => {
+    if (!derived || !scope || !intake.ready) return {};
+    const docs = folderDocs(intake.ready.sources, todayIso);
+    return Object.fromEntries(derived.own.matters.flatMap((matter) => {
+      const at = locateInScope(scope, matter.path);
+      const own = at?.workspace.id === workspaceId ? caseDocuments(docs, at.path) : undefined;
+      return own ? [[matter.path, own] as const] : [];
+    }));
+  }, [derived, scope, intake.ready, todayIso, workspaceId]);
   // #494: priečinok tohto klienta chýba: nad prehľadom (vstupy „nenačítané“) tá istá karta ako na ostatných stránkach
   // („Nájsť presunutý priečinok“, N-A7-1); ostatní klienti ju nedostanú.
   const unavailable = unavailableWorkspaceIds(data);
@@ -120,16 +135,20 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const identity = lite && rootClient?.card ? <ClientIdentityView name={rootClient.title ?? nav.connection?.workspaces.find((w) => w.id === workspaceId)?.name ?? ""}
     identity={clientIdentity(rootClient.card.fields)} card={cardAt ? { workspaceId: cardAt.workspace.id, path: cardAt.path } : null} client={nav.connection?.client ?? null}
     workspaceId={workspaceId} text={liteText(locale)} locale={locale} /> : null;
-  const clientRoot = nav.connection?.workspaces.find((w) => w.id === workspaceId)?.path ?? "";
   // Iní klienti: registrovaní klienti panela a priečinky klientov z prehľadu praxe (únik medzi klientmi).
-  const otherClients = otherClientFolders(clientRoot, (nav.connection?.workspaces ?? []).filter((w) => model.clients.has(w.id)),
+  const otherClients = otherClientFolders(workspaceRoot, (nav.connection?.workspaces ?? []).filter((w) => model.clients.has(w.id)),
     nav.groups.flatMap((group) => clientGroupDirectory(scope, group) ?? []));
   const folders = <LinkedFolders connection={nav.connection} workspaceId={workspaceId} practiceRoot={scope.practiceRoot ?? null} otherClients={otherClients} locale={locale} />;
   // Tie isté údaje pre oba režimy: poctivé stavy (#242, #246, #264, čiastočné čítanie) majú jeden zdroj.
   const shared = { workspaceId, locale, todayIso, matters: own.matters, deadlines: [...own.overdue, ...own.upcomingDeadlines],
     partial: data.coverage.status !== "complete" || !appTasksComplete, deadlineEvidence: deadlineCoverage(ownInputs), readFailed: !canActOnSource(data, workspaceId),
     kinds, statuses, inputs, inputsFailed: intakeFailed || (inputs === null && folderMissing), events, today: todayModel, foreignFolders };
-  if (lite) return <>{missingCard}<ClientDashboardView {...shared} pending={appTasksLoading} chats={nav.chats?.[workspaceId]} folders={folders} chat={model.practiceRootId !== workspaceId} identity={identity} /></>;
+  // Cesta od priečinka k prehľadu: len klient (nie koreň praxe) s dostupným priečinkom, ktorý sa číta alebo je prečítaný.
+  const steps = lite && !missing && model.practiceRootId !== workspaceId && intake.data ? clientJourney(intake.data, own.matters) : null;
+  const next = steps?.current === "process" ? caseCards(own.matters, statuses, todayIso).find((card) => card.matter.counts.records === 0)?.matter : undefined;
+  const journey = steps && steps.current !== "done" ? <ClientJourney journey={steps} reading={intake.data?.current} locale={locale}
+    propose={<CaseProposal root={workspaceRoot} files={steps.files} locale={locale} primary />} nextCase={next ? { to: liteMatterLink(next.path), title: next.title } : undefined} /> : undefined;
+  if (lite) return <>{missingCard}<ClientDashboardView {...shared} pending={appTasksLoading} chats={nav.chats?.[workspaceId]} folders={folders} chat={model.practiceRootId !== workspaceId} identity={identity} journey={journey} documents={documents} /></>;
   return <div className="space-y-4">
     {missingCard}
     <ClientOverviewView {...shared} soon={own.totals.deadlinesWithin7Days} />
