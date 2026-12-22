@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Zatvorenie databázy českých dátových schránok (2026-12-22)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `startServer` odovzdá do `registerDataBoxRoutes` cache podľa cesty k databáze schránok. V rámci jednej generácie ju zdieľajú servery s rovnakou cestou. Posledný vlastník ju cez `runtimeDbResource` zatvorí po dokončení prijatých požiadaviek. Test `lawoss/datove-schranky/shutdown.e2e.test.ts` overuje zatvorenie súborov SQLite a zachovanie konceptu po reštarte. |
+
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
 Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).

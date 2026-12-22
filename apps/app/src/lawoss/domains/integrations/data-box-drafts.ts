@@ -158,21 +158,56 @@ export function parseDataBoxDraftList(raw: unknown): DataBoxDraft[] {
 
 type Request = LegalworkServerClient["lawossDataBoxRequest"];
 
+// A composer can close and reopen before its last write returns. Share the
+// write order only within the same connection and draft, across both mounts.
+type DraftWrite = {
+  input: DataBoxDraftInput | null;
+  started: boolean;
+  result: Promise<DataBoxDraft | null>;
+};
+const draftWrites = new WeakMap<Request, Map<string, DraftWrite>>();
+
 export function dataBoxDraftApi(request: Request) {
+  const writes = draftWrites.get(request) ?? new Map<string, DraftWrite>();
+  draftWrites.set(request, writes);
+
+  function write(id: string, input: DataBoxDraftInput | null): Promise<DataBoxDraft | null> {
+    const previous = writes.get(id);
+    // At most one save waits behind an active write. A discard or successful
+    // send can replace that waiting save, and its deletion runs last.
+    if (previous && !previous.started && previous.input) {
+      previous.input = input;
+      return previous.result;
+    }
+    async function run() {
+      entry.started = true;
+      if (entry.input === null) {
+        await request("DELETE", `/koncepty/${encodeURIComponent(id)}`);
+        return null;
+      }
+      const res = asObj(await request("POST", "/koncepty", entry.input));
+      return parseDataBoxDraft(res?.draft);
+    }
+    const result = (previous?.result ?? Promise.resolve()).then(run, run);
+    const entry: DraftWrite = { input, started: false, result };
+    writes.set(id, entry);
+    const release = () => { if (writes.get(id) === entry) writes.delete(id); };
+    void result.then(release, release);
+    return result;
+  }
+
   return {
-    async list(filter?: { workspaceId?: string; matterPath?: string }): Promise<DataBoxDraft[]> {
+    async list(filter?: { workspaceId?: string; matterPath?: string }, afterDraftId?: string): Promise<DataBoxDraft[]> {
+      if (afterDraftId) await writes.get(afterDraftId)?.result.catch(() => undefined);
       const search = new URLSearchParams();
       if (filter?.workspaceId !== undefined) search.set("workspaceId", filter.workspaceId);
       if (filter?.matterPath !== undefined) search.set("spis", filter.matterPath);
       const qs = search.toString();
       return parseDataBoxDraftList(await request("GET", qs ? `/koncepty?${qs}` : "/koncepty"));
     },
-    async save(draft: DataBoxDraftInput): Promise<DataBoxDraft | null> {
-      const res = asObj(await request("POST", "/koncepty", draft));
-      return res ? parseDataBoxDraft(res.draft) : null;
-    },
+    save: (draft: DataBoxDraftInput) => write(draft.id, draft),
     async remove(id: string): Promise<void> {
-      await request("DELETE", `/koncepty/${encodeURIComponent(id)}`);
+      await write(id, null);
     },
   };
 }

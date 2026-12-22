@@ -8,6 +8,7 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
@@ -67,6 +68,7 @@ export type CacheQuery = {
   unreadOnly?: boolean;
   process?: ProcessState;
   unimportedOnly?: boolean;
+  largeVolumeOnly?: boolean;
   offset?: number;
   limit?: number;
 };
@@ -111,19 +113,6 @@ function readWatermark(db: SqliteHandle, accountId: DataBoxAccountId, direction:
   return row ? watermarkSchema.parse(JSON.parse(String(asRecord(row).progress))) : null;
 }
 
-type IndexedEnvelope = {
-  key: string;
-  direction: Direction;
-  dmId: MessageId;
-  deliveryTs: number;
-  envelope: MessageEnvelope;
-  local: MessageState;
-  hasZfo: boolean;
-  hasDelivery: boolean;
-  imported: CachedImportRef | null;
-  searchHaystack: string;
-};
-
 const DDL = `
 CREATE TABLE IF NOT EXISTS ds_envelopes (
   account_id TEXT NOT NULL,
@@ -140,7 +129,8 @@ CREATE TABLE IF NOT EXISTS ds_envelopes (
   envelope_enc BLOB NOT NULL,
   PRIMARY KEY (account_id, direction, dm_id)
 );
-CREATE INDEX IF NOT EXISTS idx_ds_env_sort ON ds_envelopes(account_id, direction, delivery_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_ds_env_page ON ds_envelopes(account_id, direction, delivery_ts DESC, dm_id DESC);
+DROP INDEX IF EXISTS idx_ds_env_sort;
 
 CREATE TABLE IF NOT EXISTS ds_blobs (
   account_id TEXT NOT NULL,
@@ -274,9 +264,6 @@ async function openSqlite(path: string): Promise<SqliteHandle> {
   if (typeof process.versions.bun === "string") {
     const { Database } = await import("bun:sqlite");
     const db = new Database(path, { create: true });
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
-    db.exec(DDL);
-    await chmod(path, 0o600).catch(() => undefined);
     return {
       prepare: (sql) => {
         const query = db.query<unknown, SQLQueryBindings[]>(sql);
@@ -292,9 +279,6 @@ async function openSqlite(path: string): Promise<SqliteHandle> {
   }
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
-  db.exec(DDL);
-  await chmod(path, 0o600).catch(() => undefined);
   return {
     prepare: (sql) => db.prepare(sql) as unknown as Statement,
     exec: (sql) => db.exec(sql),
@@ -329,16 +313,26 @@ export function createDataBoxCache(
   let dbInstance: SqliteHandle | null = null;
   let masterKeyPromise: Promise<Buffer> | null = null;
   const subkeys = new Map<string, Buffer>();
-  const indexByAccount = new Map<DataBoxAccountId, Map<string, IndexedEnvelope>>();
   let legacyMigrated = false;
 
-  const getDb = async (): Promise<SqliteHandle> => {
-    if (dbInstance) return dbInstance;
+  const getDb = (): Promise<SqliteHandle> => {
     if (!dbPromise) {
       dbPromise = openSqlite(path).then(async (db) => {
         dbInstance = db;
+        db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
+        db.exec(DDL);
+        await chmod(path, 0o600).catch(() => undefined);
         await migrateLegacyOnce(db);
         return db;
+      }).catch((failure) => {
+        try {
+          dbInstance?.close();
+        } catch (cleanup) {
+          throw new AggregateError([failure, cleanup], "Failed to initialize and close the data box cache");
+        }
+        dbInstance = null;
+        dbPromise = null;
+        throw failure;
       });
     }
     return dbPromise;
@@ -423,45 +417,44 @@ export function createDataBoxCache(
     }
   };
 
-  const loadAccountIndex = async (accountId: DataBoxAccountId): Promise<Map<string, IndexedEnvelope>> => {
-    const existing = indexByAccount.get(accountId);
-    if (existing) return existing;
-    const db = await getDb();
-    const envKey = await keyFor("envelopes");
-    const impKey = await keyFor("imports");
-    const rows = db
-      .prepare(
-        `SELECT direction, dm_id, delivery_ts, local_read, local_process, has_zfo, has_delivery, imported_flag, import_enc, envelope_enc
-         FROM ds_envelopes WHERE account_id = ?`,
-      )
-      .all(accountId);
-    const map = new Map<string, IndexedEnvelope>();
-    for (const rawRow of rows) {
-      const row = asRecord(rawRow);
-      const direction = row.direction === "sent" ? "sent" : "received";
-      const dmId = String(row.dm_id) as MessageId;
-      const envelope = decryptJson<MessageEnvelope>(envKey, `lawoss-isds-v1:envelopes:${accountId}:${direction}:${dmId}`, row.envelope_enc);
-      const imported =
-        Number(row.imported_flag) === 1 && row.import_enc
-          ? decryptJson<CachedImportRef>(impKey, `lawoss-isds-v1:imports:${accountId}:${direction}:${dmId}`, row.import_enc)
-          : null;
-      const key = `${direction}:${dmId}`;
-      map.set(key, {
-        key,
-        direction,
-        dmId,
-        deliveryTs: Number(row.delivery_ts) || 0,
-        envelope,
-        local: { read: Number(row.local_read) === 1, process: asProcessState(row.local_process) },
-        hasZfo: Number(row.has_zfo) === 1,
-        hasDelivery: Number(row.has_delivery) === 1,
-        imported,
-        searchHaystack: buildHaystack(envelope),
-      });
+  // Keep the SQLite cursor out of the event loop. Keyset paging bounds each read and
+  // lets another request run between batches, even when many delivery times coincide.
+  async function* envelopePages(db: SqliteHandle, accountId: DataBoxAccountId, direction: Direction, cutoff: number) {
+    const size = 128;
+    const statement = db.prepare(
+      `SELECT delivery_ts, dm_id, local_read, local_process, has_zfo, has_delivery, imported_flag, import_enc, envelope_enc
+       FROM ds_envelopes WHERE account_id = ? AND direction = ? AND (delivery_ts <= 0 OR delivery_ts >= ?)
+       AND (delivery_ts, dm_id) < (?, ?) ORDER BY delivery_ts DESC, dm_id DESC LIMIT ?`,
+    );
+    let before = Number.MAX_SAFE_INTEGER;
+    let id = "";
+    while (true) {
+      const rows = statement.all(accountId, direction, cutoff, before, id, size);
+      if (!rows.length) return;
+      const last = asRecord(rows[rows.length - 1]);
+      before = Number(last.delivery_ts);
+      id = String(last.dm_id);
+      yield rows;
+      if (rows.length < size) return;
+      await setImmediate();
     }
-    indexByAccount.set(accountId, map);
-    return map;
-  };
+  }
+
+  function localState(raw: unknown): MessageState {
+    if (!raw) return DEFAULT_LOCAL_STATE;
+    const row = asRecord(raw);
+    return { read: Number(row.local_read) === 1, process: asProcessState(row.local_process) };
+  }
+
+  function stateReader(db: SqliteHandle, accountId: DataBoxAccountId, ownDbId: string) {
+    const current = db.prepare(
+      "SELECT local_read, local_process FROM ds_envelopes WHERE account_id = ? AND direction = ? AND dm_id = ?",
+    );
+    const legacy = db.prepare("SELECT local_read, local_process FROM ds_legacy_states WHERE own_db_id = ? AND dm_id = ?");
+    return (id: string) => localState(
+      current.get(accountId, "received", id) ?? current.get(accountId, "sent", id) ?? legacy.get(ownDbId, id),
+    );
+  }
 
   return {
     path,
@@ -469,16 +462,12 @@ export function createDataBoxCache(
       if (envelopes.length === 0) return;
       const db = await getDb();
       const envKey = await keyFor("envelopes");
-      const index = await loadAccountIndex(accountId);
 
       const findLegacy = db.prepare("SELECT local_read, local_process FROM ds_legacy_states WHERE own_db_id = ? AND dm_id = ?");
-      const findExisting = db.prepare(
-        "SELECT local_read, local_process, has_zfo, has_delivery, imported_flag, import_enc FROM ds_envelopes WHERE account_id = ? AND direction = ? AND dm_id = ?",
-      );
       const upsert = db.prepare(
         `INSERT INTO ds_envelopes (
-           account_id, direction, dm_id, delivery_ts, status, local_read, local_process, has_zfo, has_delivery, imported_flag, import_enc, envelope_enc
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           account_id, direction, dm_id, delivery_ts, status, local_read, local_process, envelope_enc
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(account_id, direction, dm_id) DO UPDATE SET
            delivery_ts = excluded.delivery_ts,
            status = excluded.status,
@@ -492,95 +481,64 @@ export function createDataBoxCache(
           const ts = deliveryTimestamp(envelope.deliveryTime);
           const aad = `lawoss-isds-v1:envelopes:${accountId}:${direction}:${dmId}`;
           const enc = encryptJson(envKey, aad, envelope);
-          const existingRow = findExisting.get(accountId, direction, dmId);
-          let local: MessageState = DEFAULT_LOCAL_STATE;
-          let hasZfo = false;
-          let hasDelivery = false;
-          let imported: CachedImportRef | null = null;
-          if (existingRow) {
-            const r = asRecord(existingRow);
-            local = { read: Number(r.local_read) === 1, process: asProcessState(r.local_process) };
-            hasZfo = Number(r.has_zfo) === 1;
-            hasDelivery = Number(r.has_delivery) === 1;
-            const existingMem = index.get(`${direction}:${dmId}`);
-            imported = existingMem?.imported ?? null;
-            upsert.run(accountId, direction, dmId, ts, envelope.status, local.read ? 1 : 0, local.process, hasZfo ? 1 : 0, hasDelivery ? 1 : 0, Number(r.imported_flag), r.import_enc as Uint8Array | null, enc);
-          } else {
-            const legacyRow = findLegacy.get(ownDbId, dmId);
-            if (legacyRow) {
-              const lr = asRecord(legacyRow);
-              local = { read: Number(lr.local_read) === 1, process: asProcessState(lr.local_process) };
-            }
-            upsert.run(accountId, direction, dmId, ts, envelope.status, local.read ? 1 : 0, local.process, 0, 0, 0, null, enc);
-          }
-          const key = `${direction}:${dmId}`;
-          index.set(key, {
-            key,
-            direction,
-            dmId,
-            deliveryTs: ts,
-            envelope,
-            local,
-            hasZfo,
-            hasDelivery,
-            imported,
-            searchHaystack: buildHaystack(envelope),
-          });
+          const local = localState(findLegacy.get(ownDbId, dmId));
+          upsert.run(accountId, direction, dmId, ts, envelope.status, local.read ? 1 : 0, local.process, enc);
         }
       });
     },
 
     async queryEnvelopes(accountId: DataBoxAccountId, query: CacheQuery): Promise<CacheQueryResult> {
       const db = await getDb();
-      const index = await loadAccountIndex(accountId);
+      const envKey = await keyFor("envelopes");
+      const impKey = await keyFor("imports");
       const mark = readWatermark(db, accountId, query.direction);
-
-      const cutoffTs = query.periodDays && query.periodDays > 0 ? now() - query.periodDays * 86_400_000 : null;
-      const inDirection: IndexedEnvelope[] = [];
-      for (const item of index.values()) {
-        if (item.direction !== query.direction) continue;
-        if (cutoffTs !== null && item.deliveryTs > 0 && item.deliveryTs < cutoffTs) continue;
-        inDirection.push(item);
-      }
-
-      const counts = {
-        total: inDirection.length,
-        unread: 0,
-        openProcess: 0,
-        unimported: 0,
-      };
-      for (const item of inDirection) {
-        if (item.direction === "received" && !item.local.read) counts.unread += 1;
-        if (item.direction === "received" && item.local.process !== "vyrizeno") counts.openProcess += 1;
-        if (!item.imported) counts.unimported += 1;
-      }
-
-      const tokens = query.q ? normalizeSearch(query.q).trim().split(/\s+/).filter(Boolean) : [];
-      const filtered = inDirection.filter((item) => {
-        if (query.unreadOnly && item.local.read) return false;
-        if (query.process && item.local.process !== query.process) return false;
-        if (query.unimportedOnly && item.imported !== null) return false;
-        if (tokens.length > 0 && !tokens.every((token) => item.searchHaystack.includes(token))) return false;
-        return true;
-      });
-
-      filtered.sort((a, b) => (b.deliveryTs - a.deliveryTs) || (b.dmId > a.dmId ? 1 : b.dmId < a.dmId ? -1 : 0));
-
+      const cutoff = query.periodDays && query.periodDays > 0 ? now() - query.periodDays * 86_400_000 : 0;
       const offset = Math.max(0, query.offset ?? 0);
       const limit = Math.max(1, Math.min(200, query.limit ?? 100));
-      const slice = filtered.slice(offset, offset + limit);
-      const nextOffset = offset + slice.length < filtered.length ? offset + slice.length : null;
+      const tokens = query.q ? normalizeSearch(query.q).trim().split(/\s+/).filter(Boolean) : [];
+      const inspect = tokens.length > 0 || query.largeVolumeOnly;
+      const counts = { total: 0, unread: 0, openProcess: 0, unimported: 0 };
+      const messages: CachedMailboxRow[] = [];
+      let total = 0;
 
+      // Stream in stable page order. Only content filters need plaintext outside the requested page.
+      for await (const rows of envelopePages(db, accountId, query.direction, cutoff)) {
+        for (const raw of rows) {
+          const row = asRecord(raw);
+          const local = localState(row);
+          const imported = Number(row.imported_flag) === 1;
+          counts.total += 1;
+          if (query.direction === "received" && !local.read) counts.unread += 1;
+          if (query.direction === "received" && local.process !== "vyrizeno") counts.openProcess += 1;
+          if (!imported) counts.unimported += 1;
+          if (query.unreadOnly && local.read) continue;
+          if (query.process && local.process !== query.process) continue;
+          if (query.unimportedOnly && imported) continue;
+
+          const onPage = total >= offset && messages.length < limit;
+          if (!inspect && !onPage) {
+            total += 1;
+            continue;
+          }
+          const identity = `${accountId}:${query.direction}:${String(row.dm_id)}`;
+          const envelope = decryptJson<MessageEnvelope>(envKey, `lawoss-isds-v1:envelopes:${identity}`, row.envelope_enc);
+          if (query.largeVolumeOnly && !envelope.largeVolume) continue;
+          if (tokens.length > 0) {
+            const text = buildHaystack(envelope);
+            if (!tokens.every((token) => text.includes(token))) continue;
+          }
+          total += 1;
+          if (!onPage) continue;
+          messages.push({
+            ...envelope, local, hasZfo: Number(row.has_zfo) === 1, hasDelivery: Number(row.has_delivery) === 1,
+            imported: imported ? decryptJson<CachedImportRef>(impKey, `lawoss-isds-v1:imports:${identity}`, row.import_enc) : null,
+          });
+        }
+      }
       return {
-        messages: slice.map((item) => ({
-          ...item.envelope,
-          local: item.local,
-          hasZfo: item.hasZfo,
-          hasDelivery: item.hasDelivery,
-          imported: item.imported,
-        })),
-        total: filtered.length,
-        nextOffset,
+        messages,
+        total,
+        nextOffset: offset + messages.length < total ? offset + messages.length : null,
         syncedAt: mark?.lastSyncedAt ?? null,
         partial: Boolean(mark?.listing || mark?.recheck),
         counts,
@@ -589,42 +547,30 @@ export function createDataBoxCache(
 
     /** Sent messages the recipient has not accepted yet; undeliverable ones (status 3 and 8) never will be. */
     async undeliveredSent(accountId: DataBoxAccountId): Promise<{ id: MessageId; deliveryTs: number }[]> {
-      const index = await loadAccountIndex(accountId);
-      return [...index.values()].flatMap(({ direction, dmId, deliveryTs, envelope }) =>
-        direction === "sent" && envelope.acceptanceTime === null && envelope.status !== 3 && envelope.status !== 8 ? [{ id: dmId, deliveryTs }] : []);
+      const db = await getDb();
+      const envKey = await keyFor("envelopes");
+      const waiting: { id: MessageId; deliveryTs: number }[] = [];
+      for await (const rows of envelopePages(db, accountId, "sent", 0)) {
+        for (const raw of rows) {
+          const row = asRecord(raw);
+          const env = decryptJson<MessageEnvelope>(envKey, `lawoss-isds-v1:envelopes:${accountId}:sent:${String(row.dm_id)}`, row.envelope_enc);
+          if (env.id && env.acceptanceTime === null && env.status !== 3 && env.status !== 8) {
+            waiting.push({ id: env.id, deliveryTs: Number(row.delivery_ts) });
+          }
+        }
+      }
+      return waiting;
     },
 
     async getLocalStates(accountId: DataBoxAccountId, ownDbId: string, messageIds: readonly string[]): Promise<Record<string, MessageState>> {
       if (messageIds.length === 0) return {};
-      const db = await getDb();
-      const index = await loadAccountIndex(accountId);
-      const findLegacy = db.prepare("SELECT local_read, local_process FROM ds_legacy_states WHERE own_db_id = ? AND dm_id = ?");
-      const out: Record<string, MessageState> = {};
-      for (const id of messageIds) {
-        const hit = index.get(`received:${id}`) ?? index.get(`sent:${id}`);
-        if (hit) {
-          out[id] = hit.local;
-          continue;
-        }
-        const legacy = findLegacy.get(ownDbId, id);
-        if (legacy) {
-          const r = asRecord(legacy);
-          out[id] = { read: Number(r.local_read) === 1, process: asProcessState(r.local_process) };
-        } else {
-          out[id] = DEFAULT_LOCAL_STATE;
-        }
-      }
-      return out;
+      const readState = stateReader(await getDb(), accountId, ownDbId);
+      return Object.fromEntries(messageIds.map((id) => [id, readState(id)]));
     },
 
     async setLocalState(accountId: DataBoxAccountId, ownDbId: string, messageId: MessageId, change: Partial<MessageState>): Promise<MessageState> {
       const db = await getDb();
-      const index = await loadAccountIndex(accountId);
-      const existingMem = index.get(`received:${messageId}`) ?? index.get(`sent:${messageId}`);
-      const legacyRow = db.prepare("SELECT local_read, local_process FROM ds_legacy_states WHERE own_db_id = ? AND dm_id = ?").get(ownDbId, messageId);
-      const current: MessageState = existingMem?.local ?? (legacyRow
-        ? { read: Number(asRecord(legacyRow).local_read) === 1, process: asProcessState(asRecord(legacyRow).local_process) }
-        : DEFAULT_LOCAL_STATE);
+      const current = stateReader(db, accountId, ownDbId)(messageId);
       const next: MessageState = {
         read: change.read ?? current.read,
         process: change.process ?? current.process,
@@ -635,10 +581,6 @@ export function createDataBoxCache(
         db.prepare("UPDATE ds_envelopes SET local_read = ?, local_process = ? WHERE account_id = ? AND dm_id = ?")
           .run(next.read ? 1 : 0, next.process, accountId, messageId);
       });
-      for (const dir of ["received", "sent"] as const) {
-        const entry = index.get(`${dir}:${messageId}`);
-        if (entry) entry.local = next;
-      }
       return next;
     },
 
@@ -648,9 +590,6 @@ export function createDataBoxCache(
       const enc = encryptJson(impKey, `lawoss-isds-v1:imports:${accountId}:${direction}:${messageId}`, ref);
       db.prepare("UPDATE ds_envelopes SET imported_flag = 1, import_enc = ? WHERE account_id = ? AND direction = ? AND dm_id = ?")
         .run(enc, accountId, direction, messageId);
-      const index = await loadAccountIndex(accountId);
-      const entry = index.get(`${direction}:${messageId}`);
-      if (entry) entry.imported = ref;
     },
 
     async getBlob(accountId: DataBoxAccountId, direction: Direction, messageId: MessageId, kind: "zfo" | "delivery"): Promise<Uint8Array | null> {
@@ -707,21 +646,10 @@ export function createDataBoxCache(
             if (vAcc === accountId && vDir === direction && vMsg === messageId && vKind === kind) continue;
             del.run(vAcc, vDir, vMsg, vKind);
             (vKind === "zfo" ? clearZfo : clearDelivery).run(vAcc, vDir, vMsg);
-            const idx = indexByAccount.get(vAcc)?.get(`${vDir}:${vMsg}`);
-            if (idx) {
-              if (vKind === "zfo") idx.hasZfo = false;
-              else idx.hasDelivery = false;
-            }
             total -= Number(v.byte_size);
           }
         }
       });
-
-      const idx = indexByAccount.get(accountId)?.get(`${direction}:${messageId}`);
-      if (idx) {
-        if (kind === "zfo") idx.hasZfo = true;
-        else idx.hasDelivery = true;
-      }
     },
 
     async getWatermark(accountId: DataBoxAccountId, direction: Direction): Promise<SyncWatermark | null> {
@@ -853,7 +781,6 @@ export function createDataBoxCache(
     },
 
     async wipeAccount(accountId: DataBoxAccountId): Promise<void> {
-      indexByAccount.delete(accountId);
       const db = await getDb();
       tx(db, () => {
         db.prepare("DELETE FROM ds_envelopes WHERE account_id = ?").run(accountId);
@@ -865,14 +792,11 @@ export function createDataBoxCache(
     },
 
     close(): void {
-      indexByAccount.clear();
+      dbInstance?.close();
+      dbInstance = null;
+      dbPromise = null;
       subkeys.clear();
       masterKeyPromise = null;
-      dbPromise = null;
-      if (dbInstance) {
-        dbInstance.close();
-        dbInstance = null;
-      }
     },
   };
 }

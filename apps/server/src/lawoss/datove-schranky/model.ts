@@ -111,6 +111,7 @@ export const cacheQuerySchema = z.strictObject({
   neprectene: z.enum(["1", "true"]).optional(),
   vyrizeni: z.enum(["nevyrizeno", "vyrizuje-se", "vyrizeno"]).optional(),
   nezarazene: z.enum(["1", "true"]).optional(),
+  vodz: z.enum(["1", "true"]).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });

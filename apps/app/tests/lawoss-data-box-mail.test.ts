@@ -74,6 +74,7 @@ test("mailbox paths encode the box and message and carry the direction", () => {
   expect(paths.deliveryPdf("9001", "odeslane")).toBe("/ds-0123456789ab/posta/zpravy/9001/dorucenka.pdf?smer=odeslane");
   expect(paths.list("prijate", { od: "2026-11-08" }, 50)).toBe("/ds-0123456789ab/posta/zpravy?smer=prijate&offset=50&limit=50&od=2026-11-08");
   expect(mailPaths("a/b").session).toBe("/a%2Fb/posta");
+  expect(paths.cache({ smer: "prijate", vodz: true, offset: 100 })).toContain("offset=100&limit=100&vodz=1");
   expect(periodRange(30, new Date("2026-12-08T10:00:00Z"))).toEqual({ od: "2026-11-08" });
 });
 

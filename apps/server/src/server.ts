@@ -13,6 +13,7 @@ import { retainWikiAgentRuntime } from "./wiki/agent-access.js";
 import { governedOcrTransport, requireGovernedEngineDispatch, requireAiBoundariesAdmission } from "./lawoss/ai-governance-engine.js";
 import { registerDeadlineRoutes } from "./lawoss/deadlines/routes.js";
 import { registerDataBoxRoutes } from "./lawoss/datove-schranky/routes.js"; // 🟡 LAWOSS: datové schránky (ISDS)
+import { createDataBoxCache, dataBoxCachePath } from "./lawoss/datove-schranky/cache.js";
 import { registerClientSettingsRoutes } from "./lawoss/unreadable-client-settings.js"; // 🟡 LAWOSS #554
 import { registerSlovenskoSkRoutes } from "./lawoss/slovensko-sk/routes.js"; // 🟡 LAWOSS #722
 import { OpenCommentaryService } from "./lawoss/open-commentary/service.js"; // 🟡 LAWOSS spec 0023
@@ -898,6 +899,20 @@ export type StartedServer = ServeResult & {
 
 const orgPolicyResource = Symbol("server-org-policy");
 const firmHubResource = Symbol("server-firm-hub");
+const dataBoxCacheKeys = Symbol("server-data-box-cache-keys");
+
+// 🟡 LAWOSS: the vault location can differ even when listeners share a runtime DB.
+// Borrow each cache through that generation so accepted requests drain before close.
+async function serverDataBoxCache(config: ServerConfig) {
+  const { keys } = await runtimeDbResource(config, dataBoxCacheKeys, async () => {
+    const keys = new Map<string, symbol>();
+    return { keys, close: () => keys.clear() };
+  });
+  const path = dataBoxCachePath(config);
+  const key = keys.get(path) ?? Symbol("server-data-box-cache");
+  keys.set(path, key);
+  return runtimeDbResource(config, key, async () => createDataBoxCache(config));
+}
 
 function startOriginalImageCleanup(config: ServerConfig) {
   const first = config.workspaces.map(workspace => config.managedImageAffinity?.(workspace)).find(affinity => affinity !== undefined);
@@ -1181,6 +1196,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   await assistantRuntime.register(routes, { jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, requireApproval });
   registerToolImageOriginalRoutes({ routes, config, raster: toolImageRaster, jsonResponse, resolveWorkspace, ensureWritable, requireClientScope, requireApproval });
   registerOpenCommentaryRoutes({ routes, config, service: openCommentary, jsonResponse, readJsonBodyLimited, ensureWritable }); // 🟡 LAWOSS spec 0023
+  registerDataBoxRoutes({ routes, config, approvals, cache: await serverDataBoxCache(config), jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   // LAWOSS: a case chat lives in a subfolder of its client; agent-access.ts compares the directory itself.
   configureWikiAgentSessionLookup(config, async (workspace, sessionID, directory, signal) => {
     const session = await createDirectoryOpencodeClient(config, workspace, directory).session.get({ sessionID }, { signal });
@@ -2410,7 +2426,6 @@ function createRoutes(
   registerMemorySnapshotRoute(routes, { config, resolveWorkspace, nestedClients: nestedClientFileGuard(config), readBody: readJsonBodyLimited, jsonResponse });
   registerLawossDocumentRoutes({ routes, config, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerDeadlineRoutes({ routes, config, approvals, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
-  registerDataBoxRoutes({ routes, config, approvals, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace }); // 🟡 LAWOSS: datové schránky (ISDS)
   registerClientSettingsRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, resolveWorkspace }); // 🟡 LAWOSS #554
   registerSlovenskoSkRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, resolveWorkspace }); // 🟡 LAWOSS #722
   registerOcrRoutes({ routes, config, ocr, jsonResponse, readJsonBodyLimited, ensureWritable });

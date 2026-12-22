@@ -11,7 +11,7 @@ import type { ServerConfig, TokenScope, WorkspaceInfo } from "../../types.js";
 import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { createHostDecisionPort, type HostDecisionPort } from "../host-decision.js";
 import { asApiError } from "./errors.js";
-import { createDataBoxCache, type DataBoxCache } from "./cache.js";
+import type { DataBoxCache } from "./cache.js";
 import { createPublicDirectory, type PublicDataBoxDirectory } from "./directory.js";
 import { importMessage } from "./import.js";
 import { createMailbox } from "./mailbox.js";
@@ -56,16 +56,16 @@ function boxRow(box: DataBoxInfo) {
 }
 
 export function registerDataBoxRoutes(options: {
-  routes: Route[]; config: ServerConfig; approvals: ApprovalService;
+  routes: Route[]; config: ServerConfig; approvals: ApprovalService; cache: DataBoxCache;
   jsonResponse: (data: unknown, status?: number) => Response;
   readJsonBodyLimited: (request: Request, maxBytes: number) => Promise<Record<string, unknown>>;
   ensureWritable: (config: ServerConfig) => void;
   requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
   /** Test injection only; never sourced from HTTP or configuration. */
-  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; cache?: DataBoxCache; directory?: PublicDataBoxDirectory; wait?: (ms: number) => Promise<void>; now?: () => number;
+  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore; directory?: PublicDataBoxDirectory; wait?: (ms: number) => Promise<void>; now?: () => number;
 }): void {
-  const { routes, config, jsonResponse } = options;
+  const { routes, config, cache, jsonResponse } = options;
   const store = options.store ?? createDataBoxStore(config, { ...(options.clientFor ? { clientFor: options.clientFor } : {}) });
   const host = options.host ?? createHostDecisionPort(options.approvals, config);
   // One message is tens of megabytes while it is decoded; a second download waits instead of doubling that (RAM budget).
@@ -101,7 +101,6 @@ export function registerDataBoxRoutes(options: {
   };
   const box = (ctx: RequestContext) => parsed(accountIdSchema, ctx.params.box);
 
-  const cache = options.cache ?? createDataBoxCache(config, { ...(options.now ? { now: options.now } : {}) });
   const directory = options.directory ?? createPublicDirectory(config, { ...(options.now ? { now: options.now } : {}) });
   const mailbox = createMailbox({ store, host, cache, ...(options.now ? { now: options.now } : {}) });
   const signIn = (ctx: RequestContext, workspace: WorkspaceInfo, account: DataBoxAccount, purpose: string) =>
@@ -171,6 +170,7 @@ export function registerDataBoxRoutes(options: {
       ...(input.neprectene ? { unreadOnly: true } : {}),
       ...(input.vyrizeni ? { process: input.vyrizeni } : {}),
       ...(input.nezarazene ? { unimportedOnly: true } : {}),
+      ...(input.vodz ? { largeVolumeOnly: true } : {}),
       offset: input.offset,
       limit: input.limit,
     });

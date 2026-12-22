@@ -89,3 +89,41 @@ test("parseDataBoxDraft and dataBoxDraftApi validate payloads and encode queries
     ["DELETE", "/koncepty/dr-m-0123abcd"],
   ]);
 });
+
+test("reopening waits for the newest queued edit, while other drafts remain writable", async () => {
+  const first = parseDataBoxDraft({
+    id: "dr-m-0123abcd", workspaceId: "ws_1", matterPath: "case", matterTitle: "Case", subject: "A",
+  });
+  if (!first) throw new Error("Missing test draft");
+  const started = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  let stored = first;
+  const request = async (method: string, _suffix: string, body?: unknown) => {
+    if (method === "GET") {
+      calls.push("read");
+      return { drafts: [stored] };
+    }
+    const draft = parseDataBoxDraft(body);
+    if (!draft) throw new Error("Invalid draft");
+    calls.push(draft.subject);
+    if (draft.subject === "A") {
+      started.resolve();
+      await slow.promise;
+    }
+    if (draft.id === first.id) stored = draft;
+    return { draft };
+  };
+  const api = dataBoxDraftApi(request);
+  const saving = api.save(first);
+  await started.promise;
+  const pending = api.save({ ...first, subject: "B" });
+  const latest = api.save({ ...first, subject: "C" });
+  const reopened = dataBoxDraftApi(request).list({ workspaceId: first.workspaceId }, first.id);
+  await api.save({ ...first, id: "dr-m-1234bcde", subject: "Other" });
+  expect(calls).toEqual(["A", "Other"]);
+  slow.resolve();
+  await Promise.all([saving, pending, latest]);
+  expect((await reopened)[0]?.subject).toBe("C");
+  expect(calls).toEqual(["A", "Other", "C", "read"]);
+});
