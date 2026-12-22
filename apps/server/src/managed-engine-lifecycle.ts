@@ -19,7 +19,7 @@ import { importLegacyProviderCredentials } from "./legacy-provider-credentials.j
 // upstreamový reštart sa preto neregistruje (dva reštarty by súperili o ten istý engine).
 import { createEngineSupervisor } from "./lawoss/engine-supervisor.js";
 // 🟡 LAWOSS #530: prechod konfigurácie enginu končí na koreňoch klientov a praxe (lawoss/engine-project-stop.ts).
-import { engineProjectStopEnv } from "./lawoss/engine-project-stop.js";
+import { createEngineProjectStopRefresh, engineProjectStopEnv, engineProjectStopsStale } from "./lawoss/engine-project-stop.js";
 import { reportHistoryMigration } from "./migration-progress.js";
 import { announceSyncChange } from "./app-sync-events.js";
 
@@ -287,6 +287,41 @@ export async function startManagedEngineLifecycle(options: {
     catalogReload = checking.then(() => reloaded).finally(() => { catalogReload = undefined; });
     return catalogReload;
   };
+  // 🟡 LAWOSS #530: engine s koreňmi, ktoré nepokrývajú nového klienta či prax, sa v nečinnosti vymení
+  // (lawoss/engine-project-stop.ts). V režime obnovy ich prepočíta prechod do režimu služby.
+  const replaceIdleEngine = async () => {
+    if (mode === "recovery") return true;
+    if (closed || starting || restarting || mode !== "service" || checking || admissions > 0 || supervisor.isDead(engine)) return false;
+    let replaced = false;
+    checking = (async () => {
+      catalogReloading = true;
+      try {
+        if (!await authenticationIdle() || Object.keys(await client().session.active()).length > 0
+          || (await inspectNativeEngineRecovery(options.database)).sessions.length > 0) return;
+        await preflight();
+        if (closed) return;
+        mode = "promoting";
+      } finally { catalogReloading = false; }
+      events?.abort(); events = undefined;
+      imageAffinity.disconnect();
+      endpointLive = false;
+      await engine.close();
+      try { engine = await createStopped("service", preflight); await publish(); mode = "service"; failure = undefined; }
+      catch (error) {
+        remember(error); serviceStartupFailed = true;
+        // The old engine is gone: keep trying until some engine serves again.
+        while (!closed && mode === "promoting") {
+          try { engine = await createStopped("recovery"); await publish(); mode = "recovery"; monitor(); }
+          catch (retry) { remember(retry); await delay(5_000); }
+        }
+      }
+      announceSyncChange(config, "engine");
+      replaced = true;
+    })().catch(error => { remember(error); }).finally(() => { checking = undefined; });
+    await checking;
+    return replaced;
+  };
+  const projectStops = createEngineProjectStopRefresh({ stale: () => engineProjectStopsStale(config), replace: replaceIdleEngine });
   let attemptedService = false;
   try { await preflight(); attemptedService = true; engine = await createStopped("service", preflight); mode = "service"; }
   catch (error) { remember(error); serviceStartupFailed = attemptedService; engine = await createStopped("recovery"); }
@@ -310,6 +345,7 @@ export async function startManagedEngineLifecycle(options: {
   config.retryManagedEngineRecovery = refresh;
   config.retryManagedEngineRestart = supervisor.retryNow; // 🟡 LAWOSS #477
   config.reloadManagedEngineCatalog = reloadCatalog;
+  config.refreshManagedEngineProjectStops = projectStops.request; // 🟡 LAWOSS #530
   config.observeManagedEngineResponse = async (request, response) => {
     if (!response.ok) return;
     const match = request.path.match(/^\/api\/integration\/([^/]+)\/connect\/(oauth|command)(?:\/([^/]+)(?:\/(complete))?)?$/);
@@ -330,8 +366,8 @@ export async function startManagedEngineLifecycle(options: {
     refresh,
     reloadCatalog,
     async close() {
-      closed = true; supervisor.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
-      await restarting; await checking; await engine.close();
+      closed = true; supervisor.close(); delete config.refreshManagedEngineProjectStops; const stopsSettled = projectStops.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
+      await restarting; await checking; await stopsSettled; await engine.close();
       delete config.migrateProjectStorageSessions; delete config.managedEngineRecoveryState; delete config.retryManagedEngineRecovery; delete config.retryManagedEngineRestart; delete config.reloadManagedEngineCatalog; delete config.withManagedEngineAdmission; delete config.observeManagedEngineResponse;
     },
   };
