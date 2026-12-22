@@ -11,9 +11,13 @@
  * Overenie alfy 14. 11. 2026: „pripomeň mi do 25. 11. … zapíš to ako úlohu“ je pracovná úloha s termínom `due`, nie
  * procesná lehota. Nový záznam typu `task` s platným `due` a bez `deadlines` (nástroj `lawoss_memory_write`) má kartu
  * „Zapísať úlohu do prípadu?“ s úlohou a termínom; iná úloha (zmena, lehota, chybný dátum) ostáva na všeobecnej karte.
+ *
+ * MČ 21. 12. 2026: založenie prípadu do pamäte (`records`, nástroj `lawoss_memory_write_many`) je jedna karta: prípad,
+ * očíslovaný zoznam nových záznamov a prehľady; úplný text každého záznamu je v Podrobnostiach.
  */
 import { currentLocale, t } from "@/i18n";
 import type { FileOperationDetails } from "./file-operation-card";
+import { RECORD_KIND_KEY } from "./record-kind";
 
 type Deadline = { case: string; date: string; what: string; register: string };
 /** #417: a new task of a case is registered among the case's inputs like a deadline, with the lawyer's sentence. */
@@ -131,8 +135,46 @@ function taskCard(write: MemoryWrite, due: string): Card {
   };
 }
 
+type BatchRecord = Pick<MemoryWrite, "target" | "title" | "type" | "truth" | "history" | "fields">;
+
+/** The records of `lawoss_memory_write_many`; one that cannot be read fails the whole card (nothing is hidden). */
+function batchRecords(raw: unknown): BatchRecord[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const records = raw.map((item: unknown) => item && typeof item === "object" ? memoryWrite({ lawossMemory: { ...item, kind: "create" } }) : null);
+  return records.every((record) => record !== null) ? records : null;
+}
+
+/** One card for all new records of a case: a numbered list to approve, every record in full in Details. */
+function batchCard(raw: object): Card | null {
+  const records = batchRecords(Reflect.get(raw, "records")), name: unknown = Reflect.get(raw, "case"), reason: unknown = Reflect.get(raw, "reason");
+  if (!records || typeof name !== "string") return null;
+  const projections = strings(Reflect.get(raw, "projections")) ?? [];
+  const kind = (type: string) => { const key = RECORD_KIND_KEY[type], label = key ? t(key) : type; return label.charAt(0).toUpperCase() + label.slice(1); };
+  return {
+    title: t("lawoss.memory_write.batch_title"), message: t("lawoss.memory_write.batch_message"),
+    permissionLabel: t("lawoss.memory_write.permission_label"), scopeLabel: t("lawoss.memory_write.scope"),
+    scopeValue: [
+      t("lawoss.memory_write.deadline_case", undefined, { name }),
+      t("lawoss.memory_write.batch_count", undefined, { count: String(records.length) }),
+      ...records.map((record, index) => `${index + 1}. ${kind(record.type)}: ${record.title}`),
+      ...(projections.length ? [t("lawoss.memory_write.batch_projections", undefined, { paths: projections.join(", ") })] : []),
+    ].join("\n"),
+    details: {
+      reason: typeof reason === "string" && reason.trim() ? t("lawoss.files.reason", undefined, { text: reason.trim() }) : null,
+      lines: records.flatMap((record) => [
+        t("lawoss.memory_write.record_new", undefined, { title: record.title }), t("lawoss.memory_write.file", undefined, { path: record.target }),
+        t("lawoss.memory_write.text", undefined, { text: record.truth }),
+        ...record.history.map((text) => t("lawoss.memory_write.history", undefined, { text })),
+        ...record.fields.map((text) => t("lawoss.memory_write.field_new", undefined, { text })),
+      ]),
+    },
+  };
+}
+
 /** The card's readable content, or `null` when the request is not from `lawoss_memory_write`. */
 export function memoryWriteCard(metadata: Record<string, unknown>): Card | null {
+  const raw = metadata.lawossMemory;
+  if (raw && typeof raw === "object" && "records" in raw) return batchCard(raw);
   const write = memoryWrite(metadata);
   if (!write) return null;
   if (write.deadline) return deadlineCard(write, write.deadline);

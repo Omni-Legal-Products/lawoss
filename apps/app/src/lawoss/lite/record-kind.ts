@@ -1,0 +1,20 @@
+/** LAWOSS: popiska druhu záznamu pamäte (typ v OKF) pre stránku prípadu a kartu zápisu; neznámy typ popisku nemá. */
+export const RECORD_KIND_KEY: Record<string, string> = {
+  matter: "lawoss.matters.kind.matter", spis: "lawoss.matters.kind.matter",
+  decision: "lawoss.matters.kind.decision", rozhodnutie: "lawoss.matters.kind.decision",
+  subject: "lawoss.matters.kind.subject", subjekt: "lawoss.matters.kind.subject",
+  question: "lawoss.matters.kind.question", otázka: "lawoss.matters.kind.question",
+  screening: "lawoss.matters.kind.screening", preverenie: "lawoss.matters.kind.screening",
+  claim: "lawoss.matters.kind.claim", tvrdenie: "lawoss.matters.kind.claim",
+  evidence: "lawoss.matters.kind.evidence", dôkaz: "lawoss.matters.kind.evidence",
+  task: "lawoss.matters.kind.task", úloha: "lawoss.matters.kind.task",
+  rule: "lawoss.matters.kind.rule", pravidlo: "lawoss.matters.kind.rule",
+  lesson: "lawoss.matters.kind.lesson", poučenie: "lawoss.matters.kind.lesson",
+  authority: "lawoss.matters.kind.authority", prameň: "lawoss.matters.kind.authority",
+  deadline: "lawoss.matters.kind.deadline", lehota: "lawoss.matters.kind.deadline",
+  finding: "lawoss.matters.kind.finding", nález: "lawoss.matters.kind.finding",
+  record: "lawoss.matters.kind.record", záznam: "lawoss.matters.kind.record",
+  requirement: "lawoss.lite.ov_type_requirement", požiadavka: "lawoss.lite.ov_type_requirement",
+  relation: "lawoss.lite.ov_type_relation", vzťah: "lawoss.lite.ov_type_relation",
+  ip_right: "lawoss.lite.ov_type_ip_right",
+};

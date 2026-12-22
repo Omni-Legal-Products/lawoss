@@ -22,6 +22,11 @@ export type MatterMemoryWritePlan = {
 };
 export function writeMatterMemory(directory: string, text: string, options: { reason: string; expectedRevision?: string | undefined; apply?: boolean }): { code: number; out: string; plan?: MatterMemoryWritePlan };
 /**
+ * Several new L2 records of one case, all or none. The same gates as `writeMatterMemory` for each, plus the batch as a
+ * whole (unique IDs, links between records). `left`: files of a failed batch that could not be removed again.
+ */
+export function writeMatterMemoryBatch(directory: string, texts: readonly string[], options: { reason: string; apply?: boolean }): { code: number; out: string; plans?: (MatterMemoryWritePlan & { preview: string })[]; left?: string[] };
+/**
  * Koord. #115 (B): one L1/L3 record from a case to the office above it. `approval` comes only from the server after the
  * lawyer's card, with the name from the lawyer's profile; without it the gate refuses `apply`.
  */
