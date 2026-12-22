@@ -300,9 +300,7 @@ a.lw-dnes-tile:hover, button.lw-dnes-tile:hover, a.lw-dnes-card:hover, a.lw-dnes
 .lw-dnes .lw-today-strip::after { content: none; }
 .lw-dnes .lw-today-days::after { display: none; }
 .lw-dnes .lw-today-day > a, .lw-dnes .lw-today-day > span { border-radius: var(--dn-radius-sm); background: color-mix(in srgb, var(--lw-text-primary) 3.5%, transparent); }
-.lw-dnes /* Bodky lehôt sa raz ukážu po dňoch zľava, až keď pás stojí. */
-.lw-today-day[data-busy] .lw-today-dots { animation: lw-pop 360ms calc(320ms + var(--lw-day, 0) * 35ms) var(--lw-ease-spring) both; }
-.lw-today-dots i[data-kind="task"] { background: var(--td-gold); box-shadow: none; }
+.lw-dnes .lw-today-dots i[data-kind="task"] { background: var(--td-gold); box-shadow: none; }
 
 /* „Čo horí“ | „Čaká na vás“: dva stĺpce, na úzkom obsahu jeden. */
 .lw-dnes-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
