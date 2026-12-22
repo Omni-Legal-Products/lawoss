@@ -18,27 +18,32 @@ export function countAt(from: number, to: number, progress: number): number {
   return Math.round(from + (to - from) * (1 - (1 - Math.max(0, progress)) ** 3));
 }
 
-/** Číslo, ktoré raz dobehne na svoju hodnotu. `id` je stále meno počítadla (nie obsah spisu). */
-export function CountUp({ id, value }: { id: string; value: number }) {
+/**
+ * Číslo, ktoré raz dobehne na svoju hodnotu. Snímky píšu priamo do prvku, nie cez stav Reactu (trhanie, MČ 15. 12. 2026).
+ * `id` je stále meno počítadla (nie obsah spisu): pri návrate na stránku nepočíta znova. Bez neho počíta pri každom otvorení.
+ */
+export function CountUp({ id, value, suffix = "", ms = COUNT_MS }: { id?: string; value: number; suffix?: string; ms?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const last = useRef(0);
   useLayoutEffect(() => {
     const node = ref.current;
-    const from = shown.get(id) ?? 0;
-    shown.set(id, value);
+    const from = id === undefined ? last.current : shown.get(id) ?? 0;
+    last.current = value;
+    if (id !== undefined) shown.set(id, value);
     if (!node || from === value || reducedMotion()) return;
     let frame = 0;
     let start: number | null = null;
     const step = (now: number) => {
       start ??= now;
-      const progress = (now - start) / COUNT_MS;
-      node.textContent = String(countAt(from, value, progress));
+      const progress = (now - start) / ms;
+      node.textContent = `${countAt(from, value, progress)}${suffix}`;
       if (progress < 1) frame = requestAnimationFrame(step);
     };
-    node.textContent = String(from);
+    node.textContent = `${from}${suffix}`;
     frame = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(frame); node.textContent = String(value); };
-  }, [id, value]);
-  return <span ref={ref} className="lw-count-up">{value}</span>;
+    return () => { cancelAnimationFrame(frame); node.textContent = `${value}${suffix}`; };
+  }, [id, value, suffix, ms]);
+  return <span ref={ref} className="lw-count-up">{`${value}${suffix}`}</span>;
 }
 
 /** Fajka, ktorá sa raz dokreslí v krúžku: „hotovo“, „nič nečaká“. */
