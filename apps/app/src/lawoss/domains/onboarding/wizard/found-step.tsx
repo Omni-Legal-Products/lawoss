@@ -256,6 +256,8 @@ export function WizardFoundView({ text, found, busy, suggestion, headline, level
           </div>
         </fieldset>
       ) : null}
+      {/* Nad zoznamom: tlačidlo je stále vidno a potvrdzuje práve toto poučenie. */}
+      <AddsPanel text={text} found={found} />
       {practiceEach && suggestion.clients.length ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="lw-btn" disabled={busy} onClick={() => onAll(true)}>{found("selectAll")}</button>
@@ -272,7 +274,6 @@ export function WizardFoundView({ text, found, busy, suggestion, headline, level
       ) : null}
       {nestedWarnings.map((warning) => <p key={warning.key} className="lw-status warn">{nestedClientWarningText(found, warning)}</p>)}
       {noClients ? <p className="lw-status warn">{found("noClientsHint")}</p> : null}
-      <AddsPanel text={text} found={found} />
       <div className="lw-wiz-actions">
         <button type="button" className="lw-btn gold" disabled={busy || nothingSelected} onClick={onAdd}>{primary}</button>
         <p className="text-xs text-muted-foreground">{found("acknowledge")}</p>

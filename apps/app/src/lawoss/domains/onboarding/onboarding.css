@@ -99,7 +99,9 @@
   .lw-wiz-progress .lw-onb-step-link { padding-block: 10px; margin-block: -10px; }
 }
 
-.lw-wiz-screen { display: grid; gap: 20px; min-width: 0; }
+/* Stĺpec flex, nie mriežka: `sticky` v mriežke drží len vo vlastnom riadku. */
+.lw-wiz-screen { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.lw-wiz-screen > * { min-width: 0; }
 .lw-wiz-screen h2:focus { outline: none; }
 .lw-wiz-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .lw-wiz-nav { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -130,6 +132,11 @@
 .lw-wiz-chip input:focus-visible + span { outline: 2px solid var(--lw-wiz-accent); outline-offset: 2px; }
 .lw-wiz-chip input:disabled + span { opacity: 0.6; }
 .lw-wiz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* Hlavná akcia kroku je vidno aj pod dlhým zoznamom klientov; vo veľmi nízkom okne ostáva na svojom mieste. */
+@media (min-height: 520px) {
+  .lw-wiz-screen > .lw-wiz-actions { position: sticky; bottom: 0; z-index: 1; margin: -12px -24px; padding: 12px 24px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--lw-surface) 97.5%, var(--lw-text-primary)) 10px); }
+  .lw-onb:has(.lw-wiz-screen > .lw-wiz-actions) { scroll-padding-bottom: 96px; }
+}
 
 .lw-wiz-resume { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--lw-gold) 35%, transparent); border-radius: var(--lw-radius-lg); background: color-mix(in srgb, var(--lw-gold) 6%, transparent); font-size: 14px; }
 .lw-wiz-choice h3 { display: flex; align-items: center; gap: 8px; }

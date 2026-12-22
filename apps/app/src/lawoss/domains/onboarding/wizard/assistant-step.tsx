@@ -76,6 +76,7 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
   onSelectModel?: (model: ModelRef) => void;
 }) {
   const ready = model.state === "ready";
+  const checking = model.state === "checking";
   const providers = model.providers ?? [];
   const tone = modelTone(model.state);
   const nodes: FlowNode[] = [
@@ -108,7 +109,7 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
             <li className="lw-wiz-provider" data-connected="false">
               <Plug className="size-5" aria-hidden />
               {/* N-A5-8: pri neoverenom pripojení stav poskytovateľa nepoznáme, „Nepripojené“ by bolo nepravdivé; inak to povie odznak. */}
-              <span className="min-w-0 flex-1"><strong>{text("aiNoProvider")}</strong>{model.state === "unreachable" ? <small>{text("aiStateUnreachable")}</small> : null}</span>
+              <span className="min-w-0 flex-1"><strong>{text(checking ? "aiProviderChecking" : "aiNoProvider")}</strong>{model.state === "unreachable" ? <small>{text("aiStateUnreachable")}</small> : null}</span>
               <StatusBadge text={text} tone={providerTone(model.state)} icon={toneIcon(providerTone(model.state))} />
             </li>
           )}
@@ -121,6 +122,8 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
         <span aria-hidden="true">{toneIcon(tone)}</span>
         <span className="min-w-0 flex-1">{text(model.onlyFree ? "aiFreeOnly" : model.slow ? "aiStateCheckingSlow" : STATE_TEXT[model.state])}</span>
       </p>
+      {/* Prvý štart enginu trvá aj desiatky sekúnd; overenie preto nikdy neblokuje ďalší krok. */}
+      {checking ? <p className="lw-wiz-hint">{text("aiCheckingHint")}</p> : null}
       {boundariesOn === null ? null : (
         <p className="lw-wiz-note" data-lawoss-ai-boundaries={boundariesOn ? "on" : "off"}>
           {boundariesOn ? <ShieldCheck className="size-4 shrink-0" aria-hidden /> : <ShieldOff className="size-4 shrink-0" aria-hidden />}
@@ -138,9 +141,9 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
             {/* N-A5-8: poskytovateľ neodpovedal; prvé je znova overiť, nie pripájať. */}
             {model.retry ? <button type="button" className="lw-btn gold" disabled={busy} onClick={model.retry} data-lawoss-ai-retry>{text("aiRetry")}</button> : null}
             {model.state === "no-workspace" ? null : (
-              <button type="button" className={model.retry ? "lw-btn" : "lw-btn gold"} disabled={busy || model.state === "checking"} onClick={onOpenAiSettings}>{text("aiConnect")}</button>
+              <button type="button" className={model.retry ? "lw-btn" : "lw-btn gold"} disabled={busy} onClick={onOpenAiSettings}>{text("aiConnect")}</button>
             )}
-            <button type="button" className={model.state === "no-workspace" ? "lw-btn gold" : "lw-btn"} disabled={busy || model.state === "checking"} onClick={onContinue}>{text("aiWithout")}</button>
+            <button type="button" className={model.state === "no-workspace" ? "lw-btn gold" : "lw-btn"} disabled={busy} onClick={onContinue}>{text(checking ? "continue" : "aiWithout")}</button>
           </>
         )}
       </div>

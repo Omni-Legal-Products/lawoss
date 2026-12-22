@@ -3153,6 +3153,12 @@ Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex
 
 LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Živé sledovanie: asistentova úloha MCP patrí jeho relácii Chevron7, ktorú hostiteľ nevidí, preto `lawoss-chevron7-watch.mjs` sleduje cieľový PDF (len v priečinku otvoreného klienta, najviac 4 naraz, 15 minút), po ustálení veľkosti ho overí cez CLI a karta zobrazí výsledok bez otázky asistentovi. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.
 
+## Onboarding nečaká na skilly ostatných klientov (22. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/shell/welcome-route.tsx` | Cyklus skillov ostatných klientov dávky nahradil `void installSkillsInBackground(...)` z LAWOSS `lawoss/domains/onboarding/background-skills.ts` (import zmenený, 1 riadok). Dokončenie čaká len na skilly otvoreného klienta; rozlíšenie `background`/`opened` z `install-pack.ts` ostáva. Klienta otvoreného medzitým dopĺňa `OkfWorkspaceSkillSync`. Texty „Connecting LAWOSS…“ a „Open Settings“ idú cez `t("lawoss.setup.welcome.connecting")` a `t("lawoss.setup.welcome.openSettings")`. |
+
 ## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
 
 Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepísal natívnou úpravou (v YOLO bez karty). Nový nástroj `lawoss_client_card_update` (`apps/server/src/opencode-plugins/lawoss-client-card.ts`, `apps/server/src/lawoss/client-card-update.ts`) mení len polia hlavičky `client.md` po karte s vlastným povolením `lawoss_client_card`, ktorá sa pýta vždy, aj v YOLO (`clientCardRules`). Karta v appke: `apps/app/src/lawoss/lite/client-card-update-card.ts`, tlačidlo „Upraviť“ `client-card-edit-action.tsx`.
