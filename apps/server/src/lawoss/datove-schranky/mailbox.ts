@@ -8,7 +8,7 @@ import { ApiError } from "../../errors.js";
 import type { HostDecisionPort } from "../host-decision.js";
 import type { CacheQuery, DataBoxCache } from "./cache.js";
 import { renderDeliveryReceiptPdf } from "./delivery-pdf.js";
-import { IsdsFailure, parseZfo, type Direction, type MessageEnvelope, type MessageId, type ParsedZfo } from "./isds-runtime.js";
+import { IsdsFailure, parseZfo, type Direction, type IsdsClient, type MessageEnvelope, type MessageId, type ParsedZfo } from "./isds-runtime.js";
 import type { DataBoxAccount, DataBoxAccountId } from "./model.js";
 import { confirmSignIn } from "./sign-in.js";
 import type { DataBoxStore } from "./store.js";
@@ -20,6 +20,8 @@ export const MAILBOX_SESSION_MS = 15 * 60 * 1000;
 export const MAILBOX_CACHE_BYTES = 64 * 1024 * 1024;
 const SYNC_PAGE_SIZE = 100;
 const SYNC_MAX_PAGES = 5;
+/** Rechecking older undelivered messages may span months, so it reads larger pages (ISDS allows 1000 envelopes). */
+const RECHECK_PAGE_SIZE = 1000;
 const DELTA_SKEW_MS = 5 * 60 * 1000;
 
 export type MailboxFile = { index: number; name: string; originalName: string | null; mimeType: string | null; metaType: string | null; size: number };
@@ -169,6 +171,28 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
     return fresh;
   }
 
+  /**
+   * Older sent messages the delta listing no longer covers, but whose recipient had not accepted them yet. One range from
+   * the oldest to the newest of them is listed again; a message without a delivery time starts the range at `floorMs`.
+   */
+  async function recheckUndelivered(client: IsdsClient, id: DataBoxAccountId, known: ReadonlySet<MessageId | null>, floorMs: number, syncNow: number): Promise<MessageEnvelope[]> {
+    const pending = (await deps.cache?.undeliveredSent(id) ?? []).filter((item) => !known.has(item.id));
+    if (pending.length === 0) return [];
+    const waiting = new Set<MessageId>(pending.map((item) => item.id));
+    const times = pending.map((item) => item.deliveryTs);
+    const from = pragueDay(Math.min(...times.map((ts) => ts || floorMs)));
+    const to = pragueDay(times.includes(0) ? syncNow + 86_400_000 : Math.max(...times));
+    const found: MessageEnvelope[] = [];
+    let offset = 0;
+    for (let pageIndex = 0; pageIndex < SYNC_MAX_PAGES && waiting.size > 0; pageIndex += 1) {
+      const page = await client.listMessages({ direction: "sent", from, to, offset, limit: RECHECK_PAGE_SIZE });
+      for (const env of page.messages) if (env.id && waiting.delete(env.id)) found.push(env);
+      if (page.nextOffset === null || page.messages.length === 0) break;
+      offset = page.nextOffset;
+    }
+    return found;
+  }
+
   return {
     /** The native consent for this box and its expiry. Reopening an open box asks again and starts a new period. */
     async open(account: DataBoxAccount, signal?: AbortSignal): Promise<{ openUntil: number }> {
@@ -178,20 +202,7 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
       });
       const until = now() + MAILBOX_SESSION_MS;
       sessions.set(account.id, until);
-      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
-    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
-    if (existing && existing.envelope.acceptanceTime !== null) return existing;
-    if (openUntil(id) === null) return existing;
-    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
-    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
-    if (!fresh || !freshBytes) return existing;
-    entry.delivery = freshBytes;
-    remember(entry);
-    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
-    return fresh;
-  }
-
-  return { openUntil: until };
+      return { openUntil: until };
     },
     close(id: DataBoxAccountId) { sessions.delete(id); forget(id); },
     status(id: DataBoxAccountId) { return { openUntil: openUntil(id) }; },
@@ -237,6 +248,9 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
           if (page.nextOffset === null || page.messages.length === 0) break;
           offset = page.nextOffset;
         }
+        if (input.direction === "sent") {
+          collected.push(...await recheckUndelivered(client, id, new Set(collected.map((env) => env.id)), Math.min(windowStartMs, wm?.oldestDeliveryTs ?? windowStartMs), syncNow));
+        }
         if (collected.length > 0) {
           await deps.cache!.upsertEnvelopes(id, account.ownDbId, input.direction, collected);
           const contacts = contactsFromEnvelopes(collected, account.ownDbId);
@@ -254,48 +268,25 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
         newestDeliveryTs,
         oldestDeliveryTs: windowStartMs,
       });
-      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
-    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
-    if (existing && existing.envelope.acceptanceTime !== null) return existing;
-    if (openUntil(id) === null) return existing;
-    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
-    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
-    if (!fresh || !freshBytes) return existing;
-    entry.delivery = freshBytes;
-    remember(entry);
-    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
-    return fresh;
-  }
-
-  return { syncedCount: collected.length, syncedAt: syncNow, openUntil: openUntil(id) };
+      return { syncedCount: collected.length, syncedAt: syncNow, openUntil: openUntil(id) };
     },
     async getCachedBytes(id: DataBoxAccountId, direction: Direction, messageId: MessageId): Promise<{ zfo: Uint8Array; delivery: Uint8Array | null } | null> {
       const hit = await tryLocalBytes(id, direction, messageId);
       return hit ? { zfo: hit.zfo, delivery: hit.delivery } : null;
     },
     async detail(id: DataBoxAccountId, direction: Direction, messageId: MessageId): Promise<MailboxDetail> {
-      const { zfo, parsed, delivery } = await load(id, direction, messageId);
-      const events = delivery ? deliveryOf(delivery, messageId) : null;
-      async function ensureFreshDelivery(id: DataBoxAccountId, direction: Direction, messageId: MessageId, entry: Opened): Promise<ParsedZfo | null> {
-    const existing = entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
-    if (existing && existing.envelope.acceptanceTime !== null) return existing;
-    if (openUntil(id) === null) return existing;
-    const freshBytes = await deps.store.use(id, (client) => client.downloadSignedDeliveryInfo(messageId)).catch(() => null);
-    const fresh = freshBytes ? parseDeliveryReceipt(freshBytes, messageId) : null;
-    if (!fresh || !freshBytes) return existing;
-    entry.delivery = freshBytes;
-    remember(entry);
-    if (deps.cache) await deps.cache.putBlob(id, direction, messageId, "delivery", freshBytes);
-    return fresh;
-  }
-
-  return {
-        envelope: parsed.envelope,
+      const local = await tryLocalBytes(id, direction, messageId);
+      const entry = local ?? await load(id, direction, messageId);
+      const { zfo, parsed } = entry;
+      // A message just downloaded came with its current receipt; a kept one may have been accepted since.
+      const receipt = local ? await ensureFreshDelivery(id, direction, messageId, entry) : entry.delivery ? parseDeliveryReceipt(entry.delivery, messageId) : null;
+      return {
+        envelope: withReceipt(parsed.envelope, receipt),
         files: parsed.files.map((file, index) => ({
           index, name: file.name, originalName: file.originalName, mimeType: file.mimeType, metaType: file.metaType, size: file.bytes.byteLength,
         })),
         unreadableFiles: parsed.unreadableFiles,
-        delivery: events ? { events } : null,
+        delivery: receipt ? { events: receipt.events } : null,
         signedSize: zfo.byteLength,
       };
     },
@@ -332,6 +323,13 @@ function parseDeliveryReceipt(bytes: Uint8Array, messageId: MessageId): ParsedZf
     if (error instanceof IsdsFailure) return null;
     throw error;
   }
+}
+
+/** The kept message is a snapshot from its download; the receipt knows whether it has been accepted since. */
+function withReceipt(envelope: MessageEnvelope, receipt: ParsedZfo | null): MessageEnvelope {
+  if (!receipt || receipt.envelope.acceptanceTime === null || envelope.acceptanceTime !== null) return envelope;
+  const { acceptanceTime, status, statusText } = receipt.envelope;
+  return { ...envelope, acceptanceTime, ...(status === null ? {} : { status, statusText }) };
 }
 
 function deliveryOf(bytes: Uint8Array, messageId: MessageId): ParsedZfo["events"] | null {

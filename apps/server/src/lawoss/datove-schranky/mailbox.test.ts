@@ -184,6 +184,43 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
   } finally { await h.dispose(); }
 });
 
+test("syncing sent mail rechecks an older undelivered message after a newer one, and the open detail shows the fresh receipt (#769)", async () => {
+  const { h, box } = await opened();
+  try {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const older = { id: "8001", deliveryTime: ago(8), acceptanceTime: null as string | null };
+    h.isds.sent.push(older, { id: "8002", deliveryTime: ago(1), acceptanceTime: ago(1) });
+    h.isds.messages.set("8001", messageZfo("8001", "Podání", [{ name: "podani.pdf", content: "PDF" }], { accepted: false, deliveryTime: older.deliveryTime }));
+    h.isds.delivery.set("8001", deliveryZfo("8001", { accepted: null }));
+    const sync = () => h.call("POST", posta(box, "/sync"), { body: { smer: "odeslane", dny: 30 } });
+    const detail = () => h.call("GET", posta(box, "/zpravy/8001?smer=odeslane"));
+    const listings = () => h.isds.calls.filter((call) => call === "listMessages:sent").length;
+
+    await h.call("POST", posta(box));
+    await sync();
+    expect((await detail()).json).toMatchObject({ envelope: { acceptanceTime: null }, delivery: { events: [{ description: "EV5: Dodání zprávy" }] } });
+
+    const accepted = ago(0);
+    older.acceptanceTime = accepted;
+    h.isds.delivery.set("8001", deliveryZfo("8001", { accepted }));
+    expect((await sync()).status).toBe(200);
+    expect((await h.call("GET", posta(box, "/cache?smer=odeslane"))).json).toMatchObject({
+      messages: [{ id: "8002" }, { id: "8001", acceptanceTime: accepted, status: 6 }],
+    });
+    expect((await detail()).json).toMatchObject({
+      envelope: { acceptanceTime: accepted, status: 6 },
+      delivery: { events: [{ description: "EV5: Dodání zprávy" }, { description: "EV11: Přihlášení oprávněné osoby" }] },
+    });
+
+    // Nothing is waiting any more, so the next sync lists only once and the receipt is not fetched again.
+    const before = listings(), receipts = h.isds.calls.filter((call) => call.startsWith("downloadSignedDeliveryInfo")).length;
+    await sync();
+    await detail();
+    expect(listings()).toBe(before + 1);
+    expect(h.isds.calls.filter((call) => call.startsWith("downloadSignedDeliveryInfo"))).toHaveLength(receipts);
+  } finally { await h.dispose(); }
+});
+
 test("encrypted message drafts require host access and support save, filtered list, and delete", async () => {
   const { h, box } = await opened();
   try {

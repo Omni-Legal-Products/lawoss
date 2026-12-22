@@ -34,6 +34,12 @@ export function filterChoicesLocally<T extends CaseChoiceBase>(choices: readonly
   });
 }
 
+/** The case a reply or forward starts with; empty without a certain match, so the lawyer always chooses it. */
+export function initialCaseKey(choices: readonly CaseChoiceBase[], workspaceId: string | undefined, matterPath: string): string {
+  const exact = workspaceId === undefined ? undefined : choices.find((choice) => choice.key === `${workspaceId}::${matterPath}`);
+  return (exact ?? (matterPath ? choices.find((choice) => choice.matterPath === matterPath) : undefined))?.key ?? "";
+}
+
 /**
  * Maps fulltext file search hits (`ContentSearchResult` with `kind === "files"`) back to the most specific
  * case choice (or client root folder fallback) within the same workspace.

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { candidatesFromOverview, matchMessageToMatters, messagesForMatter, prefillFromMatterAndMessages } from "../src/lawoss/domains/integrations/data-box-matcher";
+import { candidatesFromOverview, certainMatch, isPossibleMatch, matchMessageToMatters, messagesForMatter, prefillFromMatterAndMessages } from "../src/lawoss/domains/integrations/data-box-matcher";
 import type { MailRow } from "../src/lawoss/domains/integrations/data-box-mail";
 
 function makeRow(id: string, overrides: Partial<MailRow> = {}): MailRow {
@@ -119,4 +119,50 @@ test("matchMessageToMatters matches multi-client workspaceId+localPath and clien
     isClientRoot: true,
     reason: "imported",
   });
+});
+
+const praha = { path: "Novak/2026-1", title: "Novák - náhrada škody", matterRef: "2 C 4/2026", court: "Okresní soud Praha-východ" };
+const best = (row: Partial<MailRow>, matters = [praha]) => matchMessageToMatters(makeRow("9100", row), matters)[0]?.reason ?? null;
+
+test("a message from another case is not matched by a partial case number or by the same court (#767)", () => {
+  expect(best({ senderRefNumber: "12 C 4/2026", senderName: "Krajský soud v Brně" })).toBeNull();
+  expect(best({ senderRefNumber: "30 T 99/2025", senderName: "Okresní soud Praha-východ" })).toBeNull();
+  expect(best({ senderRefNumber: "2 C 4/2026-31", senderName: "Okresní soud Praha-východ" })).toBe("matter_ref");
+  expect(best({ annotation: "Usnesení sp. zn. 2C 4/2026", senderName: "Okresní soud Praha - východ" })).toBe("matter_ref");
+  expect(best({ senderRefNumber: "2 C 4/20261" })).toBeNull();
+  expect(best({ senderRefNumber: "2 C 14/2026" })).toBeNull();
+});
+
+test("a reference without a senate number is not found inside a longer case number", () => {
+  const matter = (matterRef: string) => [{ path: "a", title: "Věc", matterRef }];
+  expect(best({ senderRefNumber: "2 C 4/2026" }, matter("C 4/2026") as never)).toBeNull();
+  expect(best({ senderRefNumber: "2 C 4/2026-1" }, matter("2026-001") as never)).toBeNull();
+  expect(best({ recipientRefNumber: "2026-001" }, matter("2026-001") as never)).toBe("matter_ref");
+  expect(best({ senderRefNumber: "012 EX 345/26-7" }, matter("12 EX 345/26") as never)).toBe("matter_ref");
+  expect(best({ senderRefNumber: "15 Co 3/2026" }, matter("2 C 4/2026, 15 Co 3/2026") as never)).toBe("matter_ref");
+});
+
+test("only one full case number match offers one-click saving; court, name and another court are possible matches", () => {
+  const one = matchMessageToMatters(makeRow("1", { senderRefNumber: "2 C 4/2026", senderName: "Okresní soud Praha-východ" }), [praha]);
+  expect(certainMatch(one)?.matterPath).toBe(praha.path);
+  const twin = { ...praha, path: "Jiny/2026-2" };
+  expect(certainMatch(matchMessageToMatters(makeRow("1", { senderRefNumber: "2 C 4/2026", senderName: "Okresní soud Praha-východ" }), [praha, twin]))).toBeNull();
+
+  for (const [row, reason] of [
+    [{ senderRefNumber: "2 C 4/2026", senderName: "Okresní soud v Chebu" }, "matter_ref_other_court"],
+    [{ senderRefNumber: "Spr 12", senderName: "Okresní soud Praha-východ" }, "court_ref"],
+    [{ senderName: "Finanční úřad", annotation: "Výzva Novák - náhrada škody" }, "party"],
+  ] as const) {
+    const matches = matchMessageToMatters(makeRow("1", row), [praha]);
+    expect(matches[0]?.reason).toBe(reason);
+    expect(matches.every(isPossibleMatch)).toBe(true);
+    expect(certainMatch(matches)).toBeNull();
+  }
+});
+
+test("a message saved into another case is not listed under this one", () => {
+  const imported = { workspaceId: "ws1", matterPath: "Jiny/2026-2", inputId: "IN-001" };
+  expect(messagesForMatter([makeRow("1", { imported })], praha)).toEqual([]);
+  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: "" } })], praha)).toEqual([]);
+  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: praha.path } })], praha)[0]?.match.reason).toBe("imported");
 });
