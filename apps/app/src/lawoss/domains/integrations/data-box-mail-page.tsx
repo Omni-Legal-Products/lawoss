@@ -25,7 +25,7 @@ import {
   parseSyncResult, PERIODS, relativeMatterPath, replyDraft, senderTypeKey, suggestMatterTitle, type Direction, type MailCacheCounts,
   type MailDetail, type MailEnvelope, type MailFile, type MailRow, type ProcessState,
 } from "./data-box-mail";
-import { candidatesFromOverview, matchMessageToMatters, type MatterMatch } from "./data-box-matcher";
+import { candidatesFromOverview, certainMatch, matchMessageToMatters, type MatterMatch } from "./data-box-matcher";
 import { formatSize, type FoundBox, type SelectedFile } from "./data-box-message";
 import { dataBoxDraftApi, draftIdForForward, type DataBoxDraft } from "./data-box-drafts";
 import {
@@ -251,6 +251,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
 
   useEffect(() => loadCached(0), [loadCached]);
 
+  const [syncRun, setSyncRun] = useState(0);
   const syncNow = useCallback(async () => {
     if (!paths) return;
     setSyncing(true); setError(null); setSyncNotice(null);
@@ -274,6 +275,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
       setRows(page.messages);
       setCounts(page.counts);
       setNextOffset(page.nextOffset);
+      setSyncRun((count) => count + 1);
     } catch (failure) {
       const key = errorKey(failure);
       if (key === "lawoss.datove_schranky.mail_closed") setOpenUntil(null);
@@ -557,7 +559,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
               <MessageView key={`${box}:${selected.direction}:${selected.id}`} client={client} paths={paths} selected={selected} locale={locale}
                 clientOptions={clientOptions} matches={matchById.get(selected.id) ?? []}
                 previewTarget={previewTarget} setPreviewTarget={setPreviewTarget} modalOpen={compose !== null}
-                onLocal={handleLocal} onImported={handleImported} onCompose={setCompose} onOpenBox={openAndSync} onClosed={handleClosed} />
+                onLocal={handleLocal} onImported={handleImported} onCompose={setCompose} onOpenBox={openAndSync} onClosed={handleClosed} syncRun={syncRun} />
             ) : (
               <div className="lw-ds-detail-placeholder"><p>{t("lawoss.datove_schranky.mail_pick", locale)}</p></div>
             )}
@@ -663,6 +665,14 @@ function MailListRow({ row, direction, locale, active, bestMatch, clientOptions,
     </button>
   );
 }
+
+const MATCH_REASON_KEYS = {
+  imported: "lawoss.datove_schranky.match_ref",
+  matter_ref: "lawoss.datove_schranky.match_ref",
+  matter_ref_other_court: "lawoss.datove_schranky.match_ref_other_court",
+  court_ref: "lawoss.datove_schranky.match_court",
+  party: "lawoss.datove_schranky.match_party",
+} as const;
 
 type Paths = ReturnType<typeof mailPaths>;
 
@@ -818,7 +828,7 @@ function DraftDetailView({ draft, boxes, client, locale, onDeleted, onUpdated }:
   );
 }
 
-function MessageView({ client, paths, selected, locale, clientOptions, matches, previewTarget, setPreviewTarget, modalOpen, onLocal, onImported, onCompose, onOpenBox, onClosed }: {
+function MessageView({ client, paths, selected, locale, clientOptions, matches, previewTarget, setPreviewTarget, modalOpen, onLocal, onImported, onCompose, onOpenBox, onClosed, syncRun }: {
   client: Client; paths: Paths; selected: Selected; locale: Language;
   clientOptions: readonly ClientOption[];
   matches: readonly MatterMatch[]; previewTarget: PreviewTarget | null; setPreviewTarget: (target: PreviewTarget | null) => void;
@@ -828,6 +838,7 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
   onCompose: (launch: ComposeLaunch) => void;
   onOpenBox: () => void;
   onClosed: () => void;
+  syncRun: number;
 }) {
   const nav = useClientNav();
   const queries = useQueryClient();
@@ -867,6 +878,18 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
     return () => { current = false; };
   }, [request, paths, selected.id, selected.direction]);
 
+  // Po aktualizaci z ISDS ukáže otevřený detail čerstvou doručenku; rozepsané uložení do případu zůstane.
+  const shownSync = useRef(syncRun);
+  useEffect(() => {
+    if (shownSync.current === syncRun) return;
+    shownSync.current = syncRun;
+    let current = true;
+    request("GET", paths.detail(selected.id, selected.direction)).then((answer) => {
+      if (current) setDetail(parseMailDetail(answer));
+    }, () => undefined);
+    return () => { current = false; };
+  }, [syncRun, request, paths, selected.id, selected.direction]);
+
   const setLocal = useCallback((change: { precteno?: boolean; vyrizeni?: ProcessState }) => {
     void request("PATCH", paths.state(selected.id, selected.direction), change).then((state) => {
       const local = state && typeof state === "object" && "local" in state ? parseLocal(state.local) : null;
@@ -878,7 +901,8 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
   const importedRef: MailRow["imported"] = importedMatch && importedMatch.inputId && importedMatch.workspaceId
     ? { workspaceId: importedMatch.workspaceId, matterPath: importedMatch.matterPath, inputId: importedMatch.inputId }
     : null;
-  const suggestedMatch = !importedMatch ? (matches.find((m) => !m.isClientRoot) ?? null) : null;
+  const suggestedMatch = !importedMatch ? certainMatch(matches) : null;
+  const possibleMatches = !importedMatch && !suggestedMatch ? matches.slice(0, 3) : [];
   const defaultMatch = importedMatch ?? suggestedMatch;
   const defaultMatterPath = defaultMatch?.isClientRoot ? "" : (defaultMatch?.matterPath ?? "");
   const defaultWorkspaceId = defaultMatch?.workspaceId;
@@ -1008,6 +1032,7 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
           <Button type="button" size="sm" variant="secondary" disabled={savingQuick} onClick={() => void quickSaveSuggested(suggestedMatch)}>
             <FolderInput aria-hidden />
             {t("lawoss.datove_schranky.mail_save_suggested", locale, { matter: suggestedMatch.matterTitle })}
+            {` · ${t(MATCH_REASON_KEYS.matter_ref, locale)}`}
           </Button>
         )}
         <Button type="button" size="sm" variant="outline" onClick={() => setSaveOpen(!saveOpen)} aria-expanded={saveOpen}><FolderInput aria-hidden />{t("lawoss.datove_schranky.mail_save_case", locale)}</Button>
@@ -1034,6 +1059,12 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
         )}
         {selected.direction === "prijate" && detail.local.read && <Button type="button" size="sm" variant="ghost" onClick={() => setLocal({ precteno: false })}>{t("lawoss.datove_schranky.mail_mark_unread", locale)}</Button>}
       </div>
+      {possibleMatches.length > 0 && (
+        <p className="text-xs text-muted-foreground" data-lawoss-data-box-possible-matches="">
+          {t("lawoss.datove_schranky.mail_possible_match", locale)}{" "}
+          {possibleMatches.map((match) => `${match.matterTitle} (${t(MATCH_REASON_KEYS[match.reason], locale)})`).join(", ")}
+        </p>
+      )}
       {failure && <Alert variant="destructive"><AlertDescription>{t(failure, locale)}</AlertDescription></Alert>}
       {notice && <p role="status" className="text-xs font-medium text-[var(--ds-ok)]">{notice}</p>}
       {saveOpen && (
@@ -1137,7 +1168,7 @@ function SearchableCasePicker({
   const [searching, setSearching] = useState(false);
   const [fulltextHits, setFulltextHits] = useState<Map<string, CaseFulltextHit[]>>(() => new Map());
 
-  const selected = choices.find((c) => c.key === selectedKey) ?? choices[0] ?? null;
+  const selected = choices.find((c) => c.key === selectedKey) ?? null;
   const trimmed = query.trim();
 
   useEffect(() => {
@@ -1200,13 +1231,13 @@ function SearchableCasePicker({
               <span className="font-medium text-foreground">{selected.label}</span>
             </>
           ) : (
-            <span>—</span>
+            <span>{t("lawoss.datove_schranky.mail_case_not_selected", locale)}</span>
           )}
         </div>
         <Button type="button" size="xs" variant="outline" data-lawoss-data-box-case-picker-toggle="" disabled={disabled}
           onClick={() => setOpen(true)}>
           <Search className="size-3" aria-hidden />
-          {t("lawoss.datove_schranky.mail_case_change", locale)}
+          {t(selected ? "lawoss.datove_schranky.mail_case_change" : "lawoss.datove_schranky.mail_case_select", locale)}
         </Button>
       </div>
     );
@@ -1368,7 +1399,8 @@ function MailComposeModal({
         if (byPath) return byPath.key;
       }
     }
-    return (flatChoices.find((c) => !c.isRoot) ?? flatChoices[0])?.key ?? "";
+    // Bez jisté shody zůstane výběr prázdný; případ vybírá advokát.
+    return "";
   }, [flatChoices, compose]);
 
   const [selectedKey, setSelectedKey] = useState(initialKey);
@@ -1376,7 +1408,7 @@ function MailComposeModal({
     if (!flatChoices.some((c) => c.key === selectedKey)) setSelectedKey(initialKey);
   }, [flatChoices, selectedKey, initialKey]);
 
-  const selectedChoice = flatChoices.find((c) => c.key === selectedKey) ?? flatChoices[0] ?? null;
+  const selectedChoice = flatChoices.find((c) => c.key === selectedKey) ?? null;
 
   const [saveOnSend, setSaveOnSend] = useState(false);
   const [savingOriginal, setSavingOriginal] = useState(false);
@@ -1441,7 +1473,9 @@ function MailComposeModal({
             <DialogTitle>{t("lawoss.datove_schranky.compose", locale)}</DialogTitle>
             <DialogDescription>{t("lawoss.datove_schranky.mail_compose_case_label", locale)}</DialogDescription>
           </DialogHeader>
-          <Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_clients", locale)}</AlertDescription></Alert>
+          {flatChoices.length === 0
+            ? <Alert><AlertDescription>{t("lawoss.datove_schranky.mail_no_clients", locale)}</AlertDescription></Alert>
+            : <SearchableCasePicker choices={flatChoices} selectedKey="" onSelect={setSelectedKey} searchContents={client.searchContents} locale={locale} />}
           <div className="flex justify-end">
             <Button type="button" variant="outline" size="sm" onClick={onClosed}>{t("lawoss.datove_schranky.mail_close", locale)}</Button>
           </div>
@@ -1657,14 +1691,11 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
   const practiceJurisdiction = usePracticeJurisdiction();
   const matters = nav?.data?.matters ?? [];
 
-  const initialClient = clientOptions.find((c) => c.matters.some((m) => m.path === defaultMatterPath)) ?? clientOptions[0] ?? null;
+  const initialClient = (defaultMatterPath && clientOptions.find((c) => c.matters.some((m) => m.path === defaultMatterPath))) || null;
   const [clientId, setClientId] = useState(initialClient?.workspaceId ?? "");
-  const selectedClient = clientOptions.find((c) => c.workspaceId === clientId) ?? clientOptions[0] ?? null;
-  const [saveMode, setSaveMode] = useState<SaveMode>(() => (initialClient && initialClient.matters.length > 0 ? "existing" : "new_matter"));
-  const [matterPath, setMatterPath] = useState(() => {
-    if (defaultMatterPath && initialClient?.matters.some((m) => m.path === defaultMatterPath)) return defaultMatterPath;
-    return initialClient?.matters[0]?.path ?? "";
-  });
+  const selectedClient = clientOptions.find((c) => c.workspaceId === clientId) ?? null;
+  const [saveMode, setSaveMode] = useState<SaveMode>("existing");
+  const [matterPath, setMatterPath] = useState(initialClient ? defaultMatterPath : "");
   const [newTitle, setNewTitle] = useState(() => suggestMatterTitle(envelope));
   const [matterKind, setMatterKind] = useState<"contentious" | "non_contentious">("contentious");
   const [matterArea, setMatterArea] = useState("");
@@ -1678,7 +1709,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
       setMatterPath("");
     } else {
       setSaveMode("existing");
-      setMatterPath(nextClient.matters.some((m) => m.path === defaultMatterPath) ? defaultMatterPath : (nextClient.matters[0]?.path ?? ""));
+      setMatterPath("");
     }
   };
 
@@ -1705,7 +1736,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
   if (!nav?.scope || clientOptions.length === 0) return <p role="status">{t("lawoss.datove_schranky.mail_no_clients", locale)}</p>;
 
   const effectiveMode: SaveMode = selectedClient && selectedClient.matters.length === 0 && saveMode === "existing" ? "new_matter" : saveMode;
-  const effectiveMatterPath = selectedClient?.matters.some((m) => m.path === matterPath) ? matterPath : (selectedClient?.matters[0]?.path ?? "");
+  const effectiveMatterPath = selectedClient?.matters.some((m) => m.path === matterPath) ? matterPath : "";
   const existingTarget = (() => {
     const matter = matters.find((item) => item.path === effectiveMatterPath);
     return matter && nav?.scope ? localMatter(nav.scope, matter, matters) : null;
@@ -1787,6 +1818,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
       <label className="lw-ds-field">
         {t("lawoss.datove_schranky.mail_choose_client", locale)}
         <select className="lw-ds-select" value={selectedClient?.workspaceId ?? ""} disabled={working} onChange={(event) => onSelectClient(event.target.value)}>
+          <option value="" disabled>{t("lawoss.datove_schranky.mail_client_not_selected", locale)}</option>
           {clientOptions.map((c) => (
             <option key={c.workspaceId} value={c.workspaceId}>{c.label}</option>
           ))}
@@ -1797,8 +1829,8 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
         <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.mail_client_no_cases_hint", locale)}</p>
       )}
 
-      <div className="lw-ds-mode-tabs" role="tablist">
-        {selectedClient && selectedClient.matters.length > 0 && (
+      {selectedClient && <div className="lw-ds-mode-tabs" role="tablist">
+        {selectedClient.matters.length > 0 && (
           <button type="button" role="tab" aria-selected={effectiveMode === "existing"} data-active={effectiveMode === "existing" ? "true" : undefined}
             className="lw-ds-mode-btn" disabled={working} onClick={() => setSaveMode("existing")}>
             {t("lawoss.datove_schranky.mail_save_mode_existing", locale)}
@@ -1812,7 +1844,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
           className="lw-ds-mode-btn" disabled={working} onClick={() => setSaveMode("client_folder")}>
           {t("lawoss.datove_schranky.mail_save_mode_client_folder", locale)}
         </button>
-      </div>
+      </div>}
 
       {effectiveMode === "existing" && selectedClient && (
         <div className="grid gap-2">

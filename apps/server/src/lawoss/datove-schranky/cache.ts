@@ -560,6 +560,13 @@ export function createDataBoxCache(
       };
     },
 
+    /** Sent messages the recipient has not accepted yet; undeliverable ones (status 3 and 8) never will be. */
+    async undeliveredSent(accountId: DataBoxAccountId): Promise<{ id: MessageId; deliveryTs: number }[]> {
+      const index = await loadAccountIndex(accountId);
+      return [...index.values()].flatMap(({ direction, dmId, deliveryTs, envelope }) =>
+        direction === "sent" && envelope.acceptanceTime === null && envelope.status !== 3 && envelope.status !== 8 ? [{ id: dmId, deliveryTs }] : []);
+    },
+
     async getLocalStates(accountId: DataBoxAccountId, ownDbId: string, messageIds: readonly string[]): Promise<Record<string, MessageState>> {
       if (messageIds.length === 0) return {};
       const db = await getDb();

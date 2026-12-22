@@ -4,6 +4,7 @@
  * soudu či protistrany.
  */
 import type { MatterInput, MatterOverview } from "../../../../../../lawoss/okf/read";
+import { findCaseNumber } from "../../../../../../lawoss/okf/src/triage/rules.ts";
 import { locateInScope, type OkfScope } from "../../okf/read-model";
 import type { MailEnvelope, MailRow } from "./data-box-mail";
 
@@ -15,7 +16,8 @@ export type MatterCandidate = Pick<MatterOverview, "path" | "title" | "matterRef
   intakeContent?: string;
 };
 
-export type MatchReason = "imported" | "matter_ref" | "court_ref" | "party";
+/** Jen `imported` a `matter_ref` jsou jisté; ostatní důvody znamenají „možná souvisí“ a nikdy nenabízejí uložení jedním klikem. */
+export type MatchReason = "imported" | "matter_ref" | "matter_ref_other_court" | "court_ref" | "party";
 
 export type MatterMatch = {
   matterPath: string;
@@ -31,8 +33,35 @@ function fold(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
-function compactRef(value: string): string {
-  return fold(value).replace(/[\s/._-]+/g, "");
+function compactName(value: string): string {
+  return fold(value).replace(/[^\p{L}\d]+/gu, "");
+}
+
+/**
+ * Vzory pro celé spisové značky z karty případu. Značka se porovnává po celých číslech a písmenech, takže
+ * „2 C 4/2026“ není ve „12 C 4/2026“; číslo listu za značkou („2 C 4/2026-31“) shodě nevadí.
+ */
+function refPatterns(matterRef: string | undefined): RegExp[] {
+  return (matterRef ?? "").split(/[,;]/).flatMap((part) => {
+    const tokens = fold(part).match(/\p{L}+|\d+/gu) ?? [];
+    if (tokens.length < 2 || tokens.join("").length < 4 || !tokens.some((token) => /^\d/.test(token))) return [];
+    const body = tokens.map((token, index) => {
+      const numeric = /^\d/.test(token);
+      const separator = index === 0 ? "" : numeric && /^\d/.test(tokens[index - 1] ?? "") ? "[\\s/._-]+" : "[\\s/._-]*";
+      return `${separator}${numeric ? `0*${token.replace(/^0+(?=\d)/, "")}` : token}`;
+    }).join("");
+    // Značka bez čísla senátu nesmí být koncem delší značky: „C 4/2026“ není „2 C 4/2026“, „2026-1“ není „4/2026-1“.
+    const withSenate = /^\d/.test(tokens[0] ?? "") && /^\p{L}/u.test(tokens[1] ?? "");
+    const before = withSenate ? "(?<![\\p{L}\\d])" : "(?<![\\p{L}\\d])(?<!\\d[\\s/._-]*)";
+    return [new RegExp(`${before}${body}(?![\\p{L}\\d])(?!\\s*/)`, "u")];
+  });
+}
+
+/** Odesílatel nebo adresát je soud, ale jiný než v kartě případu; stejnou značku mívá víc soudů. */
+function fromOtherCourt(names: readonly string[], court: string | undefined): boolean {
+  const expected = court ? compactName(court) : "";
+  const courts = names.filter((name) => /(?:^|\s)(?:soud|sud)(?:\s|$)/.test(fold(name))).map(compactName);
+  return expected.length >= 4 && courts.length > 0 && !courts.some((name) => name.includes(expected) || expected.includes(name));
 }
 
 function findIntakeInputId(intakeContent: string | undefined, messageId: string): string | null {
@@ -108,10 +137,12 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
   }
 
   const refFields = [row.senderIdent, row.recipientIdent, row.senderRefNumber, row.recipientRefNumber, row.annotation]
-    .filter((v): v is string => typeof v === "string" && v.length > 0)
-    .map(compactRef);
+    .filter((v): v is string => typeof v === "string" && v.length > 0);
+  const foldedRefs = refFields.map(fold);
+  const hasCaseNumber = refFields.some((field) => findCaseNumber(field) !== undefined);
+  const names = [row.senderName, row.recipientName].filter((v): v is string => Boolean(v));
   const partiesText = fold([row.senderName, row.recipientName, row.annotation].filter(Boolean).join(" "));
-  const sendersText = fold([row.senderName, row.recipientName].filter(Boolean).join(" "));
+  const sendersText = fold(names.join(" "));
 
   for (const matter of matters) {
     const intakeInputId = findIntakeInputId(matter.intakeContent, row.id);
@@ -128,11 +159,16 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
 
     if (matches.has(matter.path)) continue;
 
-    const refCompact = matter.matterRef ? compactRef(matter.matterRef) : "";
-    if (refCompact.length >= 4 && refFields.some((field) => field.includes(refCompact))) {
-      matches.set(matter.path, { matterPath: matter.path, matterTitle: matter.title, score: 100, reason: "matter_ref" });
+    if (refPatterns(matter.matterRef).some((pattern) => foldedRefs.some((field) => pattern.test(field)))) {
+      const otherCourt = fromOtherCourt(names, matter.court);
+      matches.set(matter.path, {
+        matterPath: matter.path, matterTitle: matter.title, ...(otherCourt ? { score: 90, reason: "matter_ref_other_court" } : { score: 100, reason: "matter_ref" }),
+      });
       continue;
     }
+
+    // Zpráva s jinou spisovou značkou do případu nepatří, ani když sedí soud nebo jméno.
+    if (hasCaseNumber && matter.matterRef && findCaseNumber(matter.matterRef)) continue;
 
     const courtFold = matter.court ? fold(matter.court) : "";
     if (courtFold.length >= 4 && sendersText.includes(courtFold) && (row.senderRefNumber || row.recipientRefNumber)) {
@@ -150,13 +186,22 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
   return [...matches.values()].sort((a, b) => (b.score - a.score) || a.matterTitle.localeCompare(b.matterTitle));
 }
 
+/** Případ, do kterého lze nabídnout uložení jedním klikem: celá spisová značka sedí právě na jeden případ. */
+export function certainMatch(matches: readonly MatterMatch[]): MatterMatch | null {
+  const byRef = matches.filter((match) => match.reason === "matter_ref");
+  return byRef.length === 1 ? byRef[0] ?? null : null;
+}
+
+export const isPossibleMatch = (match: MatterMatch): boolean => match.reason !== "imported" && match.reason !== "matter_ref";
+
 export function messagesForMatter(
   messages: readonly MailRow[],
   matter: MatterCandidate,
 ): Array<{ row: MailRow; match: MatterMatch }> {
   const matched: Array<{ row: MailRow; match: MatterMatch }> = [];
   for (const row of messages) {
-    const [hit] = matchMessageToMatters(row, [matter]);
+    // Zpráva uložená do jiného případu má shodu s tím případem, ne s tímto.
+    const hit = matchMessageToMatters(row, [matter]).find((match) => !match.isClientRoot && match.matterPath === matter.path);
     if (hit) matched.push({ row, match: hit });
   }
   return matched.sort((a, b) => {

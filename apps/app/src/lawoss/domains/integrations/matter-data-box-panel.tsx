@@ -19,7 +19,7 @@ import { revalidateScopeTarget } from "../../okf/scope-target";
 import { dataBoxDraftApi } from "./data-box-drafts";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
 import { formatTime, mailPaths, parseCachedMailPage, type MailRow } from "./data-box-mail";
-import { candidatesFromOverview, messagesForMatter, prefillFromMatterAndMessages } from "./data-box-matcher";
+import { candidatesFromOverview, isPossibleMatch, messagesForMatter, prefillFromMatterAndMessages } from "./data-box-matcher";
 import { MatterDataBoxComposer } from "./matter-data-box-composer";
 
 type Target = NonNullable<ReturnType<typeof localMatter>>;
@@ -99,7 +99,9 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
     return matches.map((m) => ({ ...m, boxId: boxMap.get(m.row.id) ?? boxes?.[0]?.id ?? "" }));
   }, [cached, matterCandidate, boxes]);
 
-  const prefill = useMemo(() => prefillFromMatterAndMessages(matterCandidate, matched), [matterCandidate, matched]);
+  // Možná související zpráva nesmí předvyplnit adresáta ani zvýšit počet zpráv k případu.
+  const certain = useMemo(() => matched.filter((item) => !isPossibleMatch(item.match)), [matched]);
+  const prefill = useMemo(() => prefillFromMatterAndMessages(matterCandidate, certain), [matterCandidate, certain]);
   const defaultSender = boxes?.find((b) => b.allowSend && b.credentialState === "ok")?.id;
   const composerInitial = useMemo(() => ({
     ...(defaultSender ? { sender: defaultSender } : {}),
@@ -148,13 +150,13 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
       {boxes && boxes.length > 0 && (
         <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <Inbox aria-hidden />
-          {t("lawoss.datove_schranky.matter_messages", locale, { count: matched.length })}
+          {t("lawoss.datove_schranky.matter_messages", locale, { count: certain.length })}
         </Button>
       )}
       {open && (
-        <section className="mt-2 basis-full space-y-2 rounded-[var(--lw-radius-xl)] border border-dls-border p-3" aria-label={t("lawoss.datove_schranky.matter_messages", locale, { count: matched.length })}>
+        <section className="mt-2 basis-full space-y-2 rounded-[var(--lw-radius-xl)] border border-dls-border p-3" aria-label={t("lawoss.datove_schranky.matter_messages", locale, { count: certain.length })}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold">{t("lawoss.datove_schranky.matter_messages", locale, { count: matched.length })}</h4>
+            <h4 className="text-sm font-semibold">{t("lawoss.datove_schranky.matter_messages", locale, { count: certain.length })}</h4>
             <Link to={DATA_BOX_MAIL_PATH} className="text-xs underline-offset-2 hover:underline">
               {t("lawoss.datove_schranky.matter_messages_open_mail", locale)}
             </Link>
@@ -171,6 +173,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
                     <p className="truncate text-muted-foreground">
                       {row.senderName ?? row.senderBoxId ?? "—"} · {formatTime(row.deliveryTime, locale)}
                       {row.senderRefNumber ? ` · ${row.senderRefNumber}` : ""}
+                      {isPossibleMatch(match) ? ` · ${t("lawoss.datove_schranky.match_possible", locale)}` : ""}
                     </p>
                   </div>
                   {match.reason === "imported" && match.inputId ? (
@@ -178,7 +181,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
                       <CheckCircle2 className="size-3" />
                       {match.inputId}
                     </span>
-                  ) : row.hasZfo ? (
+                  ) : row.hasZfo && !isPossibleMatch(match) ? (
                     <Button type="button" size="xs" variant="outline" disabled={busyId === row.id} onClick={() => void importHere(boxId, row)}>
                       <FolderInput aria-hidden />
                       {t("lawoss.datove_schranky.mail_save_here", locale)}

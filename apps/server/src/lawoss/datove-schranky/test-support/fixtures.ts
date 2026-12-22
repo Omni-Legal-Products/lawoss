@@ -8,7 +8,7 @@ import type { Actor, ServerConfig, WorkspaceInfo } from "../../../types.js";
 import { syntheticHostConfig } from "../../test-support/host-config.js";
 import {
   IsdsFailure, parseDataBoxId, parseMessageId, type CreateMessageInput, type DataBoxId, type IsdsClient, type IsdsClientOptions,
-  type IsdsFailureDetail, type MessageId,
+  type IsdsFailureDetail, type MessageEnvelope, type MessageId,
 } from "../isds-runtime.js";
 import { createDataBoxCache } from "../cache.js";
 import { registerDataBoxRoutes } from "../routes.js";
@@ -42,17 +42,18 @@ function dm(id: string, annotation: string, files: readonly SyntheticFile[]): st
     + `<p:dmSenderRefNumber>10 C 1/2026-15</p:dmSenderRefNumber>${files.length ? `<p:dmFiles>${items}</p:dmFiles>` : ""}</p:dmDm>`;
 }
 
-export function messageZfo(id: string, annotation: string, files: readonly SyntheticFile[]): Uint8Array {
+export function messageZfo(id: string, annotation: string, files: readonly SyntheticFile[], options: { accepted?: boolean; deliveryTime?: string } = {}): Uint8Array {
   return syntheticZfo(`<?xml version="1.0" encoding="UTF-8"?><q:MessageDownloadResponse ${NS}><q:dmReturnedMessage>${dm(id, annotation, files)}`
-    + `<q:dmDeliveryTime>2026-04-01T09:00:00.000+02:00</q:dmDeliveryTime><q:dmAcceptanceTime>2026-04-02T08:15:00.000+02:00</q:dmAcceptanceTime>`
+    + `<q:dmDeliveryTime>${options.deliveryTime ?? "2026-04-01T09:00:00.000+02:00"}</q:dmDeliveryTime>${options.accepted === false ? "" : "<q:dmAcceptanceTime>2026-04-02T08:15:00.000+02:00</q:dmAcceptanceTime>"}`
     + `</q:dmReturnedMessage></q:MessageDownloadResponse>`);
 }
 
-export function deliveryZfo(id: string): Uint8Array {
+export function deliveryZfo(id: string, options: { accepted?: string | null } = {}): Uint8Array {
   const namespaces = 'xmlns:q="http://isds.czechpoint.cz/v20/SignedDeliveryInfo" xmlns:p="http://isds.czechpoint.cz/v20"';
   return syntheticZfo(`<?xml version="1.0" encoding="UTF-8"?><q:GetDeliveryInfoResponse ${namespaces}><q:dmDelivery>${dm(id, "Doručenka", [])}`
     + `<p:dmEvents><p:dmEvent><p:dmEventTime>2026-04-01T09:00:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV5: Dodání zprávy</p:dmEventDescr></p:dmEvent>`
-    + `<p:dmEvent><p:dmEventTime>2026-04-02T08:15:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV11: Přihlášení oprávněné osoby</p:dmEventDescr></p:dmEvent></p:dmEvents>`
+    + (options.accepted === null ? "" : `<p:dmEvent><p:dmEventTime>2026-04-02T08:15:00.000+02:00</p:dmEventTime><p:dmEventDescr>EV11: Přihlášení oprávněné osoby</p:dmEventDescr></p:dmEvent>`)
+    + `</p:dmEvents>${options.accepted ? `<q:dmAcceptanceTime>${options.accepted}</q:dmAcceptanceTime><q:dmMessageStatus>6</q:dmMessageStatus>` : ""}`
     + `</q:dmDelivery></q:GetDeliveryInfoResponse>`);
 }
 
@@ -78,6 +79,8 @@ export type FakeIsds = {
   created: CreateMessageInput[];
   messages: Map<string, Uint8Array>;
   delivery: Map<string, Uint8Array>;
+  /** Sent messages; the listing honours the asked delivery-time range. */
+  sent: { id: string; deliveryTime: string; acceptanceTime: string | null }[];
   /** Makes the next `times` calls of that operation fail (once by default). */
   failNext(operation: string, detail: IsdsFailureDetail, times?: number): void;
   directory: Map<string, string>;
@@ -95,6 +98,7 @@ export function fakeIsds(): FakeIsds {
   const failures = new Map<string, { detail: IsdsFailureDetail; times: number }>();
   const state: { createFailsBeforeDispatch: IsdsFailureDetail | null } = { createFailsBeforeDispatch: null };
   const owner = { name: "Advokát Zkušební" };
+  const sent: FakeIsds["sent"] = [];
   const step = (operation: string, password: string) => {
     calls.push(operation);
     if (password !== PASSWORD) throw new IsdsFailure({ kind: "auth" });
@@ -111,14 +115,23 @@ export function fakeIsds(): FakeIsds {
       async ownerInfo() { step("ownerInfo", secret); return { id: boxId(OWN_BOX), name: owner.name, type: "PFO_ADVOK" }; },
       async listMessages(input) {
         step(`listMessages:${input.direction}`, secret);
-        return { messages: [{
+        const template = {
           id: messageId("9001"), senderName: "Okresní soud Syntetický", senderBoxId: boxId("soud001"), recipientName: "Advokát Zkušební",
           recipientBoxId: boxId(OWN_BOX), annotation: "Usnesení", senderRefNumber: null, recipientRefNumber: null, senderIdent: null, recipientIdent: null,
           deliveryTime: "2026-04-01T09:00:00.000+02:00", acceptanceTime: null, status: 4, statusText: "Dodána do schránky adresáta",
           largeVolume: false, messageType: null, senderAddress: "Syntetická 1, Praha", senderType: 10, recipientAddress: null,
           ambiguousRecipient: null, senderOrgUnit: null, recipientOrgUnit: null, toHands: null, personalDelivery: false,
           allowSubstDelivery: true, legalTitle: null, attachmentSizeKb: 12,
-        }], nextOffset: null };
+        } satisfies MessageEnvelope;
+        if (input.direction === "sent" && sent.length > 0) {
+          const from = Date.parse(input.from ?? "1970-01-01"), to = Date.parse(input.to ?? "2100-01-01") + 86_400_000;
+          const inRange = sent.filter((item) => Date.parse(item.deliveryTime) >= from && Date.parse(item.deliveryTime) < to);
+          return { messages: inRange.map((item) => ({
+            ...template, id: messageId(item.id), deliveryTime: item.deliveryTime, acceptanceTime: item.acceptanceTime,
+            ...(item.acceptanceTime ? { status: 6 as const, statusText: "Doručena přihlášením" } : {}),
+          })), nextOffset: null };
+        }
+        return { messages: [template], nextOffset: null };
       },
       async downloadSignedMessage(id, direction) {
         step(`downloadSignedMessage:${direction}:${id}`, secret);
@@ -158,7 +171,7 @@ export function fakeIsds(): FakeIsds {
       },
     };
   };
-  return { clientFor, calls, created, messages, delivery, directory, owner,
+  return { clientFor, calls, created, messages, delivery, directory, owner, sent,
     get createFailsBeforeDispatch() { return state.createFailsBeforeDispatch; },
     set createFailsBeforeDispatch(detail) { state.createFailsBeforeDispatch = detail; },
     failNext: (operation, detail, times = 1) => { failures.set(operation, { detail, times }); } };
