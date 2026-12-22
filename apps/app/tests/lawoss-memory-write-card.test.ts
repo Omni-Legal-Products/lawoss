@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PendingPermission } from "../src/app/types";
 import { currentLocale, setLocale, t, type Language } from "../src/i18n";
 import { lawossToolActivityLabel, lawossToolHistoryLabel } from "../src/lawoss/chat/tool-labels";
+import { offersSessionApproval } from "../src/lawoss/lite/session-approvals";
 import { fileOperationCard } from "../src/lawoss/lite/file-operation-card";
 import { deadlineText } from "../src/lawoss/okf/view-rules";
 import { PermissionApprovalPanel } from "../src/react-app/domains/session/chat/permission-approval-modal";
@@ -283,5 +284,32 @@ describe("karta zápisu ukáže aj prehľady, ktoré sa obnovia", () => {
   test("bez prehľadov karta ostáva ako doteraz", () => {
     setLocale("sk");
     expect(fileOperationCard({ lawossMemory })?.scopeValue).not.toContain("prehľady");
+  });
+});
+
+// MČ 21. 12. 2026: založenie prípadu do pamäte je jedna karta so zoznamom, úplný text je v Podrobnostiach.
+describe("karta viacerých záznamov prípadu", () => {
+  const item = (id: string, type: string, title: string) => ({ target: `Spisy/M001/memory/${id}.md`, type, title, truth: `Text ${id}`, history: ["2026-12-21 — založené"], fields: [`type: ${type}`] });
+  const batch = { case: "Spor SYN", reason: "Založenie prípadu", projections: ["Spisy/M001/memory/index.md"],
+    records: [item("S-001", "subject", "SYN Dodávateľ s. r. o."), item("C-001", "claim", "<b>Tovar</b> bol dodaný"), item("X-001", "vlastny", "Iné")] };
+  const request = { ...permission, metadata: { lawossMemory: batch } };
+
+  test("zoznam na schválenie, v Podrobnostiach každý záznam celý, bez povolenia pre sedenie", () => {
+    setLocale("sk");
+    const card = fileOperationCard({ lawossMemory: batch });
+    expect(card?.title).toBe("Založiť prípad do pamäte?");
+    expect(card?.scopeValue.split("\n")).toEqual(["Prípad: Spor SYN", "Nové záznamy (3):", "1. Subjekt: SYN Dodávateľ s. r. o.", "2. Tvrdenie: <b>Tovar</b> bol dodaný", "3. Vlastny: Iné",
+      "Spolu s nimi sa aktualizujú prehľady prípadu: Spisy/M001/memory/index.md"]);
+    expect(card?.details.reason).toBe("Dôvod: Založenie prípadu");
+    for (const id of ["S-001", "C-001", "X-001"]) for (const line of [`Súbor: Spisy/M001/memory/${id}.md`, `Text: Text ${id}`]) expect(card?.details.lines).toContain(line);
+    const html = renderToStaticMarkup(React.createElement(PermissionApprovalPanel, { permission: request, respondPermission: () => {} }));
+    expect(html).toContain("&lt;b&gt;Tovar&lt;/b&gt;");
+    expect(html).toContain("Text: Text C-001");
+    expect(buttons(html)).toEqual([t("session.deny"), t("session.allow_once")]);
+    expect(offersSessionApproval(request, null)).toBe(false);
+  });
+
+  test("nečitateľný záznam kartu nezloží, aby sa nič neschválilo naslepo", () => {
+    expect(fileOperationCard({ lawossMemory: { ...batch, records: [...batch.records, { title: "bez súboru" }] } })).toBeNull();
   });
 });

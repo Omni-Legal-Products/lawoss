@@ -2186,6 +2186,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     updateProjectDetails: (workspaceId: string, payload: { revision: number; fields: ProjectField[] }) =>
       requestJson<ProjectDetails>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/project`, { token, hostToken, method: "PATCH", body: payload }),
     onboardingStatus: (): ReturnType<OnboardingApi["onboardingStatus"]> => requestJson(baseUrl, "/lawoss/onboarding/status", { token, hostToken }),
+    // 🟡 LAWOSS: výpisy priečinkov a pamäť klienta jednou odpoveďou (okf/read-model.ts).
+    lawossMemorySnapshot: (workspaceId: string, known: Record<string, [number, number]>, options?: { signal?: AbortSignal }) =>
+      requestJson<{ lists: Record<string, LegalworkWorkspaceDirectoryList["entries"]>; files: { path: string; content: string; bytes: number; updatedAt: number }[] }>(
+        baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/memory/snapshot`, { token, hostToken, method: "POST", body: { known }, signal: options?.signal, timeoutMs: 60_000 }),
     lawossOfficeMemory: (expectedPracticeRoot: string, options?: { signal?: AbortSignal }): Promise<OfficeMemoryRead> => requestJson(baseUrl, `/lawoss/onboarding/office-memory?expectedPracticeRoot=${encodeURIComponent(expectedPracticeRoot)}`, { token, hostToken, signal: options?.signal }),
     updateOnboardingProfile: (profile: Parameters<OnboardingApi["updateOnboardingProfile"]>[0]): ReturnType<OnboardingApi["updateOnboardingProfile"]> => requestJson(baseUrl, "/lawoss/onboarding/profile", { token, hostToken, method: "POST", body: profile }),
     classifyOnboarding: (input: Parameters<OnboardingApi["classifyOnboarding"]>[0]): ReturnType<OnboardingApi["classifyOnboarding"]> => requestJson(baseUrl, "/lawoss/onboarding/classify", { token, hostToken, method: "POST", body: input, timeoutMs: 120_000 }),

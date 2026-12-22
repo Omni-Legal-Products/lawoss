@@ -22,6 +22,7 @@ const TOOL_LABELS: Record<string, Labels> = {
   // Čítanie pamäte prípadu: tie isté texty ako doteraz (N-A3-3).
   lawoss_memory: { active: "tool_activity.reading_project_content", done: "tool_run.summary.read" },
   lawoss_memory_write: { active: "lawoss.tool.memory_write", done: "lawoss.tool.memory_write_done" },
+  lawoss_memory_write_many: { active: "lawoss.tool.memory_write", done: "lawoss.tool.memory_write_done" },
   lawoss_memory_deadline: { active: "lawoss.tool.memory_deadline", done: "lawoss.tool.memory_deadline_done" },
   lawoss_office_memory_write: { active: "lawoss.tool.office_memory_write", done: "lawoss.tool.office_memory_write_done" },
   lawoss_client_card_update: { active: "lawoss.tool.client_card", done: "lawoss.tool.client_card_done" },
@@ -91,6 +92,7 @@ const TOOL_CATEGORIES: Record<string, LawossToolCategory> = {
   // Presun, kópia a Kôš nie je „prehľadávanie súborov“ (vzor `files`).
   lawoss_files: "edit",
   lawoss_memory_write: "write",
+  lawoss_memory_write_many: "write",
   lawoss_memory_deadline: "write",
   lawoss_office_memory_write: "write",
   lawoss_client_card_update: "write",

@@ -35,6 +35,7 @@ const FILE_CHANGING_TOOLS = new Set([
   "multiedit",
   "lawoss_files",
   "lawoss_memory_write",
+  "lawoss_memory_write_many",
   "lawoss_memory_deadline",
   "lawoss_office_memory_write",
   "inapp_markdown_create",
