@@ -70,46 +70,58 @@ async function openMessage(ref: string, sender: string) {
       <Mailbox client={client as unknown as React.ComponentProps<typeof Mailbox>["client"]} locale="cs" />
     </ClientNavTestProvider></MemoryRouter></QueryClientProvider>);
   });
-  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
-  await settle();
+  // Čaká na skutočný stav, nie na pevný čas; pomalší beh (Windows) nesmie zmeniť výsledok.
+  const until = async <T,>(read: () => T | null | undefined | false): Promise<T> => {
+    for (let attempt = 0; attempt < 150; attempt += 1) {
+      const value = read();
+      if (value) return value;
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    }
+    throw new Error("The expected state did not appear");
+  };
   const button = (text: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.includes(text));
-  const click = async (target: Element | null | undefined) => { if (!target) throw new Error("Missing control"); await act(async () => { target.dispatchEvent(new happy.MouseEvent("click", { bubbles: true }) as unknown as Event); }); await settle(); };
-  await click(document.querySelector('[data-lawoss-data-box-mail-row="9001"]'));
-  return { button, click, posts };
+  const click = async (find: () => Element | null | undefined) => {
+    const target = await until(find);
+    await act(async () => { target.dispatchEvent(new happy.MouseEvent("click", { bubbles: true }) as unknown as Event); });
+  };
+  await click(() => document.querySelector('[data-lawoss-data-box-mail-row="9001"]'));
+  await until(() => button("Uložit do případu"));
+  return { button, click, until, posts };
 }
 
 test("without a match neither client nor case is preselected and nothing can be saved until the lawyer picks both", async () => {
-  const { button, click, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
+  const { button, click, until, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
   expect(button("Uložit do:")).toBeUndefined();
-  await click(button("Uložit do případu"));
+  await click(() => button("Uložit do případu"));
   const panel = () => document.querySelector('[data-lawoss-data-box-case-action="save"]');
-  const select = panel()?.querySelector("select");
-  expect(select?.value).toBe("");
+  const select = await until(() => panel()?.querySelector("select"));
+  expect(select.value).toBe("");
   expect(button("Uložit jako nový vstup")).toBeUndefined();
 
   await act(async () => {
-    if (!select) throw new Error("Missing client select");
     select.value = "ws_1";
     select.dispatchEvent(new happy.Event("change", { bubbles: true }) as unknown as Event);
   });
   expect(panel()?.textContent).toContain("Nevybráno");
   expect(button("Uložit jako nový vstup")?.disabled).toBe(true);
 
-  await click(document.querySelector("[data-lawoss-data-box-case-picker-toggle]"));
-  await click(document.querySelector("[data-lawoss-data-box-case-results] button"));
-  expect(button("Uložit jako nový vstup")?.disabled).toBe(false);
-  await click(button("Uložit jako nový vstup"));
+  await click(() => document.querySelector("[data-lawoss-data-box-case-picker-toggle]"));
+  await click(() => document.querySelector("[data-lawoss-data-box-case-results] button"));
+  await until(() => button("Uložit jako nový vstup")?.disabled === false);
+  await click(() => button("Uložit jako nový vstup"));
+  await until(() => posts.length > 0);
   expect(posts).toEqual([{ workspaceId: "ws_1", spis: "2026-02", smer: "prijate" }]);
 });
 
 test("forwarding or answering an unmatched message asks for the case first and prepares nothing", async () => {
-  const { click, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
+  const { click, until, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
   for (const control of ["[data-lawoss-data-box-forward]", "[data-lawoss-data-box-reply]", "[data-lawoss-data-box-new-message]"]) {
-    await click(document.querySelector(control));
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain("Nevybráno");
+    await click(() => document.querySelector(control));
+    const dialog = await until(() => document.querySelector('[role="dialog"]'));
+    expect(dialog.textContent).toContain("Nevybráno");
     expect(posts).toEqual([]);
-    await click([...(dialog?.querySelectorAll("button") ?? [])].find((item) => item.textContent === "Zavřít"));
+    await click(() => [...dialog.querySelectorAll("button")].find((item) => item.textContent === "Zavřít"));
+    await until(() => !document.querySelector('[role="dialog"]'));
   }
 });
 
