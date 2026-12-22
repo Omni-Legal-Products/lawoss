@@ -22,7 +22,7 @@ export function registerProtectedDocumentProfileRoutes(options: {config: ServerC
     if (!workspace) throw new ApiError(404, "workspace_not_found", "The registered local workspace is unavailable.");
     const directory = await resolveWorkspaceFilePath(workspace.path, caseDirectory, {allowRoot: true});
     if (!(await stat(directory)).isDirectory()) throw new ApiError(400, "invalid_path", "Select an existing case directory.");
-    const target = await protectedAiTarget(options.config, providerId, modelId);
+    const target = await protectedAiTarget(options.config, providerId, modelId, ctx.request.signal);
     const profiles: ProtectedDocumentProfiles["profiles"] = [];
     for (const profile of await readGovernanceProfiles(options.config)) {
       if (profile.state !== "approved" || profile.scope.workspaceId !== workspace.id || !profile.scope.matterId || profile.targetFingerprint !== target.fingerprint) continue;

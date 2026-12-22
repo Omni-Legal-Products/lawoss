@@ -1,7 +1,22 @@
 import { expect, test } from "bun:test";
+import { LegalworkServerError } from "../src/app/lib/legalwork-server";
+import { t } from "../src/i18n";
+import { DocumentGenerationPreflightError, documentGenerationPreflight } from "../src/lawoss/domains/documents/generation-failure";
 import { discoverDocumentSources, freshDocumentSources, documentCoverage, documentOutputState, generationPrompt, submitDocumentTask } from "../src/react-app/domains/session/panel/document-processing";
 
 const source = (id: string, path = "a.pdf", parentId?: string) => ({ id, path, workspaceId: "target", hash: "a".repeat(64), status: "readable" as const, complete: true, pageCount: 2, readablePages: 2, updatedAt: 1, provenance: { sourcePath: path, depth: parentId ? 1 : 0, ...(parentId ? { parentId, attachmentName: "child.pdf" } : {}) } });
+
+test("profile lookup retains the server detail for the lawyer and exposes only a closed code for diagnostics", async () => {
+  const cause = new LegalworkServerError(503, "protected_ai_account_unavailable", "Original server detail");
+  const failure: unknown = await documentGenerationPreflight("profiles", () => Promise.reject(cause)).catch((error: unknown) => error);
+  if (!(failure instanceof DocumentGenerationPreflightError)) throw new Error("Missing typed profile failure");
+  expect(failure).toMatchObject({stage: "profiles", status: 503, code: "protected_ai_account_unavailable"});
+  expect(failure.cause).toBe(cause);
+  expect(failure.displayMessage()).toBe(t("documents.preflight_failed", {message: "Original server detail"}));
+  const unknown = new DocumentGenerationPreflightError("sources", new LegalworkServerError(999, "PRIVATE CODE", "Original source detail"));
+  expect(unknown).toMatchObject({stage: "sources", status: null, code: "other", message: "Original source detail"});
+  expect(JSON.stringify(unknown)).not.toContain("PRIVATE");
+});
 
 test("fresh selected roots read each descendant separately and retain actual source pages", async () => {
   const records = [source("a"), source("child", "a.pdf", "a"), source("sibling", "b.pdf")];

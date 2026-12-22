@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs/promises';
 import { mkdtemp, readFile, rm, mkdir, writeFile, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -309,7 +310,7 @@ async function logFixture(run){
   try{
     const selectedDirectory=path.join(root,'cases','PRIVATE-CASE');
     await mkdir(selectedDirectory,{recursive:true});
-    const logFile=path.join(root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
+    const logFile=path.join(root,'runtime/engine-home/data/opencode/log/opencode.log');
     await mkdir(path.dirname(logFile),{recursive:true});
     const outputFile=path.join(root,'safe.json');
     const capture={error:new Error('PRIVATE-PRIMARY'),selectedDirectory,launchWallMs:logLaunch,deadlineWallMs:logLaunch+90000,captureWallMs:logLaunch+90001};
@@ -334,7 +335,7 @@ function assertClosedLog(value){
     assert.deepEqual(Object.keys(event).sort(),['event','evidenceScope']);
     assert.ok(['selected-directory','engine-run'].includes(event.evidenceScope));
     // LAWOSS v2: markers verified against the engine 2.1.4 derivative log.
-    assert.match(event.event,/^(location\.(boot|evict|reload)|cli\.start|database\.bootstrap|plugin\.(load-error|watch-error))-observed$/);
+    assert.match(event.event,/^(?:(location\.(boot|evict|reload)|cli\.start|database\.bootstrap|plugin\.(load-error|watch-error))-observed|service\.registration-(read-failed|replaced))$/);
   }
 }
 test('default engine log uses exact tuples, private fields and selected-directory scope only',async()=>{
@@ -379,7 +380,7 @@ test('engine records reject spoofed fields, duplicate keys, malformed, partial a
     assert.doesNotMatch(JSON.stringify(log),/PRIVATE/);
   });
 });
-test('engine log guard has zero filesystem operations without authorized primary startup context',async()=>{
+test('engine log guard has zero filesystem operations without an eligible primary failure',async()=>{
   await logFixture(async f=>{
     const io=new Proxy({}, {get(){throw new Error('PRIVATE-FS-MUST-NOT-RUN');}});
     for(const [options,capture,phase] of [[{enabled:false},f.capture,'startup'],[{enabled:false,ci:false,mode:'local'},f.capture,'startup'],[{}, {...f.capture,selectedDirectory:path.dirname(f.root)},'startup'],[{}, {...f.capture,error:null},'startup'],[{ownedRoot:path.dirname(f.root)},f.capture,'startup'],[{},f.capture,'complete']]){
@@ -403,8 +404,8 @@ test('engine log reports missing, unreadable and unsafe files without replacing 
     const outside=path.join(f.root,'PRIVATE-OUTSIDE');await writeFile(outside,logLine('cli starting'));
     await symlink(outside,f.logFile);
     assert.equal((await capturedLog(f)).engineLog.status,'unsafe');
-    await rm(f.logFile);await rm(path.join(f.root,'profile'),{recursive:true});
-    await symlink(f.root,path.join(f.root,'profile'),process.platform==='win32'?'junction':'dir');
+    await rm(f.logFile);await rm(path.join(f.root,'runtime'),{recursive:true});
+    await symlink(f.root,path.join(f.root,'runtime'),process.platform==='win32'?'junction':'dir');
     assert.equal((await capturedLog(f)).engineLog.status,'unsafe');
     const primary=f.capture.error;
     assert.equal((await settleCleanup(primary,[()=>f.make().captureEngineLog(f.capture)])).error,primary);
@@ -430,6 +431,35 @@ test('one prefix read bounds bytes, line and event retention and reports concurr
     await writeFile(f.logFile,'x\n'.repeat(5000));
     const limited=(await capturedLog(f)).engineLog;
     assert.equal(limited.scannedLines,4096);assert.equal(limited.lineLimitReached,true);assert.equal(limited.malformedCount,4096);
+  });
+});
+test('generation failure reads the current case window in the bounded private engine log tail',async()=>{
+  await logFixture(async f=>{
+    const retired=path.join(f.root,'profile/legalwork-dev-data/xdg/data/opencode/log/opencode.log');
+    await mkdir(path.dirname(retired),{recursive:true});
+    await writeFile(retired,logLine('cli starting'));
+    const readFailure='managed service registration check failed; shutting down';
+    const replaced='managed service registration replaced; shutting down';
+    const privateFields='cause="PRIVATE-KEY" registration="PRIVATE-PATH" serviceID="PRIVATE-ID"';
+    await writeFile(f.logFile,logLine('cli starting')+'x'.repeat(262144)+'\n'
+      +logLine(readFailure,privateFields,'WARN',logLaunch-1)
+      +logLine('location services evicted',`directory=${JSON.stringify(f.selectedDirectory)}`)
+      +logLine(readFailure,privateFields,'WARN')
+      +logLine(replaced,privateFields,'INFO')+logLine(replaced+' PRIVATE-DETAIL',privateFields,'WARN')
+      +logLine(replaced,privateFields,'WARN'));
+    const d=f.make();d.phase('generation',4);d.failure(f.capture.error);
+    const {engineLog:log}=await capturedLog(f,d);
+    assertClosedLog(log);assert.equal(log.bytesRead,262144);assert.ok(log.unscannedBytesAtOpen>0);
+    assert.equal(log.partialLineCount,1);assert.equal(log.timestampOutlierCount,1);
+    assert.deepEqual(log.events,[
+      {event:'location.evict-observed',evidenceScope:'selected-directory'},
+      {event:'service.registration-read-failed',evidenceScope:'engine-run'},
+      {event:'service.registration-replaced',evidenceScope:'engine-run'},
+    ]);
+    assert.doesNotMatch(JSON.stringify(log),/PRIVATE|shutting down|opencode\.log/);
+    await rm(f.logFile);
+    const missing=f.make();missing.phase('generation',4);missing.failure(f.capture.error);
+    assert.equal((await capturedLog(f,missing)).engineLog.status,'missing');
   });
 });
 test('engine log distinguishes ambiguous runs and directories; invalid clock cannot confer evidence',async()=>{
@@ -1093,6 +1123,131 @@ test('host console capture performs no inspection before primary freeze, without
   });
 });
 
+test('managed engine lifecycle is read once after the synthetic failure and publishes closed fields before any POST', () => {
+  const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  const prefix = '[managed-opencode] ';
+  const output = [
+    'PRIVATE ' + prefix + 'engine restart requested by the user',
+    prefix + 'engine exited after startup (code null, signal SIGPRIVATE): PRIVATE stderr',
+    prefix + 'restarting the engine (attempt 1/5)',
+    prefix + 'engine restart attempt 1 failed: PRIVATE path / url / key',
+    prefix + 'engine restart failed 5 times; retrying every 300 s',
+    prefix + 'engine restart requested by the user',
+    prefix + 'engine exited after startup (code 3221225477, signal null): PRIVATE native error',
+    prefix + 'engine exited after startup (code 4294967296, signal null)',
+    prefix + 'engine exited after startup (code 1, signal SIGABRT)',
+    prefix + 'engine exited after startup (code 1, signal null)PRIVATE',
+    prefix + 'engine restart requested by the user', // incomplete write
+  ].join('\r\n');
+  let reads = 0;
+  const owner = {label:'electron',output:()=>{reads++;return output;}};
+  diagnostics.captureManagedEngineLifecycle(owner);
+  assert.equal(reads,0);
+  diagnostics.failure(new Error('PRIVATE'));
+  diagnostics.captureManagedEngineLifecycle(owner);
+  diagnostics.captureManagedEngineLifecycle(owner);
+  assert.equal(reads,1);
+  const receipt = diagnostics.hostErrors();
+  assert.deepEqual(receipt, {generationHostErrors:[],provisioningHostErrors:[],managedEngineLifecycle:{
+    process:'electron',capture:'observed',truncated:false,counts:{exited:2,restartScheduled:1,restartFailed:1,slowRetry:1,userRestart:1},
+    lastExit:{code:3221225477,signal:null},
+  }});
+  assert.doesNotMatch(JSON.stringify(receipt),/PRIVATE|stderr|key|native error/);
+});
+
+test('missing, unowned and truncated engine output cannot supply a native exit', () => {
+  const capture = owner => {
+    const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+    diagnostics.failure(new Error('PRIVATE'));
+    diagnostics.captureManagedEngineLifecycle(owner);
+    return diagnostics.hostErrors().managedEngineLifecycle;
+  };
+  let reads = 0;
+  assert.deepEqual(capture({label:'vite',output:()=>{reads++;return 'PRIVATE';}}),{capture:'unavailable'});
+  assert.equal(reads,0);
+  const disabled=createNativeDiagnostics({enabled:false});
+  disabled.failure(new Error('PRIVATE'));
+  disabled.captureManagedEngineLifecycle({label:'electron',output:()=>{reads++;return 'PRIVATE';}});
+  assert.equal(reads,0);
+  assert.equal(disabled.hostErrors(),null);
+  assert.deepEqual(capture(undefined),{capture:'unavailable'});
+  assert.deepEqual(capture({label:'electron',output:()=>{throw new Error('PRIVATE');}}),{capture:'unavailable'});
+  const exit='[managed-opencode] engine exited after startup (code 1, signal null)\n';
+  const result=capture({label:'electron-relaunch',output:()=>exit+'PRIVATE'+exit+'x'.repeat(64*1024-exit.length)});
+  assert.deepEqual(result,{process:'electron-relaunch',capture:'none-observed',truncated:true,counts:{exited:0,restartScheduled:0,restartFailed:0,slowRetry:0,userRestart:0},lastExit:null});
+  const signal=capture({label:'electron',output:()=>'[managed-opencode] engine exited after startup (code null, signal SIGABRT): PRIVATE\n'});
+  assert.deepEqual(signal.lastExit,{code:null,signal:'SIGABRT'});
+});
+
+test('live Electron stderr keeps the earlier native exit and closed Bun markers after arbitrary output', () => {
+  const diagnostics = createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  const child = {stderr:new EventEmitter()};
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  assert.equal(child.stderr.listenerCount('data'),1);
+  const send = text => child.stderr.emit('data',Buffer.from(text));
+  send('panic(main thread): Illegal instruction at address 0x1234\n');
+  send('[managed-opencode] engine exited af');
+  send('ter startup (code -1073741819, signal null): PRIVATE\r\n');
+  send('panic(PRIVATE thread): Segmentation fault at address 0xABC123\r');
+  send('\noh no: Bun has crashed. This indicates a bug in Bun, not your code.\n');
+  send('[managed-opencode] restarting the engine (attempt 1/5)\n');
+  // Split and oversize unrelated lines must never recreate a prefix or evict the earlier exit.
+  send('PRIVATE'.repeat(65_536));
+  send('[managed-opencode] engine exited after startup (code 999, signal null)\n');
+  diagnostics.failure(new Error('PRIVATE'));
+  send('[managed-opencode] engine exited after startup (code 99, signal null)\n');
+  diagnostics.captureManagedEngineLifecycle({label:'electron',child,output(){throw new Error('tail must not be rescanned');}});
+  const receipt = diagnostics.hostErrors().managedEngineLifecycle;
+  assert.deepEqual(receipt,{process:'electron',capture:'observed',source:'live-stderr',
+    counts:{exited:1,restartScheduled:1,restartFailed:0,slowRetry:0,userRestart:0},
+    lastExit:{code:-1073741819,signal:null},bunStderrMarkers:['segmentation-fault','crash']});
+  assert.doesNotMatch(JSON.stringify(receipt),/PRIVATE|ABC123|1234/);
+  child.stderr.emit('close');
+  assert.equal(child.stderr.listenerCount('data'),0);
+});
+
+test('live stderr ignores other launches and reports Bun OOM only on a fixed marker adjacent to the exit', () => {
+  const child={stderr:new EventEmitter()};
+  const disabled=createNativeDiagnostics({enabled:false});
+  disabled.observeManagedEngineStderr(child,'electron');
+  const diagnostics=createNativeDiagnostics({enabled:true,ci:true,mode:'synthetic',outputFile:'/unused'});
+  diagnostics.observeManagedEngineStderr(child,'vite');
+  assert.equal(child.stderr.listenerCount('data'),0);
+  diagnostics.observeManagedEngineStderr(child,'electron');
+  child.stderr.emit('data','[managed-opencode] engine exited after startup (code 1, signal null): oh no: Bun has run out of memory.\n');
+  child.stderr.emit('data','PRIVATE'.repeat(501)+'\npanic(main thread): Illegal instruction at address 0xFF\n');
+  diagnostics.failure(new Error());
+  diagnostics.captureManagedEngineLifecycle({label:'electron',child,output:()=>''});
+  assert.deepEqual(diagnostics.hostErrors().managedEngineLifecycle.bunStderrMarkers,['out-of-memory']);
+});
+
+test('only an opted-in synthetic CI Electron launch enables credential failure observations in the real entry', async () => {
+  const harness = await readFile(new URL('../../../../scripts/test-isir-native.mjs',import.meta.url),'utf8');
+  const entry = await readFile(new URL('../../../../apps/desktop/scripts/isir-native-entry.mjs',import.meta.url),'utf8');
+  const section = (start,end) => {
+    const from = harness.indexOf(start), to = harness.indexOf(end,from);
+    assert.ok(from>=0 && to>from);
+    return harness.slice(from,to);
+  };
+  const prepare = [
+    section('const diagnosticsEnabled =','const diagnostics ='),
+    section('const osKeys=','Object.assign(env,'),
+    section('  const quitNonce =','  const child = spawn('),
+    'childEnv',
+  ].join('\n');
+  const install = entry.match(/globalThis\.fetch=observeNativeEngineFetch\([\s\S]*?\);/)[0];
+  for (const [ci,mode,flag,label,expected] of [
+    ['true','synthetic','1','electron',true],['true','synthetic','1','electron-relaunch',true],
+    ['true','synthetic','1','vite',false],['true','external','1','electron',false],
+    ['','synthetic','1','electron',false],['true','synthetic','0','electron',false],
+  ]) {
+    const env = runInNewContext(prepare,{process:{env:{CI:ci,LAWOSS_ISIR_NATIVE_DIAGNOSTICS:flag}},corpus:{mode},label,randomBytes:()=>Buffer.alloc(32)});
+    const result = runInNewContext(install,{process:{env},observeNativeEngineFetch:(_fetch,_emit,options)=>options});
+    assert.equal(result.syntheticCredentials,expected);
+  }
+});
+
 test('generation error bodies stay bounded and closed against malformed, hostile or unknown metadata',async()=>{
   const samples=[
     ['{"code":','unknown'],
@@ -1196,8 +1351,42 @@ test('generation receipts retain only bounded relative network timing, never abs
 });
 
 // #384: a Generate click that issues no provisioning POST leaves only a panel refusal.
+test('only the visible action failure owned by the selected workspace enters the native generation receipt', async () => {
+  const {generationPanelExpression, summarizeGenerationPanel} = await import('./diagnostics.mjs');
+  const workspaceId = 'ws_native_3';
+  const visible = {isConnected: true, getBoundingClientRect: () => ({width: 80, height: 20})};
+  const attributes = {
+    'data-generation-failure-stage': 'profiles', 'data-generation-failure-status': '503',
+    'data-generation-failure-code': 'protected_ai_account_unavailable', 'data-generation-failure-workspace': workspaceId,
+  };
+  const alert = {...visible, textContent: 'PRIVATE error from server', getAttribute: name => attributes[name] ?? null};
+  const owner = {...visible, getAttribute: () => workspaceId};
+  const panel = {...visible, closest: () => owner, querySelectorAll: selector => selector === '[role="alert"]' ? [alert] : []};
+  let panels=[panel], selected=workspaceId;
+  const context = {document: {querySelectorAll: () => panels}, window: {__legalwork: {slice: () => ({selectedWorkspaceId: selected})}}};
+  const observe = () => summarizeGenerationPanel(runInNewContext(generationPanelExpression(workspaceId), context));
+  assert.deepEqual(observe().failure, {stage:'profiles', status:503, code:'protected_ai_account_unavailable'});
+  attributes['data-generation-failure-code']='PRIVATE-code';
+  attributes['data-generation-failure-status']='503 PRIVATE detail';
+  assert.deepEqual(observe().failure, {stage:'profiles', status:null, code:'other'});
+  assert.doesNotMatch(JSON.stringify(observe()), /PRIVATE|ws_native/);
+  assert.deepEqual(summarizeGenerationPanel({failure:{stage:'sources',status:700,code:'PRIVATE'}}).failure, {stage:'sources',status:null,code:'other'});
+  assert.equal(summarizeGenerationPanel({failure:{stage:'PRIVATE',status:400,code:'other'}}).failure, undefined);
+  attributes['data-generation-failure-workspace']='other';
+  assert.equal(observe().failure, undefined);
+  attributes['data-generation-failure-workspace']=workspaceId;
+  panels=[panel, panel];
+  assert.equal(observe().failure, undefined);
+  panels=[panel]; selected='other';
+  assert.equal(observe().failure, undefined);
+  selected=workspaceId; owner.getAttribute=()=>'other';
+  assert.equal(observe().failure, undefined);
+  owner.getAttribute=()=>workspaceId; alert.isConnected=false;
+  assert.equal(observe().failure, undefined);
+});
+
 test('generation panel failure projection keeps closed alert categories, controls and binding phase only',async()=>{
-  const {observeGenerationPanel,summarizeGenerationPanel}=await import('./diagnostics.mjs');
+  const {generationPanelExpression,summarizeGenerationPanel}=await import('./diagnostics.mjs');
   const node=(text,extra={})=>({textContent:text,isConnected:true,disabled:false,getAttribute:()=>null,getBoundingClientRect:()=>({width:1,height:1}),...extra});
   const alerts=[node('Source changed or preparation is pending. Refresh and prepare again.'),node('Model or engine is unavailable: PRIVATE-DETAIL. Check the AI connection.'),node('PRIVATE-UNKNOWN /Users/private')];
   const buttons=[node('Generate through chat',{disabled:true}),node('Read source')];
@@ -1205,7 +1394,7 @@ test('generation panel failure projection keeps closed alert categories, control
   const panel={...node('panel'),querySelectorAll:selector=>selector==='[role="alert"]'?alerts:selector==='button'?buttons:selector==='[role="status"]'?statuses:[]};
   const storage=JSON.stringify([['PRIVATE-KEY',{workspaceId:'ws_native_3',transport:'protected-documents-v1',phase:'accepted',sessionId:'PRIVATE-SESSION'}]]);
   const context={document:{querySelectorAll:()=>[panel]},localStorage:{getItem:()=>storage}};
-  const snapshot=runInNewContext('('+observeGenerationPanel.toString()+')(expected)',{...context,expected:{workspaceId:'ws_native_3'}});
+  const snapshot=runInNewContext(generationPanelExpression('ws_native_3'),context);
   const result=summarizeGenerationPanel(snapshot);
   assert.deepEqual(result.alerts,{sourcesChanged:1,preflightFailed:1,sendFailed:0,busy:0,toolModel:0,modelUnavailable:0,noModel:0,noSources:0,directory:0,other:1});
   assert.deepEqual(result.controls.generate,{count:1,disabled:1});assert.equal(result.runActive,true);assert.equal(result.bindingPhase,'accepted');
