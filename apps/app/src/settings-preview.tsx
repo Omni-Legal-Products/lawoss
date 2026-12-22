@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 // Dev-only fixture, deliberately absent from production Vite inputs.
 // The real settings shell, overview, and privacy controls use local sample state.
+import "./lawoss/i18n/all-languages";
 import { useState } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { createRoot } from "react-dom/client";

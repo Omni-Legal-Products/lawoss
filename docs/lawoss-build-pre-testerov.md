@@ -225,7 +225,7 @@ Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa čast
 
 Nasledujúce časti sú pre tých, ktorí si appku skladajú sami alebo ladia jej beh. Právnici ich zväčša nepotrebujú.
 
-Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom protokole](lawoss-alpha-acceptance.md); aktuálny sprievodca prvým spustením má šesť krokov (**Kancelária → Dokumenty → Toto sme našli → AI asistent → Ako agent pracuje → Pripravené**). Prejdené cesty na zabalenej appke sú v [D1](lawoss-d1-zabalena-appka-2026-10-05.md). D1 zo 4. až 5. 10. 2026 je historický snapshot iného buildu, nie dôkaz nového vydania.
+Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom protokole](lawoss-alpha-acceptance.md); aktuálny sprievodca prvým spustením má päť krokov (**Kancelária → Dokumenty → Toto sme našli → AI asistent → Pripravené**; voľba, ako agent pracuje, je v kroku AI asistent). Prejdené cesty na zabalenej appke sú v [D1](lawoss-d1-zabalena-appka-2026-10-05.md). D1 zo 4. až 5. 10. 2026 je historický snapshot iného buildu, nie dôkaz nového vydania.
 
 ### Overenie konkrétneho desktop balíčka
 

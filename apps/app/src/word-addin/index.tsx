@@ -1,3 +1,4 @@
+import "@/lawoss/i18n/all-languages";
 import { useLocale } from "@/i18n/use-locale";
 import { applyOfficeUiLocale, bindOfficeUiLocale, clearOfficeUiLocale } from "./ui-locale";
 import { captureOfficeLaunch, officeServerSettings } from "./office-launch";

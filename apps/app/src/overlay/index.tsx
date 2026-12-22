@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import "../lawoss/i18n/all-languages";
 import * as React from "react";
 import ReactDOM from "react-dom/client";
 

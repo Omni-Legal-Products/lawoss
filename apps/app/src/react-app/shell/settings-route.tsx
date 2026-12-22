@@ -79,7 +79,6 @@ import {
 import { PremiumUpsellHost } from "@/react-app/domains/recorder/premium-upsell-context";
 import { FusionSettingsSection } from "@/react-app/domains/settings/pages/fusion-settings-section";
 import { LawossOcrSettings } from "@/lawoss/domains/settings/ocr-opt-in-section";
-import { BenchmarkView } from "@/react-app/domains/benchmark/benchmark-view";
 // Side-effect imports: register extension config components into the registry.
 import "@/react-app/domains/settings/open-computer-use-config";
 import "@/react-app/domains/settings/actaport-config";
@@ -115,7 +114,7 @@ import { LawossOfficeTools } from "@/lawoss/domains/integrations/office-tools";
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
-import { BackOfficePage } from "@/react-app/domains/back-office/back-office-page";
+import { BackOfficePage, BenchmarkView } from "@/lawoss/shell/lazy-pages";
 import { TimeTrackingSettingsView } from "@/react-app/domains/settings/pages/time-tracking-view";
 import { RecorderSettingsView } from "@/react-app/domains/settings/pages/recorder-view";
 import { WorkflowsView } from "@/react-app/domains/settings/pages/workflows-view";

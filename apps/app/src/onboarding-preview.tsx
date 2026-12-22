@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 // Dev-only fixture, deliberately absent from production Vite inputs.
 // Uses the real onboarding steps without creating projects or changing device settings.
+import "./lawoss/i18n/all-languages";
 import { StrictMode, useRef, useState } from "react";
 import { defaultProjectTemplates } from "@legalwork/types/workspace";
 import { createRoot } from "react-dom/client";

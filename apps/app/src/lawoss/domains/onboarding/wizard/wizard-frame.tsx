@@ -14,7 +14,6 @@ const STEP_LABEL: Partial<Record<OnboardingStep, WizardTextKey>> = {
   folder: "stepFolder",
   found: "stepFound",
   ai: "stepAi",
-  approvals: "stepApprovals",
   ready: "stepReady",
 };
 

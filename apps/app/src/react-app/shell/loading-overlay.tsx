@@ -13,7 +13,7 @@ import { isDesktopRuntime } from "../../app/utils";
 import { useBootState, useBootOverlayVisible } from "./boot-state";
 import { resolveEngineRestart, retryStartupWithEngineRestart, type EngineStartupState } from "./engine-startup"; // 🟡 LAWOSS #477
 import { OwDotTicker } from "./dot-ticker";
-import { SettingsSurface } from "./settings-route";
+import { SettingsSurface } from "@/lawoss/shell/lazy-pages";
 import { t } from "@/i18n";
 import { FORK_RELEASES_URL } from "@/lawoss/branding";
 import { isCommercialSurfaceHidden } from "@/lawoss/feature-flags";
