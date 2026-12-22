@@ -3140,5 +3140,6 @@ Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient 
 |---|---|
 | `apps/app/src/react-app/domains/workspace/project-home.tsx` | V bežnom režime je slot `extra` (prehľad klienta) nad `ClientFolderPanel`, v Pokročilom ostáva pod ním (2 podmienky). „Detaily klienta“ sú v bežnom režime na začiatku zbalené (počiatočná hodnota `detailsOpen`). |
 | `apps/server/src/reviews/evidence.ts` | Čakanie na prípravu dokumentu začína na 15 ms a zdvojuje sa do pôvodných 750 ms. Pevných 750 ms na každé PDF robilo z opakovaného prečítania malého priečinka 9 sekúnd, hoci pri `cachedOnly` je výsledok hneď. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
 
 LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey,count-up}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
