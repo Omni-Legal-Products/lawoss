@@ -2,6 +2,7 @@ import { projectTemplateStrings } from "@legalwork/types/workspace";
 import { diagnosticsSk } from "../../lawoss/i18n/diagnostics";
 import { filePreviewSk } from "../../lawoss/i18n/file-preview";
 import { fileSaveSk } from "../../lawoss/i18n/file-save";
+import { officeAccessSk } from "../../lawoss/i18n/office-access";
 import { serverConfigSk } from "../../lawoss/i18n/server-config";
 import { deadlinesSk } from "../../lawoss/i18n/deadlines";
 import { setupSk } from "../../lawoss/i18n/setup";
@@ -26,6 +27,7 @@ export default {
   ...diagnosticsSk,
   ...filePreviewSk,
   ...fileSaveSk,
+  ...officeAccessSk,
   ...serverConfigSk,
   ...setupSk,
   ...initialSk,

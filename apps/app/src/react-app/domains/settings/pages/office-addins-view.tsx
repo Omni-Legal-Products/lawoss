@@ -19,6 +19,8 @@ import { desktopBridge } from "@/app/lib/desktop";
 import { isDesktopRuntime } from "@/app/utils";
 import { toast } from "@/components/ui/sonner";
 import { t } from "@/i18n";
+import { OfficeAccessGuide } from "@/lawoss/domains/office/office-access-guide"; // 🟡 LAWOSS
+import { useOfficeAccessDenied } from "@/lawoss/domains/office/office-access"; // 🟡 LAWOSS
 import { captureAnalyticsEvent } from "@/app/lib/analytics";
 import {
   LayoutSection,
@@ -56,6 +58,7 @@ export function OfficeAddinsView() {
   const [confirmUninstallApp, setConfirmUninstallApp] = useState<OfficeAddinAppId | null>(null);
   /** Label of the app whose post-install "restart" notice is showing. */
   const [restartApp, setRestartApp] = useState<string | null>(null);
+  const access = useOfficeAccessDenied(); // 🟡 LAWOSS
 
   const statusQuery = useQuery({
     queryKey: OFFICE_STATUS_KEY,
@@ -71,11 +74,13 @@ export function OfficeAddinsView() {
     },
     onSuccess: (result, app) => {
       queryClient.setQueryData(OFFICE_STATUS_KEY, result.status);
+      access.settle(app, result);
       if (result.ok) {
         captureAnalyticsEvent("office_addin_installed", { host: app });
         const label = result.status.apps.find((entry) => entry.id === app)?.label ?? app;
-        setRestartApp(label);
-      } else {
+        if (result.status.listenerRunning) setRestartApp(label);
+        else toast.warning(t("lawoss.office_access.service_not_running", { app: label }));
+      } else if (!result.reason) {
         toast.warning(result.error ?? t("office_addins.install_failed"));
       }
     },
@@ -154,6 +159,8 @@ export function OfficeAddinsView() {
   }
 
   const detectedApps = status?.apps.filter((app) => app.installed) ?? [];
+  const install = (app: OfficeAddinAppId) =>
+    void orgPolicyAllows("officeAddins.allow").then((allowed) => allowed && requestInstall(app));
 
   return (
     <LayoutStack>
@@ -228,7 +235,7 @@ export function OfficeAddinsView() {
                 <Button
                   size="sm"
                   disabled={busy || !status?.supported || !status?.toolAvailable || installOff}
-                  onClick={() => void orgPolicyAllows("officeAddins.allow").then((allowed) => allowed && requestInstall(app.id))}
+                  onClick={() => install(app.id)}
                 >
                   {busyApp === app.id && installMutation.isPending
                     ? t("office_addins.installing")
@@ -237,6 +244,16 @@ export function OfficeAddinsView() {
               )}
             </LayoutSectionItemHeaderActions>
           </LayoutSectionItemHeader>
+          {access.denied?.app === app.id && !app.enabled ? (
+            <OfficeAccessGuide
+              app={app.label}
+              again={access.denied.again}
+              busy={busyApp === app.id && installMutation.isPending}
+              disabled={busy || installOff}
+              onRetry={() => install(app.id)}
+              onLater={access.dismiss}
+            />
+          ) : null}
         </LayoutSectionItem>
           ))}
         </LayoutSection>

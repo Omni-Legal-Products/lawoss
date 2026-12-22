@@ -16,6 +16,9 @@ import powerpointIcon from "@/assets/office/powerpoint.png";
 import wordIcon from "@/assets/office/word.png";
 import type { OfficeAddinAppId } from "@legalwork/types/desktop-ipc";
 import { t } from "@/i18n";
+import { OfficeAccessGuide } from "@/lawoss/domains/office/office-access-guide"; // 🟡 LAWOSS
+import { useOfficeAccessDenied } from "@/lawoss/domains/office/office-access"; // 🟡 LAWOSS
+import { orgPolicyAllows } from "@/react-app/domains/connections/org-policy";
 
 import {
   CoverBackButton,
@@ -57,6 +60,7 @@ export function OfficeStep(props: {
   /** An app was enabled by a click on THIS screen — drives the restart note. */
   const [installedHere, setInstalledHere] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const access = useOfficeAccessDenied(); // 🟡 LAWOSS
 
   useEffect(() => {
     captureAnalyticsEvent("onboarding_office_viewed");
@@ -95,6 +99,7 @@ export function OfficeStep(props: {
   }, []);
 
   const install = async (app: OfficeApp) => {
+    if (!demo && !(await orgPolicyAllows("officeAddins.allow"))) return;
     setBusyApp(app.id);
     setError(null);
     try {
@@ -102,11 +107,13 @@ export function OfficeStep(props: {
         await new Promise((resolve) => setTimeout(resolve, 1100));
       } else {
         const result = await desktopBridge.officeAddinInstall(app.id);
+        access.settle(app.id, result);
         if (!result.ok) {
-          setError(result.error ?? t("office_addins.install_failed"));
+          if (!result.reason) setError(result.error ?? t("office_addins.install_failed"));
           return;
         }
         setCertTrusted(result.status.certTrusted);
+        if (!result.status.listenerRunning) setError(t("lawoss.office_access.service_not_running", { app: app.label }));
       }
       captureAnalyticsEvent("office_addin_installed", { app: app.id, surface: "onboarding" });
       setApps(
@@ -128,6 +135,7 @@ export function OfficeStep(props: {
   if (!apps) return <OnboardingCover>{null}</OnboardingCover>;
 
   const anyInstalled = apps.some((app) => app.enabled);
+  const denied = apps.find((app) => app.id === access.denied?.app && !app.enabled);
 
   return (
     <OnboardingCover
@@ -198,6 +206,18 @@ export function OfficeStep(props: {
             </div>
           ))}
         </div>
+
+        {denied ? (
+          <OfficeAccessGuide
+            key={denied.id}
+            app={denied.label}
+            again={access.denied?.again ?? false}
+            busy={busyApp === denied.id}
+            disabled={busyApp !== null}
+            onRetry={() => void install(denied)}
+            onLater={access.dismiss}
+          />
+        ) : null}
 
         <div className="flex flex-col gap-1.5">
           {error ? <p className="text-[12.5px] text-red-11">{error}</p> : null}

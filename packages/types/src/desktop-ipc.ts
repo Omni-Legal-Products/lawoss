@@ -338,6 +338,8 @@ export type OfficeAddinStatus = {
 export type OfficeAddinActionResult = {
   ok: boolean;
   error?: string;
+  /** LAWOSS: macOS refused access to the Office app's data, so the UI shows how to allow it. */
+  reason?: "office_manifest_access_denied";
   steps?: Array<{ step: string; ok: boolean; skipped?: boolean; error?: string; apps?: unknown }>;
   status: OfficeAddinStatus;
 };
@@ -555,6 +557,8 @@ export type DesktopCommandMap = {
   officeAddinInstall: { args: [app: OfficeAddinAppId]; result: OfficeAddinActionResult };
   officeAddinUninstall: { args: [app: OfficeAddinAppId]; result: OfficeAddinActionResult };
   officeAddinOpenApp: { args: [app: OfficeAddinAppId]; result: OfficeAddinOpenAppResult };
+  /** LAWOSS: opens Files & Folders in macOS settings; false when the panel could not be opened. */
+  officeAddinOpenAccessSettings: { args: []; result: boolean };
 
   // LAWOSS: Autogram teaser card (Integrations settings) — presence check + open.
   autogramStatus: { args: []; result: AutogramStatus };

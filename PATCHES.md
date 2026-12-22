@@ -3130,3 +3130,18 @@ Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepí
 |---|---|
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
 | `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |
+
+## Prístup k údajom Wordu na macOS 27 (MČ 22. 12. 2026, návrh MF č. 93)
+
+Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#178. macOS 27 bez výzvy odmieta zápis do kontajnera aplikácie iného vývojára, takže inštalácia doplnku Office zlyhala len s technickou chybou. Pri aplikácii teraz ostane návod s tlačidlami Otvoriť nastavenia macOS, Skúsiť znova a Neskôr.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/office-addin-platform.mjs` | Zápis manifestu na macOS vracia pri `EPERM` a `EACCES` `reason: "office_manifest_access_denied"` bez cesty (`macManifestWriteFailure`). Iné chyby a Windows bez zmeny. |
+| `apps/desktop/electron/office-addin-manager.mjs` | `install` prenesie `reason` do výsledku (1 riadok). |
+| `apps/desktop/electron/main.mjs` | Príkaz `officeAddinOpenAccessSettings`: pevná adresa panela Súbory a priečinky, len macOS. |
+| `packages/types/src/desktop-ipc.ts` | `OfficeAddinActionResult.reason` a typ nového príkazu. |
+| `apps/app/src/react-app/domains/onboarding/office-step.tsx`, `apps/app/src/react-app/domains/settings/pages/office-addins-view.tsx` | Návod pri odmietnutej aplikácii; upozornenie, keď sa doplnok nainštaluje, ale lokálna služba nebeží. Krok onboardingu rešpektuje zákaz kancelárie `officeAddins.allow`. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | +1 import a +1 riadok s textami z `lawoss/i18n/office-access.ts`. |
+
+LAWOSS súbory: `apps/app/src/lawoss/domains/office/{office-access.ts,office-access-guide.tsx}`, `apps/app/src/lawoss/i18n/office-access.ts`. Testy `apps/app/tests/lawoss-office-access.test.tsx`, `apps/desktop/electron/office-addin-{platform,manager}.test.mjs`.

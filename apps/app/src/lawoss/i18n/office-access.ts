@@ -1,0 +1,53 @@
+/** LAWOSS, návrh č. 93: macOS odmietol zápis doplnku do údajov Wordu, Excelu alebo PowerPointu (`lawoss/domains/office/office-access-guide.tsx`). */
+export const officeAccessEn = {
+  "lawoss.office_access.title": "macOS did not let LAWOSS add the add-in to {app}",
+  "lawoss.office_access.step_open": "Open Files & Folders in macOS settings and find LAWOSS.",
+  "lawoss.office_access.step_allow": "Click ⓘ next to LAWOSS, turn on Microsoft {app} and confirm with Done. LAWOSS does not need Full Disk Access.",
+  "lawoss.office_access.step_retry": "Come back here and choose Try again.",
+  "lawoss.office_access.path": "If only the general settings open: System Settings → Privacy & Security → Files & Folders.",
+  "lawoss.office_access.still_denied": "Access is still denied. If Microsoft {app} is missing from the list, open {app} once, quit it and try again. On a managed Mac, ask your administrator.",
+  "lawoss.office_access.open_settings": "Open macOS settings",
+  "lawoss.office_access.retry": "Try again",
+  "lawoss.office_access.retrying": "Trying…",
+  "lawoss.office_access.later": "Later",
+  "lawoss.office_access.service_not_running": "The add-in for {app} is installed, but its local service is not running. Restart LAWOSS, then open {app} again.",
+};
+export const officeAccessSk = {
+  "lawoss.office_access.title": "macOS nedovolil aplikácii LAWOSS pridať doplnok do aplikácie {app}",
+  "lawoss.office_access.step_open": "Otvorte v nastaveniach macOS Súbory a priečinky a nájdite LAWOSS.",
+  "lawoss.office_access.step_allow": "Pri LAWOSS kliknite na ⓘ, zapnite Microsoft {app} a potvrďte Hotovo. Úplný prístup k disku LAWOSS nepotrebuje.",
+  "lawoss.office_access.step_retry": "Vráťte sa sem a zvoľte Skúsiť znova.",
+  "lawoss.office_access.path": "Ak sa otvoria len všeobecné nastavenia: Systémové nastavenia → Súkromie a bezpečnosť → Súbory a priečinky. V angličtine: System Settings → Privacy & Security → Files & Folders.",
+  "lawoss.office_access.still_denied": "Prístup je stále zamietnutý. Ak Microsoft {app} v zozname chýba, raz otvorte {app}, ukončite ho a skúste to znova. Na spravovanom Macu požiadajte správcu.",
+  "lawoss.office_access.open_settings": "Otvoriť nastavenia macOS",
+  "lawoss.office_access.retry": "Skúsiť znova",
+  "lawoss.office_access.retrying": "Skúšam…",
+  "lawoss.office_access.later": "Neskôr",
+  "lawoss.office_access.service_not_running": "Doplnok pre {app} je nainštalovaný, ale jeho lokálna služba nebeží. Reštartujte LAWOSS a potom znova otvorte {app}.",
+};
+export const officeAccessCs = {
+  "lawoss.office_access.title": "macOS nedovolil aplikaci LAWOSS přidat doplněk do aplikace {app}",
+  "lawoss.office_access.step_open": "Otevřete v nastavení macOS Soubory a složky a najděte LAWOSS.",
+  "lawoss.office_access.step_allow": "U LAWOSS klikněte na ⓘ, zapněte Microsoft {app} a potvrďte Hotovo. Plný přístup k disku LAWOSS nepotřebuje.",
+  "lawoss.office_access.step_retry": "Vraťte se sem a zvolte Zkusit znovu.",
+  "lawoss.office_access.path": "Pokud se otevře jen obecné nastavení: Nastavení systému → Soukromí a zabezpečení → Soubory a složky. V angličtině: System Settings → Privacy & Security → Files & Folders.",
+  "lawoss.office_access.still_denied": "Přístup je stále zamítnutý. Pokud Microsoft {app} v seznamu chybí, jednou otevřete {app}, ukončete ho a zkuste to znovu. Na spravovaném Macu požádejte správce.",
+  "lawoss.office_access.open_settings": "Otevřít nastavení macOS",
+  "lawoss.office_access.retry": "Zkusit znovu",
+  "lawoss.office_access.retrying": "Zkouším…",
+  "lawoss.office_access.later": "Později",
+  "lawoss.office_access.service_not_running": "Doplněk pro {app} je nainstalovaný, ale jeho místní služba neběží. Restartujte LAWOSS a potom znovu otevřete {app}.",
+};
+export const officeAccessDe = {
+  "lawoss.office_access.title": "macOS hat LAWOSS nicht erlaubt, das Add-in zu {app} hinzuzufügen",
+  "lawoss.office_access.step_open": "Öffnen Sie in den macOS-Einstellungen „Dateien & Ordner“ und suchen Sie LAWOSS.",
+  "lawoss.office_access.step_allow": "Klicken Sie bei LAWOSS auf ⓘ, schalten Sie Microsoft {app} ein und bestätigen Sie mit „Fertig“. LAWOSS benötigt keinen vollen Festplattenzugriff.",
+  "lawoss.office_access.step_retry": "Kehren Sie hierher zurück und wählen Sie „Erneut versuchen“.",
+  "lawoss.office_access.path": "Falls sich nur die allgemeinen Einstellungen öffnen: Systemeinstellungen → Datenschutz & Sicherheit → Dateien & Ordner.",
+  "lawoss.office_access.still_denied": "Der Zugriff wird weiterhin verweigert. Fehlt Microsoft {app} in der Liste, öffnen Sie {app} einmal, beenden Sie es und versuchen Sie es erneut. Auf einem verwalteten Mac wenden Sie sich an den Administrator.",
+  "lawoss.office_access.open_settings": "macOS-Einstellungen öffnen",
+  "lawoss.office_access.retry": "Erneut versuchen",
+  "lawoss.office_access.retrying": "Wird versucht…",
+  "lawoss.office_access.later": "Später",
+  "lawoss.office_access.service_not_running": "Das Add-in für {app} ist installiert, aber sein lokaler Dienst läuft nicht. Starten Sie LAWOSS neu und öffnen Sie dann {app} erneut.",
+};

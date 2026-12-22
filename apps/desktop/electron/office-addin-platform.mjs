@@ -108,6 +108,22 @@ export function certSha1ThumbprintFromPem(pem) {
 
 // ── macOS ────────────────────────────────────────────────────────────────
 
+/**
+ * LAWOSS: macOS denies writes into another developer's app container with
+ * EPERM/EACCES and no prompt. That case carries a typed reason and no path
+ * (the path holds the account name); other failures keep their details.
+ * @param {string} label
+ * @param {any} error
+ * @returns {{ ok: false, error: string, reason?: "office_manifest_access_denied" }}
+ */
+export function macManifestWriteFailure(label, error) {
+  const code = error?.code;
+  if (code === "EPERM" || code === "EACCES") {
+    return { ok: false, error: `macOS denied access to the ${label} data (${code}).`, reason: "office_manifest_access_denied" };
+  }
+  return { ok: false, error: `Could not write the ${label} manifest: ${String(error?.message ?? error)}` };
+}
+
 /** @type {ReadonlyArray<{ id: "word" | "excel" | "powerpoint"; label: string; container: string }>} */
 const MAC_OFFICE_APPS = [
   { id: "word", label: "Word", container: "com.microsoft.Word" },
@@ -231,10 +247,7 @@ function createDarwinBackend({ certPaths }) {
         if (current !== manifest) writeFileSync(target.manifestPath, manifest, { encoding: "utf8", mode: 0o600 });
         return { ok: true };
       } catch (error) {
-        return {
-          ok: false,
-          error: `Could not write the ${target.label} manifest: ${String(error?.message ?? error)}`,
-        };
+        return macManifestWriteFailure(target.label, error);
       }
     },
 
