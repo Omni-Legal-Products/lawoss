@@ -13,7 +13,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { missingScopeLevels, scopeLevels, type MatterOverview } from "../../../../../../lawoss/okf/read";
-import { buildCockpit, type Cockpit, type CockpitDeadline, type CockpitFact } from "../../../../../../lawoss/okf/cockpit";
+import { buildCockpit, recordDocuments, type Cockpit, type CockpitDeadline, type CockpitFact } from "../../../../../../lawoss/okf/cockpit";
 import { OkfPage, type OkfPageMeta } from "../../domains/okf-page";
 import { deadlineAnchor, hotDeadlineCount, LiveStamp, useHotTitle, useMinuteTick } from "../live";
 import { litePageProps } from "../state-text";
@@ -32,11 +32,12 @@ import { AI_SETTINGS_PATH, useMatterModelGap, type MatterModelGap } from "../mat
 import { buildMatterViews, type MatterViews, type ViewFamily } from "../../../../../../lawoss/okf/views";
 import { MatterViewsPanel, tagText, type SourceAccess, type ViewsEdit } from "../matter-views";
 import { openScopeFile } from "../source-open";
+import { CaseContentsPanel } from "../case-contents";
 import { loadCaseCard, locateCaseFile, saveCaseViewTags } from "../case-files";
 import { usePageNavigation } from "../../shell/use-page-navigation";
 import { workspaceViewRoute } from "@/react-app/shell/workspace-routes";
 import { buildTimeline, counterparty, headerKind } from "../matter-dashboard-model";
-import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId, type SaveStage } from "../matter-dashboard";
+import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, factSourceLabel, openableFactSource, type DashboardActionId, type SaveStage } from "../matter-dashboard";
 import { liteText } from "./today-page";
 import "./lite.css";
 import "./okf-glass.css";
@@ -200,7 +201,12 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   }
   const views = input ? buildMatterViews(input, today()) : undefined;
   // Zdroj sa otvorí len v priečinku klienta prípadu; kancelária a iní klienti ostanú len textom.
-  const access: SourceAccess | undefined = ownerId ? { canOpen: (file) => locateCaseFile(scope, file, ownerId) !== null, open: (file) => { openScopeFile(scope, file, ownerId, navigate); } } : undefined;
+  const access: SourceAccess | undefined = ownerId ? { canOpen: (file) => locateCaseFile(scope, file, ownerId) !== null, open: (file, page) => { openScopeFile(scope, file, ownerId, navigate, page); } } : undefined;
+  // Obsah spisu číta miestny server z priečinka klienta; cesty dokumentov zo záznamov prevedie do toho istého priečinka.
+  const contents = connection?.client && target && ownerId && (target.workspace.workspaceType ?? "local") === "local" ? <CaseContentsPanel key={target.workspace.path} client={connection.client}
+    workspaceId={ownerId} root={target.workspace.path} folder={target.selected.path} revision={saved} locale={locale}
+    records={input ? recordDocuments(input).flatMap((record) => { const at = locateCaseFile(scope, record.document, ownerId); return at ? [{ ...record, document: at.path }] : []; }) : []}
+    onOpen={(path, page) => { if (scope) openScopeFile(scope, [scope.members.find((member) => member.workspace.id === ownerId)?.prefix, path].filter(Boolean).join("/"), ownerId, navigate, page); }} /> : null;
   const viewsEdit: ViewsEdit | undefined = matter.cardPath && ownerId && connection?.client ? {
     cardFile: matter.cardPath, disabled: !sourceReady,
     load: () => connection.client ? loadCaseCard(scope, ownerId, matter.cardPath ?? "", connection.client) : Promise.reject(new Error("source_not_ready")),
@@ -215,7 +221,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
     onFiles={(files) => void onFiles(files)} saved={saved} modelGap={modelGap} sourceReady={sourceReady}
-    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
+    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} contents={contents} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
     scopePaths={input?.scopePaths}
     existingMemorySources={input?.existingMemorySources}
     truths={Object.fromEntries((input?.records ?? []).map((record) => [record.id, record.truth]))}
@@ -223,7 +229,9 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, slovenskoSkAction, dataBoxAction }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, slovenskoSkAction, dataBoxAction, contents }: {
+  /** Obsah spisu podľa dátumu listiny; len pri miestnom priečinku klienta. */
+  contents?: ReactNode;
   /** LAWOSS #722: schránka slovensko.sk pri spise. */
   slovenskoSkAction?: ReactNode;
   dataBoxAction?: ReactNode;
@@ -414,6 +422,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
       <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onSaveStage={onSaveStage} />
       <MatterAxis timeline={timeline} eventCount={cockpit?.events?.length ?? 0} locale={locale} text={text} />
       <MatterColumns matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onKnown={showKnown} documentsHref={documentsHref} access={access} />
+      {contents}
       <MatterChats conversations={conversations} complete={conversationsComplete} disabled={!sourceReady || busy !== null} onContinue={onContinue} locale={locale} text={text} />
 
       <div className="lw-matter-tabs" role="tablist" style={reveal(3)} onKeyDown={onTabKey}>
@@ -524,9 +533,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
               <h2 className="lw-matter-section">{group.label || text("kind_other")}<span className="lw-matter-count">{group.facts.length}</span></h2>
               <ul className="lw-matter-facts">
                 {group.facts.map((fact) => {
-                  const openTarget = access && fact.source && !fact.source.endsWith("/") && access.canOpen(fact.source) ? fact.source
-                    : access && fact.file && !fact.file.endsWith("/") && access.canOpen(fact.file) ? fact.file : undefined;
-                  const metaLine = [fact.date ? formatDay(fact.date.slice(0, 10), locale) : null, fact.source ? `${fact.source}${fact.locator ? ` · ${fact.locator}` : ""}` : null].filter(Boolean).join(" · ");
+                  const openTarget = openableFactSource(fact, access);
+                  const metaLine = [fact.date ? formatDay(fact.date.slice(0, 10), locale) : null, factSourceLabel(fact, locale)].filter(Boolean).join(" · ");
                   return (
                     <li key={`${fact.file}/${fact.id}`} className="lw-matter-fact">
                       <span className="lw-matter-fact-head">
@@ -536,7 +544,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
                       {truths[fact.id] ? <p className="lw-matter-truth">{truths[fact.id]}</p> : null}
                       {openTarget ? (
                         <small>
-                          <button type="button" className="lw-views-source" data-lawoss-source={openTarget} onClick={() => access?.open(openTarget)}>
+                          <button type="button" className="lw-views-source" data-lawoss-source={openTarget} onClick={() => access?.open(openTarget, openTarget === fact.document ? fact.page : undefined)}>
                             {metaLine || t("lawoss.lite.ov_source_short", locale)}
                           </button>
                         </small>

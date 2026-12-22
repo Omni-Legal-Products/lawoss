@@ -45,6 +45,7 @@
 import type { FmValue, OkfRecord } from "../okf-pamat/src/record.ts";
 import { isManagedDeadline, managedDeadlineTrusted } from "./deadline-workflow.ts";
 import { provenance } from "./cockpit.ts";
+import { documentLink, documentRoots } from "./documents.ts";
 import { deadlineLabel, isOfficeFile, isRetired, recordDeadlines, scopeLevels, taskDue, type MatterInput } from "./read.ts";
 
 export const VIEW_FAMILIES = ["procedural", "corporate", "ip"] as const;
@@ -67,6 +68,8 @@ export type ViewItem = {
   source: SourceRef;
   /** Dokument, na ktorý položka odkazuje (`sources[].resource`), len vnútri priečinka prípadu alebo jeho klienta. */
   document?: string;
+  /** Strana dokumentu, ak ju záznam uvádza (`#page=N`). */
+  page?: number;
 };
 
 export const SECTIONS = {
@@ -153,21 +156,6 @@ const extraList = (r: OkfRecord, key: string): string[] => {
 const day = (value: string | undefined): string | undefined => (value && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : undefined);
 const joinPath = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
 const within = (dir: string, path: string): boolean => dir === "" || path === dir || path.startsWith(`${dir}/`);
-
-/**
- * `../01_Podklady/x.pdf` voči `memory/` záznamu → cesta v rozsahu prehľadu. Výsledok musí ležať
- * v niektorom z `roots` (priečinok prípadu, jeho klienta; „“ len pri prípade v koreni); inak nič — dokument iného klienta sa neotvorí.
- */
-export function resolveDocument(recordFile: string | undefined, resource: string | undefined, roots: readonly string[]): string | undefined {
-  if (!recordFile || !resource || /^[a-z]+:/i.test(resource) || resource.startsWith("/") || resource.includes("\\")) return undefined;
-  const parts = recordFile.split("/").slice(0, -1);
-  for (const part of resource.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") { if (!parts.length) return undefined; parts.pop(); } else parts.push(part);
-  }
-  const path = parts.join("/");
-  return path && roots.some((root) => within(root, path)) ? path : undefined;
-}
 
 type Ctx = {
   input: MatterInput;
@@ -426,9 +414,8 @@ function documentItems(ctx: Ctx): ViewItem[] {
     if (r.type === "instrument") continue; // listiny nižšie, so svojím stavom
     (r.sources ?? []).forEach((s, i) => {
       if (!s.resource && !s.title) return;
-      const document = resolveDocument(ctx.input.recordFiles?.[r.id], s.resource, ctx.roots);
       out.push({ key: `doc:${fileOf(ctx, r)}:${i}`, label: s.title ?? s.resource ?? r.title, detail: r.title,
-        ...(r.origin_date ? { date: r.origin_date } : {}), source: recordSource(ctx, r, { field: "sources" }), ...(document ? { document } : {}) });
+        ...(r.origin_date ? { date: r.origin_date } : {}), source: recordSource(ctx, r, { field: "sources" }), ...documentLink(ctx.input.recordFiles?.[r.id], s.resource, ctx.roots) });
     });
   }
   return [...out, ...instrumentItems(ctx)];
@@ -436,9 +423,8 @@ function documentItems(ctx: Ctx): ViewItem[] {
 
 function instrumentItems(ctx: Ctx): ViewItem[] {
   return ctx.live.filter((r) => r.type === "instrument").map((r) => {
-    const document = resolveDocument(ctx.input.recordFiles?.[r.id], r.sources?.[0]?.resource, ctx.roots);
     return withState({ key: `instrument:${fileOf(ctx, r)}`, label: r.title, ...tagsOf(r.instrument_status && `instrument:${r.instrument_status}`, r.form && `form:${r.form}`),
-      ...(r.signed_at ? { date: r.signed_at } : {}), source: recordSource(ctx, r, { field: "instrument_status" }), ...(document ? { document } : {}) }, recordState(r));
+      ...(r.signed_at ? { date: r.signed_at } : {}), source: recordSource(ctx, r, { field: "instrument_status" }), ...documentLink(ctx.input.recordFiles?.[r.id], r.sources?.[0]?.resource, ctx.roots) }, recordState(r));
   });
 }
 
@@ -598,11 +584,8 @@ export function buildMatterViews(input: MatterInput, today: string): MatterViews
   const office = input.records.filter((r) => !isRetired(r) && isOfficeFile(input.recordFiles?.[r.id]));
   const titles = new Map(input.records.map((r) => [r.id, r.title]));
   const matterRecord = own.find((r) => r.type === "matter");
-  // Prípad otvorený priamo ako koreň (path „“): celý pracovný priestor je prípad. Inak „“ (koreň nad klientom) koreňom nie je.
-  const roots = input.path === "" ? [""]
-    : [input.path, ...scopeLevels(input.scopePaths ?? []).filter((s) => s.level === "client").map((s) => s.path)].filter((p) => p !== "");
   const ctx: Ctx = {
-    input, card, today, own, live, office, roots,
+    input, card, today, own, live, office, roots: documentRoots(input),
     cardFile: input.cardPath ?? joinPath(input.path, "matter.md"),
     ...(day(card.updated ?? card.timestamp) ? { cardUpdated: day(card.updated ?? card.timestamp) } : {}),
     statusFile: joinPath(input.path, "_STATUS.md"),
