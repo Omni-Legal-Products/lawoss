@@ -35,6 +35,15 @@ function readableSubtree(records: DocumentRecord[], record: DocumentRecord): boo
   }
   return false;
 }
+function fullyReviewedPdf(record: DocumentRecord): boolean {
+  const review = record.visualReview;
+  // The host updates the record after reviewing it. A later child review may advance it again.
+  if (!review || review.sourceHash !== record.hash || review.revision >= review.reviewedAt || review.reviewedAt > record.updatedAt ||
+      record.status !== "readable" || !record.complete || !record.ownComplete || !record.attachmentCoverageComplete) return false;
+  const pending = record.pdfCoverage?.filter(page => page.visualReasons.length);
+  return !!pending?.length && pending.length === review.pages.length && pending.every(page =>
+    page.nativeTextCoverage === "complete" && page.visualReasons.every(reason => reason === "drawn-paths") && review.pages.includes(page.page));
+}
 /** One serialized worker bounds PDF rendering, OCR and portfolio expansion across workspaces. */
 export class LawossDocuments {
   private pending: Promise<unknown> = Promise.resolve();
@@ -54,27 +63,52 @@ export class LawossDocuments {
   private lock<T>(action: () => Promise<T>): Promise<T> {
     const result = this.mutations.then(action); this.mutations = result.catch(() => {}); return result;
   }
-  private async directory(workspace: WorkspaceInfo) {
+  private async directory(workspace: WorkspaceInfo, create = true) {
     const base = workspaceAppFilesRoot(this.config, workspace);
     // Reject existing symlinks before creating or reading app-owned storage.
     let directory = resolve(base);
-    if (workspace.appFiles === "outside") await mkdir(directory, { recursive: true });
+    if (create && workspace.appFiles === "outside") await mkdir(directory, { recursive: true });
     directory = await realpath(directory);
     for (const segment of [".legalwork", "lawoss-documents"]) {
       directory = join(directory, segment);
       try { const entry = await lstat(directory); if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error("Document storage is not a directory."); }
-      catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error; await mkdir(directory); }
+      catch (error) { if (!create || !(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error; await mkdir(directory); }
     }
     return directory;
   }
-  private async records(workspace: WorkspaceInfo): Promise<DocumentRecord[]> {
-    const file = join(await this.directory(workspace), "records.json");
+  private async records(workspace: WorkspaceInfo, create = true): Promise<DocumentRecord[]> {
+    const file = join(await this.directory(workspace, create), "records.json");
     try {
       const info = await lstat(file); if (info.isSymbolicLink() || info.size > 128 * 1024 * 1024) throw new Error("Invalid document storage.");
       const records = z.array(documentRecordSchema).max(LIMIT.records).parse(JSON.parse(await readFile(file, "utf8")));
       if (records.some(record => record.workspaceId !== workspace.id)) throw new Error("Document storage belongs to another workspace.");
       return records;
     } catch (error) { if (error instanceof Error && "code" in error && error.code === "ENOENT") return []; throw error; }
+  }
+  /** Load the registry once per folder scan. Verify the original bytes only for a reviewed PDF in the selected folder. */
+  async reviewedPdfTexts(workspace: WorkspaceInfo) {
+    return this.lock(async () => {
+      const records = await this.records(workspace, false).catch(error => {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+        throw error;
+      });
+      const latest = new Map<string, DocumentRecord>();
+      for (const record of records) {
+        if (record.provenance.parentId || extname(record.path).toLowerCase() !== ".pdf") continue;
+        const previous = latest.get(record.path);
+        if (!previous || (record.admittedAt ?? record.updatedAt) >= (previous.admittedAt ?? previous.updatedAt)) latest.set(record.path, record);
+      }
+      // Re-preparation clears the receipt. A reviewed cover alone never completes a portfolio.
+      for (const [path, record] of latest) {
+        if (this.active.has(record.id) || record.provenance.sourcePath !== path || !fullyReviewedPdf(record)) latest.delete(path);
+      }
+      return async (path: string) => {
+        const record = latest.get(path);
+        if (!record || (await this.source(workspace, path)).hash !== record.hash) return;
+        const text = record.pages.map(page => page.text).join("\n\n");
+        if (text.length <= LIMIT.text && text.trim()) return { text, hash: record.hash, complete: true };
+      };
+    });
   }
   private async save(workspace: WorkspaceInfo, records: DocumentRecord[]) {
     const directory = await this.directory(workspace), temp = join(directory, `${randomUUID()}.tmp`);

@@ -14,6 +14,7 @@ import { fileOperationReport } from "../opencode-plugins/lawoss-file-operations-
 import { createHash } from "node:crypto";
 import { strFromU8, unzipSync } from "fflate";
 import { resolveWorkspaceArtifactTargets } from "../routes/files.js";
+import type { DocumentSummary } from "./documents/types.js";
 import { MAX_CREATE_FILE_BYTES } from "./file-create.js";
 import { applyFileOperations, confusableNames, executePlannedFileOperation, FOLDER_SURVEY_LIMIT, moveAcrossVolumes, LAWOSS_TRASH_FOLDER, linkedFolderLabels, planFileOperations, systemTrashReliable, treeDigest, visibleName, type PlannedFileOperation } from "./file-operations.js";
 import { nativeRow } from "./test-support/native-config.js";
@@ -1360,18 +1361,27 @@ test("a case named after its own folder gets its card beside the documents, with
   await expect(planFileOperations(config, workspace, [{ operation: "register_case", title: "Stará vec", source: "Stará vec/doklad.txt" }])).rejects.toThrow();
 });
 
-test("folder intake reads an exact selected client, extracts Word and PDF without Markdown and reuses registered cases", async () => {
-  const {config, client, other, workspace} = await office();
+async function intakeOffice() {
+  const fixture = await office();
   const { FolderIntakes } = await import("./folder-intake.js");
-  const { PDFDocument } = await import("pdf-lib");
-  const { zipSync, strToU8 } = await import("fflate");
+  const { LawossDocuments } = await import("./documents/service.js");
   const { DocumentPreparation } = await import("../document-preparation/service.js");
   const { OcrManager } = await import("../ocr/manager.js");
-  const ocr = new OcrManager(join(other, ".test-ocr"));
-  const preparation = new DocumentPreparation(ocr);
+  const ocr = new OcrManager(join(fixture.other, ".test-ocr"));
   stops.push(() => ocr.stop());
-  const service = new FolderIntakes(config, preparation);
-  stops.push(() => service.close(), () => preparation.stop());
+  const preparation = new DocumentPreparation(ocr);
+  stops.push(() => preparation.stop());
+  const documents = new LawossDocuments(fixture.config, preparation);
+  stops.push(() => documents.stop());
+  const service = new FolderIntakes(fixture.config, preparation, documents);
+  stops.push(() => service.close());
+  return { ...fixture, service, documents, preparation };
+}
+
+test("folder intake reads an exact selected client, extracts Word and PDF without Markdown and reuses registered cases", async () => {
+  const { config, client, other, workspace, service } = await intakeOffice();
+  const { PDFDocument } = await import("pdf-lib");
+  const { zipSync, strToU8 } = await import("fflate");
   const dir = join(client, "Sources");
   await mkdir(dir);
   const pdf = await PDFDocument.create(); pdf.addPage().drawText("Case: Synthetic equipment lease");
@@ -1385,6 +1395,7 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   expect(service.start(workspace).state).toBe("scanning");
   const state = await service.settled(workspace);
   expect([state.state, state.issues]).toEqual(["ready", []]);
+  expect(await readdir(client)).not.toContain(".legalwork");
   expect(state.cases.map(c=>c.title).sort()).toEqual(["Synthetic equipment lease", "Synthetic licence dispute"]);
   // Sken prípady len navrhne; zaeviduje ich až potvrdenie advokáta (MČ 15. 12. 2026).
   expect(state.registered).toBe(0);
@@ -1404,16 +1415,8 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
 });
 
 test("folder intake reads an unchanged PDF once and again only after a document was prepared", async () => {
-  const {config, client, other, workspace} = await office();
-  const { FolderIntakes } = await import("./folder-intake.js");
+  const { client, workspace, service, preparation } = await intakeOffice();
   const { PDFDocument } = await import("pdf-lib");
-  const { DocumentPreparation } = await import("../document-preparation/service.js");
-  const { OcrManager } = await import("../ocr/manager.js");
-  const ocr = new OcrManager(join(other, ".test-ocr"));
-  const preparation = new DocumentPreparation(ocr);
-  stops.push(() => ocr.stop());
-  const service = new FolderIntakes(config, preparation);
-  stops.push(() => service.close(), () => preparation.stop());
   const pdf = await PDFDocument.create(); pdf.addPage().drawText("Synthetic lease of equipment");
   await writeFile(join(client, "record.pdf"), await pdf.save());
   const reads = spyOn(preparation, "start");
@@ -1434,15 +1437,7 @@ test("folder intake reads an unchanged PDF once and again only after a document 
 });
 
 test("folder intake reads the date of a document from its text or email header, never from the file change", async () => {
-  const {config, client, other, workspace} = await office();
-  const { FolderIntakes } = await import("./folder-intake.js");
-  const { DocumentPreparation } = await import("../document-preparation/service.js");
-  const { OcrManager } = await import("../ocr/manager.js");
-  const ocr = new OcrManager(join(other, ".test-ocr"));
-  const preparation = new DocumentPreparation(ocr);
-  stops.push(() => ocr.stop());
-  const service = new FolderIntakes(config, preparation);
-  stops.push(() => service.close(), () => preparation.stop());
+  const { client, workspace, service } = await intakeOffice();
   await writeFile(join(client, "zmluva.txt"), "Zmluva o dielo\nV Košiciach dňa 3. marca 2026\n");
   await writeFile(join(client, "sprava.eml"), "From: a@example.com\r\nDate: Mon, 2 Feb 2026 10:00:00 +0100\r\nSubject: Podklady\r\n\r\nDobrý deň");
   await writeFile(join(client, "bez datumu.txt"), "Poznámka");
@@ -1452,17 +1447,65 @@ test("folder intake reads the date of a document from its text or email header, 
   expect(await written()).toEqual(["2026-03-03", "2026-02-02", undefined]);
 });
 
+test("folder intake refresh counts a decorative PDF only with its current visual review", async () => {
+  const { client, workspace, service, documents, preparation } = await intakeOffice();
+  const { PDFDocument } = await import("pdf-lib");
+  const path = "Pripady/M001/border.pdf";
+  const pdf = await PDFDocument.create(), page = pdf.addPage();
+  page.drawText("Synthetic searchable evidence with a decorative border.");
+  page.drawRectangle({ x: 10, y: 10, width: 500, height: 700, borderWidth: 1 });
+  const bytes = await pdf.save();
+  await writeFile(join(client, path), bytes);
+  await writeFile(join(client, "copy.pdf"), bytes);
+  const prepare = async () => {
+    const [source] = await documents.prepare(workspace, [path]);
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const record = (await documents.list(workspace)).find(item => item.id === source.id);
+      if (record && !["uploaded", "preparing"].includes(record.status)) return record;
+      await Bun.sleep(10);
+    }
+    throw new Error("Synthetic PDF preparation did not finish");
+  };
+  const review = (record: DocumentSummary) => documents.reviewDecorativePages(workspace, record.id, {
+    expectedHash: record.hash, expectedUpdatedAt: record.updatedAt, pages: [1], confirmation: "decorative-only",
+  });
+  const refresh = async (state: "indexed" | "partial", hash: string) => {
+    service.start(workspace, true);
+    const result = await service.settled(workspace);
+    // The two text files in office() are always indexed. A byte-identical copy has its own review scope.
+    expect(result).toMatchObject({ state: "ready", issues: [], files: 4, indexed: state === "indexed" ? 3 : 2, partial: state === "indexed" ? 1 : 2 });
+    expect(result.sources.find(file => file.path === path)).toMatchObject({ state, hash, excerpt: expect.stringContaining("searchable evidence") });
+    expect(result.sources.find(file => file.path === "copy.pdf")?.state).toBe("partial");
+  };
+  workspace.appFiles = "outside";
+  const record = await prepare();
+  expect(record.status).toBe("partial");
+  await refresh("partial", record.hash);
+  expect((await review(record)).complete).toBe(true);
+  const reads = spyOn(preparation, "start");
+  await refresh("indexed", record.hash);
+  await refresh("indexed", record.hash);
+  expect(reads).not.toHaveBeenCalled();
+
+  // Both storage modes share the folder index. Preparing the unchanged file in the other registry has no review.
+  workspace.appFiles = "inside";
+  expect(await prepare()).toMatchObject({ status: "partial", hash: record.hash });
+  await refresh("partial", record.hash);
+  workspace.appFiles = "outside";
+  await refresh("indexed", record.hash);
+  // A new version with the same cover has no receipt. Reviewing it still leaves an unreadable child.
+  await pdf.attach(new Uint8Array([1, 2, 3]), "unknown.bin");
+  const changed = await pdf.save();
+  await writeFile(join(client, path), changed);
+  await refresh("partial", createHash("sha256").update(changed).digest("hex"));
+  const portfolio = await prepare();
+  expect(await review(portfolio)).toMatchObject({ ownComplete: true, complete: false });
+  await refresh("partial", portfolio.hash);
+}, 30000);
+
 test("folder intake suggests named client folders as cases and never its own OKF notes", async () => {
-  const {config, client, other, workspace} = await office();
-  const { FolderIntakes } = await import("./folder-intake.js");
+  const { config, client, other, workspace, service } = await intakeOffice();
   const { zipSync, strToU8 } = await import("fflate");
-  const { DocumentPreparation } = await import("../document-preparation/service.js");
-  const { OcrManager } = await import("../ocr/manager.js");
-  const ocr = new OcrManager(join(other, ".test-ocr"));
-  const preparation = new DocumentPreparation(ocr);
-  stops.push(() => ocr.stop());
-  const service = new FolderIntakes(config, preparation);
-  stops.push(() => service.close(), () => preparation.stop());
   const word = (text: string) => zipSync({"word/document.xml": strToU8(`<w:document><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:document>`)});
   // Súbory OKF, ktoré LAWOSS sám zapíše pri pripojení priečinka, nie sú prípady.
   await writeFile(join(client, "client.md"), "# Syntetická Klientka\n\nFyzická osoba, syntetické údaje o klientke a jej veciach.");
