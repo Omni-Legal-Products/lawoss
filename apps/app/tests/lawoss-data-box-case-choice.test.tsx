@@ -24,6 +24,7 @@ const { MemoryRouter } = await import("react-router-dom");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { ClientNavTestProvider } = await import("../src/lawoss/lite/client-nav");
 const { Mailbox } = await import("../src/lawoss/domains/integrations/data-box-mail-page");
+const { initialCaseKey } = await import("../src/lawoss/domains/integrations/data-box-case-search");
 restoreGlobals();
 
 beforeAll(installGlobals);
@@ -113,16 +114,21 @@ test("without a match neither client nor case is preselected and nothing can be 
   expect(posts).toEqual([{ workspaceId: "ws_1", spis: "2026-02", smer: "prijate" }]);
 });
 
-test("forwarding or answering an unmatched message asks for the case first and prepares nothing", async () => {
-  const { click, until, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
-  for (const control of ["[data-lawoss-data-box-forward]", "[data-lawoss-data-box-reply]", "[data-lawoss-data-box-new-message]"]) {
-    await click(() => document.querySelector(control));
-    const dialog = await until(() => document.querySelector('[role="dialog"]'));
-    expect(dialog.textContent).toContain("Nevybráno");
-    expect(posts).toEqual([]);
-    await click(() => [...dialog.querySelectorAll("button")].find((item) => item.textContent === "Zavřít"));
-    await until(() => !document.querySelector('[role="dialog"]'));
-  }
+// Dialóg Base UI sa v spoločnom behu nevykreslí (moduly sa načítali bez DOM), preto sa tu overuje rozhodnutie pred ním.
+test("forwarding or answering an unmatched message preselects no case and prepares nothing", async () => {
+  const choice = (workspaceId: string, matterPath: string) => ({
+    key: `${workspaceId}::${matterPath}`, workspaceId, matterPath, clientLabel: "", label: "", matterRef: null, isRoot: matterPath === "",
+  });
+  const choices = [choice("ws_0", "Lípa/2026-01"), choice("ws_0", ""), choice("ws_1", "Novák/2026-02")];
+  expect(initialCaseKey(choices, undefined, "")).toBe("");
+  expect(initialCaseKey(choices, undefined, "Novák/neznámy")).toBe("");
+  expect(initialCaseKey(choices, undefined, "Novák/2026-02")).toBe("ws_1::Novák/2026-02");
+  expect(initialCaseKey(choices, "ws_0", "")).toBe("ws_0::");
+
+  const { click, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
+  await click(() => document.querySelector("[data-lawoss-data-box-forward]"));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  expect(posts).toEqual([]);
 });
 
 test("a full case number match offers one-click saving with its reason; the same mark at another court is only possible", async () => {

@@ -29,7 +29,7 @@ import { candidatesFromOverview, certainMatch, matchMessageToMatters, type Matte
 import { formatSize, type FoundBox, type SelectedFile } from "./data-box-message";
 import { dataBoxDraftApi, draftIdForForward, type DataBoxDraft } from "./data-box-drafts";
 import {
-  filterChoicesLocally, mapFileHitsToChoices, type CaseChoiceBase, type CaseFulltextHit,
+  filterChoicesLocally, initialCaseKey, mapFileHitsToChoices, type CaseChoiceBase, type CaseFulltextHit,
 } from "./data-box-case-search";
 import { FilePreviewPanel, saveBytes } from "./data-box-preview";
 import { MatterDataBoxComposer, type ComposerTarget } from "./matter-data-box-composer";
@@ -1387,21 +1387,10 @@ function MailComposeModal({
     return out;
   }, [clientOptions, scope, allMatters, locale]);
 
-  const initialKey = useMemo(() => {
-    if (flatChoices.length === 0) return "";
-    if (compose.kind !== "new") {
-      if (compose.defaultWorkspaceId !== undefined) {
-        const exact = flatChoices.find((c) => c.key === `${compose.defaultWorkspaceId}::${compose.defaultMatterPath}`);
-        if (exact) return exact.key;
-      }
-      if (compose.defaultMatterPath) {
-        const byPath = flatChoices.find((c) => c.target.selected.path === compose.defaultMatterPath);
-        if (byPath) return byPath.key;
-      }
-    }
-    // Bez jisté shody zůstane výběr prázdný; případ vybírá advokát.
-    return "";
-  }, [flatChoices, compose]);
+  const initialKey = useMemo(
+    () => (compose.kind === "new" ? "" : initialCaseKey(flatChoices, compose.defaultWorkspaceId, compose.defaultMatterPath)),
+    [flatChoices, compose],
+  );
 
   const [selectedKey, setSelectedKey] = useState(initialKey);
   useEffect(() => {
