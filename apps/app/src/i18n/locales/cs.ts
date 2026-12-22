@@ -7744,6 +7744,7 @@ export default {
   "projects.templates.short_label": "Šablona",
   "projects.templates.starting_hint": "Šablona nastaví pole a rychlé akce klienta. Při změně šablony zůstanou zadané hodnoty zachovány.",
   "projects.customize_connections": "Přizpůsobit pole",
+  "back_office.billing.settings": "Nastavení fakturace",
   "projects.customize_connections_hint": "Vyberte názvy polí, typy a pravidla výběru.",
   "projects.templates.apply_title": "Použít šablonu",
   "projects.templates.choose": "Vyberte šablonu…",

@@ -1403,6 +1403,36 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   expect(await readFile(join(other,"INDEX.md"),"utf8")).toBe("Case: Sibling must stay outside");
 });
 
+test("folder intake reads an unchanged PDF once and again only after a document was prepared", async () => {
+  const {config, client, other, workspace} = await office();
+  const { FolderIntakes } = await import("./folder-intake.js");
+  const { PDFDocument } = await import("pdf-lib");
+  const { DocumentPreparation } = await import("../document-preparation/service.js");
+  const { OcrManager } = await import("../ocr/manager.js");
+  const ocr = new OcrManager(join(other, ".test-ocr"));
+  const preparation = new DocumentPreparation(ocr);
+  stops.push(() => ocr.stop());
+  const service = new FolderIntakes(config, preparation);
+  stops.push(() => service.close(), () => preparation.stop());
+  const pdf = await PDFDocument.create(); pdf.addPage().drawText("Synthetic lease of equipment");
+  await writeFile(join(client, "record.pdf"), await pdf.save());
+  const reads = spyOn(preparation, "start");
+  const scan = async () => { reads.mockClear(); service.start(workspace, true); const state = await service.settled(workspace); return { calls: reads.mock.calls.length, file: state.sources.find(f => f.path === "record.pdf") }; };
+  const first = await scan();
+  expect([first.calls, first.file?.state]).toEqual([1, "partial"]);
+  expect(first.file?.modified).toBeGreaterThan(0);
+  // Obrázky v PDF sa pri čítaní priečinka nekontrolujú, preto ostáva „partial“; text sa však znova nečíta.
+  const second = await scan();
+  expect([second.calls, second.file?.excerpt]).toEqual([0, first.file?.excerpt]);
+  const prepared = join(client, ".opencode", "legalwork", "prepared-documents");
+  await mkdir(prepared, { recursive: true });
+  await writeFile(join(prepared, "synthetic.json"), "{}");
+  expect((await scan()).calls).toBe(1);
+  expect((await scan()).calls).toBe(0);
+  await writeFile(join(client, "record.pdf"), Buffer.concat([Buffer.from(await pdf.save()), Buffer.from("\n")]));
+  expect((await scan()).calls).toBe(1);
+});
+
 test("folder intake suggests named client folders as cases and never its own OKF notes", async () => {
   const {config, client, other, workspace} = await office();
   const { FolderIntakes } = await import("./folder-intake.js");

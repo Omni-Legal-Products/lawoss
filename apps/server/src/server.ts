@@ -21,11 +21,13 @@ import { acquireRuntimeDbLifetime, runtimeDbResource, withRuntimeDb } from "./ru
 import { resolveWorkspaceFilePath, recheckWorkspaceFilePath } from "./lawoss/filesystem-boundary.js";
 import { FolderIntakes } from "./lawoss/folder-intake.js";
 import { registerFolderIntakeRoutes } from "./routes/lawoss-folder-intake.js";
+import { registerMemorySnapshotRoute } from "./lawoss/memory-snapshot.js"; // 🟡 LAWOSS: prehľad jednou požiadavkou na klienta
+import { nestedClientFileGuard } from "./lawoss/nested-client-files.js";
 import { LawossDocuments } from "./lawoss/documents/service.js";
 import { registerLawossDocumentRoutes } from "./routes/lawoss-documents.js";
 import { sessionFolder, sessionOwnershipChecked, workspaceChatOwnership, workspaceOwnsChat } from "./lawoss/session-ownership.js";
 import { getWorkspaceMemoryContext, getWorkspaceMemoryGrants, getWorkspaceMemoryStatus } from "./lawoss/workspace-memory.js";
-import { readMatterMemoryForChat, writeMatterMemoryForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
+import { readMatterMemoryForChat, isMemoryBatch, writeMatterMemoryForChat, writeMemoryBatchForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
 import { OKF_CLI_FILE, refreshOfficeFacts } from "./lawoss/office-facts.js"; // 🟡 LAWOSS #415
 import { syncDesktopProfile } from "./time-capture/desktop-activity.js";
 import { workspaceContentPath, workspaceFileRoot } from "./project-storage.js";
@@ -2401,6 +2403,7 @@ function createRoutes(
   registerProtectedDocumentRoutes({routes, runtime: protectedDocuments, jsonResponse, readJsonBodyLimited});
   registerProtectedDocumentProfileRoutes({config, routes, jsonResponse});
   registerFolderIntakeRoutes(routes, config, folderIntakes, jsonResponse, readJsonBodyLimited);
+  registerMemorySnapshotRoute(routes, { config, resolveWorkspace, nestedClients: nestedClientFileGuard(config), readBody: readJsonBodyLimited, jsonResponse });
   registerLawossDocumentRoutes({ routes, config, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerDeadlineRoutes({ routes, config, approvals, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerDataBoxRoutes({ routes, config, approvals, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace }); // 🟡 LAWOSS: datové schránky (ISDS)
@@ -3110,7 +3113,8 @@ function createRoutes(
     ensureWritable(config);
     if (!await engineAgent(config, ctx.actor)) throw new ApiError(403, "memory_agent_only", "Only a chat's case memory tool, after the user's approval, can use this route.");
     const workspace = await resolveWorkspace(config, ctx.params.id, { bootstrap: false });
-    return jsonResponse(await writeMatterMemoryForChat(config, workspace, await readJsonBody(ctx.request)));
+    const body = await readJsonBody(ctx.request);
+    return jsonResponse(await (isMemoryBatch(body) ? writeMemoryBatchForChat : writeMatterMemoryForChat)(config, workspace, body));
   });
   // 🟡 LAWOSS (koord. #115, B): lawoss_office_memory_write zapíše záznam L1/L3 do kancelárie praxe po karte, ktorá sa pýta
   // aj v YOLO; meno schvaľujúceho berie server z profilu advokáta (lawoss/matter-memory.ts).

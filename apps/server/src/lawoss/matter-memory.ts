@@ -32,7 +32,7 @@ import { appendInputRow, INPUT_REGISTER_FILE, instructionInputRow, MATTER_CARD_F
 import { canonicalPath, isOfficeMemoryFolder } from "./linked-folders-rules.js";
 import { documentLinkedFolders, officeLawyerName, officeRoot } from "./linked-folders.js";
 import { isPathWithin } from "./path-within.js";
-import { CLIENT_RECORD_TYPES, clientMemoryDir, INSTRUCTION_DEADLINE_BASIS, instructionDeadlineRecord, matterMemoryScope, readMatterMemory, writeClientMemory, writeMatterMemory, writeOfficeMemory } from "./workspace-memory-runtime.js";
+import { CLIENT_RECORD_TYPES, clientMemoryDir, INSTRUCTION_DEADLINE_BASIS, instructionDeadlineRecord, matterMemoryScope, readMatterMemory, writeClientMemory, writeMatterMemory, writeMatterMemoryBatch, writeOfficeMemory } from "./workspace-memory-runtime.js";
 
 /** Every memory and context file is a regular file read without links, up to these limits (okf-pamat safe-read.ts). */
 export { FILE_BYTE_LIMIT, STORE_BYTE_LIMIT } from "./workspace-memory-runtime.js";
@@ -144,6 +144,9 @@ export async function readMatterMemoryForChat(config: ServerConfig, workspace: W
   const end = offset + text.length;
   return { action, matter: target, complete: result.code === 0, text, offset, nextOffset: end < result.out.length ? end : null, untrusted: true };
 }
+
+/** New records on one card: a case set up from its documents (parties, matter, claims, evidence, tasks). */
+export const MEMORY_BATCH_LIMIT = 20;
 
 const writeSchema = z.object({
   matter: z.string().min(1).max(4096),
@@ -324,6 +327,69 @@ export async function writeMatterMemoryForChat(config: ServerConfig, workspace: 
   const result = write(target, record, { ...options, apply: true });
   if (result.code !== 0) throw refused(result.out);
   return { status: "written", target: shown, id: plan.id, text: result.out };
+}
+
+/** Several new records of one case (`writeMemoryBatchForChat`) use the write route with this kind. */
+export const isMemoryBatch = (body: unknown): boolean => body !== null && typeof body === "object" && "kind" in body && body.kind === "batch";
+
+const batchSchema = z.object({
+  kind: z.literal("batch"),
+  matter: z.string().min(1).max(4096),
+  records: z.array(z.string().min(1).max(64 * 1024)).min(2).max(MEMORY_BATCH_LIMIT),
+  reason: z.string().trim().min(1).max(1000),
+  apply: z.boolean().optional(),
+  approved: z.string().max(128).optional(),
+  sessionID: z.string().optional(),
+});
+
+/** One card for several new records of a case: each record as on its own card, the overviews once. */
+export type MatterMemoryBatchPreview = {
+  status: "preview";
+  /** The case by name. */
+  case: string;
+  records: Pick<MatterMemoryWritePreview, "target" | "title" | "type" | "truth" | "history" | "fields">[];
+  reason: string;
+  approved: string;
+  projections: string[];
+};
+export type MatterMemoryBatchResult = { status: "written"; targets: string[]; ids: string[]; text: string };
+
+/**
+ * Several new L2 records of one case with one card (`lawoss_memory_write_many`): setting a case up asked once per
+ * record before. The same boundary as a single record for every file, one token over all of them, all or none.
+ */
+export async function writeMemoryBatchForChat(config: ServerConfig, workspace: WorkspaceInfo, body: unknown,
+  linkedFolders: (config: ServerConfig, workspace: WorkspaceInfo) => Promise<readonly string[]> = documentLinkedFolders): Promise<MatterMemoryBatchPreview | MatterMemoryBatchResult> {
+  if (config.readOnly) throw new ApiError(403, "read_only", "This server is read-only. Nothing was written.");
+  const parsed = batchSchema.safeParse(body);
+  if (!parsed.success) throw new ApiError(400, "memory_arguments", `Send the case folder, 2 to ${MEMORY_BATCH_LIMIT} whole new records and the reason.`);
+  const { matter, records, reason, apply = false, approved } = parsed.data;
+  if (!isAbsolute(matter) || matter.includes("\0") || records.some((record) => record.includes("\0"))) throw new ApiError(400, "memory_arguments", "Use the absolute path of this client's case folder.");
+  const own = await ownFolders(config, workspace, linkedFolders);
+  const target = await writeTarget(config, own, matter, false);
+  const preview = writeMatterMemoryBatch(target, records, { reason });
+  const plans = preview.plans;
+  if (preview.code !== 0 || !plans?.[0]) throw refused(preview.out);
+  const files: string[] = [];
+  for (const plan of plans) {
+    const file = await canonicalPath(plan.file);
+    if (await canonicalPath(plan.targetDir) !== target || !writable(file, own)) throw notOwn("written");
+    files.push(file);
+  }
+  const projections = await projectionsOf(plans[0], own);
+  const token = createHash("sha256").update(JSON.stringify(["batch", plans.map((plan, index) => [files[index], plan.recordHash, plan.preview]), projections])).digest("hex");
+  const targets = files.map((file) => shownPath(file, own.root));
+  if (!apply) {
+    return { status: "preview", case: await caseName(target), reason, approved: token, projections: projections.map((path) => shownPath(path, own.root)),
+      records: plans.map(({ title, type, truth, history, fields }, index) => ({ target: targets[index] ?? "", title, type, truth, history, fields })) };
+  }
+  if (approved !== token) throw new ApiError(409, "memory_write_changed", "The case memory or the records changed after the card was shown. Nothing was written. Read the memory again and prepare a new proposal.");
+  const result = writeMatterMemoryBatch(target, records, { reason, apply: true });
+  if (result.left?.length) {
+    throw new ApiError(500, "memory_batch_partial", `The records were not all written, and these files could not be removed again: ${result.left.map((file) => shownPath(file, own.root)).join(", ")}. Tell the user. ${result.out.trim()}`);
+  }
+  if (result.code !== 0) throw refused(result.out);
+  return { status: "written", targets, ids: plans.map((plan) => plan.id), text: result.out };
 }
 
 const officeWriteSchema = z.object({

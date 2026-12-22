@@ -1,17 +1,19 @@
 /** @jsxImportSource react */
 import { FileText, FolderSearch, FolderTree, RefreshCw, Download, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LegalworkServerError, type LegalworkServerClient, type LegalworkWorkspaceDirectoryEntry, type LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { IntakeCase } from "@legalwork/types/folder-intake";
+import type { FolderIntake, IntakeCase } from "@legalwork/types/folder-intake";
 import type { DocumentGenerationCallback } from "@/react-app/domains/session/panel/document-processing";
 import { intakeCopy } from "./intake-copy";
 import { organizeFolderLink } from "./links";
-import { useOkfConnection } from "../okf/read-model";
+import { today, useOkfConnection } from "../okf/read-model";
+import { FolderMap } from "./folder-map";
+import { folderDocs } from "./folder-map-model";
 import { AI_SETTINGS_PATH, useMatterModel } from "./matter-model";
 import { startModelProposal } from "../domains/roztriedenie/triage-page";
 import { triageLink, triageStatus } from "../domains/roztriedenie/api";
@@ -30,6 +32,26 @@ export function summarizeFolder(listing: LegalworkWorkspaceDirectoryList) {
   return { files: files.length, folders: visible.length - files.length, markdown: markdown.length, documents };
 }
 
+/**
+ * Spracovanie priečinka klienta. Kľúč nesie server aj koreň; prehľad klienta číta ten istý záznam (`useFolderIntake`),
+ * nespúšťa druhé čítanie.
+ */
+const intakeKey = (baseUrl: string, root: string) => ["client-folder-intake", baseUrl, root] as const;
+
+/**
+ * Posledný stav priečinka, ktorý načítal `ClientFolderPanel` na tej istej stránke. Pri obnovení server počas čítania
+ * neposiela zoznam súborov: `ready` drží posledný úplný výsledok, aby karty a mapa medzitým nezmizli.
+ */
+export function useFolderIntake(baseUrl: string, root: string): { data?: FolderIntake; ready?: FolderIntake } {
+  const { data } = useQuery<FolderIntake>({ queryKey: intakeKey(baseUrl, root), enabled: false });
+  return { data, ready: useLastReady(data, `${baseUrl}\u0000${root}`) };
+}
+function useLastReady(data: FolderIntake | undefined, owner: string): FolderIntake | undefined {
+  const last = useRef<{ owner: string; data: FolderIntake } | null>(null);
+  if (data?.state === "ready") last.current = { owner, data };
+  return last.current?.owner === owner ? last.current.data : undefined;
+}
+
 export function ClientFolderPanel({ root, projectId, workspaceId, client, generate, onOpen, onRefresh, compact = false }: {
   root: string; projectId: string; workspaceId: string; client: LegalworkServerClient; generate?: DocumentGenerationCallback;
   /** Bežný režim: priečinok je jeden riadok pod prehľadom klienta; rozbalí sa sám, keď treba niečo skontrolovať. */
@@ -38,11 +60,11 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
 }) {
   const locale = useLocale(), label = intakeCopy[locale];
   const queries = useQueryClient();
-  const key = ["client-folder-intake", client.baseUrl, workspaceId, root];
+  const key = intakeKey(client.baseUrl, root);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [shown, setShown] = useState(25), [filter, setFilter] = useState("");
   const query = useQuery({ queryKey: key, queryFn: ({signal}) => client.clientFolderIntake(workspaceId, { action: "open" }, signal),
-    retry: false, refetchOnWindowFocus: false, refetchInterval: q => q.state.data?.state === "scanning" ? 900 : false });
+    retry: false, refetchOnWindowFocus: false, refetchInterval: q => q.state.data?.state === "scanning" ? 400 : false });
   const data = query.data;
   const notified = useRef("");
   useEffect(() => {
@@ -91,17 +113,24 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   const [expanded, setExpanded] = useState(false);
   // Chyba a čítanie priečinka sú dôvod ukázať panel celý aj bez kliknutia. Návrhy z nadpisov a názvov súborov nie
   // (test 16. 12. 2026: 35 „prípadov“ z e-mailov a poznámok); prípady navrhuje model z obsahu, tlačidlo je aj v riadku.
-  const attention = scanning || Boolean(error || query.error) || data?.state === "failed";
+  const ready = useLastReady(data, `${client.baseUrl}\u0000${root}`);
+  const docs = useMemo(() => folderDocs(ready?.sources ?? [], today()), [ready]);
+  const attention = Boolean(error || query.error) || data?.state === "failed";
   const organize = organizeFolderLink(root);
   const proposal = <CaseProposal root={root} files={data?.files ?? 0} locale={locale} />;
-  if (compact && data && !attention && !expanded) {
-    const line = t("lawoss.lite.folder_line", locale, { files: data.files, indexed: data.indexed, partial: data.partial, skipped: data.skipped });
-    return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder-line" data-lawoss-client-folder="compact">
-      <FolderSearch aria-hidden size={15} /><span title={root}>{line}</span>
-      {proposal}
-      <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>{t("lawoss.lite.folder_show", locale)}</Button>
-    </section>;
-  }
+  // Prvé čítanie v bežnom režime ukazuje cesta klienta navrchu prehľadu; mapa pribudne, keď je čo ukázať.
+  if (compact && !attention && !expanded && !ready) return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder-line" data-lawoss-client-folder="scanning">
+    <FolderSearch aria-hidden size={15} className="motion-safe:animate-pulse" /><span role="status">{label.scan}… {data?.files || ""}</span>
+  </section>;
+  if (compact && ready && !attention && !expanded) return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder" data-lawoss-client-folder="compact">
+    <FolderMap docs={docs} coverage={ready} coverageLabels={{ indexed: label.indexed, partial: label.partial, skipped: label.skipped }} locale={locale}
+      onOpen={(doc) => onOpen({ path: doc.path, name: doc.name, kind: "file" })}
+      actions={<>
+        <span className="lw-fmap-propose">{proposal}</span>
+        <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>{t("lawoss.lite.folder_show", locale)}</Button>
+        <Button variant="ghost" size="icon-sm" disabled={busy || scanning} onClick={() => void refresh()} aria-label={t("lawoss.lite.folder_refresh", locale)} title={t("lawoss.lite.folder_refresh", locale)}><RefreshCw aria-hidden className={scanning ? "motion-safe:animate-spin" : ""} /></Button>
+      </>} />
+  </section>;
   return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="space-y-4 rounded-xl border border-border/60 bg-card p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><FolderSearch aria-hidden size={17} />{t("lawoss.lite.folder_sources", locale)}</h2>
@@ -147,7 +176,9 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
  * Priečinok, ktorý LAWOSS smie usporiadať (klon alebo na mieste), dostane návrh do náhľadu („Skontrolovať návrh“);
  * inak model ukáže tabuľku v rozhovore a prípady založí až po odpovedi advokáta.
  */
-function CaseProposal({ root, files, locale }: { root: string; files: number; locale: keyof typeof intakeCopy }) {
+export function CaseProposal({ root, files, locale, primary = false }: { root: string; files: number; locale: keyof typeof intakeCopy;
+  /** Hlavná (zlatá) akcia cesty klienta. */
+  primary?: boolean }) {
   const label = intakeCopy[locale];
   const navigate = useNavigate();
   const { connection } = useOkfConnection();
@@ -168,7 +199,8 @@ function CaseProposal({ root, files, locale }: { root: string; files: number; lo
     } catch (e) { setFailure(e instanceof Error ? e.message : String(e)); setStarting(false); }
   };
   return <>
-    <Button variant={asking ? "secondary" : "outline"} size="sm" aria-expanded={asking} onClick={() => setAsking(!asking)} data-lawoss-client-folder-ai=""><Sparkles aria-hidden />{label.aiOpen}</Button>
+    {primary && !asking ? <button type="button" className="lw-today-primary lw-journey-go" aria-expanded={false} onClick={() => setAsking(true)} data-lawoss-client-folder-ai=""><Sparkles aria-hidden size={15} />{label.aiOpen}</button>
+      : <Button variant={asking ? "secondary" : "outline"} size="sm" aria-expanded={asking} onClick={() => setAsking(!asking)} data-lawoss-client-folder-ai=""><Sparkles aria-hidden />{label.aiOpen}</Button>}
     {organizable ? <Button variant="ghost" size="sm" nativeButton={false} render={<Link to={triageLink(root)} data-lawoss-client-folder-review="" />}>{label.review}</Button> : null}
     {asking ? <div className="basis-full space-y-2 rounded-lg border border-border/60 bg-muted/30 p-3 text-sm" role="group" data-lawoss-client-folder-confirm="">
       {gap ? <p>{label.noModel} <Link className="underline" to={AI_SETTINGS_PATH}>{label.noModelLink}</Link></p> : <>
