@@ -1,6 +1,5 @@
-# appId / productName define LAWOSS's macOS bundle identity (keychain,
-# Launchpad slot, TCC permissions). Keep in sync with the runtime identifiers
-# in apps/desktop/electron/main.mjs.
+# LAWOSS: the upstream appId stays for Windows (NSIS derives the installer GUID from it) and names the
+# data folder in apps/desktop/electron/main.mjs. macOS has its own bundle ID in `mac.appId`.
 appId: com.eigenweltlabs.legalwork
 productName: LAWOSS
 # Bez tohto riadku si electron-builder odvodí copyright z `author` v
@@ -173,6 +172,9 @@ publish:
     repo: lawoss
     releaseType: release
 mac:
+  # 🟡 LAWOSS: vlastné ID balíka na macOS (rozhodnutie MČ 22. 12. 2026). Po prvej podpísanej verzii sa
+  # nemení: Squirrel.Mac prijme aktualizáciu len s rovnakým ID a vydavateľom.
+  appId: app.lawoss.desktop
   sign: scripts/sign-macos.cjs
   binaries:
     - Contents/Resources/node/node

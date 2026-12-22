@@ -35,6 +35,8 @@ export const BRANDING_DESKTOP_COPY = "apps/desktop/electron/lawoss-branding.mjs"
 /** Identita na disku. Zmena by appku odpojila od doterajších dát, kľúčenky a odkazov. */
 export const PINNED_IDENTITY = Object.freeze({
   bundleIdentifier: "com.eigenweltlabs.legalwork",
+  // ID balíka na macOS. Aktualizácia aj povolenia macOS sú naň viazané; priečinok dát od neho nezávisí.
+  macBundleIdentifier: "app.lawoss.desktop",
   devIdentifier: "com.eigenweltlabs.legalwork.dev",
   protocolScheme: "legalwork",
 });
@@ -71,15 +73,17 @@ export const STRUCTURE = [
     file: "apps/desktop/electron-builder.yml",
     must: [
       new RegExp(`^appId: ${escape(PINNED_IDENTITY.bundleIdentifier)}$`, "m"),
+      new RegExp(`^mac:\\n(?:  #.*\\n)*  appId: ${escape(PINNED_IDENTITY.macBundleIdentifier)}$`, "m"),
       new RegExp(`^productName: ${escape(BRAND_NAME)}$`, "m"),
       new RegExp(`^protocols:\\n  - name: ${escape(BRAND_NAME)}\\n    schemes:\\n      - ${escape(PINNED_IDENTITY.protocolScheme)}$`, "m"),
     ],
-    why: "appId ostáva, názov balíka a protokolu je LAWOSS.",
+    why: "appId (Windows, priečinok dát) aj mac.appId ostávajú, názov balíka a protokolu je LAWOSS.",
   },
   {
     file: "apps/desktop/electron/updater.mjs",
     // Upstream v0.2.15: alfa ide cez alphaFeedUrl (Intel Mac ostáva na stabilnom feede).
-    must: [/stable: "https:\/\/lawoss\.app\/update"/, /alpha: alphaFeedUrl\(\)/, /return alphaReleaseDownloadUrl\("macos"\)/, /return alphaReleaseDownloadUrl\("windows"\)/],
+    must: [/stable: "https:\/\/lawoss\.app\/update"/, /alpha: alphaFeedUrl\(\)/, /return alphaReleaseDownloadUrl\("macos"\)/, /return alphaReleaseDownloadUrl\("windows"\)/,
+      new RegExp(`const SHIP_IT_DEFAULTS_DOMAIN = "${escape(PINNED_IDENTITY.macBundleIdentifier)}\\.ShipIt";`)],
     why: "Updater sa pozerá na feed LAWOSS a alfa tagy forku.",
   },
   {

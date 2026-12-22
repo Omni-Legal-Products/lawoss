@@ -3119,6 +3119,15 @@ Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred regis
 
 Overiť `node --test scripts/ci/{engine-reuse-workflow,cache-opencode-derivative,mac-engine-signing-acceptance}.test.mjs` a testy v `scripts/ci/local-mac`.
 
+## Vlastné ID appky na macOS (22. 12. 2026)
+
+| Súbor | Odchýlka a overenie pri synce |
+|---|---|
+| `apps/desktop/electron-builder.yml` | `mac.appId: app.lawoss.desktop`. Hlavné `appId` ostáva `com.eigenweltlabs.legalwork`, lebo z neho NSIS odvodzuje GUID inštalátora na Windows. |
+| `apps/desktop/electron/updater.mjs` (+ test) | Doména ShipIt `app.lawoss.desktop.ShipIt` podľa ID balíka. |
+
+Priečinok s dátami (`APP_IDENTIFIER`), schéma `legalwork://` a vývojové ID sa nemenia, preto dáta testerov ostávajú na mieste. Hodnoty drží `lawoss/scripts/check-branding.mjs`.
+
 ## macOS gate a rýchly pruh (10. 12. 2026)
 
 | Súbor | Odchýlka a overenie pri synce |

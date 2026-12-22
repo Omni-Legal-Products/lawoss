@@ -14,7 +14,8 @@
  *
  * Značka nie je identita na disku: `APP_IDENTIFIER` (`com.eigenweltlabs.legalwork`),
  * `appId` a schéma `legalwork://` sa nemenia, lebo z nich sa odvodzuje priečinok
- * s dátami, kľúčenka a doterajšie odkazy. Tie hodnoty drží stráž, nie tento súbor.
+ * s dátami, inštalátor Windows a doterajšie odkazy. Balík na macOS má vlastné ID
+ * `app.lawoss.desktop` (`mac.appId`). Tie hodnoty drží stráž, nie tento súbor.
  *
  * Súbor nemá importy ani závislosti: číta ho appka (Vite), server aj Electron.
  */
