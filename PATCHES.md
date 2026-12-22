@@ -1,5 +1,15 @@
 # LAWOSS downstream patches
 
+## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
+
+Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Po prijatom zamietnutí bez komentára zavolá `releaseDeclinedChat` (3 riadky). |
+| `apps/server/src/managed-engine-lifecycle.ts`, `apps/server/src/types.ts` | Pripojenie na spravovaný engine; kým sa chat uvoľňuje, engine sa nevymení (1 import, jedna funkcia, 1 pole). |
+| `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
+
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
 Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.

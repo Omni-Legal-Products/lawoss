@@ -20,6 +20,7 @@ import { importLegacyProviderCredentials } from "./legacy-provider-credentials.j
 import { createEngineSupervisor } from "./lawoss/engine-supervisor.js";
 // 🟡 LAWOSS #530: prechod konfigurácie enginu končí na koreňoch klientov a praxe (lawoss/engine-project-stop.ts).
 import { createEngineProjectStopRefresh, engineProjectStopEnv, engineProjectStopsStale } from "./lawoss/engine-project-stop.js";
+import { releaseDeclinedChat } from "./lawoss/declined-chat.js"; // 🟡 LAWOSS
 import { reportHistoryMigration } from "./migration-progress.js";
 import { announceSyncChange } from "./app-sync-events.js";
 
@@ -346,6 +347,14 @@ export async function startManagedEngineLifecycle(options: {
   config.retryManagedEngineRestart = supervisor.retryNow; // 🟡 LAWOSS #477
   config.reloadManagedEngineCatalog = reloadCatalog;
   config.refreshManagedEngineProjectStops = projectStops.request; // 🟡 LAWOSS #530
+  // 🟡 LAWOSS: zamietnutý chat nesmie po reštarte sám pokračovať (lawoss/declined-chat.ts); výmena enginu počká, kým sa uvoľní.
+  config.releaseDeclinedChat = sessionID => {
+    if (mode !== "service" || !endpointLive) return;
+    admissions++;
+    void releaseDeclinedChat({ client: client(), sessionID, held: async () => (await inspectNativeEngineRecovery(options.database)).sessions })
+      .catch(error => { if (!closed) console.warn(`[managed-engine] declined chat was not released: ${error instanceof Error ? error.message : String(error)}`); })
+      .finally(() => { admissions--; });
+  };
   config.observeManagedEngineResponse = async (request, response) => {
     if (!response.ok) return;
     const match = request.path.match(/^\/api\/integration\/([^/]+)\/connect\/(oauth|command)(?:\/([^/]+)(?:\/(complete))?)?$/);
@@ -366,7 +375,7 @@ export async function startManagedEngineLifecycle(options: {
     refresh,
     reloadCatalog,
     async close() {
-      closed = true; supervisor.close(); delete config.refreshManagedEngineProjectStops; const stopsSettled = projectStops.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
+      closed = true; supervisor.close(); delete config.refreshManagedEngineProjectStops; delete config.releaseDeclinedChat; const stopsSettled = projectStops.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
       await restarting; await checking; await stopsSettled; await engine.close();
       delete config.migrateProjectStorageSessions; delete config.managedEngineRecoveryState; delete config.retryManagedEngineRecovery; delete config.retryManagedEngineRestart; delete config.reloadManagedEngineCatalog; delete config.withManagedEngineAdmission; delete config.observeManagedEngineResponse;
     },

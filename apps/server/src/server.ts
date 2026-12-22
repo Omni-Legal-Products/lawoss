@@ -1849,9 +1849,11 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   const protectedExecution = input.config.agentSandboxEnabled || wikis.length > 0;
   if (protectedExecution) assertSandboxProxyAllowed(method, `/api${path}`);
   let body = method === "GET" || method === "HEAD" ? undefined : await input.request.arrayBuffer().then(value => value.byteLength ? value : undefined);
+  let declined = false;
   const permissionReply = path.match(/^\/session\/[^/]+\/permission\/([^/]+)\/reply$/);
   if (method === "POST" && sessionID && permissionReply && body) {
     const reply = z.object({ decision: z.enum(["once", "always", "reject"]), message: z.string().optional() }).parse(JSON.parse(Buffer.from(body).toString()));
+    declined = reply.decision === "reject" && !reply.message;
     if (reply.decision === "always") {
       await rememberNativeChatApproval(input.config, workspace, sessionID, permissionReply[1]);
       body = new TextEncoder().encode(JSON.stringify({ ...reply, decision: "once" })).buffer;
@@ -1901,6 +1903,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
     return jsonResponse({ ...result, data: result.data.filter((_, index) => owned[index]) });
   }
     await input.config.observeManagedEngineResponse?.({ method, path: `/api${path}`, directory }, response);
+    if (declined && sessionID && response.ok) input.config.releaseDeclinedChat?.(sessionID); // 🟡 LAWOSS: lawoss/declined-chat.ts
     return response;
   };
   // LAWOSS (RAM 2 GB, #367, ADR 0017): a forward that builds a location (plugins and every MCP) is admitted

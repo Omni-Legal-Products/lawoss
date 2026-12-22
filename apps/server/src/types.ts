@@ -221,6 +221,8 @@ export interface ServerConfig {
   /** 🟡 LAWOSS #530: roots the running engine was started with, and a request to replace it when idle once they no longer cover every client. */
   managedEngineProjectStops?: string[];
   refreshManagedEngineProjectStops?: () => void;
+  /** 🟡 LAWOSS: a declined approval must not leave the chat waiting to resume after a restart (lawoss/declined-chat.ts). */
+  releaseDeclinedChat?: (sessionID: string) => void;
   /** Host-owned catalog lifecycle. False defers while work or sign-in is active. */
   reloadManagedEngineCatalog?: () => Promise<boolean>;
   withManagedEngineAdmission?: (sessionID: string, action: () => Promise<Response>) => Promise<Response>;
