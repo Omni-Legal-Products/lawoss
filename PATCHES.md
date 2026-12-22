@@ -9,6 +9,7 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `apps/server/src/server.ts` | Po prijatom zamietnutí bez komentára zavolá `releaseDeclinedChat` (3 riadky). |
 | `apps/server/src/managed-engine-lifecycle.ts`, `apps/server/src/types.ts` | Pripojenie na spravovaný engine; kým sa chat uvoľňuje, engine sa nevymení (1 import, jedna funkcia, 1 pole). |
 | `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
+| `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
