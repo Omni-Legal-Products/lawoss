@@ -12,6 +12,7 @@ import { runtimeStorageDir } from "./runtime-opencode-config-store.js";
 import { nativeEngineProjectRegistrySchema } from "./native-engine-project-registry.js";
 import { engineStorageDir } from "./engine-storage.js";
 import { isGeneratedProjectionText } from "./lawoss/outside-stale-projection.js";
+import { renameWithRetry } from "./lawoss/windows-rename-retry.js"; // 🟡 LAWOSS: register číta bežiaci engine, na Windows ho krátko drží
 import { archiveForeignProjection, isForeignProjectionText } from "./lawoss/foreign-projection.js"; // 🟡 LAWOSS #509
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 
@@ -187,7 +188,7 @@ async function publishProjectionTransition(config: ServerConfig, path: string, n
       project.generated.documents = documents;
     }
     const temporary = `${registryPath}.${randomUUID()}.tmp`;
-    try { await writeFile(temporary, JSON.stringify(registry), { mode: 0o600 }); await rename(temporary, registryPath); }
+    try { await writeFile(temporary, JSON.stringify(registry), { mode: 0o600 }); await renameWithRetry(temporary, registryPath); }
     finally { await rm(temporary, { force: true }); }
   });
 }
@@ -209,7 +210,7 @@ export async function writeNativeEngineProjectRegistry(config: ServerConfig, wor
     }
     const temporary = `${path}.${randomUUID()}.tmp`;
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    try { await writeFile(temporary, JSON.stringify({ version: 1, projects }), { mode: 0o600 }); await rename(temporary, path); }
+    try { await writeFile(temporary, JSON.stringify({ version: 1, projects }), { mode: 0o600 }); await renameWithRetry(temporary, path); }
     finally { await rm(temporary, { force: true }); }
   });
 }
