@@ -48,9 +48,11 @@ test(`${mode.name} uses pinned proxy targets, enterprise CA, NO_PROXY and Stop w
   let holdTunnel = false;
   let rejectTunnel = false;
   const certPath = join(root, "fixture-ca.pem"), keyPath = join(root, "fixture-key.pem"), proxyCertPath = join(root, "proxy-ca.pem"), proxyKeyPath = join(root, "proxy-key.pem"), bundlePath = join(root, "native-extra-roots.pem");
-  for (const [cert, key] of [[certPath, keyPath], [proxyCertPath, proxyKeyPath]]) {
+  // 🟡 LAWOSS: each root has its own subject. OpenSSL 4 (MSYS2 on Windows runners) can issue them without key identifiers,
+  // and of two roots with one subject the verifier then tries only one, so the other fails as untrusted.
+  for (const [cert, key, owner] of [[certPath, keyPath, "origin"], [proxyCertPath, proxyKeyPath, "proxy"]]) {
     const generated = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
-      "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"]);
+      "-days", "1", "-subj", `/O=${owner}/CN=localhost`, "-addext", "subjectAltName=DNS:localhost"]);
     expect(generated.exitCode).toBe(0);
   }
   // Test-only startup configuration: the runtime parses all public certificate

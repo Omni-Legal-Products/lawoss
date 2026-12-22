@@ -117,7 +117,7 @@ describe("#460 obnova prehľadu OKF", () => {
   });
 
   test("zapisujúce nástroje LAWOSS sú presne tie so zápisom v kategóriách krokov", () => {
-    for (const tool of ["lawoss_files", "lawoss_memory_write", "lawoss_memory_deadline", "lawoss_documents_export", "legalwork_shell"]) {
+    for (const tool of ["lawoss_files", "lawoss_memory_write", "lawoss_memory_write_many", "lawoss_memory_deadline", "lawoss_documents_export", "legalwork_shell"]) {
       expect({ tool, category: lawossToolCategory(tool), writes: writesPracticeFiles(tool) }).toMatchObject({ tool, writes: true });
       expect(["write", "edit", "command"]).toContain(lawossToolCategory(tool));
     }

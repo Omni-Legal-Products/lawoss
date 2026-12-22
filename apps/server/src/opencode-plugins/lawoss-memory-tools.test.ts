@@ -28,7 +28,7 @@ test("lawoss_memory posts the case folder of this chat to its own client and nev
   try {
     const plugin = await lawossNativePlugin(MemoryTools);
     // Reading has its own tool; writing is lawoss_memory_write with one card (N-A7-10).
-    expect(Object.keys(plugin.tool)).toEqual([LAWOSS_MEMORY_TOOL, "lawoss_memory_write", "lawoss_office_memory_write", "lawoss_memory_deadline", "lawoss_new_client", "lawoss_client_card_update", "lawoss_integrations"]);
+    expect(Object.keys(plugin.tool)).toEqual([LAWOSS_MEMORY_TOOL, "lawoss_memory_write", "lawoss_memory_write_many", "lawoss_office_memory_write", "lawoss_memory_deadline", "lawoss_new_client", "lawoss_client_card_update", "lawoss_integrations"]);
     const tool = plugin.tool.lawoss_memory;
     const wire = z.fromJSONSchema(JSON.parse(JSON.stringify(tool.input)));
     expect(wire.safeParse({ action: "write" }).success).toBe(false);
@@ -79,6 +79,9 @@ test("lawoss_memory posts the case folder of this chat to its own client and nev
     const fixed = output.system.join("\n");
     expect(fixed).toContain("call lawoss_memory_write with scope client and a record of type client_note");
     expect(fixed).toContain("call lawoss_memory_deadline once");
+    // MČ 21. 12. 2026: a case is set up on one card, never record by record.
+    expect(fixed).toContain("send them all in one lawoss_memory_write_many call");
+    expect(fixed).not.toContain("each record is one approval card");
     expect(fixed).toContain("Never derive or compute a deadline");
     expect(fixed).toContain("do not stop at an empty intake folder (00_Na_zatriedenie)");
     expect(fixed).toContain("rows with the state pending in the input register VSTUPY.md of the client's folder and of every case");
@@ -95,6 +98,45 @@ test("lawoss_memory posts the case folder of this chat to its own client and nev
     expect(fixed).toContain("to bring the folder into the office standard in place with the /novy-spis skill (okf plan klient . and, after approval, apply), which only adds the missing files and never moves or overwrites the lawyer's documents. lawoss_new_client cannot do this");
     // The text is fixed: a second read gives the same bytes (prompt caching).
     expect((await plugin.system()).join("\n")).toBe(fixed);
+  } finally {
+    server.stop(true);
+    if (oldUrl === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = oldUrl;
+    adoptWikiAgentSecret(oldToken);
+  }
+});
+
+test("lawoss_memory_write_many: one card for all records, then the same request with apply; declined writes nothing", async () => {
+  const oldUrl = process.env.LEGALWORK_SERVER_URL, oldToken = wikiAgentSecret();
+  const bodies: Record<string, unknown>[] = [];
+  const item = (id: string) => ({ target: `Spisy/M001/memory/${id}.md`, title: id, type: "subject", truth: "SYN", history: [], fields: [] });
+  const server = Bun.serve({ port: 0, async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/workspaces") return Response.json({ items: [{ id: "client", path: "/synthetic/K1" }] });
+    expect(url.pathname).toBe("/workspace/client/lawoss/memory/write");
+    const body = z.record(z.string(), z.unknown()).parse(await request.json());
+    bodies.push(body);
+    if (body.apply) return Response.json({ status: "written", targets: ["x"], ids: ["S-001", "S-002"], text: "ok" });
+    return Response.json({ status: "preview", case: "Spor SYN", reason: "SYN", approved: "c".repeat(64), projections: ["Spisy/M001/memory/index.md"], records: [item("S-001"), item("S-002")] });
+  } });
+  process.env.LEGALWORK_SERVER_URL = server.url.origin; adoptWikiAgentSecret("fixture-token");
+  try {
+    const plugin = await lawossNativePlugin(MemoryTools), tool = plugin.tool.lawoss_memory_write_many;
+    const wire = z.fromJSONSchema(JSON.parse(JSON.stringify(tool.input)));
+    expect(wire.safeParse({ records: ["a"], reason: "y" }).success).toBe(false);
+    expect(wire.safeParse({ records: ["a", "b"], reason: "y" }).success).toBe(true);
+    const cards: { permission: string; patterns: string[]; metadata: Record<string, unknown> }[] = [];
+    const context = { directory: "/synthetic/K1", sessionID: "ses_memory", ask: async (card: { permission: string; patterns: string[]; metadata: Record<string, unknown> }) => { cards.push(card); } };
+    const input = { records: ["a", "b"], reason: "SYN", matter: "Spisy/M001" };
+    const result = JSON.parse(await tool.execute(input, context));
+    expect(result).toMatchObject({ written: true, targets: ["Spisy/M001/memory/S-001.md", "Spisy/M001/memory/S-002.md"] });
+    expect(bodies[0]).toEqual({ kind: "batch", matter: "/synthetic/K1/Spisy/M001", records: ["a", "b"], reason: "SYN", sessionID: "ses_memory" });
+    expect(bodies[1]).toMatchObject({ kind: "batch", records: ["a", "b"], apply: true, approved: "c".repeat(64) });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ permission: "lawoss_file_change", metadata: { lawossMemory: { case: "Spor SYN" } },
+      patterns: ["Spisy/M001/memory/S-001.md", "Spisy/M001/memory/S-002.md", "Spisy/M001/memory/index.md"] });
+    expect(JSON.stringify(cards)).not.toContain("approved");
+    await expect(tool.execute(input, { ...context, ask: async () => { throw new Error("rejected"); } })).rejects.toThrow("rejected");
+    expect(bodies.filter((body) => body.apply)).toHaveLength(1);
   } finally {
     server.stop(true);
     if (oldUrl === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = oldUrl;

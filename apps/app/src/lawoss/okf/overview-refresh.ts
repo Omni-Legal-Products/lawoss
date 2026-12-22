@@ -32,7 +32,7 @@ export const OKF_FOCUS_REVALIDATE_MS = 30_000;
  * v `lawoss/chat/tool-labels.ts`), nový klient a zapisujúce nástroje enginu. Čítanie dokumentov a zdroje nie.
  */
 const WRITING_TOOLS = new Set([
-  "lawoss_files", "lawoss_memory_write", "lawoss_memory_deadline", "lawoss_office_memory_write", "lawoss_documents_export", "lawoss_new_client", "lawoss_client_card_update", "legalwork_shell",
+  "lawoss_files", "lawoss_memory_write", "lawoss_memory_write_many", "lawoss_memory_deadline", "lawoss_office_memory_write", "lawoss_documents_export", "lawoss_new_client", "lawoss_client_card_update", "legalwork_shell",
   "write", "edit", "multiedit", "patch", "apply_patch", "bash",
 ]);
 export const writesPracticeFiles = (tool: string): boolean => WRITING_TOOLS.has(tool);

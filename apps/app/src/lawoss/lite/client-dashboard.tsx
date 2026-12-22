@@ -21,6 +21,9 @@ import { clientDeadlinesLink, LITE_INPUTS_PATH, liteDeadlineLink, liteMatterLink
 import { SECTION_TITLE } from "./matter-views";
 import { focusLinkedFolders, useLinkedFoldersFocus } from "./linked-folders-view";
 import { ChatBar, DayBox, DeadlineStrip, liteText, Skeleton } from "./pages/today-page";
+import { KindBar } from "./folder-map";
+import { counted, folderMapCopy } from "./folder-map-copy";
+import type { CaseDocuments } from "./folder-map-model";
 import "./pages/client-dashboard.css";
 
 /** Spec: najviac päť lehôt, zvyšok v registri lehôt klienta; tri posledné chaty. */
@@ -29,7 +32,7 @@ const STRIP_DAYS = 14;
 
 type Text = (key: string, params?: Record<string, string | number>) => string;
 
-export function ClientDashboardView({ workspaceId, locale, todayIso, matters, deadlines, partial = false, deadlineEvidence, readFailed = false, kinds = {}, statuses = {}, inputs, inputsFailed = false, events, today: todayModel, foreignFolders = [], pending = false, chats, folders, chat = true, identity }: {
+export function ClientDashboardView({ workspaceId, locale, todayIso, matters, deadlines, partial = false, deadlineEvidence, readFailed = false, kinds = {}, statuses = {}, inputs, inputsFailed = false, events, today: todayModel, foreignFolders = [], pending = false, chats, folders, chat = true, identity, journey, documents = {} }: {
   workspaceId: string; locale: Language; todayIso: string; matters: readonly MatterOverview[]; deadlines: readonly UpcomingDeadline[];
   partial?: boolean; deadlineEvidence?: { recorded: number; unrecorded: number }; readFailed?: boolean;
   kinds?: Readonly<Record<string, string>>; statuses?: Readonly<Record<string, CardStatus>>;
@@ -44,6 +47,10 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
   chat?: boolean;
   /** Detaily klienta z jeho karty (`client-identity-view.tsx`), nad dlaždicami. */
   identity?: ReactNode;
+  /** Cesta od priečinka k prehľadu (`client-journey.tsx`), kým klient nemá spracované prípady. */
+  journey?: ReactNode;
+  /** Dokumenty prípadov z prečítaného priečinka (kľúč = cesta prípadu). */
+  documents?: Readonly<Record<string, CaseDocuments>>;
 }) {
   const text = liteText(locale);
   const [mode, setMode] = useState<ViewMode>("overview");
@@ -51,6 +58,9 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
   const cards = caseCards(matters, statuses, todayIso);
   const filing = todayModel ? todayModel.inputs.length : inputs?.unfiled ?? 0;
   const known = !partial && !readFailed;
+  // Nový klient bez jediného záznamu, lehoty a vstupu: prázdne dlaždice, kalendár (a bez prípadov aj ich zoznam) nič nepovedia, cesta áno.
+  const fresh = Boolean(journey) && known && !pending && filing === 0 && deadlines.length === 0 && matters.every((m) => m.counts.records === 0 && m.openTasks.length === 0 && m.deadlines.length === 0)
+    && !(todayModel?.deadlines.length || todayModel?.tasks.length);
   const suggestions = [text("client_chat_suggest_new"), ...(filing > 0 ? [text("chat_suggest_file")] : []), text("client_chat_suggest_deadlines")];
   // Pole chatu je súrodenec sekcie (nie jej dieťa): na stránke klienta je tak priamo v stĺpci upstream stránky a CSS
   // ho drží dole na celej stránke aj pod Úlohami a Poznámkami (client-dashboard.css, „Dok na celú stránku“).
@@ -64,28 +74,29 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
     {foreignFolders.length ? <Quiet data={{ "data-lawoss-client-overview-foreign": "" }} role="note">{text("foreign_client_folders", { names: foreignFolders.join(", ") })}</Quiet> : null}
 
     {month && events ? <MonthCalendar events={events} todayIso={todayIso} locale={locale} variant="full" aside={<CandidatesPanel events={events} locale={locale} />} /> : <>
+      {journey}
       {/* Tri čísla: „Čaká na vás“ ako prvé a pri nenulovom počte so zlatou glazúrou (návrh 30. 11. 2026). */}
-      <section className="lw-dnes-tiles lw-klient-tiles" aria-label={text("tiles_label")}>
+      {fresh ? null : <section className="lw-dnes-tiles lw-klient-tiles" aria-label={text("tiles_label")}>
         <WaitingTile model={todayModel} filing={filing} todayIso={todayIso} text={text} known={known} pending={pending} openTasks={matters.reduce((sum, matter) => sum + matter.openTasks.length, 0)} />
         <TermTileView tile={termTile(matters, todayIso)} locale={locale} text={text} known={known} />
         <MattersTile workspaceId={workspaceId} matters={matters} kinds={kinds} text={text} />
-      </section>
+      </section>}
 
       {/* Na širokom prehľade dva stĺpce: vľavo prípady a „Čaká na vás“, vpravo úlohy, 14 dní a lehoty (lepkavo);
           na úzkom pod sebou v tom istom poradí. */}
-      <div className="lw-klient-layout">
+      {fresh && matters.length === 0 && !chats?.length ? null : <div className="lw-klient-layout">
         <div className="lw-klient-col lw-klient-main">
-          <CaseCards cards={cards} kinds={kinds} todayIso={todayIso} locale={locale} text={text} />
+          <CaseCards cards={cards} kinds={kinds} documents={documents} todayIso={todayIso} locale={locale} text={text} />
           <WaitingPanel workspaceId={workspaceId} model={todayModel} filing={filing} todayIso={todayIso} text={text} pending={pending}
             inputs={inputs} inputsFailed={inputsFailed} evidence={matters.reduce((sum, m) => sum + m.counts.evidence, 0)} tasks={openTaskTotal(matters)} />
           {chats?.length ? <ContinueChats workspaceId={workspaceId} chats={chats} locale={locale} text={text} /> : null}
         </div>
         <aside className="lw-klient-col lw-klient-side">
           <OpenTasks matters={matters} locale={locale} text={text} />
-          {todayModel ? <DeadlineStrip deadlines={todayModel.deadlines} tasks={todayModel.tasks} todayIso={todayIso} locale={locale} text={text} compact /> : null}
+          {todayModel && !fresh ? <DeadlineStrip deadlines={todayModel.deadlines} tasks={todayModel.tasks} todayIso={todayIso} locale={locale} text={text} compact /> : null}
           <DeadlineList workspaceId={workspaceId} deadlines={deadlines} todayIso={todayIso} locale={locale} text={text} evidence={deadlineEvidence} readFailed={readFailed} />
         </aside>
-      </div>
+      </div>}
     </>}
 
     {folders ? <FoldersDisclosure workspaceId={workspaceId} text={text}>{folders}</FoldersDisclosure> : null}
@@ -196,7 +207,7 @@ const isCardUrgent = (card: CaseCard, todayIso: string): boolean => {
   return pill.kind === "invalid" || pill.kind === "late" || (pill.kind === "due" && (pill.tone === "red" || pill.tone === "amber"));
 };
 
-function CaseCards({ cards, kinds, todayIso, locale, text }: { cards: readonly CaseCard[]; kinds: Readonly<Record<string, string>>; todayIso: string; locale: Language; text: Text }) {
+function CaseCards({ cards, kinds, documents, todayIso, locale, text }: { cards: readonly CaseCard[]; kinds: Readonly<Record<string, string>>; documents: Readonly<Record<string, CaseDocuments>>; todayIso: string; locale: Language; text: Text }) {
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
   const [urgentOnly, setUrgentOnly] = useState(false);
@@ -228,7 +239,7 @@ function CaseCards({ cards, kinds, todayIso, locale, text }: { cards: readonly C
     {cards.length === 0 ? <p className="lw-today-empty">{text("project_matters_empty")}</p>
       : filtered.length === 0 ? <p className="lw-today-empty">{text("lehoty_empty")}</p>
       : <div className="lw-klient-grid">
-        {shown.map((card) => <CaseCardView key={card.matter.path} card={card} kind={kinds[card.matter.path]} todayIso={todayIso} locale={locale} text={text} />)}
+        {shown.map((card) => <CaseCardView key={card.matter.path} card={card} kind={kinds[card.matter.path]} documents={documents[card.matter.path]} todayIso={todayIso} locale={locale} text={text} />)}
       </div>}
     {!showAll && !filtering && cards.length > CARDS_SHOWN ? <button type="button" className="lw-dnes-secondary lw-klient-all" onClick={() => setShowAll(true)}>{text("cards_show_all", { count: cards.length })}</button> : null}
     {missing > 0 ? <p className="lw-dnes-quiet" data-lawoss-phase-missing={missing}><Info aria-hidden size={13} />{text("client_phase_missing", { count: missing })}</p> : null}
@@ -244,7 +255,7 @@ function PillView({ pill, locale, text }: { pill: CardPill; locale: Language; te
   }
 }
 
-function CaseCardView({ card, kind, todayIso, locale, text }: { card: CaseCard; kind?: string; todayIso: string; locale: Language; text: Text }) {
+function CaseCardView({ card, kind, documents, todayIso, locale, text }: { card: CaseCard; kind?: string; documents?: CaseDocuments; todayIso: string; locale: Language; text: Text }) {
   const { matter, status } = card;
   const meta = [matter.matterRef, matter.court].filter(Boolean).join(" · ");
   // Prípad bez jediného záznamu v pamäti ešte nikto nespracoval: tichšia karta s výzvou, vedie na stránku prípadu.
@@ -264,6 +275,7 @@ function CaseCardView({ card, kind, todayIso, locale, text }: { card: CaseCard; 
         <span className="lw-klient-fact-label">{t(SECTION_TITLE[fact.section], locale)}</span>{fact.value}
       </span>)}
     </span> : null}
+    {documents ? <CaseDocs documents={documents} todayIso={todayIso} locale={locale} /> : null}
     {unprocessed ? <span className="lw-klient-setup" data-lawoss-card-unprocessed="">
       <span className="lw-klient-setup-note"><Sparkles aria-hidden size={13} />{text("card_unprocessed")}</span>
       <span className="lw-klient-setup-go" aria-hidden>{text("setup_action")}<ArrowRight size={13} /></span>
@@ -284,17 +296,29 @@ function CaseCardView({ card, kind, todayIso, locale, text }: { card: CaseCard; 
   </Link>;
 }
 
+/** Čo prípad má v priečinku: počet a zloženie dokumentov a najnovší z nich. Platí aj pred spracovaním prípadu. */
+function CaseDocs({ documents, todayIso, locale }: { documents: CaseDocuments; todayIso: string; locale: Language }) {
+  const copy = folderMapCopy[locale];
+  const { latest } = documents;
+  return <span className="lw-klient-docs" data-lawoss-card-documents={documents.count} title={documents.kinds.map(({ kind, count }) => `${copy.kinds[kind]} ${count}`).join(" · ")}>
+    <KindBar kinds={documents.kinds} />
+    <span className="lw-klient-docs-count">{counted(copy.documents, documents.count, locale)}</span>
+    {latest?.day ? <span className="lw-klient-docs-latest">{shortDay(latest.day, todayIso, locale)} · {latest.name}</span> : null}
+  </span>;
+}
+
+/** Krátky dátum bez dňa v týždni; iný rok než letošný sa dopíše. */
+const shortDay = (iso: string, todayIso: string, locale: Language) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone: "UTC",
+  ...(iso.slice(0, 4) === todayIso.slice(0, 4) ? {} : { year: "numeric" }) }).format(new Date(`${iso}T00:00:00Z`));
+
 /** Os posledných udalostí prípadu: bodky na tenkej čiare, krátky dátum a jeden orezaný riadok textu (celý v `title`). */
 function EventRail({ events, todayIso, locale, text }: { events: readonly CardEvent[]; todayIso: string; locale: Language; text: Text }) {
-  // Krátky dátum bez dňa v týždni; iný rok než letošný sa dopíše.
-  const label = (iso: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone: "UTC",
-    ...(iso.slice(0, 4) === todayIso.slice(0, 4) ? {} : { year: "numeric" }) }).format(new Date(`${iso}T00:00:00Z`));
   return <span className="lw-klient-rail" data-lawoss-card-events={events.length}>
     <span className="sr-only">{text("card_events")}: </span>
     {events.map((event, index) => <span key={`${event.date}:${index}`} className="lw-klient-rail-step" title={`${formatDay(event.date, locale)} · ${event.text}`}
       data-last={index === events.length - 1 || undefined}>
       <i aria-hidden className="lw-klient-rail-dot" />
-      <span className="lw-klient-rail-date">{label(event.date)}</span>
+      <span className="lw-klient-rail-date">{shortDay(event.date, todayIso, locale)}</span>
       <span className="lw-klient-rail-text"> {event.text}{index < events.length - 1 ? <span className="sr-only">; </span> : null}</span>
     </span>)}
   </span>;

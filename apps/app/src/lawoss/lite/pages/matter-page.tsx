@@ -3,6 +3,7 @@ import { MatterDataBoxPanel } from "../../domains/integrations/matter-data-box-p
 import { MatterTitleEditor } from "../matter-title-editor";
 import { MatterSlovenskoSk } from "../../domains/integrations/matter-slovensko-sk"; // LAWOSS #722
 import { writeMatterTitle } from "../matter-title";
+import { RECORD_KIND_KEY } from "../record-kind";
 import { saveCaseStage, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { revalidateScopeTarget } from "../../okf/scope-target";
@@ -588,26 +589,6 @@ const dayOfMonth = (iso: string) => parseDay(iso).getUTCDate();
 const reveal = (index: number): CSSProperties & Record<"--lw-i", number> => ({ "--lw-i": index });
 const initials = (name: string) => name.split(/\s+/).filter((part) => /\p{L}/u.test(part[0] ?? "")).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "·";
 
-const FACT_KIND_KEY: Record<string, string> = {
-  matter: "lawoss.matters.kind.matter", spis: "lawoss.matters.kind.matter",
-  decision: "lawoss.matters.kind.decision", rozhodnutie: "lawoss.matters.kind.decision",
-  subject: "lawoss.matters.kind.subject", subjekt: "lawoss.matters.kind.subject",
-  question: "lawoss.matters.kind.question", otázka: "lawoss.matters.kind.question",
-  screening: "lawoss.matters.kind.screening", preverenie: "lawoss.matters.kind.screening",
-  claim: "lawoss.matters.kind.claim", tvrdenie: "lawoss.matters.kind.claim",
-  evidence: "lawoss.matters.kind.evidence", dôkaz: "lawoss.matters.kind.evidence",
-  task: "lawoss.matters.kind.task", úloha: "lawoss.matters.kind.task",
-  rule: "lawoss.matters.kind.rule", pravidlo: "lawoss.matters.kind.rule",
-  lesson: "lawoss.matters.kind.lesson", poučenie: "lawoss.matters.kind.lesson",
-  authority: "lawoss.matters.kind.authority", prameň: "lawoss.matters.kind.authority",
-  deadline: "lawoss.matters.kind.deadline", lehota: "lawoss.matters.kind.deadline",
-  finding: "lawoss.matters.kind.finding", nález: "lawoss.matters.kind.finding",
-  record: "lawoss.matters.kind.record", záznam: "lawoss.matters.kind.record",
-  requirement: "lawoss.lite.ov_type_requirement", požiadavka: "lawoss.lite.ov_type_requirement",
-  relation: "lawoss.lite.ov_type_relation", vzťah: "lawoss.lite.ov_type_relation",
-  ip_right: "lawoss.lite.ov_type_ip_right",
-};
-
 /** Skupiny „Čo vieme" podľa typu záznamu, v poradí prvého výskytu - aj vlastné typy agenta. */
 export function groupFacts(facts: readonly CockpitFact[], locale?: Language): { kind: string; label: string; facts: CockpitFact[] }[] {
   const groups = new Map<string, CockpitFact[]>();
@@ -617,7 +598,7 @@ export function groupFacts(facts: readonly CockpitFact[], locale?: Language): { 
 
 /** „hearing_note" → „Hearing note"; známa popiska preložená podľa jazyka s veľkým začiatočným písmenom; prázdny typ = „ostatné". */
 function kindTitle(kind: string, locale?: Language): string | undefined {
-  const key = locale ? FACT_KIND_KEY[kind.trim().toLowerCase()] : undefined;
+  const key = locale ? RECORD_KIND_KEY[kind.trim().toLowerCase()] : undefined;
   const translated = key && locale ? t(key, locale) : kind;
   const spaced = translated.replace(/[_-]+/g, " ").trim();
   return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : undefined;

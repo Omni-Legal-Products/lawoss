@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Prehľad jednou požiadavkou na klienta a založenie prípadu do pamäte jednou kartou (2026-12-21)
+
+**Výkon.** Prehľad kancelárie čítal každý priečinok a súbor pamäte osobitnou požiadavkou. Nová trasa `POST /workspace/:id/lawoss/memory/snapshot` (`apps/server/src/lawoss/memory-snapshot.ts`) vráti výpisy a zmenené súbory pamäte klienta naraz; čo v nej chýba (odkaz v priečinku, strop, starší server), prečíta appka doterajšími trasami. Stropy: 400 priečinkov, 20 000 položiek, 1 MiB na súbor, 4 MiB na odpoveď, 8 čítaní naraz; nič nesleduje, takže obnova prehľadu už nevytláča sledovanie priečinka otvoreného v Súboroch (`folder-change-watch.ts`, 8 miest). Syntetická kancelária (24 klientov, 72 prípadov, 1 254 záznamov), Linux kontajner, rovnaký odtlačok výsledku: prvé čítanie 2 018 požiadaviek a 1,67 s → 24 a 0,59 s; obnova 432 a 0,65 s → 24 a 0,27 s (CPU 1,1 s → 0,45 s).
+
+**Pamäť.** Nástroj `lawoss_memory_write_many` zapíše 2 až 20 nových záznamov L2 jedného prípadu po jednej karte, všetky alebo žiadny; predtým mal každý záznam vlastnú kartu. Dávka ide existujúcou trasou zápisu (`kind: "batch"`) s tou istou hranicou klienta, pred kartou sa overia aj odkazy medzi záznamami. Povolenie pre sedenie ju nepokryje.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Registrácia snímky (+2 importy, 1 riadok) a voľba `writeMemoryBatchForChat` v trase `lawoss/memory/write`. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Metóda `lawossMemorySnapshot`. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test: dva dočasné korene majú rôzny subjekt. S OpenSSL 4.1 z MSYS2 padal `sandbox-runtime` na Windows na každom PR. |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.test.ts src/lawoss/matter-memory-davka.test.ts src/opencode-plugins/lawoss-memory-tools.test.ts`, `cd apps/app && bun test tests/lawoss-okf-file-content-cache.test.ts tests/lawoss-memory-write-card.test.ts tests/lawoss-okf-obnova-460.test.ts && bun scripts/i18n-check.ts`.
+
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 
 [oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible) sa správa ako Ollama: engine 2.1.4 deteguje vlastným pluginom len Ollamu a LM Studio, preto nový plugin `apps/server/src/opencode-plugins/lawoss-omlx.ts` (len macOS arm64) zo `settings.json` oMLX (súbor `base-path` aplikácie, inak `~/.omlx`) vezme port a kľúč API, na `127.0.0.1` načíta `GET /v1/models` a pridá poskytovateľa `omlx` s modelmi `owned_by: "omlx"` typu `llm`/`vlm` (vLLM na porte 8000 sa nepridá). Jedna požiadavka s limitom 1 s najviac raz za 30 s pre celý proces enginu, časovač `unref`. Poskytovateľa `omlx`, ktorého si používateľ nastavil sám, plugin nemení. Kľúč ide len na loopback do tej istej aplikácie, neukladá sa. Šablóna „oMLX“ v Lokálny model ostáva pre oMLX na inom počítači.
@@ -3136,3 +3150,16 @@ Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepí
 | Súbor | Zmena |
 |---|---|
 | `apps/app/src/react-app/shell/welcome-route.tsx` | Cyklus skillov ostatných klientov dávky nahradil `void installSkillsInBackground(...)` z LAWOSS `lawoss/domains/onboarding/background-skills.ts` (import zmenený, 1 riadok). Dokončenie čaká len na skilly otvoreného klienta; rozlíšenie `background`/`opened` z `install-pack.ts` ostáva. Klienta otvoreného medzitým dopĺňa `OkfWorkspaceSkillSync`. Texty „Connecting LAWOSS…“ a „Open Settings“ idú cez `t("lawoss.setup.welcome.connecting")` a `t("lawoss.setup.welcome.openSettings")`. |
+
+
+## Mapa priečinka a cesta nového klienta (MČ 21. 12. 2026)
+
+Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient videl prázdne dlaždice. Prehľad teraz ukáže kroky priečinok, prípady, spracovanie (živé čítanie, jedna hlavná akcia), mapu dokumentov a dokumenty na kartách prípadov. Dáta sú z existujúceho `lawoss/folder-intake`, bez nového endpointu a bez modelu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/workspace/project-home.tsx` | V bežnom režime je slot `extra` (prehľad klienta) nad `ClientFolderPanel`, v Pokročilom ostáva pod ním (2 podmienky). „Detaily klienta“ sú v bežnom režime na začiatku zbalené (počiatočná hodnota `detailsOpen`). |
+| `apps/server/src/reviews/evidence.ts` | Čakanie na prípravu dokumentu začína na 15 ms a zdvojuje sa do pôvodných 750 ms. Pevných 750 ms na každé PDF robilo z opakovaného prečítania malého priečinka 9 sekúnd, hoci pri `cachedOnly` je výsledok hneď. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
+
+LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey,count-up}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
