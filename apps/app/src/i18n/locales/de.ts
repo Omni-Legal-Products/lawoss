@@ -1,6 +1,7 @@
 import { diagnosticsDe } from "../../lawoss/i18n/diagnostics";
 import { filePreviewDe } from "../../lawoss/i18n/file-preview";
 import { fileSaveDe } from "../../lawoss/i18n/file-save";
+import { officeAccessDe } from "../../lawoss/i18n/office-access";
 import { serverConfigDe } from "../../lawoss/i18n/server-config";
 import { deadlinesDe } from "../../lawoss/i18n/deadlines";
 import { setupDe } from "../../lawoss/i18n/setup";
@@ -35,6 +36,7 @@ const de = {
   ...diagnosticsDe,
   ...filePreviewDe,
   ...fileSaveDe,
+  ...officeAccessDe,
   ...serverConfigDe,
   ...setupDe,
   ...initialDe,

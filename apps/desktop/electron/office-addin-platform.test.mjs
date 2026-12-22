@@ -8,6 +8,7 @@ import { officeAddinCertToolAvailable, ensureLocalCert } from "./office-addin-ce
 import {
   certSha1ThumbprintFromPem,
   isStoreOfficeExecutable,
+  macManifestWriteFailure,
   parseRegSzValue,
   runTool,
 } from "./office-addin-platform.mjs";
@@ -95,4 +96,16 @@ test("runTool resolves exit code and output like spawnSync, without blocking", a
   assert.equal(missing.status, null); assert.ok(missing.stderr.length > 0);
   const slow = await runTool(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"], 200);
   assert.equal(slow.status, null);
+});
+
+test("only a macOS access denial is typed, and it never carries the home path", () => {
+  const failure = (code) => Object.assign(new Error(`${code}: open '/Users/jana.vzorova/Library/Containers/x'`), { code });
+  for (const code of ["EPERM", "EACCES"]) {
+    const result = macManifestWriteFailure("Word", failure(code));
+    assert.equal(result.reason, "office_manifest_access_denied");
+    assert.equal(result.error.includes("jana.vzorova"), false);
+  }
+  const full = macManifestWriteFailure("Word", failure("ENOSPC"));
+  assert.equal(full.reason, undefined);
+  assert.match(full.error, /ENOSPC/);
 });
