@@ -10,6 +10,7 @@
 |---|---|
 | `apps/server/src/server.ts` | Registrácia snímky (+2 importy, 1 riadok) a voľba `writeMemoryBatchForChat` v trase `lawoss/memory/write`. |
 | `apps/app/src/app/lib/legalwork-server.ts` | Metóda `lawossMemorySnapshot`. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test: dva dočasné korene majú rôzny subjekt. S OpenSSL 4.1 z MSYS2 padal `sandbox-runtime` na Windows na každom PR. |
 
 Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.test.ts src/lawoss/matter-memory-davka.test.ts src/opencode-plugins/lawoss-memory-tools.test.ts`, `cd apps/app && bun test tests/lawoss-okf-file-content-cache.test.ts tests/lawoss-memory-write-card.test.ts tests/lawoss-okf-obnova-460.test.ts && bun scripts/i18n-check.ts`.
 
