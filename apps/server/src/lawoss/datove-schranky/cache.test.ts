@@ -205,7 +205,7 @@ test("page boundaries keep equal timestamps in stable order through filtered and
   const page = await cache.queryEnvelopes(acc, { direction: "sent", q: "velka vyzva", offset: 100 });
   expect(page.total).toBe(151);
   expect(page.nextOffset).toBeNull();
-  expect(page.messages.map((row) => row.id)).toEqual(Array.from({ length: 51 }, (_, n) => String(1100 - 2 * n)));
+  expect(page.messages.map((row) => row.id)).toEqual(Array.from({ length: 51 }, (_, n) => messageId(String(1100 - 2 * n))));
   expect(new Set((await cache.undeliveredSent(acc)).map((item) => item.id)).size).toBe(301);
 });
 
