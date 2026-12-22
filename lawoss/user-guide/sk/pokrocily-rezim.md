@@ -24,6 +24,6 @@ Ak macOS nepustí LAWOSS k údajom Wordu, Excelu alebo PowerPointu, pri aplikác
 
 ## Ďalšie karty nastavení
 
-**Oprávnenia nástrojov**, **Upozornenia**, **Prispôsobenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
+**Oprávnenia nástrojov**, **Upozornenia**, **Zobrazenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
 
 Súvisí: [Mapa obrazoviek](obrazovky.md), [Nastavenia](nastavenia.md).

@@ -3,6 +3,7 @@ import { LanguageSwitcher } from "@/lawoss/shell/language-switcher";
 import { useUiMode } from "@/lawoss/lite/ui-mode";
 import { UiModeSwitch } from "@/lawoss/lite/ui-mode-switch";
 import { isWorkspaceSwitcherVisible } from "@/lawoss/lite/visibility";
+import { groupSettingsTabs } from "@/lawoss/domains/settings/settings-map";
 import type * as React from "react";
 import type { AssistantIcon } from "@legalwork/types/main-assistant";
 import { useState } from "react";
@@ -114,7 +115,7 @@ export function SettingsShell(props: SettingsShellProps) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl mac:titlebar-drag">
-          <div className="flex min-w-0 flex-1 items-center gap-2 mac:titlebar-no-drag">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden mac:titlebar-no-drag">
             <SettingsSectionMenu
               activeTab={props.activeTab}
               assistantIcon={props.assistantIcon}
@@ -215,8 +216,9 @@ export function SettingsShell(props: SettingsShellProps) {
 function SettingsSectionMenu(props: Pick<SettingsShellProps, "activeTab" | "assistantIcon" | "developerMode" | "onSelectTab">) {
   const allSections: Array<{ label: string | null; tabs: SettingsTab[] }> = [
     { label: null, tabs: ["general"] },
-    { label: t("settings.group_workspace"), tabs: getWorkspaceSettingsTabs() },
-    { label: t("settings.group_global"), tabs: getGlobalSettingsTabs(props.developerMode) },
+    // 🟡 LAWOSS: skupiny ako v bočnom paneli a prehľade
+    ...groupSettingsTabs([...getWorkspaceSettingsTabs(), ...getGlobalSettingsTabs(props.developerMode)])
+      .map((group) => ({ label: t(group.label), tabs: group.tabs })),
   ];
   // Drop any empty groups defensively before rendering.
   const sections = allSections.filter((section) => section.tabs.length > 0);

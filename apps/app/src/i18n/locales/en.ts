@@ -10,6 +10,7 @@ import { mattersEn } from "../../lawoss/i18n/matters";
 import { integrationsEn } from "../../lawoss/i18n/integrations";
 import { slovenskoSkEn } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
 import { datoveSchrankyEn } from "../../lawoss/i18n/datove-schranky";
+import { settingsOverviewEn } from "../../lawoss/i18n/settings-overview";
 import { shellEn } from "../../lawoss/i18n/shell";
 import { alphaReportEn } from "../../lawoss/i18n/alpha-report";
 import { ocrEn } from "../../lawoss/i18n/ocr";
@@ -34,6 +35,7 @@ export default {
   ...integrationsEn,
   ...slovenskoSkEn,
   ...datoveSchrankyEn,
+  ...settingsOverviewEn,
   ...shellEn,
   ...alphaReportEn,
   ...ocrEn,

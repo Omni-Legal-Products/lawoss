@@ -1,5 +1,22 @@
 # LAWOSS downstream patches
 
+## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
+
+Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/shell/settings-page.tsx` | Bočný panel: dve skupiny nahradené `groupSettingsTabs(...)` a značkou `SettingsNavMark`; nadpis prehľadu má šírku prehľadu (+2 importy). |
+| `apps/app/src/react-app/domains/settings/shell/settings-shell.tsx` | Úzka ponuka berie tie isté skupiny (+1 import); ľavá časť úzkej hlavičky má `overflow-hidden`, aby sa názov klienta neprekrýval s prepínačom Pokročilé. |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Karta `general` vykreslí `LawossSettingsOverview` namiesto `GeneralSettingsView` (1 import, 1 vetva). |
+| `apps/app/src/react-app/domains/settings/pages/general-view.tsx` | Bez zmeny, appka ho už nepoužíva; ostáva kvôli syncu. |
+| `apps/app/src/settings-preview.tsx` | Vývojový náhľad: tmavá téma, režim Lite/Pro a nový prehľad s ukážkovým stavom. |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/settings-overview.ts` (+1 import, 1 riadok). |
+
+Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
+
+Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
+
 ## Prehľad jednou požiadavkou na klienta a založenie prípadu do pamäte jednou kartou (2026-12-21)
 
 **Výkon.** Prehľad kancelárie čítal každý priečinok a súbor pamäte osobitnou požiadavkou. Nová trasa `POST /workspace/:id/lawoss/memory/snapshot` (`apps/server/src/lawoss/memory-snapshot.ts`) vráti výpisy a zmenené súbory pamäte klienta naraz; čo v nej chýba (odkaz v priečinku, strop, starší server), prečíta appka doterajšími trasami. Stropy: 400 priečinkov, 20 000 položiek, 1 MiB na súbor, 4 MiB na odpoveď, 8 čítaní naraz; nič nesleduje, takže obnova prehľadu už nevytláča sledovanie priečinka otvoreného v Súboroch (`folder-change-watch.ts`, 8 miest). Syntetická kancelária (24 klientov, 72 prípadov, 1 254 záznamov), Linux kontajner, rovnaký odtlačok výsledku: prvé čítanie 2 018 požiadaviek a 1,67 s → 24 a 0,59 s; obnova 432 a 0,65 s → 24 a 0,27 s (CPU 1,1 s → 0,45 s).
@@ -3170,4 +3187,4 @@ Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient 
 | `apps/server/src/reviews/evidence.ts` | Čakanie na prípravu dokumentu začína na 15 ms a zdvojuje sa do pôvodných 750 ms. Pevných 750 ms na každé PDF robilo z opakovaného prečítania malého priečinka 9 sekúnd, hoci pri `cachedOnly` je výsledok hneď. |
 | `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
 
-LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey,count-up}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
+LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.

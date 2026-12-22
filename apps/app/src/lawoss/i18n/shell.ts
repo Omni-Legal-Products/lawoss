@@ -1,3 +1,4 @@
+
 export const shellEn = {
   // Upstream v0.3.0 replaced this with the Assistant hint; LAWOSS Home without a client creates one.
   "home.new_project_hint": "Choose a client or add a new one first.",

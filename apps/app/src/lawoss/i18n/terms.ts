@@ -11,6 +11,17 @@
  * upstream wording until they are added here.
  */
 export const termsEn: Readonly<Record<string, string>> = {
+  "settings.tab_permissions": "Folder access",
+  "settings.tab_description_permissions": "Which folders the assistant may open",
+  "settings.tab_personalisation": "Firm and style",
+  "settings.tab_description_personalisation": "Lawyer name, firm profile, instructions, memory and tone",
+  "settings.tab_shell": "Display",
+  "settings.tab_description_shell": "Task suggestions, costs and model reasoning in chat",
+  "settings.tab_description_preferences": "Hide the app when sharing or recording the screen",
+  "settings.tab_description_extensions": "Registers, mailboxes and other tools the assistant uses",
+  "settings.tab_description_ai": "Models the assistant works with, and reading of scans",
+  "settings.tab_description_safety": "What the agent may do on its own and when it asks",
+  "settings.tab_description_updates_short": "App version and new releases",
   "app.compact_command_desc": "Summarize this chat to reduce context size.",
   "app.error_compact_no_session": "Select a chat with messages before running /compact.",
   "app.error_compact_no_session_id": "Select a chat before compacting.",
@@ -405,6 +416,17 @@ export const termsEn: Readonly<Record<string, string>> = {
 };
 
 export const termsDe: Readonly<Record<string, string>> = {
+  "settings.tab_permissions": "Ordnerzugriff",
+  "settings.tab_description_permissions": "Welche Ordner der Assistent öffnen darf",
+  "settings.tab_personalisation": "Kanzlei und Stil",
+  "settings.tab_description_personalisation": "Anwaltsname, Kanzleiprofil, Anweisungen, Gedächtnis und Ton",
+  "settings.tab_shell": "Anzeige",
+  "settings.tab_description_shell": "Aufgabenvorschläge, Kosten und Denkprozess des Modells im Chat",
+  "settings.tab_description_preferences": "App bei Bildschirmfreigabe oder Aufnahme ausblenden",
+  "settings.tab_description_extensions": "Register, Postfächer und andere Werkzeuge des Assistenten",
+  "settings.tab_description_ai": "Modelle des Assistenten und das Lesen von Scans",
+  "settings.tab_description_safety": "Was der Agent selbst darf und wann er fragt",
+  "settings.tab_description_updates_short": "App-Version und neue Versionen",
   "app.compact_command_desc": "Diesen Chat zusammenfassen, um den Kontext zu verkleinern.",
   "app.error_compact_no_session": "Wählen Sie einen Chat mit Nachrichten, bevor Sie /compact ausführen.",
   "app.error_compact_no_session_id": "Wählen Sie einen Chat, bevor Sie zusammenfassen.",
