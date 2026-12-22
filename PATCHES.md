@@ -1425,7 +1425,7 @@ Podklad: plán alfa2 úloha B2, nálezy N-3, N-6, N-11, F1, K5, K6. Nový LAWOSS
 
 | Súbory | Downstream doplnenie a dôvod |
 | --- | --- |
-| `apps/app/src/i18n/index.ts` | `TRANSLATIONS.en` / `.de` = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
+| `apps/app/src/i18n/index.ts` | Anglický a nemecký balík (`lawoss/i18n/packs/{en,de}.ts`) = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
 | `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). +1 riadok v `GERMAN_KEEPS_ENGLISH`: `lawoss.chevron7_card.qes` (QES podľa eIDAS) a `lawoss.chevron7_card.detail` (Details) sú po nemecky rovnaké. |
 | `apps/app/src/react-app/domains/session/surface/use-model-behavior.ts` | `useLocale()` a jazyk v deps memoizácie, inak ostane „Miera uvažovania“ zo starého jazyka (N-11). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | `useLocale()` a jazyk v deps oboch `useMemo(describePermissionRequest)`, inak karta ostane v pôvodnom jazyku (K6). Vhodné poslať upstream. |
@@ -3158,6 +3158,19 @@ LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/sr
 | Súbor | Zmena |
 |---|---|
 | `apps/app/src/react-app/shell/welcome-route.tsx` | Cyklus skillov ostatných klientov dávky nahradil `void installSkillsInBackground(...)` z LAWOSS `lawoss/domains/onboarding/background-skills.ts` (import zmenený, 1 riadok). Dokončenie čaká len na skilly otvoreného klienta; rozlíšenie `background`/`opened` z `install-pack.ts` ostáva. Klienta otvoreného medzitým dopĺňa `OkfWorkspaceSkillSync`. Texty „Connecting LAWOSS…“ a „Open Settings“ idú cez `t("lawoss.setup.welcome.connecting")` a `t("lawoss.setup.welcome.openSettings")`. |
+
+## Ľahší štart appky (MČ 22. 12. 2026)
+
+Hlavné okno pri štarte načítavalo 12,6 MB JavaScriptu: štyri jazyky, Nastavenia, prvé nastavenie, terminál aj plochy skryté v alfe. Teraz načíta len používaný jazyk a zvyšok pri prvom otvorení. Lenivé obaly sú na jednom mieste v LAWOSS `apps/app/src/lawoss/shell/lazy-pages.tsx`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/index.ts` | Statické importy jazykov nahradili `registerTranslations`, `loadLanguage` a `startLocale`; balíky sú v LAWOSS `lawoss/i18n/packs/*`. Jazyk sa prepne, až keď je načítaný; pri rýchlom prepínaní vyhrá posledná voľba. Angličtina ako náhrada sa doplní po vykreslení. |
+| `apps/app/src/index.react.tsx` | Namiesto `initLocale()` sa vykresľuje po `startLocale()`. Bez top-level await: balík jazyka môže importovať z hlavného súboru. Potom `preloadSettingsWhenIdle()`. |
+| `apps/app/src/{live-overlay,overlay,word-addin}/index.tsx`, `apps/app/src/*-preview.tsx`, `apps/app/scripts/*-review.tsx`, `apps/app/scripts/docx-performance.tsx`, `office-workbook.worker.ts` | +1 import `lawoss/i18n/all-languages` (všetky jazyky naraz a synchrónne ako doteraz). Nový vstupný bod ho potrebuje tiež, inak ukáže kľúče namiesto textov. |
+| `apps/app/{bunfig.toml,test-preload-lawoss.ts}` | Testy a ich podprocesy majú všetky jazyky naraz. |
+| `apps/app/vite.config.ts` | Plugin `lawoss-split-dictionaries`: slovník z `src/lawoss/i18n` so štyrmi jazykmi sa pri builde rozdelí podľa jazyka. |
+| `apps/app/src/react-app/shell/{app-root,session-route,settings-route,loading-overlay}.tsx`, `domains/session/chat/session-page.tsx`, `domains/back-office/back-office-workspace.tsx` | Importy `SettingsRoute`, `SettingsSurface`, `WelcomeRoute`, `EvalsPane`, `BenchmarkView`, `BackOfficePage`, `CalendarView`, `WikiManager`, `WikiPane`, `WikiPagePicker` a `TerminalDock` idú z `lazy-pages.tsx`; JSX bez zmeny. Pri synchronizácii ponechať typové importy z pôvodných súborov. |
 
 ## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
 

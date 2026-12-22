@@ -19,7 +19,7 @@ import { loadOkfConnection, openSessionWithPrompt, type OkfConnection } from "..
 import { groupPlan, workspaceRelativePath, type PlanGroupItem } from "../../okf/plan-groups";
 import { loadProfilePreview, type ProfilePreview } from "../../okf/load-profile";
 import { previewPlan, probePlanFiles } from "../../okf/preview";
-import { NOVY_SPIS_SKILL_NAME } from "../../okf/skill-bundle";
+import { NOVY_SPIS_SKILL_NAME } from "../../okf/skill-names";
 import { officeWorkspace } from "../../okf/read-model";
 import { currentUiMode } from "../../lite/ui-mode";
 import { prepareOkfDraft, okfTargetWithinWorkspace } from "./prepare-draft";

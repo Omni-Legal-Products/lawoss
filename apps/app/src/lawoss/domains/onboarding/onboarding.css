@@ -240,6 +240,11 @@
 .lw-wiz-summary-value { flex: 1 1 160px; min-width: 0; font-size: 14px; color: var(--lw-text-secondary); overflow-wrap: anywhere; }
 .lw-wiz-first { display: grid; gap: 10px; padding: 16px; border: 1px solid color-mix(in srgb, var(--lw-gold) 35%, transparent); border-radius: var(--lw-radius-lg); background: color-mix(in srgb, var(--lw-gold) 5%, transparent); }
 .lw-wiz-first .lw-btn svg { width: 16px; height: 16px; }
+/* Prvá úloha je vidno aj pod dlhou ponukou Marketplace; v nízkom okne ostáva na svojom mieste. */
+@media (min-height: 700px) {
+  .lw-wiz-first { position: sticky; bottom: 0; z-index: 1; background: color-mix(in srgb, var(--lw-gold) 5%, var(--lw-surface)); box-shadow: 0 -12px 24px color-mix(in srgb, var(--lw-surface) 85%, transparent); }
+  .lw-onb:has(.lw-wiz-first) { scroll-padding-bottom: 180px; }
+}
 /* Ponuka LAWOSS Marketplace v kroku Pripravené (MČ 2. 11. 2026): vedľajšia karta pod prvou úlohou. */
 .lw-wiz-offer { display: grid; gap: 10px; padding: 16px; border: 1px solid color-mix(in srgb, var(--lw-gold) 22%, transparent); border-radius: var(--lw-radius-lg); }
 .lw-wiz-offer-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }

@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { useControlAction, type LegalworkControlAction } from "../../shell/control/control-provider";
 import { projectViewTab, usePanelTabStore, workspacePanelKey, type ProjectViewTab } from "../session/panel/panel-tab-store";
 import { BackOfficeTabNavigationProvider, backOfficePathFor, openBackOfficeArgs } from "./back-office-navigation";
-import { BackOfficePage } from "./back-office-page";
+import { BackOfficePage } from "@/lawoss/shell/lazy-pages";
 
 export function BackOfficeWorkspaceTab({ client, scope, tab, active }: {
   client: LegalworkServerClient;

@@ -21,7 +21,6 @@ import { openMatterSession } from "../../okf/matter-session";
 import { DISPLAY_CARD, canActOnSource, localMatter, formatDay, today, useOkfConnection, type OkfReadResult, type OkfScope } from "../../okf/read-model";
 import { deadlineKey, deadlineText, inHorizon, taskDueView, urgencyOf } from "../../okf/view-rules";
 import { freeTextPrompt, quickActionPrompt } from "../quick-actions";
-import { POSTPROCESS_RESOURCE_NAME, postprocessSource, VYSTUP_SKILL_NAME, vystupSkillBody } from "../../okf/skill-bundle";
 import { clientOf } from "../today-model";
 import { LITE_CLIENTS_PATH } from "../links";
 import { MissingMatterView, missingMatter } from "../missing-matter";
@@ -616,9 +615,10 @@ function kindTitle(kind: string, locale?: Language): string | undefined {
 
 /** Skill vyhotovení dokumentu do složky věci - konverzace nad věcí běží v ní. */
 async function installVystupSkill(client: Parameters<NonNullable<Parameters<typeof openMatterSession>[5]>>[0], workspaceId: string): Promise<void> {
-  const body = vystupSkillBody();
-  await client.upsertSkill(workspaceId, { name: VYSTUP_SKILL_NAME, content: body.content, description: body.description });
-  await client.upsertSkillResource(workspaceId, VYSTUP_SKILL_NAME, { name: POSTPROCESS_RESOURCE_NAME, content: postprocessSource() });
+  const bundle = await import("../../okf/skill-bundle");
+  const body = bundle.vystupSkillBody();
+  await client.upsertSkill(workspaceId, { name: bundle.VYSTUP_SKILL_NAME, content: body.content, description: body.description });
+  await client.upsertSkillResource(workspaceId, bundle.VYSTUP_SKILL_NAME, { name: bundle.POSTPROCESS_RESOURCE_NAME, content: bundle.postprocessSource() });
 }
 
 /** Drobček: meno klienta z tej istej funkcie ako stránka Klienti; vec bez klienta nemá drobček s menom. */

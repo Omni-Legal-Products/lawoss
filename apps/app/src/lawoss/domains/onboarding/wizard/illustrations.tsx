@@ -70,7 +70,7 @@ export function FolderFreshIllustration() {
   );
 }
 
-/** Pripravené: zaškrtnutý zoznam s bublinou chatu (krok 6). */
+/** Pripravené: zaškrtnutý zoznam s bublinou chatu (krok 5). */
 export function ReadyIllustration() {
   return (
     <Frame>

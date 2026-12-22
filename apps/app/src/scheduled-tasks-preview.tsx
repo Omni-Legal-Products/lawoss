@@ -1,4 +1,5 @@
 // Development only. Real production components and HTTP API; isolated fixture engine.
+import "./lawoss/i18n/all-languages";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Clock3, House, LayoutGrid } from "lucide-react";

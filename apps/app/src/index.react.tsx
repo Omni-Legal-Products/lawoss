@@ -9,7 +9,8 @@ import { getLegalWorkDeployment } from "./app/lib/legalwork-deployment";
 import { bootstrapTheme } from "./app/theme";
 import { bootstrapLawoss } from "../../../lawoss/theme/bootstrap";
 import { isDesktopRuntime } from "./app/utils";
-import { initLocale } from "./i18n";
+import { preloadSettingsWhenIdle } from "./lawoss/shell/lazy-pages";
+import { startLocale } from "./i18n";
 import { getReactQueryClient } from "./react-app/infra/query-client";
 import {
   createDefaultPlatform,
@@ -22,7 +23,6 @@ import "./app/index.css";
 
 bootstrapLawoss();
 bootstrapTheme();
-initLocale();
 startDeepLinkBridge();
 
 const root = document.getElementById("root");
@@ -38,18 +38,22 @@ const queryClient = getReactQueryClient();
 const desktop = isDesktopRuntime();
 const Router = desktop ? HashRouter : BrowserRouter;
 
-ReactDOM.createRoot(root).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <PlatformProvider value={platform}>
-          <AppProviders>
-            <Router>
-              <AppRoot />
-            </Router>
-          </AppProviders>
-        </PlatformProvider>
-      </TooltipProvider>
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+// LAWOSS: only the language in use is loaded before the first paint; no top-level await, the language chunk may import from this one.
+void startLocale().finally(() => {
+  ReactDOM.createRoot(root).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <PlatformProvider value={platform}>
+            <AppProviders>
+              <Router>
+                <AppRoot />
+              </Router>
+            </AppProviders>
+          </PlatformProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );
+  preloadSettingsWhenIdle();
+});

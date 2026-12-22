@@ -4,7 +4,6 @@
  * SKILL.md only when it is byte-for-byte a version LAWOSS bundled earlier.
  */
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
-import { BUNDLED_OKF_SKILL_DESCRIPTIONS, BUNDLED_OKF_SKILL_HASHES } from "./bundled-skill-hashes";
 
 export type OkfSkillClient = Pick<
   LegalworkServerClient,
@@ -76,9 +75,13 @@ export async function refreshOkfSkills(
   client: OkfSkillClient,
   workspaceId: string,
   skills: readonly BundledOkfSkill[],
-  known: ReadonlySet<string> = BUNDLED_OKF_SKILL_HASHES,
-  knownDescriptions: ReadonlySet<string> = BUNDLED_OKF_SKILL_DESCRIPTIONS,
+  knownBodies?: ReadonlySet<string>,
+  knownBodyDescriptions?: ReadonlySet<string>,
 ): Promise<OkfSkillRefresh> {
+  // Zoznam hashov ťahá aj samotné skilly (asi 0,6 MB), pri štarte appky ho netreba.
+  const bundled = await import("./bundled-skill-hashes");
+  const known = knownBodies ?? bundled.BUNDLED_OKF_SKILL_HASHES;
+  const knownDescriptions = knownBodyDescriptions ?? bundled.BUNDLED_OKF_SKILL_DESCRIPTIONS;
   const existing = await client.listSkills(workspaceId, { includeGlobal: true });
   const modified: string[] = [];
   const written: string[] = [];

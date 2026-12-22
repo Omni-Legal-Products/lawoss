@@ -48,7 +48,7 @@ import { wizardText } from "./wizard/wizard-text";
 import { WizardProgress } from "./wizard/wizard-frame";
 import { OfficeStep } from "./wizard/office-step";
 import { AssistantStep } from "./wizard/assistant-step";
-import { ApprovalsStepView } from "./wizard/approvals-step";
+import { AgentModeSection } from "./wizard/agent-mode-section";
 import { agentSummary, useAgentMode, type AgentModeApi, type FirmPermissions } from "./wizard/agent-mode";
 import { MarketplaceOffer } from "../marketplace/marketplace-offer";
 import { ReadyStep, type ReadyStepProps } from "./wizard/ready-step";
@@ -723,7 +723,7 @@ export function LawossWelcomePage({
     if (registered) { registeredApi.current = registered; setRegisteredClient(registered); }
     return registered;
   };
-  // Krok práve zapisuje (dávka v kroku 3, chat či usporiadanie v kroku 6): ukazovateľ priebehu a Späť sú vypnuté.
+  // Krok práve zapisuje (dávka v kroku 3, chat či usporiadanie v kroku Pripravené): ukazovateľ priebehu a Späť sú vypnuté.
   const [stepBusy, setStepBusy] = useState(false);
   const navBusy = busy || stepBusy;
   const stepNow = useRef(step);
@@ -950,9 +950,10 @@ export function LawossWelcomePage({
   const firmKey = JSON.stringify(firmEntry ?? null);
   const firm = useMemo<FirmPermissions>(() => (firmEntry ? { mode: firmEntry.mode, locked: firmEntry.locked, value: firmEntry.value } : null), [firmKey]);
   const agentApi = useMemo<AgentModeApi>(() => registeredClient ?? api, [registeredClient, api]);
-  const agent = useAgentMode(agentApi, wizard && (step === "approvals" || step === "ready"), firm, {
+  const agent = useAgentMode(agentApi, wizard && (step === "ai" || step === "ready"), firm, {
     releaseFirm: (change) => changeOrgPolicySetting("tools.permissions", change),
   });
+  const [revealAgentMode, setRevealAgentMode] = useState(false);
   const backTo = (target: OnboardingStep) => (
     <button type="button" className="lw-btn" disabled={navBusy} onClick={() => void move(target)}>
       {wiz("back")}
@@ -1114,11 +1115,26 @@ export function LawossWelcomePage({
               <AssistantStep
                 text={wiz}
                 locale={locale}
-                busy={busy}
+                busy={busy || agent.saving}
                 nav={backTo("found")}
                 // Nastavenia AI potom ukážu „Späť do nastavenia praxe“ (return-link.tsx).
                 onOpenAiSettings={() => { markOnboardingReturn(); onOpenAiSettings(); }}
-                onContinue={() => void move("approvals")}
+                onContinue={() => void move("ready")}
+                agentMode={
+                  <AgentModeSection
+                    text={wiz}
+                    locale={locale}
+                    state={agent.state}
+                    canWrite={agent.canWrite}
+                    saving={agent.saving}
+                    failed={agent.failed}
+                    control={agent.control}
+                    busy={busy}
+                    reveal={revealAgentMode}
+                    onYolo={(enabled) => void agent.setYolo(enabled)}
+                    onAsk={() => void agent.askBeforeChanges()}
+                  />
+                }
               />
             ) : (
               <>
@@ -1133,22 +1149,6 @@ export function LawossWelcomePage({
               </>
             )
           ) : null}
-          {wizard && step === "approvals" ? (
-            <ApprovalsStepView
-              text={wiz}
-              locale={locale}
-              state={agent.state}
-              canWrite={agent.canWrite}
-              saving={agent.saving}
-              failed={agent.failed}
-              control={agent.control}
-              busy={busy}
-              nav={backTo("ai")}
-              onYolo={(enabled) => void agent.setYolo(enabled)}
-              onAsk={() => void agent.askBeforeChanges()}
-              onContinue={() => void move("ready")}
-            />
-          ) : null}
           {wizard && step === "ready" ? (
             <ReadyStepLive
               text={wiz}
@@ -1156,7 +1156,7 @@ export function LawossWelcomePage({
               connected={connected}
               agent={agentSummary(agent.state)}
               busy={busy}
-              nav={backTo("approvals")}
+              nav={backTo("ai")}
               triage={registeredClient ?? triage}
               onBusy={setStepBusy}
               onRegister={register}
@@ -1165,7 +1165,10 @@ export function LawossWelcomePage({
                 setCompletedResult(result);
                 await finish(profile, result, completion);
               }}
-              onGo={(target) => void move(target)}
+              onGo={(target) => {
+                setRevealAgentMode(target === "approvals");
+                void move(target === "approvals" ? "ai" : target);
+              }}
               onError={reportError}
               onClearError={clearError}
             />

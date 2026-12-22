@@ -113,7 +113,7 @@ export type AiModelView = {
   workspaceId?: string;
 };
 
-/** Priečinok klienta, ktorého pripravenosť má krok čítať (krok 6: klient, s ktorým sa otvorí chat). */
+/** Priečinok klienta, ktorého pripravenosť má krok čítať (krok Pripravené: klient, s ktorým sa otvorí chat). */
 export type OnboardingModelScope = { workspaceId?: string; directory?: string };
 
 /**

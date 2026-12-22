@@ -4,14 +4,13 @@ Otevřít v LAWOSS: [Poskytovatelé AI](legalwork://app/settings/ai), [Oprávně
 
 ## Průvodce nastavením
 
-Při prvním spuštění vás LAWOSS provede kroky **Kancelář**, **Dokumenty**, **Toto jsme našli**, **AI asistent**, **Jak agent pracuje** a **Připraveno**. Kroky se ukládají; přerušené nastavení pokračuje tam, kde jste skončili. Mezi kroky se posunete tlačítky **Pokračovat** a **Zpět**.
+Při prvním spuštění vás LAWOSS provede kroky **Kancelář**, **Dokumenty**, **Toto jsme našli**, **AI asistent** a **Připraveno**. Kroky se ukládají; přerušené nastavení pokračuje tam, kde jste skončili. Mezi kroky se posunete tlačítky **Pokračovat** a **Zpět**.
 
 1. **Kancelář**: zadejte **Vaše jméno**, **Právo, se kterým pracujete** a **Jazyk rozhraní**.
 2. **Dokumenty**: zvolte **Připojit existující složku** (klient, případ nebo celá kancelář, soubory zůstanou na místě) nebo **Začít znovu** (prázdná složka s kanceláří a místem pro klienty). Potom **Vybrat složku**.
 3. **Toto jsme našli**: LAWOSS složku prohlédne a navrhne, zda jde o klienta, celou praxi nebo jeden případ. Pokud se mýlí, opravte to v části **Je to** (**Klient**, **Celá praxe**, **Jeden případ**). U celé praxe zvolte **Každý klient zvlášť (doporučeno)**; volba **Jedna složka pro všechno** dovolí modelu číst v jednom chatu dokumenty různých klientů. Tlačítko **Přidat pomocné soubory** doplní pomocné soubory OKF. Vaše soubory zůstanou, kde jsou; nic se nepřesune ani nesmaže.
-4. **AI asistent**: **Připojit poskytovatele** a v části **Model asistenta** vybrat model. Můžete také **Pokračovat bez AI**; asistent pak neodpovídá, dokud poskytovatele nepřipojíte. Viz [AI a modely](ai-a-modely.md).
-5. **Jak agent pracuje**: v části **Režim agenta** je výchozí **Ptát se před každou změnou**. Volba **YOLO: bez ptaní** nechá agenta měnit soubory hned a LAWOSS tyto změny nevrátí. Viz [Chaty](chaty.md).
-6. **Připraveno**: přehled nastavení a první krok, například **Otevřít chat s klientem** (agent si složku přečte a navrhne případy, první zprávu odešlete sami), **Otevřít přehled klienta** nebo **Přidat prvního klienta**. **Uspořádat podle tabulky** navrhne přesuny dokumentů a přesune je až po vašem potvrzení. Průvodce ukončíte tlačítkem **Dokončit**.
+4. **AI asistent**: **Připojit poskytovatele** a v části **Model asistenta** vybrat model. Můžete také **Pokračovat bez AI**; asistent pak neodpovídá, dokud poskytovatele nepřipojíte. Viz [AI a modely](ai-a-modely.md). V části **Jak agent pracuje** je výchozí **Ptát se před každou změnou**. Volba **YOLO: bez ptaní** nechá agenta měnit soubory hned a LAWOSS tyto změny nevrátí. Viz [Chaty](chaty.md).
+5. **Připraveno**: přehled nastavení a první krok, například **Otevřít chat s klientem** (agent si složku přečte a navrhne případy, první zprávu odešlete sami), **Otevřít přehled klienta** nebo **Přidat prvního klienta**. **Uspořádat podle tabulky** navrhne přesuny dokumentů a přesune je až po vašem potvrzení. Průvodce ukončíte tlačítkem **Dokončit**.
 
 Dalšího klienta později přidáte v postranním panelu přes **Přidat klienta**. Viz [Klienti a případy](klienti-a-pripady.md).
 

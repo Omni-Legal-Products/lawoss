@@ -126,10 +126,9 @@ import { FileSidebars } from "../panel/file-sidebars";
 import { MemoryDriveIcon } from "../panel/memory-drive-icon";
 import { LegalMemoryFilesPanel } from "../panel/legalmemory-files-panel";
 import type { WikiVault } from "@legalwork/types/wiki";
-import { WikiPagePicker } from "../../wiki/wiki-page-picker";
-import { WikiPane, type WikiPaneProps } from "../../wiki/wiki-pane";
+import type { WikiPaneProps } from "../../wiki/wiki-pane";
 import { wikiPanelTab, wikiTabForFileTarget, type WikiPanelTab } from "../../wiki/wiki-tabs";
-import { TerminalDock } from "../terminal/terminal-dock";
+import { TerminalDock, WikiPagePicker, WikiPane } from "@/lawoss/shell/lazy-pages";
 import {
   EVALS_PANEL_SESSION_ID,
   PANEL_OPEN_TAB_EVENT,

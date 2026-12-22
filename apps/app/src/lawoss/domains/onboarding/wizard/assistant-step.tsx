@@ -62,7 +62,7 @@ function ModelPicker({ text, model, busy, onSelect }: { text: WizardText; model:
 const toneIcon = (tone: StatusTone): ReactNode =>
   tone === "ok" ? <CircleCheck className="size-3.5" /> : tone === "checking" ? <Loader2 className="size-3.5 animate-spin" /> : tone === "off" ? <CircleMinus className="size-3.5" /> : <CircleAlert className="size-3.5" />;
 
-export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav, onOpenAiSettings, onContinue, onSelectModel }: {
+export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav, onOpenAiSettings, onContinue, onSelectModel, agentMode }: {
   text: WizardText;
   locale: Language;
   model: AiModelView;
@@ -74,6 +74,8 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
   onContinue: () => void;
   /** Zmena modelu; bez nej sa výber neukáže. */
   onSelectModel?: (model: ModelRef) => void;
+  /** Voľba „Ako agent pracuje“ (`AgentModeSection`), viditeľná pred hlavným tlačidlom. */
+  agentMode?: ReactNode;
 }) {
   const ready = model.state === "ready";
   const checking = model.state === "checking";
@@ -130,6 +132,7 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
           <span className="min-w-0 flex-1">{text(boundariesOn ? "aiBoundariesOn" : "aiBoundariesOff")}</span>
         </p>
       )}
+      {agentMode}
       <div className="lw-wiz-actions">
         {ready ? (
           <>
