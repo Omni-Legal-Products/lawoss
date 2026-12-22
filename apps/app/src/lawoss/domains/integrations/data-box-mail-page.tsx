@@ -128,6 +128,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
   const [rows, setRows] = useState<MailRow[] | null>(null);
   const [counts, setCounts] = useState<MailCacheCounts>(EMPTY_COUNTS);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
+  const [partial, setPartial] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [drafts, setDrafts] = useState<DataBoxDraft[]>([]);
@@ -223,9 +224,18 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     } finally { setBusy(false); }
   }, []);
 
+  const viewGeneration = useRef(0);
+  const cacheGeneration = useRef(0);
+  useEffect(() => {
+    setPartial(false);
+    setSyncedAt(null);
+    setSyncNotice(null);
+    return () => { viewGeneration.current++; };
+  }, [paths, direction]);
+
   const loadCached = useCallback((offset: number) => {
     if (!paths) return;
-    let cancelled = false;
+    const generation = ++cacheGeneration.current;
     void request("GET", paths.cache({
       smer: direction,
       ...(period > 0 ? { dny: period } : {}),
@@ -236,54 +246,46 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
       offset,
       limit: 100,
     })).then((answer) => {
-      if (cancelled) return;
+      if (cacheGeneration.current !== generation) return;
       const page = parseCachedMailPage(answer);
       setRows((current) => (offset === 0 ? page.messages : [...(current ?? []), ...page.messages]));
       setCounts(page.counts);
       setSyncedAt(page.syncedAt);
+      setPartial(page.partial);
       setNextOffset(page.nextOffset);
       if (page.openUntil !== null) setOpenUntil(page.openUntil);
     }, (failure) => {
-      if (!cancelled) setError(errorKey(failure));
+      if (cacheGeneration.current === generation) setError(errorKey(failure));
     });
-    return () => { cancelled = true; };
+    return () => { cacheGeneration.current++; };
   }, [paths, request, direction, period, debouncedFilter, quickFilter]);
 
-  useEffect(() => loadCached(0), [loadCached]);
-
   const [syncRun, setSyncRun] = useState(0);
+  useEffect(() => loadCached(0), [loadCached, syncRun]);
+
   const syncNow = useCallback(async () => {
     if (!paths) return;
+    const generation = viewGeneration.current;
     setSyncing(true); setError(null); setSyncNotice(null);
     try {
       const syncResult = parseSyncResult(await request("POST", paths.sync, { smer: direction, dny: period > 0 ? period : 90 }));
+      if (viewGeneration.current !== generation) return;
+      setSyncRun((count) => count + 1);
       if (syncResult) {
         if (syncResult.openUntil !== null) setOpenUntil(syncResult.openUntil);
         setSyncedAt(syncResult.syncedAt);
-        setSyncNotice(t("lawoss.datove_schranky.mail_synced_count", locale, { count: syncResult.syncedCount }));
+        setPartial(syncResult.partial);
+        if (!syncResult.partial) setSyncNotice(t("lawoss.datove_schranky.mail_synced_count", locale, { count: syncResult.syncedCount }));
       }
-      const page = parseCachedMailPage(await request("GET", paths.cache({
-        smer: direction,
-        ...(period > 0 ? { dny: period } : {}),
-        ...(debouncedFilter.trim() ? { q: debouncedFilter } : {}),
-        ...(quickFilter === "unread" ? { neprectene: true } : {}),
-        ...(quickFilter === "open" ? { vyrizeni: "nevyrizeno" } : {}),
-        ...(quickFilter === "unimported" ? { nezarazene: true } : {}),
-        offset: 0,
-        limit: 100,
-      })));
-      setRows(page.messages);
-      setCounts(page.counts);
-      setNextOffset(page.nextOffset);
-      setSyncRun((count) => count + 1);
     } catch (failure) {
+      if (viewGeneration.current !== generation) return;
       const key = errorKey(failure);
       if (key === "lawoss.datove_schranky.mail_closed") setOpenUntil(null);
       setError(key);
     } finally {
       setSyncing(false);
     }
-  }, [paths, request, direction, period, debouncedFilter, quickFilter, locale]);
+  }, [paths, request, direction, period, locale]);
 
   const openAndSync = useCallback(() => {
     if (!paths) return;
@@ -435,9 +437,9 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     </>
   );
 
-  const notices = (syncNotice || error) ? (
+  const notices = (partial || syncNotice || error) ? (
     <>
-      {syncNotice && <p role="status" className="text-xs text-muted-foreground">{syncNotice}</p>}
+      {(partial || syncNotice) && <p role="status" className="text-xs text-muted-foreground">{partial ? t("lawoss.datove_schranky.mail_partial", locale) : syncNotice}</p>}
       {error && <Alert variant="destructive"><AlertDescription>{t(error, locale)}</AlertDescription></Alert>}
     </>
   ) : undefined;
@@ -566,7 +568,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
           </section>
           {tab !== "koncepty" && selected && previewTarget !== null && (
             <section className="lw-ds-col-preview" aria-label={t("lawoss.datove_schranky.preview", locale)}>
-              <InlineMailPreview client={client} paths={paths} selectedId={selected.id} selectedDirection={selected.direction} target={previewTarget} close={() => setPreviewTarget(null)} locale={locale} />
+              <InlineMailPreview key={previewTarget.kind === "delivery_pdf" ? syncRun : "attachment"} client={client} paths={paths} selectedId={selected.id} selectedDirection={selected.direction} target={previewTarget} close={() => setPreviewTarget(null)} locale={locale} />
             </section>
           )}
         </div>

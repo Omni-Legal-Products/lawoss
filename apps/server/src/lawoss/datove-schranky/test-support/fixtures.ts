@@ -72,6 +72,8 @@ export const PASSWORD = "Synteticke-Heslo-7f3a91";
 export const USERNAME = "syntuser";
 export const OWN_BOX = "adv0001";
 
+const pragueDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" });
+
 export type FakeIsds = {
   clientFor: (credentials: Pick<IsdsClientOptions, "environment" | "username" | "password">) => IsdsClient;
   /** Every operation any client was asked for, in order. */
@@ -79,8 +81,10 @@ export type FakeIsds = {
   created: CreateMessageInput[];
   messages: Map<string, Uint8Array>;
   delivery: Map<string, Uint8Array>;
-  /** Sent messages; the listing honours the asked delivery-time range. */
+  /** Synthetic pages in wire order, subject to the requested date range, offset and limit. */
   sent: { id: string; deliveryTime: string; acceptanceTime: string | null }[];
+  received: FakeIsds["sent"];
+  listings: Parameters<IsdsClient["listMessages"]>[0][];
   /** Makes the next `times` calls of that operation fail (once by default). */
   failNext(operation: string, detail: IsdsFailureDetail, times?: number): void;
   directory: Map<string, string>;
@@ -99,6 +103,8 @@ export function fakeIsds(): FakeIsds {
   const state: { createFailsBeforeDispatch: IsdsFailureDetail | null } = { createFailsBeforeDispatch: null };
   const owner = { name: "Advokát Zkušební" };
   const sent: FakeIsds["sent"] = [];
+  const received: FakeIsds["received"] = [];
+  const listings: FakeIsds["listings"] = [];
   const step = (operation: string, password: string) => {
     calls.push(operation);
     if (password !== PASSWORD) throw new IsdsFailure({ kind: "auth" });
@@ -114,6 +120,7 @@ export function fakeIsds(): FakeIsds {
       environment,
       async ownerInfo() { step("ownerInfo", secret); return { id: boxId(OWN_BOX), name: owner.name, type: "PFO_ADVOK" }; },
       async listMessages(input) {
+        listings.push(input);
         step(`listMessages:${input.direction}`, secret);
         const template = {
           id: messageId("9001"), senderName: "Okresní soud Syntetický", senderBoxId: boxId("soud001"), recipientName: "Advokát Zkušební",
@@ -123,13 +130,22 @@ export function fakeIsds(): FakeIsds {
           ambiguousRecipient: null, senderOrgUnit: null, recipientOrgUnit: null, toHands: null, personalDelivery: false,
           allowSubstDelivery: true, legalTitle: null, attachmentSizeKb: 12,
         } satisfies MessageEnvelope;
-        if (input.direction === "sent" && sent.length > 0) {
-          const from = Date.parse(input.from ?? "1970-01-01"), to = Date.parse(input.to ?? "2100-01-01") + 86_400_000;
-          const inRange = sent.filter((item) => Date.parse(item.deliveryTime) >= from && Date.parse(item.deliveryTime) < to);
-          return { messages: inRange.map((item) => ({
+        const items = input.direction === "sent" ? sent : received;
+        if (items.length > 0) {
+          const { from, to } = input;
+          const inRange = items.filter((item) => {
+            const ts = Date.parse(item.deliveryTime);
+            if (from && (from.includes("T") ? ts < Date.parse(from) : pragueDay.format(ts) < from)) return false;
+            if (to && (to.includes("T") ? ts > Date.parse(to) : pragueDay.format(ts) > to)) return false;
+            return true;
+          });
+          const offset = input.offset ?? 0;
+          const limit = input.limit ?? 100;
+          const page = inRange.slice(offset, offset + limit);
+          return { messages: page.map((item) => ({
             ...template, id: messageId(item.id), deliveryTime: item.deliveryTime, acceptanceTime: item.acceptanceTime,
             ...(item.acceptanceTime ? { status: 6 as const, statusText: "Doručena přihlášením" } : {}),
-          })), nextOffset: null };
+          })), nextOffset: page.length === limit ? offset + limit : null };
         }
         return { messages: [template], nextOffset: null };
       },
@@ -171,7 +187,7 @@ export function fakeIsds(): FakeIsds {
       },
     };
   };
-  return { clientFor, calls, created, messages, delivery, directory, owner, sent,
+  return { clientFor, calls, created, messages, delivery, directory, owner, sent, received, listings,
     get createFailsBeforeDispatch() { return state.createFailsBeforeDispatch; },
     set createFailsBeforeDispatch(detail) { state.createFailsBeforeDispatch = detail; },
     failNext: (operation, detail, times = 1) => { failures.set(operation, { detail, times }); } };

@@ -48,18 +48,35 @@ const message = (senderRefNumber: string, senderName: string) => ({
 async function openMessage(ref: string, sender: string) {
   const envelope = message(ref, sender), local = { read: true, process: "nevyrizeno" };
   const posts: unknown[] = [];
+  const previews: string[] = [];
+  const openUntil = Date.now() + 60_000;
+  let partial = true;
   const client = {
+    downloadDataBoxMailboxFile: async (path: string) => {
+      previews.push(path);
+      throw new Error("Synthetic preview without a PDF renderer");
+    },
     hasDataBoxHostAccess: true,
     searchContents: async () => ({ items: [] }),
     lawossDataBoxRequest: async (_method: string, path = "") => path.includes("koncepty") ? { drafts: [] }
       : { accounts: [{ id: "box1", label: "Kancelář", environment: "test", username: "u", ownDbId: "adv0001", ownName: null, passwordSavedAt: "2026-12-01", allowSend: true, credentialState: "ok" }], productionAvailable: false },
-    lawossDataBoxMailbox: async (method: string, path: string, body?: unknown) => {
+    lawossDataBoxMailbox: async (method: string, path: string, body?: unknown): Promise<unknown> => {
+      if (path.endsWith("/sync")) {
+        partial = false;
+        return { syncedAt: 2, syncedCount: 1, partial, openUntil };
+      }
+      const result = await readMailbox(method, path, body);
+      if ("messages" in result) return { ...result, partial, openUntil };
+      if ("envelope" in result) return { ...result, delivery: { events: [] } };
+      return { ...result, openUntil };
+    },
+  };
+  async function readMailbox(method: string, path: string, body?: unknown) {
       if (method === "POST") { posts.push(body); return { inputId: "IN-001" }; }
       if (path.includes("/cache")) return { messages: [{ ...envelope, local, hasZfo: true, hasDelivery: false, imported: null }], total: 1, nextOffset: null, syncedAt: 1, openUntil: null, counts: { total: 1, unread: 0, openProcess: 1, unimported: 1 } };
       if (path.includes("/zpravy/9001")) return { envelope, files: [], unreadableFiles: [], delivery: null, signedSize: 1, local };
       return { openUntil: null };
-    },
-  };
+  }
   const scope = { anchor: workspaces[0], members: workspaces.map((workspace) => ({ workspace, prefix: workspace.name })) };
   const nav = { scope, data: { clients: [], matters, inputs: [] }, groups: [], connection: { client, workspaces } } as unknown as React.ComponentProps<typeof ClientNavTestProvider>["value"];
   const container = document.createElement("div");
@@ -87,8 +104,20 @@ async function openMessage(ref: string, sender: string) {
   };
   await click(() => document.querySelector('[data-lawoss-data-box-mail-row="9001"]'));
   await until(() => button("Uložit do případu"));
-  return { button, click, until, posts };
+  return { button, click, until, posts, previews };
 }
+
+test("refresh reloads an open receipt PDF and clears the incomplete sync notice", async () => {
+  const { button, click, until, previews } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
+  await click(() => button("Náhled doručenky"));
+  await until(() => previews.length === 1);
+  expect(previews[0]).toContain("dorucenka.pdf");
+  expect(document.body.textContent).toContain("Některé zprávy nebo údaje o doručení ještě chybí");
+  await click(() => button("Aktualizovat z ISDS"));
+  await until(() => previews.length === 2);
+  expect(previews[1]).toBe(previews[0]);
+  expect(document.body.textContent).not.toContain("Některé zprávy nebo údaje o doručení ještě chybí");
+});
 
 test("without a match neither client nor case is preselected and nothing can be saved until the lawyer picks both", async () => {
   const { button, click, until, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");

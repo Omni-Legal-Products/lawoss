@@ -184,6 +184,91 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
   } finally { await h.dispose(); }
 });
 
+test("a full five pages stay partial until the next consented sync reaches the last same-time message", async () => {
+  const { h, box } = await opened();
+  try {
+    const deliveryTime = new Date(Date.now() - 3_600_000).toISOString();
+    for (let index = 0; index < 501; index += 1) {
+      h.isds.received.push({ id: String(10000 + index), deliveryTime, acceptanceTime: deliveryTime });
+    }
+    const sync = () => h.call("POST", posta(box, "/sync"), { body: { smer: "prijate", dny: 30 } });
+    const list = () => h.call("GET", posta(box, "/cache?smer=prijate&limit=1"));
+    await h.call("POST", posta(box));
+    expect(await sync()).toMatchObject({ status: 200, json: { partial: true, syncedCount: 500, syncedAt: null } });
+    expect((await list()).json).toMatchObject({ partial: true, total: 500, syncedAt: null });
+    expect(h.isds.listings.map((item) => item.offset)).toEqual([0, 100, 200, 300, 400]);
+
+    h.clock.offsetMs += MAILBOX_SESSION_MS + 1;
+    const arrival = new Date(Date.now() + 60_000).toISOString();
+    h.isds.received.unshift({ id: "20000", deliveryTime: arrival, acceptanceTime: arrival });
+    expect((await sync()).status).toBe(409);
+    expect(h.isds.listings).toHaveLength(5);
+    await h.call("POST", posta(box));
+    h.isds.failNext("listMessages:received", { kind: "network", message: "TimeoutError" });
+    expect(await sync()).toMatchObject({ status: 503, json: { code: "data_box_network" } });
+    expect((await list()).json).toMatchObject({ partial: true, total: 500, syncedAt: null });
+    expect(await sync()).toMatchObject({ status: 200, json: { partial: false, syncedCount: 1 } });
+    const continuation = { ...h.isds.listings[0], offset: 500 };
+    expect(h.isds.listings.slice(5)).toEqual([continuation, continuation]);
+    expect((await list()).json).toMatchObject({ partial: false, total: 501, messages: [{ id: "10500" }] });
+
+    // The arrival cannot shift the pinned window's last offset. It belongs to the next delta.
+    expect((await sync()).json).toMatchObject({ partial: true });
+    expect((await sync()).json).toMatchObject({ partial: false });
+    expect((await list()).json).toMatchObject({ partial: false, total: 502, messages: [{ id: "20000" }] });
+  } finally { await h.dispose(); }
+});
+
+test("a narrower sync after an offline gap does not mark the missing days as covered", async () => {
+  const { h, box } = await opened();
+  try {
+    const sync = (dny: number) => h.call("POST", posta(box, "/sync"), { body: { smer: "prijate", dny } });
+    const day = 86_400_000;
+    for (const offset of [-1, 10, 18]) {
+      const deliveryTime = new Date(Date.now() + offset * day).toISOString();
+      h.isds.received.push({ id: String(9000 + offset), deliveryTime, acceptanceTime: deliveryTime });
+    }
+    await h.call("POST", posta(box));
+    expect((await sync(30)).json).toMatchObject({ syncedCount: 1 });
+    h.clock.offsetMs += 20 * day;
+    await h.call("POST", posta(box));
+    expect((await sync(7)).json).toMatchObject({ syncedCount: 1 });
+    await sync(30);
+    expect((await h.call("GET", posta(box, "/cache?smer=prijate"))).json).toMatchObject({ total: 3 });
+  } finally { await h.dispose(); }
+});
+
+test("pending sent mail beyond 5,000 records resumes its own range without advancing the completed watermark", async () => {
+  const { h, box } = await opened();
+  try {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const oldest = { id: "8001", deliveryTime: ago(8), acceptanceTime: null };
+    const waiting = { id: "8002", deliveryTime: ago(6), acceptanceTime: null as string | null };
+    h.isds.sent.push(oldest, waiting, { id: "8003", deliveryTime: ago(1), acceptanceTime: ago(1) });
+    const sync = () => h.call("POST", posta(box, "/sync"), { body: { smer: "odeslane", dny: 30 } });
+    const list = () => h.call("GET", posta(box, "/cache?smer=odeslane"));
+    await h.call("POST", posta(box));
+    const initial = await sync();
+    expect(initial.json).toMatchObject({ partial: false, syncedCount: 3 });
+    const before = initial.json && typeof initial.json === "object" && "syncedAt" in initial.json ? initial.json.syncedAt : null;
+    expect(before).toBeNumber();
+    const between = ago(7);
+    h.isds.sent.splice(1, 0, ...Array.from({ length: 4999 }, (_, i) => ({
+      id: String(10000 + i), deliveryTime: between, acceptanceTime: between,
+    })));
+    waiting.acceptanceTime = ago(0);
+    h.clock.offsetMs += 60_000;
+    expect(await sync()).toMatchObject({ status: 200, json: { partial: true, syncedAt: before } });
+    expect((await list()).json).toMatchObject({ partial: true, syncedAt: before });
+    expect(await sync()).toMatchObject({ status: 200, json: { partial: false } });
+    expect(h.isds.listings.filter((item) => item.limit === 1000).map((item) => item.offset))
+      .toEqual([0, 1000, 2000, 3000, 4000, 5000]);
+    expect((await list()).json).toMatchObject({ partial: false, total: 3, messages: [
+      { id: "8003" }, { id: "8002", acceptanceTime: waiting.acceptanceTime, status: 6 }, { id: "8001", acceptanceTime: null },
+    ] });
+  } finally { await h.dispose(); }
+});
+
 test("syncing sent mail rechecks an older undelivered message after a newer one, and the open detail shows the fresh receipt (#769)", async () => {
   const { h, box } = await opened();
   try {
@@ -218,6 +303,16 @@ test("syncing sent mail rechecks an older undelivered message after a newer one,
     await detail();
     expect(listings()).toBe(before + 1);
     expect(h.isds.calls.filter((call) => call.startsWith("downloadSignedDeliveryInfo"))).toHaveLength(receipts);
+
+    await h.call("DELETE", posta(box));
+    const calls = h.isds.calls.length;
+    const spis = await matter(h);
+    const imported = await h.call("POST", posta(box, "/zpravy/8001/import"), { body: { workspaceId: "ws_ds", spis, smer: "odeslane" } });
+    expect(imported.json).toMatchObject({ status: "imported", inputId: "IN-001" });
+    const note = await readFile(join(h.clientDir, spis, "00_K_zarazeni", "IN-001", "zprava.md"), "utf8");
+    expect(note).toContain(`**Doručeno:** ${accepted}`);
+    expect(note).toContain("**Stav:** Doručena přihlášením");
+    expect(h.isds.calls).toHaveLength(calls);
   } finally { await h.dispose(); }
 });
 

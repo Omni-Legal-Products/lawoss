@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -213,6 +214,33 @@ test("legacy datove-schranky-posta.json states are migrated without modifying th
   const res = await cache2.queryEnvelopes(acc, { direction: "received" });
   expect(res.messages[0]?.local).toEqual({ read: true, process: "vyrizuje-se" });
   expect(await readFile(legacyFile, "utf8")).toBe(legacyContent);
+});
+
+test("unfinished sync ranges survive a restart and are cleared independently of other mailboxes", async () => {
+  const { config, cache, acc } = await setup();
+  await cache.upsertEnvelopes(acc, "adv0001", "sent", [env("3002", "Zachovat zprávu")]);
+  const legacy = new Database(dataBoxCachePath(config));
+  try {
+    legacy.query("INSERT INTO ds_sync_watermarks VALUES (?, 'sent', 110, 100, 50)").run(acc);
+  } finally {
+    legacy.close();
+  }
+  expect(await cache.getWatermark(acc, "sent")).toBeNull();
+  expect(await cache.queryEnvelopes(acc, { direction: "sent" })).toMatchObject({ total: 1, syncedAt: null });
+  const listing = { from: "2026-03-01", to: "2026-04-01", days: 30, startedAt: 123, offset: 500, newestDeliveryTs: 120 };
+  const recheck = { from: "2026-02-01", to: "2026-02-28", offset: 5000 };
+  const mark = { lastSyncedAt: null, newestDeliveryTs: null, oldestDeliveryTs: null, listing, recheck };
+  await cache.setWatermark(acc, "sent", mark);
+  cache.close();
+  const reopened = createDataBoxCache(config);
+  caches.push(reopened);
+  expect(await reopened.getWatermark(acc, "sent")).toEqual(mark);
+  expect(await reopened.queryEnvelopes(acc, { direction: "sent" })).toMatchObject({ partial: true, syncedAt: null });
+  expect(await reopened.getWatermark(acc, "received")).toBeNull();
+  await reopened.setWatermark(acc, "sent", { ...mark, lastSyncedAt: 140, listing: null, recheck: null });
+  expect(await reopened.queryEnvelopes(acc, { direction: "sent" })).toMatchObject({ partial: false, syncedAt: 140 });
+  await reopened.wipeAccount(acc);
+  expect(await reopened.getWatermark(acc, "sent")).toBeNull();
 });
 
 test("contacts search and wipeAccount clean all account rows", async () => {

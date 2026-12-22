@@ -27,6 +27,7 @@ export type MailCachePage = {
   total: number;
   nextOffset: number | null;
   syncedAt: number | null;
+  partial: boolean;
   openUntil: number | null;
   counts: MailCacheCounts;
 };
@@ -38,7 +39,7 @@ export type MailContact = {
   address: string | null;
   publicAuthority: boolean | null;
 };
-export type MailSyncResult = { syncedCount: number; syncedAt: number; openUntil: number | null };
+export type MailSyncResult = { syncedCount: number; syncedAt: number | null; partial: boolean; openUntil: number | null };
 export type MailFile = { index: number; name: string; mimeType: string | null; metaType: string | null; size: number };
 export type MailDetail = {
   envelope: MailEnvelope;
@@ -112,6 +113,7 @@ export function parseCachedMailPage(value: unknown): MailCachePage {
     ...base,
     total: (record(value) ? count(value.total) : null) ?? base.messages.length,
     syncedAt: record(value) ? count(value.syncedAt) : null,
+    partial: record(value) && value.partial === true,
     openUntil: record(value) ? count(value.openUntil) : null,
     counts: {
       total: (rawCounts ? count(rawCounts.total) : null) ?? base.messages.length,
@@ -140,8 +142,9 @@ export function parseContacts(value: unknown): MailContact[] {
 export function parseSyncResult(value: unknown): MailSyncResult | null {
   if (!record(value)) return null;
   const syncedCount = count(value.syncedCount), syncedAt = count(value.syncedAt);
-  if (syncedCount === null || syncedAt === null) return null;
-  return { syncedCount, syncedAt, openUntil: count(value.openUntil) };
+  const partial = value.partial === true;
+  if (syncedCount === null || (syncedAt === null && !partial)) return null;
+  return { syncedCount, syncedAt, partial, openUntil: count(value.openUntil) };
 }
 
 export function parseMailDetail(value: unknown): MailDetail {
