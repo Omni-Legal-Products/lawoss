@@ -24,6 +24,8 @@ const { MemoryRouter } = await import("react-router-dom");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { ClientNavTestProvider } = await import("../src/lawoss/lite/client-nav");
 const { Mailbox } = await import("../src/lawoss/domains/integrations/data-box-mail-page");
+const { MatterDataBoxPanel } = await import("../src/lawoss/domains/integrations/matter-data-box-panel");
+const { localMatter } = await import("../src/lawoss/okf/read-model");
 const { initialCaseKey } = await import("../src/lawoss/domains/integrations/data-box-case-search");
 restoreGlobals();
 
@@ -45,7 +47,11 @@ const message = (senderRefNumber: string, senderName: string) => ({
   statusText: null, messageType: "V", largeVolume: false, attachmentSizeKb: 1,
 });
 
-async function openMessage(ref: string, sender: string) {
+async function openMessage(ref: string, sender: string, options: {
+  imported?: { workspaceId: string; matterPath: string; inputId: string };
+  duplicateRef?: boolean;
+} = {}) {
+  const imported = options.imported ?? null;
   const envelope = message(ref, sender), local = { read: true, process: "nevyrizeno" };
   const posts: unknown[] = [];
   const client = {
@@ -55,13 +61,17 @@ async function openMessage(ref: string, sender: string) {
       : { accounts: [{ id: "box1", label: "Kancelář", environment: "test", username: "u", ownDbId: "adv0001", ownName: null, passwordSavedAt: "2026-12-01", allowSend: true, credentialState: "ok" }], productionAvailable: false },
     lawossDataBoxMailbox: async (method: string, path: string, body?: unknown) => {
       if (method === "POST") { posts.push(body); return { inputId: "IN-001" }; }
-      if (path.includes("/cache")) return { messages: [{ ...envelope, local, hasZfo: true, hasDelivery: false, imported: null }], total: 1, nextOffset: null, syncedAt: 1, openUntil: null, counts: { total: 1, unread: 0, openProcess: 1, unimported: 1 } };
+      if (path.includes("/cache")) return { messages: [{ ...envelope, local, hasZfo: true, hasDelivery: false, imported }], total: 1, nextOffset: null, syncedAt: 1, openUntil: null, counts: { total: 1, unread: 0, openProcess: 1, unimported: imported ? 0 : 1 } };
       if (path.includes("/zpravy/9001")) return { envelope, files: [], unreadableFiles: [], delivery: null, signedSize: 1, local };
       return { openUntil: null };
     },
   };
   const scope = { anchor: workspaces[0], members: workspaces.map((workspace) => ({ workspace, prefix: workspace.name })) };
-  const nav = { scope, data: { clients: [], matters, inputs: [] }, groups: [], connection: { client, workspaces } } as unknown as React.ComponentProps<typeof ClientNavTestProvider>["value"];
+  const cases = options.duplicateRef ? matters.map((m) => ({ ...m, matterRef: ref, court: sender })) : matters;
+  const nav = { scope, data: { clients: [], matters: cases, inputs: [], coverage: { status: "complete" } }, groups: [], connection: { client, workspaces } } as unknown as React.ComponentProps<typeof ClientNavTestProvider>["value"];
+  const target = options.duplicateRef && nav.scope && nav.data
+    ? localMatter(nav.scope, nav.data.matters[0], nav.data.matters)
+    : null;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -69,6 +79,7 @@ async function openMessage(ref: string, sender: string) {
   await act(async () => {
     root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ClientNavTestProvider value={nav}>
       <Mailbox client={client as unknown as React.ComponentProps<typeof Mailbox>["client"]} locale="cs" />
+      {target && nav.scope && nav.connection && <MatterDataBoxPanel scope={nav.scope} connection={nav.connection} target={target} />}
     </ClientNavTestProvider></MemoryRouter></QueryClientProvider>);
   });
   // Čaká na skutočný stav, nie na pevný čas; pomalší beh (Windows) nesmie zmeniť výsledok.
@@ -124,10 +135,37 @@ test("forwarding or answering an unmatched message preselects no case and prepar
   expect(initialCaseKey(choices, undefined, "Novák/neznámy")).toBe("");
   expect(initialCaseKey(choices, undefined, "Novák/2026-02")).toBe("ws_1::Novák/2026-02");
   expect(initialCaseKey(choices, "ws_0", "")).toBe("ws_0::");
+  expect(initialCaseKey(choices, "ws_retired", "Novák/2026-02")).toBe("");
+  expect(initialCaseKey(choices, "ws_1", "Novák/2026-02")).toBe("ws_1::Novák/2026-02");
+  expect(initialCaseKey([choice("ws_0", "Spisy/001"), choice("ws_1", "Spisy/001")], undefined, "Spisy/001")).toBe("");
 
   const { click, posts } = await openMessage("12 C 4/2026", "Krajský soud v Brně");
   await click(() => document.querySelector("[data-lawoss-data-box-forward]"));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  expect(posts).toEqual([]);
+});
+
+test("an unavailable import never preselects another client with the same path or prepares forwarded files there", async () => {
+  const { click, button, posts, until } = await openMessage("2 C 4/2026", "Okresní soud Praha-východ", {
+    imported: { workspaceId: "ws_retired", matterPath: "Novák/2026-02", inputId: "IN-001" },
+  });
+  expect(button("Uložit do:")).toBeUndefined();
+  await click(() => button("Uložit do případu"));
+  const select = await until(() => document.querySelector<HTMLSelectElement>('[data-lawoss-data-box-case-action="save"] select'));
+  expect(select.value).toBe("");
+  expect(button("Uložit jako nový vstup")).toBeUndefined();
+  await click(() => document.querySelector("[data-lawoss-data-box-forward]"));
+  expect(posts).toEqual([]);
+});
+
+test("the open case panel and the mailbox both withhold one-click filing for duplicate references", async () => {
+  const { click, button, posts, until } = await openMessage("2 C 4/2026", "Okresní soud Praha-východ", { duplicateRef: true });
+  expect(button("Uložit do:")).toBeUndefined();
+  const panel = () => document.querySelector("[data-lawoss-matter-data-box]");
+  await click(() => panel()?.querySelector("button[aria-expanded]"));
+  await until(() => panel()?.querySelector("li")?.textContent?.includes("Písemnost"));
+  expect(panel()?.querySelector("button[aria-expanded]")?.textContent).toContain("(0)");
+  expect(panel()?.querySelector("li button")).toBeNull();
   expect(posts).toEqual([]);
 });
 

@@ -17,7 +17,7 @@ export type MatterCandidate = Pick<MatterOverview, "path" | "title" | "matterRef
 };
 
 /** Jen `imported` a `matter_ref` jsou jisté; ostatní důvody znamenají „možná souvisí“ a nikdy nenabízejí uložení jedním klikem. */
-export type MatchReason = "imported" | "matter_ref" | "matter_ref_other_court" | "court_ref" | "party";
+export type MatchReason = "imported" | "matter_ref" | "matter_ref_ambiguous" | "matter_ref_other_court" | "court_ref" | "party";
 
 export type MatterMatch = {
   matterPath: string;
@@ -61,7 +61,7 @@ function refPatterns(matterRef: string | undefined): RegExp[] {
 function fromOtherCourt(names: readonly string[], court: string | undefined): boolean {
   const expected = court ? compactName(court) : "";
   const courts = names.filter((name) => /(?:^|\s)(?:soud|sud)(?:\s|$)/.test(fold(name))).map(compactName);
-  return expected.length >= 4 && courts.length > 0 && !courts.some((name) => name.includes(expected) || expected.includes(name));
+  return expected.length >= 4 && courts.length > 0 && !courts.includes(expected);
 }
 
 function findIntakeInputId(intakeContent: string | undefined, messageId: string): string | null {
@@ -104,38 +104,26 @@ export function candidatesFromOverview(
 }
 
 export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "senderName" | "recipientName" | "senderRefNumber" | "senderIdent" | "recipientRefNumber" | "recipientIdent"> & Partial<Pick<MailRow, "imported">>, matters: readonly MatterCandidate[]): MatterMatch[] {
-  const matches = new Map<string, MatterMatch>();
-
   if (row.imported) {
     const imp = row.imported;
-    if (imp.matterPath === "") {
-      matches.set(`client:${imp.workspaceId}`, {
-        matterPath: "",
-        matterTitle: "",
-        inputId: imp.inputId,
-        workspaceId: imp.workspaceId,
-        isClientRoot: true,
-        score: 1000,
-        reason: "imported",
-      });
-    } else {
-      const target = matters.find((m) => (
-        m.workspaceId && imp.workspaceId
-          ? m.workspaceId === imp.workspaceId && (m.localPath === imp.matterPath || m.path === imp.matterPath)
-          : m.path === imp.matterPath || m.localPath === imp.matterPath
-      ));
-      const matchedPath = target?.path ?? imp.matterPath;
-      matches.set(matchedPath, {
-        matterPath: matchedPath,
-        matterTitle: target?.title ?? (imp.matterPath.split("/").pop() || imp.matterPath),
-        inputId: imp.inputId,
-        workspaceId: imp.workspaceId,
-        score: 1000,
-        reason: "imported",
-      });
-    }
+    const root = imp.matterPath === "";
+    const target = root ? undefined : matters.find((matter) =>
+      matter.workspaceId === imp.workspaceId && (matter.localPath ?? matter.path) === imp.matterPath,
+    );
+    // Cesta z cache je místní pro konkrétního klienta. Při jeho nedostupnosti nesmíme odhadovat náhradu.
+    if (!root && !target) return [];
+    return [{
+      matterPath: target?.path ?? "",
+      matterTitle: target?.title ?? "",
+      inputId: imp.inputId,
+      workspaceId: imp.workspaceId,
+      ...(root ? { isClientRoot: true } : {}),
+      score: 1000,
+      reason: "imported",
+    }];
   }
 
+  const matches: MatterMatch[] = [];
   const refFields = [row.senderIdent, row.recipientIdent, row.senderRefNumber, row.recipientRefNumber, row.annotation]
     .filter((v): v is string => typeof v === "string" && v.length > 0);
   const foldedRefs = refFields.map(fold);
@@ -145,25 +133,22 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
   const sendersText = fold(names.join(" "));
 
   for (const matter of matters) {
+    const identity = {
+      matterPath: matter.path,
+      matterTitle: matter.title,
+      ...(matter.workspaceId ? { workspaceId: matter.workspaceId } : {}),
+    };
     const intakeInputId = findIntakeInputId(matter.intakeContent, row.id);
     if (intakeInputId) {
-      matches.set(matter.path, {
-        matterPath: matter.path,
-        matterTitle: matter.title,
-        inputId: intakeInputId,
-        score: 1000,
-        reason: "imported",
-      });
+      matches.push({ ...identity, inputId: intakeInputId, score: 1000, reason: "imported" });
       continue;
     }
 
-    if (matches.has(matter.path)) continue;
-
     if (refPatterns(matter.matterRef).some((pattern) => foldedRefs.some((field) => pattern.test(field)))) {
       const otherCourt = fromOtherCourt(names, matter.court);
-      matches.set(matter.path, {
-        matterPath: matter.path, matterTitle: matter.title, ...(otherCourt ? { score: 90, reason: "matter_ref_other_court" } : { score: 100, reason: "matter_ref" }),
-      });
+      matches.push(otherCourt
+        ? { ...identity, score: 90, reason: "matter_ref_other_court" }
+        : { ...identity, score: 100, reason: "matter_ref" });
       continue;
     }
 
@@ -172,18 +157,24 @@ export function matchMessageToMatters(row: Pick<MailRow, "id" | "annotation" | "
 
     const courtFold = matter.court ? fold(matter.court) : "";
     if (courtFold.length >= 4 && sendersText.includes(courtFold) && (row.senderRefNumber || row.recipientRefNumber)) {
-      matches.set(matter.path, { matterPath: matter.path, matterTitle: matter.title, score: 80, reason: "court_ref" });
+      matches.push({ ...identity, score: 80, reason: "court_ref" });
       continue;
     }
 
     const partyNeedles = [matter.otherParty, matter.clientTitle].filter((v): v is string => typeof v === "string" && fold(v).length >= 4).map(fold);
     const titleNeedle = fold(matter.title);
     if (partyNeedles.some((needle) => partiesText.includes(needle)) || (titleNeedle.length >= 5 && partiesText.includes(titleNeedle))) {
-      matches.set(matter.path, { matterPath: matter.path, matterTitle: matter.title, score: 60, reason: "party" });
+      matches.push({ ...identity, score: 60, reason: "party" });
     }
   }
 
-  return [...matches.values()].sort((a, b) => (b.score - a.score) || a.matterTitle.localeCompare(b.matterTitle));
+  const imported = matches.filter((match) => match.reason === "imported");
+  if (imported.length > 0) return imported;
+  const byRef = matches.filter((match) => match.reason === "matter_ref");
+  if (byRef.length > 1) {
+    for (const match of byRef) match.reason = "matter_ref_ambiguous";
+  }
+  return matches.sort((a, b) => (b.score - a.score) || a.matterTitle.localeCompare(b.matterTitle));
 }
 
 /** Případ, do kterého lze nabídnout uložení jedním klikem: celá spisová značka sedí právě na jeden případ. */
@@ -197,11 +188,15 @@ export const isPossibleMatch = (match: MatterMatch): boolean => match.reason !==
 export function messagesForMatter(
   messages: readonly MailRow[],
   matter: MatterCandidate,
+  candidates: readonly MatterCandidate[],
 ): Array<{ row: MailRow; match: MatterMatch }> {
   const matched: Array<{ row: MailRow; match: MatterMatch }> = [];
   for (const row of messages) {
-    // Zpráva uložená do jiného případu má shodu s tím případem, ne s tímto.
-    const hit = matchMessageToMatters(row, [matter]).find((match) => !match.isClientRoot && match.matterPath === matter.path);
+    // Rychle vyloučíme nesouvisející zprávy. O jistotě shody rozhoduje vždy celý přehled.
+    if (candidates.length > 1 && matchMessageToMatters(row, [matter]).length === 0) continue;
+    const hit = matchMessageToMatters(row, candidates).find((match) =>
+      !match.isClientRoot && match.workspaceId === matter.workspaceId && match.matterPath === matter.path,
+    );
     if (hit) matched.push({ row, match: hit });
   }
   return matched.sort((a, b) => {
