@@ -3143,5 +3143,6 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#178. macOS 27 bez výzvy odmieta z�
 | `packages/types/src/desktop-ipc.ts` | `OfficeAddinActionResult.reason` a typ nového príkazu. |
 | `apps/app/src/react-app/domains/onboarding/office-step.tsx`, `apps/app/src/react-app/domains/settings/pages/office-addins-view.tsx` | Návod pri odmietnutej aplikácii; upozornenie, keď sa doplnok nainštaluje, ale lokálna služba nebeží. Krok onboardingu rešpektuje zákaz kancelárie `officeAddins.allow`. |
 | `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | +1 import a +1 riadok s textami z `lawoss/i18n/office-access.ts`. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v #763: dva dočasné korene majú rôzny subjekt. S OpenSSL 4.1 z MSYS2 padal `sandbox-runtime` na Windows na každom PR. |
 
 LAWOSS súbory: `apps/app/src/lawoss/domains/office/{office-access.ts,office-access-guide.tsx}`, `apps/app/src/lawoss/i18n/office-access.ts`. Testy `apps/app/tests/lawoss-office-access.test.tsx`, `apps/desktop/electron/office-addin-{platform,manager}.test.mjs`.
