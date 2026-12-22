@@ -28,7 +28,7 @@ test("prípady navrhuje model z obsahu; návrhy z nadpisov sú len zbalené a be
   const client = createLegalworkServerClient({ baseUrl: "http://localhost" });
   const queries = new QueryClient();
   const root = "/Clients/Example";
-  queries.setQueryData(["client-folder-intake", client.baseUrl, "example", root], {
+  queries.setQueryData(["client-folder-intake", client.baseUrl, root], {
     run: "r1", state: "ready", files: 3, folders: 1, indexed: 3, partial: 0, skipped: 0, registered: 0, outside: false, issues: [],
     sources: [{ path: "notes.md", state: "indexed", hash: "a" }],
     cases: [{ title: "Changelog", source: "notes.md" }],

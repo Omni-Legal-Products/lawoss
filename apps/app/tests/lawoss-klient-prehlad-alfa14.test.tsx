@@ -254,9 +254,11 @@ describe("pole chatu a stránka", () => {
     expect(out).toMatch(/<\/section><div class="lw-dnes-dock lw-klient-dock"><section class="lw-dnes-chat"[^>]*data-lawoss-chatbar=""/);
     expect(out.endsWith("</section></div>")).toBe(true);
     expect(view({ chat: false })).not.toContain("data-lawoss-chatbar");
-    // Upstream: slot `extra` je priame dieťa stĺpca `.lw-project-page-content` hneď pred Úlohami; na tom stojí `order`.
+    // Upstream: slot `extra` je priame dieťa stĺpca `.lw-project-page-content`; na tom stojí `order`. V bežnom režime je hneď pod hlavičkou,
+    // mapa priečinka až pod ním; v Pokročilom ostáva tesne pred Úlohami.
     const home = source("react-app/domains/workspace/project-home.tsx");
-    expect(home).toMatch(/<div className="lw-project-page-content lw-project-page-top space-y-6 pb-8">[\s\S]*?\n {8}\{props\.extra\}\n {8}<div className="grid grid-cols-1/);
+    expect(home).toMatch(/<div className="lw-project-page-content lw-project-page-top space-y-6 pb-8">[\s\S]*?\n {8}\{!noteTaskHidden && props\.extra\}\n {8}<div className="grid grid-cols-1/);
+    expect(home).toMatch(/\n {8}\{noteTaskHidden && props\.extra\}\n {8}\{props\.localFolder && <ClientFolderPanel/);
     expect(home).toContain('data-testid="project-home"');
     const css = source("lawoss/lite/pages/client-dashboard.css");
     expect(css).toContain(':root[data-lawoss-ui="lite"] [data-testid="project-home"]:has(> .lw-project-page-content > .lw-klient-dock) > .lw-project-page-content {');

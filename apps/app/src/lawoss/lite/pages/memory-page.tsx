@@ -6,9 +6,9 @@
  * Lehoty, úlohy a stav veci tu nie sú; tie má Dnes a Prípad. Pohyb je dekoratívny, raz pri zobrazení,
  * a pri `prefers-reduced-motion` sa stránka ukáže hneď v konečnom stave.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AnimatePresence, animate, motion, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BookOpen, Building2, ChevronDown, FolderOpen, GraduationCap, Lightbulb, ScrollText, ShieldBan, Users } from "lucide-react";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -17,6 +17,7 @@ import { today } from "../../okf/read-model";
 import { buildMemoryModel, type MemoryEvent, type MemoryItem, type MemoryLayer, type MemoryModel, type OfficeGroup, type Verified } from "../memory-model";
 import { clientOverviewLink } from "../links";
 import { litePageProps } from "../state-text";
+import { CountUp } from "../count-up";
 import "./okf-glass.css";
 import "./memory.css";
 
@@ -85,28 +86,6 @@ function Panel({ title, note, children, still, index, className }: { title: stri
     {note && <p className="lw-mem-note">{note}</p>}
     {children}
   </motion.section>;
-}
-
-/**
- * Číslo, ktoré pri prvom zobrazení dobehne od nuly. Snímky píšu priamo do textu prvku, nie cez stav Reactu:
- * sedem počítadiel naraz inak prekresľovali stránku v každom snímku počas vjazdu (trhanie, MČ 15. 12. 2026).
- */
-function CountUp({ value, still, suffix = "" }: { value: number; still: boolean; suffix?: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const seen = useInView(ref, { once: true });
-  useEffect(() => {
-    // Jediný textový uzol, ktorý vykreslil React: meníme jeho hodnotu, uzol ostáva Reactu.
-    const node = ref.current?.firstChild;
-    if (!node) return;
-    if (still || !seen) { if (still) node.nodeValue = `${value}${suffix}`; return; }
-    let last = -1;
-    const control = animate(0, value, { duration: 1.4, ease: EASE, onUpdate: (v) => {
-      const next = Math.round(v);
-      if (next !== last) { last = next; node.nodeValue = `${next}${suffix}`; }
-    } });
-    return () => control.stop();
-  }, [value, still, seen, suffix]);
-  return <span ref={ref}>{`${still ? value : 0}${suffix}`}</span>;
 }
 
 function Kpi({ label, value, suffix, still, index, gold }: { label: string; value: number; suffix?: string; still: boolean; index: number; gold?: boolean }) {

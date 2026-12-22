@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import type { FolderIntake, IntakeCase, IntakeFile } from "@legalwork/types/folder-intake";
 import { CORPUS_EXTENSIONS, extractCorpusText } from "../corpus/extract.js";
@@ -24,13 +24,20 @@ const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").to
 /** Priečinky s menami vecí sú návrhom prípadu; zberné a pracovné priečinky nie. */
 const caseContainer = /^(?:spisy|pripady|veci|vecy|matters|cases|projekty|projects)$/u;
 const genericFolder = /^(?:\d{1,3}(?: .*)?|\d{4}|zmluvy|smlouvy|contracts|plne moci|splnomocnenia|fotky|foto|photos|obrazky|images|vypisy|ucty|osobne|interne|poznamky|notes|rozne|ruzne|memory|korespondencia|korespondence|komunikacia|komunikace|posta|dolezita posta|e ?maily?|mail|podklady|dokumenty|documents|docs|sources|zdroje|prilohy|attachments|archiv|archive|ostatne|ostatni|other|misc|faktury|invoices|uctovnictvo|sablony|templates|drafty|navrhy|vystupy|outputs|resers|reserse|research|scan|skeny|scans|na zatriedenie|k zarazeni|inbox|temp|tmp|podania)$/u;
-type Entry = { stamp: string; file: IntakeFile; text: string };
+/** `prepared`: stav pripravených dokumentov (OCR), pri ktorom sa neúplný text čítal. */
+type Entry = { stamp: string; prepared?: string; file: IntakeFile; text: string };
 type Job = { scope: string; snapshot: FolderIntake; workspace: WorkspaceInfo; controller: AbortController; done: Promise<void>; applying?: Promise<void> };
 
 async function atomicText(path: string, value: string) {
   const temp = path + "." + randomUUID() + ".tmp";
   try { await writeFile(temp, value, { mode: 0o600, flag: "wx" }); await rename(temp, path); }
   finally { await rm(temp, { force: true }); }
+}
+
+/** Zmení sa, keď pribudne pripravený dokument (OCR); dovtedy neúplný text netreba čítať znova. */
+async function preparedStamp(root: string) {
+  const dir = join(root, ".opencode", "legalwork", "prepared-documents");
+  try { return (await readdir(dir)).some(name => name.endsWith(".json")) ? String((await stat(dir)).mtimeMs) : "none"; } catch { return "none"; }
 }
 
 /** Only the local host may start an intake or inspect its source inventory. */
@@ -129,6 +136,7 @@ export class FolderIntakes {
     const used = new Set<string>();
     const note = (path: string) => { if (snapshot.issues.length < 50) snapshot.issues.push(path); };
     const pending = [""];
+    const prepared = await preparedStamp(root);
     const matterRoots: string[] = [];
     // Pomenované priečinky prvej úrovne (a vecí v zbernom priečinku ako „Spisy“) s prvým prečítaným podkladom.
     const folderCases = new Map<string, { title: string; source?: string; explicit?: boolean }>();
@@ -137,6 +145,7 @@ export class FolderIntakes {
       this.owned(workspace); signal.throwIfAborted();
       if (this.scope(workspace) !== job.scope) throw new Error("Client folders changed. Refresh to retry.");
       const dir = pending.pop()!;
+      snapshot.current = dir;
       const location = await resolveWorkspaceFilePath(root, dir, { allowRoot: !dir });
       if (foldedPath(location) !== foldedPath(join(root, dir)) || nested.some(n => isPathWithin(n, foldedPath(location)))) continue;
       const entries = await readdir(location, { withFileTypes: true }).catch(error => { if (!dir) throw error; note(dir); return []; });
@@ -162,6 +171,8 @@ export class FolderIntakes {
         const helper = card.test(e.name) || instructions.test(e.name) || okfNote.test(e.name) || /^brain\.md$/iu.test(e.name) || /(?:^|\/)memory\//iu.test(path);
         if (!helper) snapshot.files++;
         const record: IntakeFile = { path, state: "unsupported" };
+        const modified = await lstat(join(location, e.name)).then(info => Math.round(info.mtimeMs), () => undefined);
+        if (modified !== undefined) record.modified = modified;
         if (CORPUS_EXTENSIONS.has(extname(e.name).toLowerCase())) {
           try {
             const actual = await resolveWorkspaceFilePath(root, path);
@@ -172,10 +183,11 @@ export class FolderIntakes {
             const name = digest(path) + ".json";
             let entry: Entry | undefined;
             try { entry = JSON.parse(await readFile(join(cache, name), "utf8")) as Entry; } catch { /* Missing or interrupted cache is rebuilt. */ }
-            if (entry?.stamp !== stamp || entry.file.state !== "indexed") {
+            // PDF sa pri tomto čítaní nikdy neoznačí za úplné (obrázky sa nekontrolujú): bez zmeny súboru ani OCR sa použije uložený text.
+            if (entry?.stamp !== stamp || (entry.file.state !== "indexed" && entry.prepared !== prepared)) {
               const result = await extractCorpusText(root, path, this.preparation, signal, { scans: "native-only" });
               const file: IntakeFile = { path, state: result.complete ? "indexed" : result.text ? "partial" : "unreadable", hash: result.hash, excerpt: representativePassage(result.text) };
-              entry = { stamp, file, text: result.text };
+              entry = { stamp, prepared, file, text: result.text };
               await atomicText(join(cache, name), JSON.stringify(entry));
             }
             used.add(name);
@@ -235,5 +247,6 @@ export class FolderIntakes {
     await atomicText(join(cache, indexName), overview);
     // MČ 15. 12. 2026: prípady z obsahu dokumentov sa len navrhnú; zaeviduje ich až advokát (`save`), nikdy sken sám.
     snapshot.state = "ready";
+    delete snapshot.current;
   }
 }
