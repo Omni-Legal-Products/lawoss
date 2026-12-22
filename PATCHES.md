@@ -3130,3 +3130,9 @@ Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepí
 |---|---|
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
 | `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |
+
+## Onboarding nečaká na skilly ostatných klientov (22. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/shell/welcome-route.tsx` | Cyklus skillov ostatných klientov dávky nahradil `void installSkillsInBackground(...)` z LAWOSS `lawoss/domains/onboarding/background-skills.ts` (import zmenený, 1 riadok). Dokončenie čaká len na skilly otvoreného klienta; rozlíšenie `background`/`opened` z `install-pack.ts` ostáva. Klienta otvoreného medzitým dopĺňa `OkfWorkspaceSkillSync`. Texty „Connecting LAWOSS…“ a „Open Settings“ idú cez `t("lawoss.setup.welcome.connecting")` a `t("lawoss.setup.welcome.openSettings")`. |
