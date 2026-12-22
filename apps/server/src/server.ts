@@ -1024,6 +1024,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const restartReloadWatchers = () => {
     if (stopping) return;
     linkedFoldersMap.refresh();
+    config.refreshManagedEngineProjectStops?.(); // 🟡 LAWOSS #530
     if (!backgroundStarted) return;
     if (watcherHandle) watcherHandle.syncWorkspaces();
     else watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
