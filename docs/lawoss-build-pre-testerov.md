@@ -16,7 +16,20 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `530ad41ff` má na Macu verziu `0.2.1-alpha.43.g530ad41` a na Windowse `0.2.1-alpha.45.g530ad41`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `b6716b6a2` (Mac `0.2.1-alpha.41`, Windows `0.2.1-alpha.43`) sa zmenilo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `016f2cb86` má na Macu verziu `0.2.1-alpha.46.g016f2cb` a na Windowse `0.2.1-alpha.48.g016f2cb`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `530ad41ff` (Mac `0.2.1-alpha.43`, Windows `0.2.1-alpha.45`) sa zmenilo:
+
+- **Kratšie prvé nastavenie.** Sprievodca má päť krokov: Kancelária, Dokumenty, Toto sme našli, AI asistent a Pripravené. Režim agenta je súčasťou kroku AI asistent. Na overenie modelu nečakáte a dá sa pokračovať aj bez AI.
+- **Cesta nového klienta a mapa priečinka.** Prehľad klienta začína krokmi Priečinok, Prípady a Spracovanie. Pod nimi mapa ukazuje podpriečinky, druhy dokumentov, pribúdanie po mesiacoch a posledné dokumenty. Kliknutie na podpriečinok ju zúži. Druh dokumentu sa určuje podľa názvu súboru, nie z obsahu.
+- **Obsah spisu podľa dátumu listiny.** Stránka prípadu radí dokumenty podľa dátumu listiny a pri každom ukazuje, odkiaľ dátum je. ✓ má len dátum overený človekom, rozpor má štítok **Overiť dátum**. Ak záznam uvádza stranu PDF, tlačidlo **s. 4** otvorí dokument na nej.
+- **Prípad do pamäte jednou kartou.** Nové záznamy prípadu schválite naraz na karte **Založiť prípad do pamäte?**. Celý text je v Podrobnostiach. Po zamietnutí sa nezapíše nič.
+- **Prehľadnejšie Nastavenia.** Pole **Čo chcete nastaviť?** hľadá aj v konkrétnych voľbách a bez diakritiky. Navrchu je stav modelu, registrov, údajov advokáta a úkonov agenta. Oprávnenia sa volajú **Prístup k priečinkom**, Personalizácia **Kancelária a štýl** a Prispôsobenie **Zobrazenie**.
+- **Bežné otvorenie na Macu.** Appka je notarizovaná, prvé spustenie už netreba povoľovať v časti Súkromie a bezpečnosť.
+- **Zamietnutie zastaví chat natrvalo.** Keď na karte zvolíte Zamietnuť, asistent po reštarte appky sám nepokračuje. Pokračuje až po vašej ďalšej správe.
+- **Doplnok Office na Macu.** Ak macOS nepustí LAWOSS k údajom Wordu, Excelu alebo PowerPointu, appka ukáže postup s tlačidlami **Otvoriť nastavenia macOS** a **Skúsiť znova**.
+- **Datové schránky (CZ): bezpečnejšie priradenie.** Uloženie jedným klikom sa ponúkne, len keď spisová značka sedí práve na jeden prípad. Bez zhody ostane klient aj prípad nevybraný. Aktualizácia znova overí doručenie starších odoslaných správ. Na skutočnej schránke to skúšané nebolo.
+- **Rýchlejší prehľad kancelárie a štart.** Pri viacerých klientoch sa prehľad obnovuje rýchlejšie a appka pri štarte načíta menej kódu. Na Windowse appka počká na súbor, ktorý je krátko zamknutý iným programom.
+
+Z alfy `530ad41ff` ostáva:
 
 - **oMLX na Macu automaticky.** Na Macu s Apple Silicon LAWOSS nájde bežiaci [oMLX](https://github.com/jundot/omlx) sám, rovnako ako Ollamu: jeho modely sa objavia v zozname modelov bez nastavovania. Port a kľúč API si prečíta z nastavení oMLX. oMLX na inom počítači pridáte v **Poskytovatelia AI → Lokálny model → oMLX**. Modely MLX bývajú na Apple Silicon rýchlejšie než modely Ollamy. Model beží lokálne v oMLX.
 - **Chevron7 priamo v LAWOSS.** V **Nastaveniach → Integrácie** má karta Chevron7 prepínače **Chevron7 pre asistenta** a **Len overovanie**. Asistent potom v rozhovore overí podpisy v PDF (KEP a kvalifikovaná pečiatka) a súlad s PDF/A a výsledok ukáže ako kartu LAWOSS. Pri prepínači Len overovanie asistent nič nepodpisuje. Asistent pracuje len s priečinkom otvoreného klienta. Akcia **Podpísať v Chevron7** pri PDF už nehlási, že inštalácia nepodporuje podpisovanie. Podpis potvrdzujete priamo v Chevron7 (certifikát a PIN), LAWOSS nezobrazuje vlastný dialóg. Podpísaná kópia sa uloží vedľa originálu, originál ostáva. Keď o podpis požiada asistent, karta v rozhovore ukazuje priebeh (pripravené, potvrdiť v Chevron7, uložené, overené) a po overení podpísanej kópie príde systémová notifikácia. Potrebujete Chevron7 1.36 alebo novší.
@@ -24,9 +37,6 @@ Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stač�
 - **Tlačidlá ďalších krokov a krátky formulár.** Pod odpoveďou môžu byť tlačidlá s ďalšími krokmi a namiesto viacerých otázok v texte môže asistent ukázať krátky formulár. Tlačidlo aj formulár len vložia text do poľa správy, odoslanie ostáva na vás. Aktívne sú len pri poslednej odpovedi.
 - **Datové schránky (CZ): odosielanie a pošta.** Nová správa, odpoveď a preposlanie priamo z pošty, vyhľadanie príjemcu v zozname orgánov verejnej moci a podnikateľov (OVM, PFO), PDF doručenky s náhľadom a ukladaním k správe a šifrované koncepty rozpísaných správ. Prílohy majú náhľad v pravom paneli. Správu možno uložiť do spisu alebo do priečinka klienta. Alfa sa naďalej pripája len k testovaciemu prostrediu ISDS (czebox.cz).
 - **Komentáre: priamy skok podľa citácie.** Keď do vyhľadávania napíšete citáciu, napríklad `§ 2910 OZ` alebo `§ 420 OZ SK`, Komentáre ponúknu priamy skok na komentár k tomuto ustanoveniu podľa rejstříku (české aj slovenské zákony). Asistent vie citáciu rozlíšiť rovnako. Rejstřík sa sťahuje z verejnej stránky autora komentárov a appka ho drží v lokálnej cache.
-
-Z alfy `b6716b6a2` ostáva:
-
 - **Návrh prípadov pomocou AI.** V Prehľade klienta tlačidlo **Navrhnúť prípady pomocou AI** ukáže krátke potvrdenie a po **Spustiť návrh** otvorí rozhovor, v ktorom model prečíta obsah priečinka a navrhne prípady. Staré karty prípadov z automatického čítania posúdi tiež a vyradí ich len na váš pokyn v rozhovore: kartu presunie do `.lawoss/vyradene-karty/`, nič nemaže. Karty `matter.md` ručne neupravujete. Potom v Prehľade **Skontrolovať návrh prípadov** ukáže, kam pôjdu dokumenty; bez vášho potvrdenia sa nič nepresunie.
 - **Pripojenie priečinka prípady len navrhne.** Prípady z dokumentov sa už nezaevidujú samé, zaeviduje ich advokát. Tematické a číslované priečinky klienta (napríklad „1 - Zmluvy“, „2 - Corporate“) nie sú predvolene prípady. Priečinok s kartou prípadu ponúkne pripojiť prípad alebo nadradeného klienta namiesto všeobecnej chyby.
 - **Usporiadanie v dvoch krokoch.** Náhľad usporiadania najprv ukáže prípady a až potom priečinky, súbory a presuny OKF.
@@ -68,7 +78,7 @@ Z alfy `0efbdd928` ostáva:
 - **Zaevidovanie prípadov z pripojeného priečinka** už ticho nezlyhá a prípad sa v zozname neukáže dvakrát. Karta prípadu vznikne priamo v jeho priečinku a nesie jazyk a jurisdikciu praxe.
 - **Kataster nehnuteľností SR** v LAWOSS Marketplace, kategória Slovensko. Vyžaduje lokálny príkaz `uvx`.
 
-- **macOS s Apple Silicon (arm64).** Otvorte súbor `.dmg` a pretiahnite LAWOSS do priečinka Aplikácie. Ak Gatekeeper zablokuje prvé spustenie zostavy stiahnutej z vašej pozvánky, na macOS 15 a novšom zatvorte okno tlačidlom Hotovo. V **Nastaveniach systému → Súkromie a bezpečnosť** nájdite LAWOSS, zvoľte **Napriek tomu otvoriť** a potvrďte heslom alebo Touch ID. Na macOS 14 a staršom použite pravý klik na LAWOSS → **Otvoriť** → **Otvoriť**.
+- **macOS s Apple Silicon (arm64).** Otvorte súbor `.dmg` a pretiahnite LAWOSS do priečinka Aplikácie. Potom ho odtiaľ otvorte a potvrďte, že chcete otvoriť appku stiahnutú z internetu. Zostava z pozvánky je podpísaná a notarizovaná spoločnosťou Apple, povolenie v časti Súkromie a bezpečnosť už netreba. Ak ju macOS predsa zablokuje, neobchádzajte to a napíšte nám. Pri prechode zo staršej alfy sa macOS môže raz opýtať na prístup ku Kľúčenke, lebo sa zmenil podpis appky.
 - **Windows x64 a ARM64.** V **Nastaveniach → Systém → Informácie** skontrolujte typ systému a stiahnite príslušný inštalátor `.exe`. Ak SmartScreen zobrazí varovanie pri inštalátore z vašej pozvánky, zvoľte **Ďalšie informácie → Spustiť aj tak**. Ak počítač spravuje organizácia a táto možnosť chýba, obráťte sa na jej správcu. Podrobný postup je v [návode na inštaláciu a aktualizácie pre Windows](lawoss-d1-zabalena-appka-2026-10-05.md#windows-inštalácia-a-aktualizácie-pre-testerov).
 
 Pri prvom otvorení vyberte testovací priečinok. Ak si systém vypýta prístup k jeho súborom, potvrďte ho. Prístup k mikrofónu alebo k nahrávaniu obrazovky povoľujte pri použití funkcie, ktorá ho potrebuje.
@@ -149,7 +159,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `530ad41ff` aj predchádzajúce `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `016f2cb86` aj predchádzajúce `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -187,7 +197,7 @@ uv --no-config run --no-project lawoss/testing/tester/signature_samples.py --out
 
 ## 6. Aktualizácie
 
-Appka sa zatiaľ neaktualizuje sama. O novej alfe vám pošleme e-mail. Potom otvorte znova svoj osobný odkaz z pozvánky a pred stiahnutím skontrolujte, že ponúka oznámenú verziu pre váš systém. Ak by appka predsa ponúkla aktualizáciu na karte **Aktualizácie**, nepotvrdzujte ju. Aktualizácie priamo v appke pripravujeme, zapneme ich po notarizácii a podpise inštalátorov.
+Appka sa zatiaľ neaktualizuje sama. O novej alfe vám pošleme e-mail. Potom otvorte znova svoj osobný odkaz z pozvánky a pred stiahnutím skontrolujte, že ponúka oznámenú verziu pre váš systém. Ak by appka predsa ponúkla aktualizáciu na karte **Aktualizácie**, nepotvrdzujte ju. Aktualizácie priamo v appke pripravujeme, zapneme ich v niektorej z ďalších verzií.
 
 ## 7. Kam hlásiť chyby
 
@@ -211,7 +221,7 @@ Do hlásenia nikdy nevkladajte API kľúče, heslá ani údaje skutočných klie
 
 Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa časti 7.
 
-- **Nepodpísané inštalátory.** macOS Gatekeeper aj Windows SmartScreen pri prvom spustení varujú. Postup je v časti 2. Podpis a notarizácia prídu v neskoršej verzii.
+- **Nepodpísaný inštalátor pre Windows.** Windows SmartScreen pri prvom spustení varuje. Postup je v časti 2. Podpis príde v neskoršej verzii. Zostava pre macOS je podpísaná a notarizovaná.
 - **Prihlásenie predplatným Claude (Pro/Max) appka od 8. 12. 2026 neponúka.** Podmienky Anthropic ho aplikáciám tretích strán nedovoľujú. Pripojte Anthropic API kľúčom z Claude Console; predplatné Max, Ultra a Team zahŕňa mesačné API kredity, ktoré sa čerpajú týmto kľúčom.
 - **Gemini cez OpenRouter môže zlyhať.** Skúste iný model alebo poskytovateľa.
 - **Prípady zaevidované staršou alfou sa nezlúčia.** Ak ste rovnaký priečinok zaevidovali v alfe `bd7737a99` alebo staršej, prípad môže mať kartu v `Spisy/spis-…` aj v priečinku s dokumentmi. Na skúšku novej verzie pripojte čerstvú kópiu klienta.
@@ -229,13 +239,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `530ad41ff` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `016f2cb86` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.43.g530ad41.dmg` | 720599018 | `37ad29d2587c3e9ef500c24adbb32857553b897bcc4ce699d627ecce6dade797` |
-| `lawoss-win-x64-0.2.1-alpha.45.g530ad41.exe` | 669740996 | `1e36a382480a7e7815499d64645f7248690f3c09209bb34db3a166a6ee6cf8cf` |
-| `lawoss-win-arm64-0.2.1-alpha.45.g530ad41.exe` | 638082307 | `efb9dc8c2871e16f6b5c85436d57b313233411e34f2b822e224c496fe641514b` |
+| `lawoss-mac-arm64-0.2.1-alpha.46.g016f2cb.dmg` | 720977865 | `8a29d5023b67daad8881d697d96a2bfedb921ca5603fb5224922ecf4cbe0f978` |
+| `lawoss-win-x64-0.2.1-alpha.48.g016f2cb.exe` | 671412357 | `e1e3658d894baa8c7daf518ac4c97c490724e7546441661479e49e1ad4bf57fa` |
+| `lawoss-win-arm64-0.2.1-alpha.48.g016f2cb.exe` | 639661563 | `7cb30997f6365c50c509eb7e6ef98480fbd76705f81c2c1cc864928dad065db2` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -307,7 +317,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 530ad41ff](https://github.com/Omni-Legal-Products/lawoss/tree/530ad41ff8b0e48486a061a021b36d6dc5751e07).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 016f2cb86](https://github.com/Omni-Legal-Products/lawoss/tree/016f2cb86ab0c6dedb75bfb654f17aebf07ef8b0).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -316,7 +326,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach 530ad41ff8b0e48486a061a021b36d6dc5751e07
+git switch --detach 016f2cb86ab0c6dedb75bfb654f17aebf07ef8b0
 pnpm install --frozen-lockfile
 ```
 
