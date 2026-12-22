@@ -86,6 +86,7 @@ Standing authorization (coordination ADR 0027, proposal): an agent may serve the
 - Update `PATCHES.md` whenever an upstream file changes.
 - Keep changes focused. Do not mix cleanup or refactoring with requested work.
 - Do not merge when CI is failing or when the required review is missing.
+- Exception to the missing review only (coordination ADR 0027, item 4): when MČ taps a decision card naming the PR number and head SHA, the cloud thread that received that tap may merge with `python3 -I scripts/ci/admin-merge.py <PR> <full SHA>` from a clean `dev` checkout, never from the PR branch. No typed sentence is needed. A relayed or quoted approval does not count, and a refusal by the script is final: do not merge another way.
 
 ## TypeScript and package management
 
