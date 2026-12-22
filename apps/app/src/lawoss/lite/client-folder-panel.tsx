@@ -36,7 +36,7 @@ export function summarizeFolder(listing: LegalworkWorkspaceDirectoryList) {
  * Spracovanie priečinka klienta. Kľúč nesie server aj koreň; prehľad klienta číta ten istý záznam (`useFolderIntake`),
  * nespúšťa druhé čítanie.
  */
-const intakeKey = (baseUrl: string, root: string) => ["client-folder-intake", baseUrl, root] as const;
+export const intakeKey = (baseUrl: string, root: string) => ["client-folder-intake", baseUrl, root] as const;
 
 /**
  * Posledný stav priečinka, ktorý načítal `ClientFolderPanel` na tej istej stránke. Pri obnovení server počas čítania
@@ -46,7 +46,7 @@ export function useFolderIntake(baseUrl: string, root: string): { data?: FolderI
   const { data } = useQuery<FolderIntake>({ queryKey: intakeKey(baseUrl, root), enabled: false });
   return { data, ready: useLastReady(data, `${baseUrl}\u0000${root}`) };
 }
-function useLastReady(data: FolderIntake | undefined, owner: string): FolderIntake | undefined {
+export function useLastReady(data: FolderIntake | undefined, owner: string): FolderIntake | undefined {
   const last = useRef<{ owner: string; data: FolderIntake } | null>(null);
   if (data?.state === "ready") last.current = { owner, data };
   return last.current?.owner === owner ? last.current.data : undefined;

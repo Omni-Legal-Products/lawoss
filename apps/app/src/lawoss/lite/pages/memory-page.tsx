@@ -17,7 +17,7 @@ import { today } from "../../okf/read-model";
 import { buildMemoryModel, type MemoryEvent, type MemoryItem, type MemoryLayer, type MemoryModel, type OfficeGroup, type Verified } from "../memory-model";
 import { clientOverviewLink } from "../links";
 import { litePageProps } from "../state-text";
-import { CountUp } from "../count-up";
+import { CountUp } from "../../delight/delight";
 import "./okf-glass.css";
 import "./memory.css";
 
@@ -91,7 +91,7 @@ function Panel({ title, note, children, still, index, className }: { title: stri
 function Kpi({ label, value, suffix, still, index, gold }: { label: string; value: number; suffix?: string; still: boolean; index: number; gold?: boolean }) {
   return <motion.div className="lw-mem-kpi" data-gold={gold || undefined} initial={still ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.25 + index * 0.08 }}>
     <dt>{label}</dt>
-    <dd><CountUp value={value} still={still} suffix={suffix} /></dd>
+    <dd><CountUp value={value} suffix={suffix} ms={1400} /></dd>
   </motion.div>;
 }
 
@@ -125,7 +125,7 @@ function LayerStack({ model, text, still, locale }: { model: MemoryModel; text: 
         initial={still ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.6 + i * 0.12 }}>
         <span className="lw-mem-layer-icon">{LAYER_ICON[layer]}</span>
         <span className="lw-mem-layer-text">
-          <b>{text(`layer_${layer}`)} <em><CountUp value={counts[layer]} still={still} /></em></b>
+          <b>{text(`layer_${layer}`)} <em><CountUp value={counts[layer]} ms={1400} /></em></b>
           <span>{subtitle[layer]}</span>
           {model.layers[layer].updated && <small>{text("updated", { date: formatDate(model.layers[layer].updated, locale) })}</small>}
         </span>

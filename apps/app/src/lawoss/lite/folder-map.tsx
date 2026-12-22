@@ -9,7 +9,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { FolderOpen, X } from "lucide-react";
 import type { Language } from "@/i18n";
 import { formatDay } from "../okf/read-model";
-import { CountUp } from "./count-up";
+import { CountUp } from "../delight/delight";
 import { counted, folderMapCopy } from "./folder-map-copy";
 import { areaLayout, areaOf, folderAreas, kindCounts, monthlyRhythm, type FolderDoc, type KindCount, type MonthCount } from "./folder-map-model";
 import "./pages/folder-map.css";
@@ -43,7 +43,7 @@ export function FolderMap({ docs, coverage, coverageLabels, locale, onOpen, acti
   return <div className="lw-fmap" data-lawoss-folder-map={docs.length} data-filtered={active !== null || undefined}>
     <header className="lw-fmap-head">
       <h2><FolderOpen aria-hidden size={17} />{copy.title}</h2>
-      <p className="lw-fmap-total"><b><CountUp value={shown.length} still={still} /></b> {counted(copy.documents, shown.length, locale).replace(/^\d+ /u, "")}</p>
+      <p className="lw-fmap-total"><b><CountUp value={shown.length} /></b> {counted(copy.documents, shown.length, locale).replace(/^\d+ /u, "")}</p>
       <AnimatePresence initial={false}>{active !== null ? <motion.button key={active} type="button" className="lw-fmap-chip" onClick={() => setSelected(null)}
         initial={still ? false : { opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={still ? undefined : { opacity: 0, scale: 0.9 }} transition={{ duration: 0.2 }}
         aria-label={copy.all} title={copy.all}>
@@ -134,7 +134,7 @@ function Rhythm({ months, locale, still }: { months: readonly MonthCount[]; loca
 }
 
 /** List kalendára: mesiac, deň a pri staršom dokumente rok. */
-function DayLeaf({ day, locale }: { day?: string; locale: Language }) {
+export function DayLeaf({ day, locale }: { day?: string; locale: Language }) {
   if (!day) return <span className="lw-fmap-leaf" data-none="" aria-hidden><b>·</b></span>;
   const date = new Date(`${day}T00:00:00Z`);
   return <span className="lw-fmap-leaf" title={formatDay(day, locale)}>

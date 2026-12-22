@@ -49,7 +49,7 @@ describe("Čaká na vás: na zavedenie (#425)", () => {
     const some = html(<TodayView model={empty} locale="sk" now={now} evidence={evidence} unadopted={[NOVAK]} />);
     expect(minis(some)).toEqual(["filing", "overdue", "verify", "adopt"]);
     const tile = some.match(/<a [^>]*data-lawoss-waiting="adopt"[^>]*>.*?<\/a>/)?.[0] ?? "";
-    expect(tile).toContain("<b>1</b>");
+    expect(tile).toContain('<b><span class="lw-count-up">1</span></b>');
     expect(tile).toContain(">na zavedenie<");
     // Odkaz nesie cestu priečinka do obrazovky „Toto sme našli“ (bez natívneho výberu priečinka).
     const href = decode(tile.match(/href="([^"]+)"/)?.[1] ?? "");

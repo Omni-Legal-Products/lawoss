@@ -281,7 +281,7 @@ describe("dynamické pohľady z OKF", () => {
     // v prehľade prípadu (alfa 14) ukáže to isté číslo s jednotkou, nikde „in 1 day“.
     expect(today).toContain("Next deadline: Odvolanie, tomorrow.");
     expect(today).not.toContain("in 1 day");
-    expect(today).toMatch(/data-lawoss-tile="nearest"[^]*?>1<small>day<\/small>/);
+    expect(today).toMatch(/data-lawoss-tile="nearest"[^]*?>1<\/span><small>day<\/small>/);
     expect(page).toMatch(/data-lawoss-tile="nearest"[^]*?>1<small>day<\/small>/);
     expect(page).not.toContain("in 1 day");
   });

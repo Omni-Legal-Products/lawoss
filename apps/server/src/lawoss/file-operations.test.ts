@@ -1433,6 +1433,25 @@ test("folder intake reads an unchanged PDF once and again only after a document 
   expect((await scan()).calls).toBe(1);
 });
 
+test("folder intake reads the date of a document from its text or email header, never from the file change", async () => {
+  const {config, client, other, workspace} = await office();
+  const { FolderIntakes } = await import("./folder-intake.js");
+  const { DocumentPreparation } = await import("../document-preparation/service.js");
+  const { OcrManager } = await import("../ocr/manager.js");
+  const ocr = new OcrManager(join(other, ".test-ocr"));
+  const preparation = new DocumentPreparation(ocr);
+  stops.push(() => ocr.stop());
+  const service = new FolderIntakes(config, preparation);
+  stops.push(() => service.close(), () => preparation.stop());
+  await writeFile(join(client, "zmluva.txt"), "Zmluva o dielo\nV Košiciach dňa 3. marca 2026\n");
+  await writeFile(join(client, "sprava.eml"), "From: a@example.com\r\nDate: Mon, 2 Feb 2026 10:00:00 +0100\r\nSubject: Podklady\r\n\r\nDobrý deň");
+  await writeFile(join(client, "bez datumu.txt"), "Poznámka");
+  const written = async () => { service.start(workspace, true); const state = await service.settled(workspace); return ["zmluva.txt", "sprava.eml", "bez datumu.txt"].map(path => state.sources.find(f => f.path === path)?.written); };
+  expect(await written()).toEqual(["2026-03-03", "2026-02-02", undefined]);
+  // Rovnako z uloženého textu pri ďalšom čítaní.
+  expect(await written()).toEqual(["2026-03-03", "2026-02-02", undefined]);
+});
+
 test("folder intake suggests named client folders as cases and never its own OKF notes", async () => {
   const {config, client, other, workspace} = await office();
   const { FolderIntakes } = await import("./folder-intake.js");

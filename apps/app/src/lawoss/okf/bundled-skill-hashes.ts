@@ -12,6 +12,7 @@
 import { pamatSkillBody } from "./skill-bundle";
 
 export const BUNDLED_OKF_SKILL_HASHES: ReadonlySet<string> = new Set([
+  "c31318ec5f6d1d66fbc164782b75868ab2df46a8fb9164bd647f2dfedf5e0567", // lawoss/okf-pamat/SKILL.md @ dátum listiny a strana PDF (#page=N)
   "ffdbc7636f5f489777a72d480f595872b6e27c4822f441796b8c4e8d74fe55b6", // lawoss/skills/roztried-spis/SKILL.cs.md @ staré karty případů (MČ 16. 12. 2026)
   "8a8dca6dbb4b72d8628e83147e4b916fe4e23fd5a41e29d88d6b35f6e8333ec7", // lawoss/skills/roztried-spis/SKILL.md @ staré karty prípadov (MČ 16. 12. 2026)
   "01de6798b2d44beedba136b36b8741732db60f2974a82e5d2b75c0c01391508e", // lawoss/okf-pamat/SKILL.md @ 04d3d2dc

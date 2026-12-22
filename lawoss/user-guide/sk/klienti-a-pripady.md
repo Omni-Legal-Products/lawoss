@@ -1,6 +1,6 @@
 # Klienti a prípady
 
-Otvoriť v LAWOSS: [Klienti](legalwork://app/projects), [Oprávnenia](legalwork://app/settings/permissions).
+Otvoriť v LAWOSS: [Klienti](legalwork://app/projects), [Prístup k priečinkom](legalwork://app/settings/permissions).
 
 ## Bočný panel
 
@@ -35,6 +35,8 @@ Karta prípadu sa riadi druhom veci a nepredpokladá spor ani sumu. Pri konaní 
 ## Prípad
 
 Kliknutím na prípad otvoríte jeho stránku. Karta **Prehľad** zhŕňa prípad v blokoch (napríklad **Základ**, **Konanie**, **Korporátna agenda**, **Duševné vlastníctvo**) podľa toho, čo LAWOSS rozpozná zo súborov. Bloky zmeníte cez **Upraviť** a **Uložiť do karty prípadu**. Karta **Čo vieme** ukazuje záznamy z pamäte prípadu.
+
+**Obsah spisu** zoradí dokumenty prípadu podľa dátumu listiny, od najstaršieho; poradie obrátite kliknutím na **Od najstarších**. Dátum je zo záznamu v pamäti prípadu, z e-mailu, z textu dokumentu alebo z názvu súboru a pri každom dokumente vidíte, odkiaľ je. Dátum poslednej zmeny súboru sa nepoužíva. Znak ✓ má len dátum, ktorý overil človek. Ak zdroje uvádzajú rôzne dátumy, dokument má štítok **Overiť dátum**. Dokumenty **Bez dátumu listiny** sú vždy na konci. Ak záznam prípadu uvádza stranu PDF, tlačidlo **s. 4** otvorí dokument priamo na nej.
 
 Ceruzka vedľa názvu otvorí **Premenovať prípad**. Zadajte nový názov a zvoľte **Uložiť**. Zmena platí pre názov na karte prípadu. Súbory a priečinok nájdete na pôvodnej ceste. Ak sa karta medzičasom zmenila, obnovte prehľad a skúste úpravu znova.
 
