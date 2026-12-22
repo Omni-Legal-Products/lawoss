@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import type { FolderIntake, IntakeCase, IntakeFile } from "@legalwork/types/folder-intake";
 import { CORPUS_EXTENSIONS, extractCorpusText } from "../corpus/extract.js";
 import type { DocumentPreparation } from "../document-preparation/service.js";
 import { ApiError } from "../errors.js";
 import type { ServerConfig, WorkspaceInfo } from "../types.js";
+import { mailDay, writtenDay } from "./document-day.js";
 import { applyFileOperations, MAX_FILE_OPERATIONS, planFileOperations } from "./file-operations.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "./filesystem-boundary.js";
 import { identifiedCases, intakeCaseKey, referencedCase, representativePassage, topicSource, topicSuggestions } from "./intake-cases.js";
@@ -38,6 +39,13 @@ async function atomicText(path: string, value: string) {
 async function preparedStamp(root: string) {
   const dir = join(root, ".opencode", "legalwork", "prepared-documents");
   try { return (await readdir(dir)).some(name => name.endsWith(".json")) ? String((await stat(dir)).mtimeMs) : "none"; } catch { return "none"; }
+}
+
+/** Hlavička e-mailu je na začiatku súboru; prílohy sa kvôli dátumu nečítajú. */
+async function mailHead(path: string) {
+  const handle = await open(path, "r");
+  try { const { bytesRead, buffer } = await handle.read(Buffer.alloc(64 * 1024), 0, 64 * 1024, 0); return buffer.toString("latin1", 0, bytesRead); }
+  finally { await handle.close(); }
 }
 
 /** Only the local host may start an intake or inspect its source inventory. */
@@ -192,6 +200,8 @@ export class FolderIntakes {
             }
             used.add(name);
             Object.assign(record, entry.file);
+            const written = helper ? undefined : /\.eml$/iu.test(e.name) ? mailDay(await mailHead(actual)) : writtenDay(entry.text);
+            if (written) record.written = written;
             const folder = folderOf(path), candidate = folder ? folderCases.get(folder) : undefined;
             if (candidate && !candidate.source && entry.file.hash && entry.file.state !== "unreadable") candidate.source = path;
             if (card.test(e.name)) {

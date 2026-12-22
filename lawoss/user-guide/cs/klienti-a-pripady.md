@@ -36,6 +36,8 @@ Karta případu se řídí druhem věci a nepředpokládá spor ani částku. U 
 
 Kliknutím na případ otevřete jeho stránku. Karta **Přehled** shrnuje případ v blocích (například **Základ**, **Řízení**, **Korporátní agenda**, **Duševní vlastnictví**) podle toho, co LAWOSS rozpozná ze souborů. Bloky změníte přes **Upravit** a **Uložit do karty případu**. Karta **Co víme** ukazuje záznamy z paměti případu.
 
+**Obsah spisu** seřadí dokumenty případu podle data listiny, od nejstaršího; pořadí obrátíte kliknutím na **Od nejstarších**. Datum je ze záznamu v paměti případu, z e-mailu, z textu dokumentu nebo z názvu souboru a u každého dokumentu vidíte, odkud je. Datum poslední změny souboru se nepoužívá. Znak ✓ má jen datum, které ověřil člověk. Pokud zdroje uvádějí různá data, dokument má štítek **Ověřit datum**. Dokumenty **Bez data listiny** jsou vždy na konci. Pokud záznam případu uvádí stranu PDF, tlačítko **s. 4** otevře dokument přímo na ní.
+
 Tužka vedle názvu otevře **Přejmenovat případ**. Zadejte nový název a zvolte **Uložit**. Změna se týká názvu na kartě případu. Soubory a složku najdete na původní cestě. Pokud se karta mezitím změnila, obnovte přehled a zkuste úpravu znovu.
 
 Na stránce případu jsou také **Rozpracované chaty** s tlačítkem **Pokračovat**, **Časová osa**, **Lhůty v příštích 14 dnech** a **Otevřené úkoly**.

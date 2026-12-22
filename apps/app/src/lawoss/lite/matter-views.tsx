@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { t, type Language } from "@/i18n";
+import { pageLabel } from "./case-contents-copy";
 import { taskDue } from "../../../../../lawoss/okf/read";
 import { viewTagsLine, VIEW_FAMILIES, type ItemFlag, type ItemState, type MatterViews, type SectionId, type SourceRef, type ViewBlock, type ViewConflict, type ViewFamily, type ViewItem, type ViewSection } from "../../../../../lawoss/okf/views";
 
@@ -91,7 +92,7 @@ export const tagText = (tag: string, locale: Language): string | undefined => {
 export const familyNames = (families: readonly ViewFamily[], locale: Language): string => families.map((f) => t(BLOCK_TITLE[f], locale)).join(" · ");
 
 /** Otvorenie zdroja: `canOpen` povie, či súbor patrí priečinku klienta prípadu; inak sa zdroj len ukáže. */
-export type SourceAccess = { open: (file: string) => void; canOpen: (file: string) => boolean };
+export type SourceAccess = { open: (file: string, page?: number) => void; canOpen: (file: string) => boolean };
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const shortDay = (iso: string, locale: Language): string =>
@@ -127,7 +128,7 @@ function Item({ item, locale, access }: { item: ViewItem; locale: Language; acce
       {(item.flags ?? []).map((flag) => <span key={flag} className="lw-matter-flag" data-flag={flag}>{t(FLAG_TEXT[flag], locale)}</span>)}
       {item.document && access?.canOpen(item.document) ? <button type="button" className="lw-views-source" data-lawoss-document={item.document}
         title={t("lawoss.lite.ov_open_document", locale, { file: item.document })} aria-label={t("lawoss.lite.ov_open_document", locale, { file: item.document })}
-        onClick={() => access.open(item.document ?? "")}>↗</button> : null}
+        onClick={() => access.open(item.document ?? "", item.page)}>{item.page ? `${pageLabel(item.page, locale)} ` : ""}↗</button> : null}
       <SourceLink source={item.source} locale={locale} access={access} />
     </span>
   </li>;

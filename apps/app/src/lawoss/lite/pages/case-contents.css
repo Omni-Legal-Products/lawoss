@@ -1,0 +1,32 @@
+/* Obsah spisu (case-contents.tsx): zvislá os s listami kalendára, dokumenty jedného dňa vedľa listu. Tokeny z okf-glass.css. */
+.lw-obsah.lw-dnes-panel { gap: 10px; animation: lw-okf-rise 620ms var(--td-ease) both; }
+.lw-obsah-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.lw-obsah-head .lw-dnes-h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto 0 0; }
+.lw-obsah-head .lw-dnes-h2 svg { color: var(--td-gold); }
+.lw-obsah .lw-pripad-link { margin: 0; justify-self: start; font-size: 12.5px; }
+.lw-obsah-search { display: inline-flex; align-items: center; gap: 6px; width: min(100%, 220px); height: 30px; padding: 0 10px; border: 1px solid var(--td-line); border-radius: var(--lw-radius-full, 9999px); color: var(--lw-text-tertiary); }
+.lw-obsah-search:focus-within { border-color: var(--td-gold); }
+.lw-obsah-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 12.5px; color: var(--lw-text-primary); }
+.lw-obsah-note { font-size: 12px; color: var(--lw-text-tertiary); }
+
+.lw-obsah-days { position: relative; display: grid; gap: 10px; }
+.lw-obsah-days::before { content: ""; position: absolute; inset: 14px auto 14px 23px; width: 1px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--td-gold) 45%, transparent) 24px calc(100% - 24px), transparent); }
+.lw-obsah-year { position: relative; justify-self: start; min-width: 46px; padding: 2px 8px; border-radius: var(--lw-radius-full, 9999px); background: var(--lw-surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-gold) 40%, transparent); text-align: center; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--td-gold-hi); }
+.lw-obsah-year[data-none] { box-shadow: inset 0 0 0 1px var(--td-line); color: var(--lw-text-secondary); }
+.lw-obsah-day { position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; gap: 12px; }
+.lw-obsah .lw-fmap-leaf { --kind: var(--td-gold); background: var(--lw-surface); min-height: 46px; }
+/* Rok nesie štítok na osi. */
+.lw-obsah .lw-fmap-leaf em { display: none; }
+.lw-obsah-dot { justify-self: center; width: 7px; height: 7px; margin-top: 18px; border-radius: 50%; background: var(--lw-text-tertiary); }
+.lw-obsah-day > ul { display: grid; gap: 2px; min-width: 0; }
+.lw-obsah-day > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.lw-obsah-doc { flex: 1 1 200px; display: grid; gap: 3px; min-width: 0; padding: 7px 10px; border: 0; border-radius: var(--dn-radius-sm); background: none; color: inherit; text-align: left; cursor: pointer; transition: background 160ms var(--td-ease); }
+.lw-obsah-doc:hover { background: color-mix(in srgb, var(--lw-text-primary) 5%, transparent); }
+.lw-obsah-doc b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; color: var(--lw-text-primary); }
+.lw-obsah-doc small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; font-size: 11.5px; color: var(--lw-text-secondary); }
+.lw-obsah-doc small i { flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--kind); }
+.lw-obsah-doc small span { color: var(--lw-text-tertiary); }
+.lw-obsah-doc small span[data-basis="verified"] { color: var(--dn-green); }
+.lw-obsah-page { padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--td-gold) 40%, transparent); border-radius: var(--lw-radius-full, 9999px); background: none; font-size: 12px !important; font-variant-numeric: tabular-nums; color: var(--td-gold-hi); cursor: pointer; transition: background 160ms var(--td-ease); }
+.lw-obsah-page:hover { background: color-mix(in srgb, var(--td-gold) 14%, transparent); }
+@media (prefers-reduced-motion: reduce) { .lw-obsah.lw-dnes-panel { animation: none; } .lw-obsah-doc, .lw-obsah-page { transition: none; } }

@@ -134,7 +134,7 @@ function Rhythm({ months, locale, still }: { months: readonly MonthCount[]; loca
 }
 
 /** List kalendára: mesiac, deň a pri staršom dokumente rok. */
-function DayLeaf({ day, locale }: { day?: string; locale: Language }) {
+export function DayLeaf({ day, locale }: { day?: string; locale: Language }) {
   if (!day) return <span className="lw-fmap-leaf" data-none="" aria-hidden><b>·</b></span>;
   const date = new Date(`${day}T00:00:00Z`);
   return <span className="lw-fmap-leaf" title={formatDay(day, locale)}>

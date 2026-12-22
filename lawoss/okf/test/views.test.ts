@@ -13,7 +13,8 @@ import { parseRecord } from "../../okf-pamat/src/record.ts";
 import { readManualStatus } from "../../okf-pamat/src/manual-status.ts";
 import { parseFrontmatter } from "../src/core.ts";
 import type { MatterInput } from "../read.ts";
-import { areaFamilies, buildMatterViews, cardList, deadlineCoverage, recordState, recordsDeadlines, resolveDocument, setCardViewTags, viewTagsLine, type MatterViews, type SectionId, type ViewBlock } from "../views.ts";
+import { areaFamilies, buildMatterViews, cardList, deadlineCoverage, recordState, recordsDeadlines, setCardViewTags, viewTagsLine, type MatterViews, type SectionId, type ViewBlock } from "../views.ts";
+import { resolveDocument, resourcePage } from "../documents.ts";
 
 const TODAY = "2026-10-23";
 
@@ -280,6 +281,10 @@ describe("rozpory a stav návrh / schválené / vykonané", () => {
     expect(resolveDocument(file, "../../../../C002-iny/Spisy/M006/01_Podklady/x.pdf", roots)).toBeUndefined();
     expect(resolveDocument(file, "../../../../../Office/memory/RULE.md", roots)).toBeUndefined();
     expect(resolveDocument(file, "/etc/passwd", roots)).toBeUndefined();
+    // Strana je súčasť odkazu, nie názvu súboru; mriežka v názve ostáva.
+    expect(resolveDocument(file, "../01_Podklady/x.pdf#page=4", roots)).toBe("Klienti/C001/Spisy/M001/01_Podklady/x.pdf");
+    expect(resolveDocument(file, "../01_Podklady/spis #2.pdf", roots)).toBe("Klienti/C001/Spisy/M001/01_Podklady/spis #2.pdf");
+    expect(["x.pdf#page=4", "x.pdf#page=0", "x.pdf#4", "x.pdf", undefined].map(resourcePage)).toEqual([4, undefined, undefined, undefined, undefined]);
     const v = buildMatterViews(matter("Klienti/C001/Spisy/M001", M001_CARD, [{ id: "E9", type: "evidence", title: "Cudzí", fields: { "sources:\n  - title": '"x.pdf"\n    resource: "../../../../C002/Spisy/M006/x.pdf"' } }]), TODAY);
     expect(items(v.base, "documents")[0]).toMatchObject({ label: "x.pdf" });
     expect(items(v.base, "documents")[0]?.document).toBeUndefined();
