@@ -336,7 +336,7 @@ V `apps/app/src/app/lib/legalwork-server.ts` môže klient po HTTP 503 raz zopak
 
 ## Podpis verejnej alfy (2026-11-26)
 
-Vydavateľom macOS a Windows je the Software s.r.o. Pri synchronizácii zachovať verejné odtlačky v `packages/opencode-release/selection.json`, ich kontrolu v `scripts/ci/mac-engine-signing-acceptance{,.test}.mjs`, výber produkčného enginu v `.github/workflows/{alpha-macos-aarch64,ci-opencode-derivative}.yml` a kontrolu vydavateľa vo Windows cez `.github/workflows/alpha-windows-x64.yml` a `scripts/release/verify-windows-signature.ps1`. Podrobnosti sú v [postupe vydania](docs/release-evidence.md).
+Vydavateľom macOS je Human in the Loop, s. r. o. (tím `W6478B8RSC`, od 22. 12. 2026), vydavateľom Windows the Software s.r.o. Pri synchronizácii zachovať verejné odtlačky v `packages/opencode-release/selection.json`, ich kontrolu v `scripts/ci/mac-engine-signing-acceptance{,.test}.mjs`, výber produkčného enginu v `.github/workflows/{alpha-macos-aarch64,ci-opencode-derivative}.yml` a kontrolu vydavateľa vo Windows cez `.github/workflows/alpha-windows-x64.yml` a `scripts/release/verify-windows-signature.ps1`. Podrobnosti sú v [postupe vydania](docs/release-evidence.md).
 Šablóna `scripts/release/signpath-windows-installer.xml` používa jedno pevné meno bez parametrov predplatného. Alfa aj stabilný workflow kontrolujú meno pre architektúru zostavy a vlastnosti ProductName a ProductVersion pomocou `scripts/release/stage-signpath-installer.ps1`. Postup pre projekt forku je v `docs/windows-code-signing.md`.
 
 ## Test uložených nastavení dokumentu (2026-11-26)
@@ -3108,6 +3108,16 @@ Rozhodnutie MČ: hostované macOS runnery nebudú k dispozícii, macOS joby alfy
 | `.github/workflows/sandbox-runtime.yml` | Vstup `isolated_macos` pre `workflow_call`; runtime `darwin-arm64` volaný z `alpha-macos-aarch64.yml` na `dev` dostane štítok `...-alpharuntime`. Smerovanie zamknutej PR vetvy sa nemení. |
 
 Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred registráciou runnera overí beh, meno jobu, operátora, hlavu `dev` a položku skupiny. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
+## Podpísaná alfa na izolovanom Macu (22. 12. 2026)
+
+| Súbor | Odchýlka a overenie pri synce |
+|---|---|
+| `.github/workflows/ci-opencode-derivative.yml` | Vstup `isolated-macos`: produkčný engine alfy z `dev` sa kompiluje a podpisuje na izolovanom Macu (štítok `...-alphaengine`). Pri `production` používa job prostredie `macos-signing`. |
+| `.github/workflows/alpha-macos-aarch64.yml` | Apple secrets sa čítajú z prostredia `macos-signing`, len keď sa podpisuje. `CSC_NAME` je Human in the Loop. Na izolovanom Macu sa pred podpisom pridá `scripts/ci/apple/DeveloperIDG2CA.pem` (verejný medziľahlý certifikát Apple, odtlačok sa kontroluje). |
+| `scripts/ci/cache-opencode-derivative.mjs` (+ test) | Verejné údaje podpisovateľa nevstupujú do kľúča vývojového enginu, takže výmena certifikátu nevyžaduje novú kompiláciu pre PR. Produkčný engine sa kompiluje vždy. |
+
+Overiť `node --test scripts/ci/{engine-reuse-workflow,cache-opencode-derivative,mac-engine-signing-acceptance}.test.mjs` a testy v `scripts/ci/local-mac`.
 
 ## macOS gate a rýchly pruh (10. 12. 2026)
 

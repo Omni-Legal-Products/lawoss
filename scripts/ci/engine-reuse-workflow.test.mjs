@@ -190,7 +190,9 @@ test('a prebuilt engine is selected on ubuntu and only compilation needs the pin
   const runner = engine.jobs.runner, build = engine.jobs.build;
   assert.equal(runner['runs-on'], 'ubuntu-latest');
   assert.equal(build.needs, 'runner');
-  assert.equal(build['runs-on'], '${{ needs.runner.outputs.os }}');
+  assert.match(build['runs-on'], /^\$\{\{ inputs\.isolated-macos && inputs\.build-mode == 'production' && /);
+  assert.match(build['runs-on'], /\|\| needs\.runner\.outputs\.os \}\}$/);
+  assert.equal(build.environment, "${{ inputs.build-mode == 'production' && 'macos-signing' || '' }}");
   const lookup = runner.steps.find(step => step.id === 'cache');
   assert.equal(lookup.with['lookup-only'], true);
   const restore = build.steps.find(step => step.uses === 'actions/cache/restore@v4');

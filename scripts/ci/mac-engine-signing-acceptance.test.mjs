@@ -17,9 +17,9 @@ function fixture() {
       files: Object.fromEntries(["LICENSE", "NOTICE", "SHA256SUMS", "opencode", "provenance.json"].map(name => [name, { bytes: 1, mode: name === "opencode" ? 0o755 : 0o644, sha256: hash }])) })) };
 }
 test("acceptance retains the complete three-Mac matrix and exact independent public identity", () => {
-  assert.equal(macSigningIdentity.teamId, "Q7AU96CW7H");
-  assert.equal(macSigningIdentity.identitySha1, "2ce7c6706fe03e930fe48d2bc14c6d7d54afd377");
-  assert.equal(macSigningIdentity.certificateSha256, "a6d3594aa915515910f10384cf9593418a1128ab671b589e1a8cf9a3a0dfe79a");
+  assert.equal(macSigningIdentity.teamId, "W6478B8RSC");
+  assert.equal(macSigningIdentity.identitySha1, "dea3a9760de4bd22394a8cac2569fcc95fc17edf");
+  assert.equal(macSigningIdentity.certificateSha256, "e331dd14c7adcf2b8a5791752c2f7f1d3d7bc05434d1ca3198905f5e43a0e381");
   validateMacAcceptanceManifest(fixture(), hash);
 });
 for (const [name, change] of [

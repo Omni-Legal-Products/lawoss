@@ -5,8 +5,8 @@
   "baseVersion": "2.1.4",
   "productionMacSigner": {
     "mode": "developer-id",
-    "identitySha1": "2ce7c6706fe03e930fe48d2bc14c6d7d54afd377",
-    "certificateSha256": "a6d3594aa915515910f10384cf9593418a1128ab671b589e1a8cf9a3a0dfe79a",
-    "teamId": "Q7AU96CW7H"
+    "identitySha1": "dea3a9760de4bd22394a8cac2569fcc95fc17edf",
+    "certificateSha256": "e331dd14c7adcf2b8a5791752c2f7f1d3d7bc05434d1ca3198905f5e43a0e381",
+    "teamId": "W6478B8RSC"
   }
 }
