@@ -315,7 +315,7 @@ export function createOfficeAddinManager({ app, locateServerDist, locatePaneDist
     steps.push({ step: "manifest", ok: written.ok, ...(written.error ? { error: written.error } : {}) });
     if (!written.ok) {
       logError(written.error);
-      return { ok: false, steps, status: await status(), error: written.error };
+      return { ok: false, steps, status: await status(), error: written.error, ...(written.reason ? { reason: written.reason } : {}) };
     }
 
     state.apps[appId] = true;

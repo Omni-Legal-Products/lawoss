@@ -70,7 +70,7 @@ async function trustFixture() {
   await writeFile(join(dist, "word-addin.js"), 'export const buildWordAddinManifest=(input)=>"owned-fixture "+input.baseUrl;export const loadOfficeConnectionToken=async()=>"fixture";export const preferredLoopbackPort=(pool)=>pool==="officeAddin"?45123:0;');
   const cert = join(root, "cert.mjs"), platform = join(root, "platform.mjs");
   await writeFile(cert, 'export const ensureLocalCert=async()=>({leafCertPath:"unused",caCertPath:"unused"});export const leafCertValid=()=>true;export const officeAddinCertToolAvailable=()=>true;export const caFingerprint=()=>"fixture";');
-  await writeFile(platform, `export const state={trusted:false,trustOK:true,untrustOK:true,manifestOK:true,written:{}};export function createOfficeAddinPlatformBackend(){return{listApps:()=>[{id:'word',label:'Word',installed:true}],caTrusted:()=>state.trusted,trustCa:()=>state.trustCa?.()??({ok:state.trustOK,error:state.trustOK?undefined:'declined'}),untrustCa:()=>({ok:state.untrustOK,error:state.untrustOK?undefined:'declined'}),manifestHost:()=> 'Word',writeManifest:(id,manifest)=>{if(state.manifestOK)state.written[id]=manifest;return{ok:state.manifestOK,error:state.manifestOK?undefined:'fixture manifest failure'}},removeManifest:()=>({ok:true})}}`);
+  await writeFile(platform, `export const state={trusted:false,trustOK:true,untrustOK:true,manifestOK:true,written:{}};export function createOfficeAddinPlatformBackend(){return{listApps:()=>[{id:'word',label:'Word',installed:true}],caTrusted:()=>state.trusted,trustCa:()=>state.trustCa?.()??({ok:state.trustOK,error:state.trustOK?undefined:'declined'}),untrustCa:()=>({ok:state.untrustOK,error:state.untrustOK?undefined:'declined'}),manifestHost:()=> 'Word',writeManifest:(id,manifest)=>{if(state.manifestOK)state.written[id]=manifest;return{ok:state.manifestOK,error:state.manifestOK?undefined:'fixture manifest failure',reason:state.manifestReason}},removeManifest:()=>({ok:true})}}`);
   // Link the actual manager to pure test backends. These tests never generate,
   // import, remove or inspect certificates in any real OS trust store.
   const source = await readFile(new URL("./office-addin-manager.mjs", import.meta.url), "utf8");
@@ -169,5 +169,23 @@ test("the trust prompt is awaited without blocking the main process", async () =
     answer({ ok: true });
     assert.equal((await install).ok, true);
     assert.deepEqual(f.events, ["trust-changed", "listener"]);
+  } finally { await f.close(); }
+});
+
+test("a denied manifest write reaches the caller typed, leaves the app off, and a retry installs it", async () => {
+  const f = await trustFixture();
+  try {
+    f.state.manifestOK = false;
+    f.state.manifestReason = "office_manifest_access_denied";
+    const denied = await f.manager.install("word");
+    assert.equal(denied.ok, false);
+    assert.equal(denied.reason, "office_manifest_access_denied");
+    assert.equal(denied.status.enabled, false);
+    f.state.manifestOK = true;
+    f.state.manifestReason = undefined;
+    const retried = await f.manager.install("word");
+    assert.equal(retried.ok, true);
+    assert.equal("reason" in retried, false);
+    assert.equal(retried.status.enabled, true);
   } finally { await f.close(); }
 });

@@ -2268,6 +2268,11 @@ const desktopCommandHandlers = {
   "officeAddinOpenApp": async (event, ...args) => {
       return runtimeManager.officeAddinOpenApp(args[0]);
   },
+  // LAWOSS: fixed macOS settings panel; the renderer never supplies the address.
+  "officeAddinOpenAccessSettings": async () => {
+      if (process.platform !== "darwin") return false;
+      return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders").then(() => true, () => false);
+  },
   "pickDirectory": async (event, ...args) => {
       const options = args[0] ?? {};
       /** @type {import("electron").OpenDialogOptions["properties"]} */
