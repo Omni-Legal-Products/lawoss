@@ -90,6 +90,8 @@ describe("LAWOSS stráž značky", () => {
     assert.ok(structureProblems(main, (text) => text.replace('path.join(app.getPath("appData"), APP_IDENTIFIER)', 'path.join(app.getPath("appData"), APP_NAME)')).length > 0);
     const builder = "apps/desktop/electron-builder.yml";
     assert.ok(structureProblems(builder, (text) => text.replace("appId: com.eigenweltlabs.legalwork", "appId: sk.lawoss.app")).length > 0);
+    assert.ok(structureProblems(builder, (text) => text.replace("  appId: app.lawoss.desktop\n", "")).length > 0);
+    assert.ok(structureProblems("apps/desktop/electron/updater.mjs", (text) => text.replace("app.lawoss.desktop.ShipIt", "com.eigenweltlabs.legalwork.ShipIt")).length > 0);
   });
 
   test("návrat názvu LegalWork do appky zlyhá", () => {
