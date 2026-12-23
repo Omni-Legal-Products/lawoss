@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * LAWOSS: zverejní jeden hotový, podpísaný a notarizovaný koncept Mac alfy a posunie naň `alpha-macos-latest`.
+ * Spúšťa sa z čistého checkoutu `dev`: node scripts/release/publish-macos-alpha.mjs --run-id <beh> --zip-sha256 <SHA-256> [--publish]
  * Nič nestavia ani neprepisuje inštalátory. Natívnu akceptáciu nezapisuje ani netvrdí; stabilné vydania ňou prechádzajú ďalej.
  */
 import { pathToFileURL } from 'node:url';
@@ -53,8 +54,7 @@ async function main(args) {
   const runId = arg('run-id');
   const expectedZipSha256 = arg('zip-sha256');
   if (!/^\d+$/.test(runId) || !/^[a-f0-9]{64}$/.test(expectedZipSha256)) throw new Error('Invalid run ID or ZIP digest');
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error('GITHUB_REPOSITORY required');
+  const repo = 'Omni-Legal-Products/lawoss';
   const gh = params => execFileSync('gh', params, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   const api = path => JSON.parse(gh(['api', `repos/${repo}/${path}`]));
   const asset = (release, name) => {

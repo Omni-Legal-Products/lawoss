@@ -226,8 +226,8 @@ Stačí izolovaný test zabalenej appky a súhlas MČ s konkrétnou verziou a SH
 Stabilné vydania a Windows sa tým nemenia.
 
 1. Postaviť alfu z `dev` ako koncept (`draft=true`) a otestovať ju v izolácii.
-2. Spustiť workflow `Publish notarized macOS alpha` v režime `verify` s ID behu a SHA-256 ZIP súboru.
-3. Po súhlase MČ ten istý workflow v režime `publish`. Koncept sa zverejní a `alpha-macos-latest` naň začne odkazovať.
+2. Z čistého checkoutu `dev` overiť koncept: `node scripts/release/publish-macos-alpha.mjs --run-id <beh> --zip-sha256 <SHA-256>`.
+3. Po súhlase MČ ten istý príkaz s `--publish`. Koncept sa zverejní a `alpha-macos-latest` naň začne odkazovať.
 
 Dôkazový súbor ostáva bez zmeny, akceptácia v ňom ďalej uvádza `not-run`.
 Aktualizovať sa dá od 0.2.1-alpha.46. Staršie alfy majú iný podpis, novú verziu síce ponúknu, ale nenainštalujú ju; tam treba ručnú inštaláciu.

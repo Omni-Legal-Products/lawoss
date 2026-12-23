@@ -3241,4 +3241,4 @@ LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `fol
 
 ## Zverejnenie Mac alfy cez GitHub (23. 12. 2026)
 
-LAWOSS súbory: `.github/workflows/publish-macos-alpha.yml`, `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento workflow, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
+LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento skript, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
