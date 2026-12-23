@@ -3238,3 +3238,7 @@ Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient 
 | `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
 
 LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
+
+## Zverejnenie Mac alfy cez GitHub (23. 12. 2026)
+
+LAWOSS súbory: `.github/workflows/publish-macos-alpha.yml`, `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento workflow, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.

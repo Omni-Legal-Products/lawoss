@@ -218,3 +218,16 @@ and actual native final-artifact receipts before using public automation. The im
 The publisher of the public Mac alpha is **Human in the Loop, s. r. o.** Apple assigns team ID `W6478B8RSC`. The current Developer ID certificate expires on 2028-01-21; renewing it changes both pins. Verify the Developer ID certificate against the SHA-256 and SHA-1 in `packages/opencode-release/selection.json`. Production signs the Mac engine before pinning its archives. The Mac alpha workflow uses this same-run production distribution when notarization is enabled. Dispatch from the reviewed `dev` revision with empty engine reuse inputs. Configure the Apple signing and notary credentials listed in the workflow and set `MACOS_NOTARIZE=true`. Store the five Apple secrets only in the GitHub environment `macos-signing`, with deployment limited to the `dev` branch. Repository-level secrets would be readable by a workflow on any branch. With `isolated_macos=true` the isolated Mac also serves the signed engine job, see [the runner procedure](testing/macos-local-runner.md).
 
 The Windows publisher stays **the Software s.r.o.** On Windows configure the LAWOSS SignPath project, production policy, artifact configuration, organization ID and submitter token. The final Authenticode certificate must identify that publisher and carry a valid timestamp. The upstream LegalWork project and test certificate have separate ownership. Follow the exact-installer acceptance and publication steps above after both signatures have been verified.
+
+## Mac alfa cez GitHub (LAWOSS)
+
+Podpísaná a notarizovaná Mac alfa sa zverejňuje bez úplnej natívnej akceptácie (MČ, 23. 12. 2026).
+Stačí izolovaný test zabalenej appky a súhlas MČ s konkrétnou verziou a SHA-256 ZIP súboru.
+Stabilné vydania a Windows sa tým nemenia.
+
+1. Postaviť alfu z `dev` ako koncept (`draft=true`) a otestovať ju v izolácii.
+2. Spustiť workflow `Publish notarized macOS alpha` v režime `verify` s ID behu a SHA-256 ZIP súboru.
+3. Po súhlase MČ ten istý workflow v režime `publish`. Koncept sa zverejní a `alpha-macos-latest` naň začne odkazovať.
+
+Dôkazový súbor ostáva bez zmeny, akceptácia v ňom ďalej uvádza `not-run`.
+Aktualizovať sa dá od 0.2.1-alpha.46. Staršie alfy majú iný podpis, novú verziu síce ponúknu, ale nenainštalujú ju; tam treba ručnú inštaláciu.
