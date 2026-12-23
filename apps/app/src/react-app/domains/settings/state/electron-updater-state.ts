@@ -113,15 +113,64 @@ const NO_CONNECTION = /net::ERR_|\bE(NOTFOUND|AI_AGAIN|CONNREFUSED|CONNRESET|TIM
 export function readableUpdateError(reason: string): string {
   return NO_CONNECTION.test(reason) ? t("updater.no_connection") : reason;
 }
+
+/** The version whose background download already failed: only the user retries it. */
+let failedAutoDownloadVersion: string | null = null;
+
+/** Downloads the checked update and reports progress; false when it failed. */
+async function runUpdateDownload(): Promise<boolean> {
+  const bridge = electronUpdaterBridge();
+  const { status, setStatus } = useUpdateStatusStore.getState();
+  if (!bridge?.download || status?.state === "downloading" || status?.state === "ready") return true;
+
+  // Subscribe to incremental progress events from the main process so
+  // the UI updates in real time instead of staying stuck at 0 bytes.
+  let unsubProgress: (() => void) | null = null;
+  if (bridge.onDownloadProgress) {
+    unsubProgress = bridge.onDownloadProgress((data) => {
+      setStatus((current) => ({
+        ...(current ?? {}),
+        state: "downloading",
+        downloadedBytes: data.transferred ?? 0,
+        totalBytes: data.total ?? current?.totalBytes ?? null,
+      }));
+    });
+  }
+
+  setStatus((current) => ({
+    ...(current ?? {}),
+    state: "downloading",
+    downloadedBytes: current?.downloadedBytes ?? 0,
+    totalBytes: current?.totalBytes ?? null,
+  }));
+  try {
+    const result = await bridge.download();
+    if (!result?.ok) {
+      setStatus({ state: "error", message: result?.reason ? readableUpdateError(result.reason) : t("updater.download_failed") });
+      return false;
+    }
+    setStatus((current) => ({
+      ...(current ?? {}),
+      state: "ready",
+    }));
+    return true;
+  } catch (error) {
+    setStatus({ state: "error", message: readableUpdateError(describeError(error)) });
+    return false;
+  } finally {
+    unsubProgress?.();
+  }
+}
+
 let backgroundUpdateCheckPending = false;
 let lastBackgroundCheckAt = 0;
 
 /**
  * Silent startup and periodic checks driven by the sidebar update badge, so an
  * available update is surfaced without ever visiting the settings page.
- * Uses the channel persisted in the Electron main process, never
- * auto-downloads, and resets the status on failure instead of surfacing
- * errors (the settings page runs its own, louder checks).
+ * Uses the channel persisted in the Electron main process, downloads only when
+ * the user turned automatic downloads on, and resets the status on failure
+ * instead of surfacing errors (the settings page runs its own, louder checks).
  */
 export async function checkForUpdatesInBackground(): Promise<void> {
   if (backgroundUpdateCheckPending || !isElectronRuntime()) return;
@@ -150,13 +199,21 @@ export async function checkForUpdatesInBackground(): Promise<void> {
         ? await isAlphaUpdateAllowed(result.latestVersion)
         : await isUpdateAllowed(result.latestVersion)
       : result.available;
-    store.setStatus({
+    const checked: SettingsUpdateStatus = {
       state: availableAllowed ? "available" : "idle",
       lastCheckedAt: Date.now(),
       version: result.latestVersion ?? undefined,
       date: result.releaseDate ?? undefined,
       notes: releaseNotesToText(result.releaseNotes),
-    });
+    };
+    store.setStatus(checked);
+    const version = result.latestVersion ?? null;
+    if (!availableAllowed || version === failedAutoDownloadVersion) return;
+    if (!(await loadUpdatePreferences()).autoDownload) return;
+    if (!(await runUpdateDownload())) {
+      failedAutoDownloadVersion = version;
+      store.setStatus(checked);
+    }
   } catch {
     useUpdateStatusStore.getState().setStatus((current) => (current?.state === "checking" ? previous : current));
   } finally {
@@ -207,7 +264,7 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
     };
   }, [onReleaseChannelChange, releaseChannel]);
 
-  const downloadUpdate = useCallback(async (channelOverride?: ReleaseChannel) => {
+  const downloadUpdate = useCallback(async () => {
     const bridge = electronUpdaterBridge();
     if (!bridge?.download) {
       const message = t("updater.downloads_electron_only");
@@ -216,40 +273,8 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
       return;
     }
 
-    // Subscribe to incremental progress events from the main process so
-    // the UI updates in real time instead of staying stuck at 0 bytes.
-    let unsubProgress: (() => void) | null = null;
-    if (bridge.onDownloadProgress) {
-      unsubProgress = bridge.onDownloadProgress((data) => {
-        setUpdateStatus((current) => ({
-          ...(current ?? {}),
-          state: "downloading",
-          downloadedBytes: data.transferred ?? 0,
-          totalBytes: data.total ?? current?.totalBytes ?? null,
-        }));
-      });
-    }
-
-    setUpdateStatus((current) => ({
-      ...(current ?? {}),
-      state: "downloading",
-      downloadedBytes: current?.downloadedBytes ?? 0,
-      totalBytes: current?.totalBytes ?? null,
-    }));
-    try {
-      const result = await bridge.download();
-      if (!result?.ok) {
-        setUpdateStatus({ state: "error", message: result?.reason ? readableUpdateError(result.reason) : t("updater.download_failed") });
-        return;
-      }
-      setUpdateStatus((current) => ({
-        ...(current ?? {}),
-        state: "ready",
-      }));
-    } finally {
-      unsubProgress?.();
-    }
-  }, [desktopConfig, releaseChannel, setError]);
+    await runUpdateDownload();
+  }, [setError]);
 
   const checkForUpdates = useCallback(async (channelOverride?: ReleaseChannel) => {
     // Never clobber an in-flight or completed download: the status is
@@ -308,13 +333,10 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
             notes: releaseNotesToText(result.releaseNotes),
           };
       setUpdateStatus(nextStatus);
-      if (availableAllowed && updateAutoDownload) {
-        await downloadUpdate(checkedReleaseChannel);
-      }
     } catch (error) {
       setUpdateStatus({ state: "error", message: readableUpdateError(describeError(error)) });
     }
-  }, [desktopConfig, downloadUpdate, onReleaseChannelChange, releaseChannel, setError, updateAutoDownload]);
+  }, [desktopConfig, onReleaseChannelChange, releaseChannel, setError]);
 
   useEffect(() => {
     if (!updateAutoCheck || !electronUpdaterBridge()?.check || updateEnv?.supported === false) return;
@@ -327,6 +349,13 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
     if (useUpdateStatusStore.getState().status?.state === "available") return;
     void checkForUpdates();
   }, [appVersion, checkForUpdates, releaseChannel, updateAutoCheck, updateEnv?.supported]);
+
+  // Whoever found the update (this page or the background check), automatic
+  // downloads start from here, also when the user turns them on afterwards.
+  const updateAvailable = useUpdateStatusStore((state) => state.status?.state === "available");
+  useEffect(() => {
+    if (updateAutoDownload && updateAvailable) void downloadUpdate();
+  }, [downloadUpdate, updateAutoDownload, updateAvailable]);
 
   // Run a check when the native "Check for Updates..." menu item was used.
   const updateCheckRequestedAt = useUpdateCheckRequestStore((state) => state.requestedAt);

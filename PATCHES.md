@@ -3242,3 +3242,11 @@ LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `fol
 ## Zverejnenie Mac alfy cez GitHub (23. 12. 2026)
 
 LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento skript, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
+
+## Automatické sťahovanie aktualizácie (23. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/state/electron-updater-state.ts` | Stiahnutie je v spoločnej `runUpdateDownload`. Pri zapnutom „Sťahovať automaticky“ sťahuje aj kontrola na pozadí a Nastavenia stiahnu verziu, ktorú kontrola našla skôr. Neúspešnú verziu pozadie znova nesťahuje. |
+
+Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
