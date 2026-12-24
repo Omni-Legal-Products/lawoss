@@ -63,8 +63,9 @@ describe("LegalWork Word tools", () => {
 
       expect(reminder).toContain("You are working inside Microsoft Word right now");
       expect(reminder).toContain("NDA Example.docx");
-      expect(system).toContain("## Microsoft Word document tools");
-      expect(system).not.toContain("NDA Example.docx");
+      // The word_* rules arrive with the pane reminder, only while the pane is connected.
+      expect(reminder).toContain("## Microsoft Word document tools");
+      expect(system).toBe("");
       // The pane check asks as the chat the reminder is for, never with a server-wide token.
       expect(sent.length).toBeGreaterThan(0);
       for (const headers of sent) {

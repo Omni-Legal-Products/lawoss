@@ -1,5 +1,24 @@
 # LAWOSS downstream patches
 
+## Kratšie stále pokyny modelu, postupy v návodoch (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc znakov pokynov a nástrojov skôr, než advokát niečo napísal, a opisovala aj nástroje, ktoré LAWOSS zamieta. Podrobné postupy sú teraz v skills, popisoch nástrojov a pripomienkach, ktoré model dostane, až keď ich potrebuje. Podľa upstreamu legalwork #626 (v0.3.38), výberovo a s textami LAWOSS. Neprevzaté: zhustený katalóg skills a nástrojov (`legalwork_skill_describe`), pripojené účty, `view=proposed` vo Worde, zmeny chatu, skill na plánovanie. Pokyny LAWOSS (klient, pamäť, karty, ďalšie kroky) sú bez zmeny.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/legalwork-runtime-config.ts` | Kratší `LEGALWORK_AGENT_PROMPT` (exportovaný): zásady práce, dôvernosť, lehoty a smerovanie na skills. |
+| `apps/server/src/opencode-plugins/legalwork-{calendar,digest,draft,excel,history-image,powerpoint,review,scheduled-task,skill,storage,support,task,word}-tools.ts`, `legalwork-tool-image-originals.ts`, `legalwork-capabilities-knowledge.ts`, `legalwork-extensions-preview.ts` | Nepridávajú stály systémový text; pravidlá sú v skills, popisoch nástrojov alebo v pripomienke otvoreného panela. |
+| `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | V stálom texte ostali len dva riadky LAWOSS; pravidlá priečinkov idú s pripomienkou projektu. |
+| `apps/server/src/opencode-plugins/{legalwork-sandbox,legalwork-tool-output,recording-tools,pdf-reading}.ts`, `apps/server/src/calculations/guidance.ts`, `apps/server/src/pdf-read-schema.ts` | Kratšie texty a popisy. |
+| `apps/server/resources/core-opencode/skills/legalwork-{documents,browser,file-storage,project-setup,skill-authoring,tasks}/` | Nové skills z upstreamu; `project-setup` a `tasks` bez Back Office a účtu Eigenwelt. |
+| `apps/server/resources/core-opencode/skills/{legalwork-help,start-tabular-review,benchmark-task,pdf-tools}/SKILL.md`, `scripts/gen-core-skills.mjs` | Presunuté postupy, kratšie popisy, zoznam nových skills. |
+| `apps/server/src/time-capture/activity-startup.routes.test.ts` | Len test: limit 1000 ms padal na vyťaženom runneri, teraz polovica odkladu 6 s. |
+| `apps/server/src/scheduled-tasks/engine.test.ts` | Len test: predvoľby plánovania (pásmo, 06:00) sú v popise nástroja, nie v stálom texte. |
+
+Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečinkoch iných klientov musí ostať v stálom texte, stráži ho posledný test v `legalwork-runtime-config.test.ts`.
+
+Testy: `cd apps/server && bun test src/legalwork-runtime-config.test.ts src/legalwork-help.test.ts src/opencode-plugins src/lawoss/plugin-text-direct-tools.test.ts src/lawoss/user-guide.test.ts`.
+
 ## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
 
 Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.
