@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/document-project.ts` | `resolveDocumentProject` číta vždy zoznam servera, rovnako ako bočný panel; `workspaceBootstrap` sa tu nepoužíva. |
+| `apps/app/tests/document-project-manual.test.ts` | Klient, ktorý je len na serveri desktopovej appky, sa nájde. |
+
+Testy: `cd apps/app && bun test tests/document-project-manual.test.ts tests/lawoss-document-project.test.js`.
+
 ## Kratšie stále pokyny modelu, postupy v návodoch (2026-12-24)
 
 Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc znakov pokynov a nástrojov skôr, než advokát niečo napísal, a opisovala aj nástroje, ktoré LAWOSS zamieta. Podrobné postupy sú teraz v skills, popisoch nástrojov a pripomienkach, ktoré model dostane, až keď ich potrebuje. Podľa upstreamu legalwork #626 (v0.3.38), výberovo a s textami LAWOSS. Neprevzaté: zhustený katalóg skills a nástrojov (`legalwork_skill_describe`), pripojené účty, `view=proposed` vo Worde, zmeny chatu, skill na plánovanie. Pokyny LAWOSS (klient, pamäť, karty, ďalšie kroky) sú bez zmeny.
