@@ -16,7 +16,7 @@ import { scheduledTextMetadata } from "../../scheduled-tasks/scheduled-message";
 import type { HostApprovalRequest } from "@legalwork/types/desktop-ipc";
 import { textPartProviderMetadata } from "./assistant-message-sender";
 import { commentaryTag, isModelCommentary, keepCommentaryAnswer, nativeTextMetadata } from "@/lawoss/chat/commentary";
-import { revalidateOkfAfterAgentTool, revalidateOkfAfterAgentTurn } from "@/lawoss/okf/overview-refresh";
+import { noteOkfTurnEvent, revalidateOkfAfterAgentTool, revalidateOkfAfterAgentTurn } from "@/lawoss/okf/overview-refresh";
 
 /** LAWOSS: engine v2 reports a text fragment's provider phase only when it ends (`data.native`). */
 const liveCommentary = (event: { type: string; data: { native?: unknown } }): boolean =>
@@ -1121,6 +1121,7 @@ function applyEvent(
   if (sessionId && entry.deletedSessionIds.has(sessionId)) return;
   // 🟡 LAWOSS: čas poslednej udalosti behu, aby chat vedel povedať, že model stíchol (lawoss/chat/run-progress.ts).
   if (sessionId) noteRunEvent(workspaceId, sessionId, event.type, "id" in data && typeof data.id === "string" ? data.id : undefined);
+  if (sessionId) noteOkfTurnEvent(cache, sessionId, event.type); // 🟡 LAWOSS #460
   const refreshSnapshot = (id: string) => {
     if (isTrackedSession(entry, id))
       void cache.invalidateQueries({
@@ -1676,7 +1677,7 @@ function applyEvent(
     ["workspace-files", workspaceId],
   ])
     void cache.invalidateQueries({ queryKey: key });
-  revalidateOkfAfterAgentTurn(cache); // 🟡 LAWOSS #460: files may have changed during the turn (OKF overview).
+  revalidateOkfAfterAgentTurn(cache, sessionId); // 🟡 LAWOSS #460: files may have changed during the turn (OKF overview).
   const runStartedAt = takeTaskRunStart(sessionId);
   if (runStartedAt !== null)
     captureRunOutcome(

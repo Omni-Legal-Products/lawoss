@@ -3,8 +3,8 @@
  * ~400 výpisov priečinkov), preto sa pri nečinnosti nečíta každých 15 s, ale:
  *
  * - po zápise agenta v chate: nástroj, ktorý mení súbory (najviac raz za `OKF_AGENT_WRITE_MIN_INTERVAL_MS`, rozbehnuté
- *   čítanie sa nepreruší), a hneď na konci ťahu (`session-sync.ts` pre chaty zobrazeného klienta, `session-route.tsx`
- *   pre chat ktoréhokoľvek klienta, ktorý prestal bežať),
+ *   čítanie sa nepreruší), a hneď na konci ťahu, ktorý použil nástroj (`session-sync.ts` pre chaty zobrazeného klienta,
+ *   `session-route.tsx` pre chat ktoréhokoľvek klienta, ktorý prestal bežať a appka jeho koniec nevidela),
  * - pri návrate do okna (`focus`, najviac raz za `OKF_FOCUS_REVALIDATE_MS`) a pri zobrazení okna (react-query
  *   `refetchOnWindowFocus` počúva len `visibilitychange`),
  * - pri otvorení stránky, ktorá prehľad používa (react-query `refetchOnMount`), a po zmene nastavení servera,
@@ -66,9 +66,40 @@ export function revalidateOkfAfterAgentTool(queries: QueryClient, tool: string,
   }, wait));
 }
 
-/** Ťah agenta skončil (aj zlyhaním alebo zastavením): súbory sa mohli zmeniť aj príkazom, prehľad sa prečíta hneď. */
-export function revalidateOkfAfterAgentTurn(queries: QueryClient): void {
+/** Ťah, ktorého udalosti appka sleduje: videla jeho začiatok, použil nástroj, spracovala jeho koniec. */
+type AgentTurn = { started: boolean; tools: boolean; ended: boolean };
+const turns = new WeakMap<QueryClient, Map<string, AgentTurn>>();
+const turnsOf = (queries: QueryClient): Map<string, AgentTurn> => {
+  const known = turns.get(queries) ?? new Map<string, AgentTurn>();
+  turns.set(queries, known);
+  return known;
+};
+
+/** Udalosť enginu k ťahu: začiatok behu alebo spustený nástroj (akýkoľvek, súbory môže zmeniť aj príkaz či MCP). */
+export function noteOkfTurnEvent(queries: QueryClient, sessionId: string, type: string): void {
+  const known = turnsOf(queries);
+  if (type === "session.deleted") known.delete(sessionId);
+  else if (type === "session.execution.started") known.set(sessionId, { started: true, tools: false, ended: false });
+  else if (type === "session.tool.called") known.set(sessionId, { started: known.get(sessionId)?.started ?? false, tools: true, ended: false });
+}
+
+/**
+ * Ťah agenta skončil (aj zlyhaním alebo zastavením): súbory sa mohli zmeniť aj príkazom, prehľad sa prečíta hneď.
+ * Čistá textová odpoveď nič nezapísala, preto sa po nej prax nečíta; platí len pre ťah videný od začiatku.
+ */
+export function revalidateOkfAfterAgentTurn(queries: QueryClient, sessionId: string): void {
+  const known = turnsOf(queries), turn = known.get(sessionId);
+  known.set(sessionId, { started: false, tools: false, ended: true });
+  if (turn?.started && !turn.tools) return;
   revalidate(queries);
+}
+
+/** Skončené chaty zo zoznamu: prehľad sa prečíta, len ak koniec niektorého nespracovali jeho udalosti. */
+export function revalidateOkfAfterFinishedChats(queries: QueryClient, finished: readonly string[]): void {
+  const known = turnsOf(queries);
+  const unseen = finished.filter(id => !known.get(id)?.ended);
+  for (const id of finished) known.delete(id);
+  if (unseen.length) revalidate(queries);
 }
 
 /**
@@ -79,15 +110,16 @@ export function useOkfRevalidateOnFinishedChats(active: readonly string[]): void
   const queries = useQueryClient();
   const previous = useRef<readonly string[]>([]);
   useEffect(() => {
-    if (chatsFinished(previous.current, active)) revalidateOkfAfterAgentTurn(queries);
+    const finished = chatsFinished(previous.current, active);
+    if (finished.length) revalidateOkfAfterFinishedChats(queries, finished);
     previous.current = active;
   }, [active, queries]);
 }
 
-/** Niektorý chat, ktorý predtým bežal, už nebeží. */
-export function chatsFinished(before: readonly string[], now: readonly string[]): boolean {
+/** Chaty, ktoré predtým bežali a už nebežia. */
+export function chatsFinished(before: readonly string[], now: readonly string[]): string[] {
   const running = new Set(now);
-  return before.some(id => !running.has(id));
+  return before.filter(id => !running.has(id));
 }
 
 /** Návrat do okna: prehľad sa prečíta, ak sa naposledy pri návrate nečítal pred menej než `minimumMs`. */
