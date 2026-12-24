@@ -1,7 +1,5 @@
-import { workspaceBootstrap } from "@/app/lib/desktop";
 import { createLegalworkServerClient } from "@/app/lib/legalwork-server";
 import { resolveWorkspaceEndpoint } from "@/app/lib/workspace-endpoint";
-import { isDesktopRuntime } from "@/app/utils";
 import { isWithinClientFolder } from "@/lawoss/shell/session-directory";
 import { resolveLegalworkConnection } from "../../../shell/legalwork-connection";
 import type { DocumentProject } from "./document-runtime-store";
@@ -14,7 +12,9 @@ type ProjectEndpoint = Pick<DocumentProject, "client" | "workspaceId"> & { isRem
 export async function resolveDocumentProject(sessionId: string): Promise<DocumentProject> {
   const connection = await resolveLegalworkConnection();
   const client = createLegalworkServerClient({ baseUrl: connection.normalizedBaseUrl, token: connection.resolvedToken, hostToken: connection.resolvedHostToken });
-  const workspaces = isDesktopRuntime() && connection.source === "desktop-runtime" ? (await workspaceBootstrap()).workspaces ?? [] : (await client.listWorkspaces()).items;
+  // 🟡 LAWOSS: always the server's own list, as in the sidebar. The desktop list misses projects registered
+  // only on the server (for example from the Word pane) and their document tools ended with a 500.
+  const workspaces = (await client.listWorkspaces()).items;
   return findDocumentProject(sessionId, workspaces, workspace => resolveWorkspaceEndpoint(workspace, { baseUrl: connection.normalizedBaseUrl, token: connection.resolvedToken }), routeWorkspaceId(sessionId));
 }
 
