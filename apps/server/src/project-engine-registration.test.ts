@@ -56,3 +56,25 @@ test.each(engineModes)("%s first execution waits for persistence; a failed publi
     await expect(awaitRegisteredEngineProjects(run.config)).resolves.toBeUndefined();
   } finally { release(); await run.close(); }
 });
+
+test.each(engineModes)("%s a deferred registration saves the client and the next admission publishes the whole batch once", async mode => {
+  const run = await fixture(mode);
+  try {
+    const add = (name: string, deferPublication?: boolean) => registerLocalProject(run.config, { folderPath: join(run.root, name), name, preset: "starter", deferPublication });
+    const first = await add("first", true), second = await add("second", true);
+    expect(first.persisted && second.persisted).toBe(true);
+    expect(JSON.parse(await readFile(run.config.configPath!, "utf8")).workspaces).toHaveLength(2);
+    expect(await stat(managedEngineSettingsFilePath(run.config)).catch(() => null)).toBeNull();
+    // Concurrent admissions share one publication and none is admitted before it is done.
+    let writes = 0;
+    run.config.migrateProjectStorageSessions = async () => { writes += 1; };
+    await Promise.all([1, 2, 3].map(async () => {
+      await awaitRegisteredEngineProjects(run.config);
+      for (const { workspace } of [first, second]) expect(await nativeEngineLocationApproved(nativeEngineProjectRegistryPath(run.config), workspace.path)).toBe(true);
+    }));
+    expect(writes).toBe(1);
+    // The last client of a batch publishes the ones before it.
+    const third = await add("third", true), last = await add("last");
+    expect(Object.keys(JSON.parse(await readFile(managedEngineSettingsFilePath(run.config), "utf8")).workspaces).sort()).toEqual([first, second, third, last].map(item => item.workspace.id).sort());
+  } finally { await run.close(); }
+});
