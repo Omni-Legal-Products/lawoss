@@ -53,6 +53,7 @@ import { eigenweltPlanWithoutModels, eigenweltTrialState } from "@/app/lib/eigen
 import { openDesktopUrl } from "@/app/lib/desktop";
 import { createClient, unwrap } from "@/app/lib/opencode";
 import { abortSessionSafe } from "@/app/lib/opencode-session";
+import { RETRY_TURN_PROMPT } from "../sync/chat-error"; // 🟡 LAWOSS
 import { isOfficeAddinRuntime } from "@/app/lib/runtime-env";
 import { t } from "@/i18n";
 import { AI_BOUNDARIES_STORED_MESSAGE, aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
@@ -1318,6 +1319,18 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const reorderQueuedDrafts = async (ids: string[]) => { await sharedQueue.reorder(ids).catch(queueFailure); };
   const resumeQueue = () => { void sharedQueue.pause(false).then(() => useSessionActivityStore.getState().clearError(props.workspaceId, props.sessionId)).catch(queueFailure); };
 
+  // 🟡 LAWOSS: model stíchol uprostred kroku. Zastaví beh a nadviaže naň tou istou skrytou správou ako
+  // „Skúsiť znova“ pri chybe; fronta počká, aby sa medzi zastavenie a pokračovanie nevložila ďalšia správa.
+  const restartSilentRun = async () => {
+    const queuePaused = sharedQueue.state?.paused === true;
+    try {
+      if (!queuePaused) await sharedQueue.pause(true, "stop");
+      if (!await abortSessionSafe(opencodeClient, props.sessionId, props.workspaceRoot.trim() || undefined)) throw new Error(t("session.stop_failed"));
+      await props.client.dispatchSession(props.workspaceId, props.sessionId, { kind: "synthetic", text: RETRY_TURN_PROMPT, metadata: { legalworkRetry: true } });
+      if (!queuePaused) await sharedQueue.pause(false);
+    } catch (error) { failureToast(error, t("chat.error_retry_failed")); }
+  };
+
   const handleAbort = useCallback(async () => {
     if (!chatStreaming) return;
     setError(null);
@@ -2247,6 +2260,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
                           />;
                         }}
                         messages={currentDisplayedMessages}
+                        onRestartSilentRun={restartSilentRun}
                         scrollRef={props.assistantDate ? undefined : scrollRef}
                         assistantTyping={Boolean(props.assistantDate) && assistantIsWriting(renderedMessages, snapshot, chatStreaming)}
                         status={props.assistantDate && (props.activePermission || props.activeQuestion) ? "ready" : status}

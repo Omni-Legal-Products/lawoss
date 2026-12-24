@@ -135,6 +135,12 @@ export const CORE_BUNDLE_SHA1 = ${JSON.stringify(createHash("sha1").update(files
 
 /** sha256 of each core file's content. */
 export const CORE_FILE_SHA256: Readonly<Record<string, string>> = ${JSON.stringify(Object.fromEntries(files.map((file) => [file.path, createHash("sha256").update(coreContent(file)).digest("hex")])))};
+
+/** Agents and commands: every configuration of the engine needs them, so they load without the other contents. */
+export const CORE_AGENT_AND_COMMAND_FILES: readonly { readonly path: string; readonly content: string }[] = ${JSON.stringify(files.filter((file) => /^\.opencode\/(agents|commands)\//.test(file.path)))};
+
+/** sha256 of each bundled workflow's SKILL.md, by workflow name. */
+export const BUNDLED_WORKFLOW_SKILL_SHA256: Readonly<Record<string, string>> = ${JSON.stringify(Object.fromEntries(WORKFLOW_FILES.filter((file) => file.path.endsWith("/SKILL.md")).map((file) => [file.path.split("/")[0], createHash("sha256").update(readNormalizedText(join(repoRoot, sourceRoot, "skills", file.path))).digest("hex")])))};
 `;
 
 // Builds and test workers can prepare the same checkout concurrently. Publish

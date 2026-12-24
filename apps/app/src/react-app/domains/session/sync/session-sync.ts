@@ -54,6 +54,7 @@ import {
   unwrap,
 } from "@/app/lib/opencode";
 import { abortSessionSafe } from "@/app/lib/opencode-session";
+import { noteRunEvent } from "@/lawoss/chat/run-progress"; // 🟡 LAWOSS
 import {
   eigenweltUsageLimitFromError,
   isAnthropicUsageLimitError,
@@ -1118,6 +1119,8 @@ function applyEvent(
       ? data.sessionID
       : "";
   if (sessionId && entry.deletedSessionIds.has(sessionId)) return;
+  // 🟡 LAWOSS: čas poslednej udalosti behu, aby chat vedel povedať, že model stíchol (lawoss/chat/run-progress.ts).
+  if (sessionId) noteRunEvent(workspaceId, sessionId, event.type, "id" in data && typeof data.id === "string" ? data.id : undefined);
   const refreshSnapshot = (id: string) => {
     if (isTrackedSession(entry, id))
       void cache.invalidateQueries({
