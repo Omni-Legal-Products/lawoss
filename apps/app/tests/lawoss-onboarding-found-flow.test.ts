@@ -52,6 +52,12 @@ describe("cesty a predvolené hodnoty", () => {
 });
 
 describe("hromadné pridanie OKF súborov", () => {
+  test("server dostane pri každom klientovi okrem posledného, že nasleduje ďalší (nastavenia AI pripraví raz)", async () => {
+    const { api } = fakeApi(), more: Array<true | undefined> = [];
+    const watched = { ...api, applyOnboarding: (input: Parameters<typeof api.applyOnboarding>[0]) => { more.push(input.moreFollow); return api.applyOnboarding(input); } };
+    await addOkfFiles(watched, ["Alfa", "Beta", "Gama"].map(name => ({ root: `/p/${name}`, name })), identity, today, () => {}, String);
+    expect(more).toEqual([true, true, undefined]);
+  });
   test("zlyhanie jedného klienta nezastaví ostatných; súhrn a opakovanie len neúspešných", async () => {
     const { api, applied } = fakeApi();
     const progress: BatchItem[][] = [];

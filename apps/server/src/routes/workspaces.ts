@@ -156,6 +156,8 @@ export async function registerLocalProject(
     position?: "first" | "last";
     registerExisting?: boolean;
     appFiles?: "inside" | "outside";
+    /** LAWOSS: another client of the same batch follows; the engine settings are published once, after the last one. */
+    deferPublication?: boolean;
   },
 ): Promise<{ workspace: WorkspaceInfo; persisted: boolean }> {
   if (config.projectStorageMigrating) throw new ApiError(503, "project_storage_migrating", "Project storage is being upgraded. Retry when startup finishes.");
@@ -209,7 +211,7 @@ export async function registerLocalProject(
     if (!config.authorizedRoots.some((root) => resolve(root) === workspacePath)) {
       config.authorizedRoots = [...config.authorizedRoots, workspacePath];
     }
-    const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config, [workspace]), workspace);
+    const persisted = await commitRegisteredEngineProjects(config, () => persistServerWorkspaceState(config, [workspace]), workspace, { defer: input.deferPublication });
     return { workspace, persisted };
   });
 }

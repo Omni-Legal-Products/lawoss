@@ -87,7 +87,7 @@ export function AiSettingsView(props: AiSettingsViewProps) {
   const [keyFor, setKeyFor] = useState<FirmChatProvider | null>(null);
   return (
     <LayoutStack>
-      <AiGuidance locale={currentLocale()} />
+      <AiGuidance locale={currentLocale()} liteDisclosure /* 🟡 LAWOSS: lite zbalené, pripojenie modelu má byť vidno hneď */ />
       <AiBoundariesRow locale={currentLocale()} />
       {/* ---- Providers ---- */}
       <LayoutSection>

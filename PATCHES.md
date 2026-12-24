@@ -1,5 +1,22 @@
 # LAWOSS downstream patches
 
+## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/project-engine-registration.ts` | `commitRegisteredEngineProjects` má voľbu `defer`; súbežné požiadavky čakajú na jedno zverejnenie namiesto vlastných. |
+| `apps/server/src/routes/workspaces.ts` | `registerLocalProject` prenáša `deferPublication` (1 pole, 1 argument). |
+| `apps/server/src/legalwork-runtime-config.ts` | Kombinované pluginy, spoločné skills a uložené hodnoty sa čítajú raz pre celé zverejnenie (`SharedClientSettings`); namiesto `resolveCapabilityLibrary` sa volá priamo `listSkills`, natívne skills sa tu nepoužívali. |
+| `apps/server/src/skills.ts` | `readSharedSkills` a voliteľný parameter `shared` v `listSkills`. |
+| `apps/server/src/engine-project.ts` | `writeNativeProjectProjection` prijme spoločnú mapu už zapísaných hodnôt (`PublishedConfigValues`). |
+| `apps/server/src/native-provider-display.ts` | Poskytovateľ pridaný v appke je v spoločnom súbore enginu, nie v projekcii klienta, preto sa hlásil ako cudzí a nedal sa upraviť ani odpojiť. Vhodné ponúknuť upstreamu. |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx` | Najprv bežní a pripojení poskytovatelia, ostatní po „Zobraziť všetkých“ (`lawoss/domains/ai/provider-list.ts`); pri lokálnom modeli sa neukazuje interné id. |
+| `apps/app/src/react-app/domains/settings/pages/ai-view.tsx` | `AiGuidance` s `liteDisclosure` ako v Integráciách: v bežnom režime zbalené, v pokročilom bez zmeny. |
+
+Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
+
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
 Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).

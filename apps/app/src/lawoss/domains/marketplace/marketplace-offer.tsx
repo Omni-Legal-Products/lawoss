@@ -18,10 +18,10 @@ import { globalInstalledIds, installGlobalEntries, useLawossMarketplace } from "
 const BENEFITS = [
   { key: "lawoss.marketplace.offer.benefit_sources", Icon: BookOpenCheck },
   { key: "lawoss.marketplace.offer.benefit_once", Icon: Users },
-  { key: "lawoss.marketplace.offer.benefit_control", Icon: ShieldCheck },
 ] as const;
 
-/** Ponuka v kroku „Pripravené“: prečo doplnky, a odporúčané balíky jurisdikcie kancelárie (predvolene zaškrtnuté). */
+/** Ponuka v kroku „Pripravené“: prečo doplnky, a odporúčané balíky jurisdikcie kancelárie (predvolene zaškrtnuté).
+ *  Tlačidlo má byť vidno bez posúvania: vysvetlenie a balíky iných jurisdikcií sú v zbalenom riadku. */
 export function MarketplaceOffer({ api, jurisdiction, busy = false }: { api?: LawossMarketplaceApi | null; jurisdiction?: Jurisdiction; busy?: boolean }) {
   const locale = useLocale();
   const marketplace = useLawossMarketplace({ api });
@@ -29,12 +29,15 @@ export function MarketplaceOffer({ api, jurisdiction, busy = false }: { api?: La
   return <section className="lw-wiz-offer" aria-labelledby="lawoss-marketplace-offer" data-lawoss-marketplace-offer="">
     <h3 id="lawoss-marketplace-offer" className="lw-wiz-offer-title"><Sparkles className="size-4" aria-hidden />{t("lawoss.marketplace.offer.title", locale)}</h3>
     <p className="text-sm text-muted-foreground">{t("lawoss.marketplace.offer.lead", locale)}</p>
-    <ul className="lw-wiz-offer-benefits">
-      {BENEFITS.map(({ key, Icon }) => <li key={key}><Icon className="size-4 shrink-0" aria-hidden /><span>{t(key, locale)}</span></li>)}
-    </ul>
     <RecommendedBundlesPanel embedded jurisdiction={jurisdiction} installed={installed} permitted={Boolean(marketplace.api)} busy={busy}
-      install={(entries) => installGlobalEntries(marketplace.api!, entries)} onInstalled={marketplace.refresh} />
-    <p className="text-xs text-muted-foreground">{t("lawoss.marketplace.onboarding.later", locale)}</p>
+      install={(entries) => installGlobalEntries(marketplace.api!, entries)} onInstalled={marketplace.refresh}
+      more={<>
+        <ul className="lw-wiz-offer-benefits">
+          {BENEFITS.map(({ key, Icon }) => <li key={key}><Icon className="size-4 shrink-0" aria-hidden /><span>{t(key, locale)}</span></li>)}
+        </ul>
+        <p className="text-xs text-muted-foreground">{t("lawoss.marketplace.onboarding.later", locale)}</p>
+      </>} />
+    <p className="text-xs text-muted-foreground">{t("lawoss.marketplace.offer.benefit_control", locale)}</p>
   </section>;
 }
 

@@ -12,11 +12,10 @@ import { permissionAction, permissionPatternMatches } from "./agent-sandbox/perm
 import { engineStorageDir, legalworkRuntimeConfigFilePath } from "./engine-storage.js";
 import { embeddedNativePluginBundle, embeddedNativePluginBundles } from "./native-plugin-assets.js";
 import { COMBINED_PLUGIN_IMPLEMENTATION, COMBINED_PLUGIN_PREFIX, type CombinedPluginEntry } from "./combined-plugin-layout.js";
-import { resolveCapabilityLibrary } from "./capability-library.js";
 import { managedSettingsFileSchema, type ManagedSettingsFile } from "./managed-engine-settings.js";
 import { connectedConfigurationPath, connectedMcpServer, relocatedSupportReference, relocatedProviderFiles } from "./connected-project-config.js";
 import { nativeMcpDefinition } from "./native-mcp-config.js";
-import { nativeEngineProjectRegistryPath, writeNativeEngineProjectRegistry, writeNativeProjectProjection } from "./engine-project.js";
+import { nativeEngineProjectRegistryPath, writeNativeEngineProjectRegistry, writeNativeProjectProjection, type PublishedConfigValues } from "./engine-project.js";
 import { nativePluginIdentity } from "./native-project-plugins.js";
 import { modelCatalogFor } from "./model-catalog.js";
 /**
@@ -40,7 +39,7 @@ import { importConnectorsIntoSharedRow } from "./mcp-shared-store.js";
 import { globalOpenCodeConfigPath } from "./mcp.js";
 import { statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { listGlobalSkills, listSkills } from "./skills.js";
+import { listGlobalSkills, listSkills, readSharedSkills, type SharedSkills } from "./skills.js";
 import { commonManagedConfiguration, managedConfigurationDiff } from "./managed-config-sources.js";
 import { prepareManagedGlobalLibrary } from "./managed-global-library.js";
 import { managedCoreLibraryRoot, managedCoreConfiguration, prepareManagedCoreLibrary } from "./managed-core-library.js";
@@ -288,13 +287,17 @@ export function systemOneCorpusSearchEnabled(settings: Awaited<ReturnType<typeof
     && provider.models.some(model => model.id === settings.selection.model && model.questionTypes.includes("noul") && model.questionTypes.includes("choice")));
 }
 
+/** LAWOSS: inputs that are the same for every client. A publication reads them once, not again for each client. */
+type SharedClientSettings = { combined: Record<CombinedPluginEntry, string>; skills: SharedSkills };
+
 export async function buildLegalworkRuntimeSettings(
   config?: ServerConfig,
   workspaceId?: string,
   systemOneSettings?: Awaited<ReturnType<typeof readSystemOneSettings>> | null,
+  shared?: SharedClientSettings,
 ) {
   const runtimeConfig = await memberRuntimeConfig(config, workspaceId);
-  const combined = await combinedPluginSpecs(config);
+  const combined = shared?.combined ?? await combinedPluginSpecs(config);
   const workspace = config && workspaceId
     ? config.workspaces.find((entry) => entry.id === workspaceId)
     : undefined;
@@ -390,7 +393,7 @@ export async function buildLegalworkRuntimeSettings(
     personalization ? buildPersonalizedAgentPrompt(LEGALWORK_AGENT_PROMPT, personalization) : LEGALWORK_AGENT_PROMPT,
     config ? (await appliedOrgPolicy(config, "personalization.firmInstructions"))?.value : undefined,
   );
-  const library = workspace ? await resolveCapabilityLibrary(workspace, false, config ? managedCoreLibraryRoot(config) : undefined) : { skills: [], nativeSkills: [] };
+  const skills = workspace ? await listSkills(workspace, true, undefined, config ? managedCoreLibraryRoot(config) : undefined, shared?.skills) : [];
   const core = (await managedCoreConfiguration()).config;
   const policies = [...runtimeConfig.policies ?? []].filter(rule => !(rule.action === "provider.use" && rule.effect === "deny" && firmProviderIds.includes(rule.resource)));
   for (const resource of disabledProviders) {
@@ -416,7 +419,7 @@ export async function buildLegalworkRuntimeSettings(
     permissions: permission,
     experimental: { ...runtimeConfig.experimental, todo: true },
     // LAWOSS: uložené a externé priečinky skills (OKF) popri knižnici klienta.
-    skills: [...new Set([...library.skills.map(skill => dirname(skill.path)), ...lawossSkillDirs])],
+    skills: [...new Set([...skills.map(skill => dirname(skill.path)), ...lawossSkillDirs])],
     ...(runtimeConfig.instructions?.length ? { instructions: [...runtimeConfig.instructions] } : {}),
     providers: providerMap,
     default_agent: runtimeConfig.default_agent ?? "legalwork",
@@ -654,10 +657,13 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
     // Provider readiness is global and can call the remote service. Resolve it
     // once for this publication, not once for every registered project.
     const systemOneSettings = options.deferSystemOne ? null : await readSystemOneSettings(config).catch(() => null);
+    const combined = await combinedPluginSpecs(config);
+    const shared: SharedClientSettings = { combined, skills: await readSharedSkills(managedCoreLibraryRoot(config)) };
+    const publishedValues: PublishedConfigValues = new Map();
     for (const workspace of config.workspaces) {
       // 🟡 LAWOSS #542: bez záznamu v súbore engine klientovi zamietne každé oprávnenie (lawoss/unreadable-client-settings.ts).
       if (!await clientSettingsReadable(config, workspace.id)) { warnUnreadableClientSettings(workspace.id); continue; }
-      const settings = await buildLegalworkRuntimeSettings(config, workspace.id, systemOneSettings);
+      const settings = await buildLegalworkRuntimeSettings(config, workspace.id, systemOneSettings, shared);
       workspaces[workspace.id] = { ...settings, directory: workspace.directory?.trim() || workspace.path };
       // Only application bundles belong in the common engine bootstrap.
       // User-owned project plugins are still discovered by the released host.
@@ -678,7 +684,6 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
     // Process-owned plugins as combined engine plugins, in the order they had as
     // separate plugins; the Effect-based image capture plugin stays separate.
     // Guards repeated from the shared document start once (combined-plugins.ts).
-    const combined = await combinedPluginSpecs(config);
     const mandatoryPlugins = [
       { package: combined["legalwork-plugins-mandatory"], options: { plugins: [
         { id: "legalwork.project-admission", options: { registryPath: nativeEngineProjectRegistryPath(config), protectedHostExecution: config.agentSandboxEnabled === true } },
@@ -718,7 +723,7 @@ export async function writeLegalworkRuntimeConfigFile(config: ServerConfig, work
         await retireOutsideProjection(config, workspace).catch(error => console.warn("[lawoss] An earlier generated settings file of an outside client could not be retired.", error instanceof Error ? error.message : error));
         continue;
       }
-      try { await withOwnWorkspaceWrite(config, workspace.id, () => writeNativeProjectProjection(config, workspace, projectConfiguration)); }
+      try { await withOwnWorkspaceWrite(config, workspace.id, () => writeNativeProjectProjection(config, workspace, projectConfiguration, publishedValues)); }
       catch (error) {
         if (!(error instanceof Error && "code" in error && error.code === "project_engine_configuration_conflict")) throw error;
       }
