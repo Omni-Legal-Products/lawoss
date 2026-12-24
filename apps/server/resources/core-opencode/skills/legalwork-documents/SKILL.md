@@ -31,7 +31,7 @@ Use inapp_documents_list to find presentations in this session. For a PPTX open 
 Only use file/code fallback when neither live editor is available, when the required operation is unsupported, or when the user explicitly requests code. For an open LegalWork draft, tools.inapp_pptx_prepare_file_edit saves and closes it safely before fallback; then reopen the result. Do not describe a missing Microsoft add-in as a missing LegalWork viewer.
 
 ## Word files without a live editor
-For a necessary file-based fallback, load docx-edit. Use its returned helper location, never guess a project-local path. Do not load it routinely for supported in-app redlines. For PDF annotations, forms and signatures, load pdf-tools.
+Word editing and redlines, live or file-based, follow docx-edit. Use its returned helper location, never guess a project-local path. For PDF annotations, forms and signatures, load pdf-tools.
 
 ## Microsoft Office panes
 The LegalWork pane inside Microsoft Word, Excel or PowerPoint is connected only when a reminder says so; that reminder carries the rules for its word_*, excel_* or ppt_* tools. Without it, never call those tools: they run Office.js in the Microsoft application, not in LegalWork's viewer. For an open or current Word document, try inapp_docx_read_document first, then word_read_document once; use the FILE backend only when both live surfaces are unavailable. Do not describe a missing Microsoft add-in as a missing LegalWork viewer.
