@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/lawoss/engine-mcp-budget.ts` (LAWOSS, + test) | `admit(…, { awaitReady: false })` nikdy nečaká na poradie prijímania; nezaevidovanú lokalitu zaeviduje na pozadí, limit platí ďalej. |
+| `apps/server/src/server.ts` | `admitEngineMcp` počas aktivácie nečaká ani na uvoľnenie zastaranej lokality (`refreshIfStale`). |
+
+Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
+
 ## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.

@@ -68,6 +68,7 @@ export type EngineMcpBudget = {
    * Pred požiadavkou, ktorá v engine spustí MCP. Vráti uvoľnenie „in-flight“. `awaitReady: false` pre požiadavku,
    * ktorú posiela plugin počas aktivácie tej istej lokality (definície príkazov): na `initialize` nečaká, inak by
    * aktivácia čakala na plugin a plugin na aktiváciu (engine po 5 s vráti 503 a plugin príkazov sa nenačíta).
+   * Nezaevidovaná lokalita sa zaeviduje na pozadí; ani na poradie prijímania sa nečaká.
    */
   admit(scope: EngineScope, options?: { awaitReady?: boolean }): Promise<() => void>;
   /** Explicitný reload priečinka: otvorí ho v rozpočte bez `initialize` (reload MCP obnoví sám). */
@@ -292,7 +293,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
         if (awaitReady) await existing.ready.catch(() => undefined);
         return release(existing);
       }
-      return serialized(async () => {
+      const enter = () => serialized(async () => {
         const current = active.get(key);
         if (current) {
           current.inflight += 1;
@@ -312,9 +313,14 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
           options.log?.("Engine instance budget exceeded by busy instances", { "engine.active": active.size, "engine.limit": options.limit });
         }
         entry.ready = options.initialize ? options.initialize(scope).catch(() => undefined) : Promise.resolve();
-        if (awaitReady) await entry.ready;
+        await entry.ready;
         return release(entry);
       });
+      if (awaitReady) return enter();
+      // Lokalitu práve stavia engine a jej aktivácia čaká na túto odpoveď. Poradie prijímania môže držať práve tá
+      // aktivácia alebo uvoľnenie inej lokality (dva prípady klienta naraz: 5 s + 30 s), preto sa len zaeviduje na pozadí.
+      void enter().then((done) => done(), () => undefined);
+      return () => undefined;
     },
     adopt(scope) {
       const key = scopeKey(scope);
