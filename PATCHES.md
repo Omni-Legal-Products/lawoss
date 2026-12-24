@@ -8,6 +8,8 @@ Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 kliento
 |---|---|
 | `apps/{server,desktop}/package.json`, `packages/{types,openui,actaport-mcp}/package.json`, `pnpm-lock.yaml` | `zod` ^4.6.7; v strome ostáva jediná verzia 4 (predtým štyri). |
 | `apps/server/src/agent-sandbox/raw-http-node-code.ts`, `apps/server/src/calendar/calculator-code.ts` | Len pregenerované s novým zod. |
+| `apps/server/src/{agent-sandbox/runtime,firm-hub,host-channel,host-channel-schema,browser-extension-channel,managed-engine-settings,plugin-import-install}.ts`, `apps/server/src/reviews/executor.ts`, `apps/server/src/routes/{browser,calendar,mcp-oauth}.ts`, `apps/app/src/react-app/domains/back-office/native-table.tsx`, `packages/types/src/{back-office,calculation,chat-tool-results,org-policy}.ts` | Od zod 4.4 chýbajúci kľúč s `z.unknown()` alebo `z.undefined()` neprejde. Pridané `.optional()`, vstup sa prijíma ako predtým. Pri syncu dať rovnako novým schémam. |
+| `apps/server/src/connectors/calendar.ts`, `apps/server/src/back-office/timesheet-data.ts`, `packages/types/src/{calendar,scheduled-tasks}.ts` | Od zod 4.5 čas s posunom vyžaduje sekundy. `precision: -1` prijíma aj čas bez nich, ako predtým. |
 | `scripts/gen-core-skills.mjs` | Index nesie aj obsah agentov a príkazov a odtlačky `SKILL.md` pribalených workflowov. |
 | `apps/server/src/{managed-core-library,bundled-workflows}.ts`, `apps/server/src/reviews/agent.ts` | Čítajú index namiesto celého `core-skills.ts` (asi 40 MB v pamäti). |
 | `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Dva riadky: čas poslednej udalosti behu (`lawoss/chat/run-progress.ts`) a začiatok ťahu či spustený nástroj pre prehľad OKF (`lawoss/okf/overview-refresh.ts`); koniec ťahu posiela aj id chatu. |
@@ -16,7 +18,7 @@ Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 kliento
 
 Vhodné ponúknuť upstreamu: nový zod a index bez príručky.
 
-Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
+Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/lawoss/zod-missing-keys.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
 
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 

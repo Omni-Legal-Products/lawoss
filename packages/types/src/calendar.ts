@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CalendarDaySchema = z.iso.date();
-export const CalendarValueSchema = z.union([CalendarDaySchema, z.iso.datetime({ offset: true }), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)]);
+export const CalendarValueSchema = z.union([CalendarDaySchema, z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 }), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)]);
 export const DeadlineCalculationSchema = z.object({
   id: z.uuid(), skill: z.string(), version: z.string(), rule: z.string(),
   input: z.record(z.string(), z.unknown()), inputHash: z.string(),

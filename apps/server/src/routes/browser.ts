@@ -67,7 +67,7 @@ export function registerBrowserRoutes(options: Options): void {
   });
   addRoute(options.routes, "POST", `${extensionPrefix}/:capability/result`, "client", async ctx => {
     await extension(ctx, true);
-    const value = z.object({ requestID: z.string(), status: z.number().int().min(100).max(599), payload: z.unknown() }).strict().parse(await ctx.request.json());
+    const value = z.object({ requestID: z.string(), status: z.number().int().min(100).max(599), payload: z.unknown().optional() }).strict().parse(await ctx.request.json());
     extensions.result(ctx.params.capability, value.requestID, value);
     return options.jsonResponse({ ok: true });
   });
