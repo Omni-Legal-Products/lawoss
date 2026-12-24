@@ -13,6 +13,7 @@ Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc 
 | `apps/server/resources/core-opencode/skills/legalwork-{documents,browser,file-storage,project-setup,skill-authoring,tasks}/` | Nové skills z upstreamu; `project-setup` a `tasks` bez Back Office a účtu Eigenwelt. |
 | `apps/server/resources/core-opencode/skills/{legalwork-help,start-tabular-review,benchmark-task,pdf-tools}/SKILL.md`, `scripts/gen-core-skills.mjs` | Presunuté postupy, kratšie popisy, zoznam nových skills. |
 | `apps/server/src/time-capture/activity-startup.routes.test.ts` | Len test: limit 1000 ms padal na vyťaženom runneri, teraz polovica odkladu 6 s. |
+| `apps/server/src/scheduled-tasks/engine.test.ts` | Len test: predvoľby plánovania (pásmo, 06:00) sú v popise nástroja, nie v stálom texte. |
 
 Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečinkoch iných klientov musí ostať v stálom texte, stráži ho posledný test v `legalwork-runtime-config.test.ts`.
 
