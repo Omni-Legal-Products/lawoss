@@ -1,5 +1,12 @@
 # LAWOSS downstream patches
 
+## Obnova zoznamu súborov (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
+| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
