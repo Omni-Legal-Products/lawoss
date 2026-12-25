@@ -669,6 +669,12 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 | `apps/server/src/routes/workspaces.ts`, `apps/server/src/server.ts`, `apps/server/src/runtime-config-upgrade.ts`, `apps/server/src/runtime-opencode-config-store.ts`, LAWOSS `apps/server/src/lawoss/unreadable-client-settings.ts` (+ test `lawoss/client-settings.e2e.test.ts`) | #554: `GET /workspace/:id/project` pri nečitateľnom riadku `native_runtime_configs` klienta pridá `lawossClientSettingsUnreadable: true` (`withClientSettingsState`, 1 import + 1 riadok). Nová trasa `POST /workspace/:id/lawoss/client-settings/repair` (len host token, `{confirmed: true}`) nahradí poškodený riadok predvolenými nastaveniami cez `repairApplicationRuntimeConfig`; originál ide do `native_config_backups` v tej istej transakcii, čitateľný riadok vráti 409 `client_settings_not_damaged`. Nový kód oznámenia `client_settings_repaired` (1 riadok v únii, 1 v parseri). V `server.ts` 1 import a 1 registrácia. |
 | `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/react-app/domains/session/surface/session-surface.tsx`, `apps/app/src/app/lib/legalwork-server.ts`, LAWOSS `apps/app/src/lawoss/lite/client-settings-warning.tsx` a `apps/app/src/lawoss/i18n/shell.ts` (+ test `tests/lawoss-client-settings-554.test.tsx`) | Červené varovanie (vzor `other-client-warning.tsx`) na Domove klienta nad prehľadom a nad chatom (nie v Asistentovi): nastavenia sú poškodené, asistent preto u klienta nemá oprávnenia, tlačidlo „Obnoviť predvolené nastavenia“ s potvrdením (len v desktopovej appke). Číta tú istú odpoveď `["project", workspaceId]` ako Domov. V každom upstream súbore 1 import + 1 riadok, v klientovi API metóda `repairClientSettings`. |
 
+## Výber pracovných priestorov pri štarte servera (2026-12-25)
+
+V `apps/server/src/config.ts` sa pre zoznam z `--workspace` alebo `LEGALWORK_WORKSPACES` prechádzajú uložené priečinky len raz. Prvá zhoda podľa aktuálnej alebo predchádzajúcej cesty vyhráva aj po zmene poradia požiadaviek. Pri bežnom štarte desktopu s existujúcim `server.json` bez výslovného výberu zostáva celý uložený zoznam.
+
+Pri synchronizácii s upstreamom preveriť poradie, opakované cesty, presun priečinka a vyradené vzdialené záznamy cez `pnpm --filter legalwork-server exec bun test src/config.workspaces.test.ts`.
+
 ## Poškodený server.json sa odloží a nahlási (#553) (2026-11-18)
 
 | Súbor | Zmena |
