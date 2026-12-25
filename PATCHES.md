@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Binárky Open Computer Use iba pre Windows (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron-builder.yml` | macOS a Linux vynechajú dve EXE s veľkosťou spolu 5 238 272 B. Windows ponechá amd64 aj arm64 v pôvodnom poradí balenia pre rozdielové aktualizácie. Licencia a dokumentácia ostanú na každej platforme. |
+| `apps/desktop/electron/open-computer-use.test.mjs` | Kontrola skutočného výberu súborov cez electron-builder pre macOS, Linux a obe konfigurácie Windows vrátane Azure. |
+
+Overenie z koreňa repozitára spustí `node --test apps/desktop/electron/open-computer-use.test.mjs apps/desktop/electron/asar-layout.test.mjs`.
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.

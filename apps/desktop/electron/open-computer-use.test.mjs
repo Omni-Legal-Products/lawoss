@@ -1,7 +1,8 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import os from "node:os";
 
@@ -30,6 +31,45 @@ describe("Open Computer Use desktop runtime", () => {
     assert.match(openComputerUseRelease("win32", "arm64").name, /windows-arm64\.exe$/);
     assert.throws(() => openComputerUseRelease("linux", "x64"), /Mac and Windows/);
     assert.throws(() => openComputerUseRelease("win32", "ia32"), /Intel or ARM64/);
+  });
+
+  it("packs both offline executables only on Windows and keeps the vendor notices everywhere", async () => {
+    // Use the builder's normalized file sets. Platform exclusions alone can add a second, inclusive matcher.
+    const require = createRequire(import.meta.url);
+    const builder = createRequire(require.resolve("electron-builder"));
+    const lib = createRequire(builder.resolve("app-builder-lib"));
+    const { getConfig } = lib("./util/config/config.js");
+    const { expandMacro } = lib("./util/macroExpander.js");
+    const { getMainFileMatchers } = lib("./fileMatcher.js");
+    const { computeFileSets, getDestinationPath } = lib("./util/appFileCopier.js");
+    const desktop = path.resolve(import.meta.dirname, "..");
+    const projectDir = await temporaryDirectory();
+    const output = path.join(projectDir, "dist-electron");
+    const destination = path.join(output, "app");
+    const vendor = path.join("electron", "vendor", "open-computer-use");
+    const notices = ["LICENSE", "README.md", "windows-covered-window.patch"];
+    const executables = ["x64", "arm64"].map((arch) => openComputerUseRelease("win32", arch).name);
+    await mkdir(path.join(projectDir, vendor), { recursive: true });
+    for (const name of [...notices, ...executables]) {
+      await copyFile(path.join(desktop, vendor, name), path.join(projectDir, vendor, name));
+    }
+    await writeFile(path.join(projectDir, "unrelated.txt"), "not a runtime resource");
+
+    for (const [platform, file] of [
+      ["mac", "electron-builder.yml"], ["linux", "electron-builder.yml"],
+      ["win", "electron-builder.yml"], ["win", "electron-builder.azure.yml"],
+    ]) {
+      const config = await getConfig(desktop, path.join(desktop, file));
+      const info = { projectDir, config, buildResourcesDir: "build", debugLogger: { isEnabled: false } };
+      const expand = (pattern) => expandMacro(pattern, null, {}, { os: platform });
+      const matchers = getMainFileMatchers(projectDir, destination, expand, config[platform], { info }, output, false);
+      const sets = await computeFileSets(matchers, null, { info }, false);
+      assert.equal(sets.length, 1, "A separate helper file set would shift dependencies in Windows updates");
+      const [set] = sets;
+      const paths = set.files.map((source) => path.relative(destination, getDestinationPath(source, set)));
+      const expected = platform === "win" ? [...notices, ...executables] : notices;
+      assert.deepEqual(paths.sort(), expected.map((name) => path.join(vendor, name)).sort(), `${platform} ${file}`);
+    }
   });
 
   it("rejects tampered downloads before extraction, shares concurrent installs, and allows retry", async () => {
