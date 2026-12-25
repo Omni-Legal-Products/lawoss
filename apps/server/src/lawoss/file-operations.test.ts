@@ -1386,7 +1386,10 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   const state = await service.settled(workspace);
   expect([state.state, state.issues]).toEqual(["ready", []]);
   expect(state.cases.map(c=>c.title).sort()).toEqual(["Synthetic equipment lease", "Synthetic licence dispute"]);
-  expect(state.registered).toBe(2);
+  // Sken prípady len navrhne; zaeviduje ich až potvrdenie advokáta (MČ 15. 12. 2026).
+  expect(state.registered).toBe(0);
+  expect(await access(join(client,"Spisy")).then(() => true, () => false)).toBe(false);
+  expect((await service.save(workspace, state.run, [])).registered).toBe(2);
   expect(state.sources.map(f=>f.path)).not.toContain("Separate/INDEX.md");
   expect(JSON.stringify(state)).not.toContain("Sibling must stay outside");
   expect(await readdir(join(client,"Spisy"))).toHaveLength(2);
@@ -1394,8 +1397,59 @@ test("folder intake reads an exact selected client, extracts Word and PDF withou
   service.start(workspace, true);
   const refreshed = await service.settled(workspace);
   expect(refreshed.cases.find(c => c.title === "Tretia syntetická vec")?.phase).toBe("Otvorená");
+  expect(await readdir(join(client,"Spisy"))).toHaveLength(2);
+  await service.save(workspace, refreshed.run, []);
   expect(await readdir(join(client,"Spisy"))).toHaveLength(3);
   expect(await readFile(join(other,"INDEX.md"),"utf8")).toBe("Case: Sibling must stay outside");
+});
+
+test("folder intake reads an unchanged PDF once and again only after a document was prepared", async () => {
+  const {config, client, other, workspace} = await office();
+  const { FolderIntakes } = await import("./folder-intake.js");
+  const { PDFDocument } = await import("pdf-lib");
+  const { DocumentPreparation } = await import("../document-preparation/service.js");
+  const { OcrManager } = await import("../ocr/manager.js");
+  const ocr = new OcrManager(join(other, ".test-ocr"));
+  const preparation = new DocumentPreparation(ocr);
+  stops.push(() => ocr.stop());
+  const service = new FolderIntakes(config, preparation);
+  stops.push(() => service.close(), () => preparation.stop());
+  const pdf = await PDFDocument.create(); pdf.addPage().drawText("Synthetic lease of equipment");
+  await writeFile(join(client, "record.pdf"), await pdf.save());
+  const reads = spyOn(preparation, "start");
+  const scan = async () => { reads.mockClear(); service.start(workspace, true); const state = await service.settled(workspace); return { calls: reads.mock.calls.length, file: state.sources.find(f => f.path === "record.pdf") }; };
+  const first = await scan();
+  expect([first.calls, first.file?.state]).toEqual([1, "partial"]);
+  expect(first.file?.modified).toBeGreaterThan(0);
+  // Obrázky v PDF sa pri čítaní priečinka nekontrolujú, preto ostáva „partial“; text sa však znova nečíta.
+  const second = await scan();
+  expect([second.calls, second.file?.excerpt]).toEqual([0, first.file?.excerpt]);
+  const prepared = join(client, ".opencode", "legalwork", "prepared-documents");
+  await mkdir(prepared, { recursive: true });
+  await writeFile(join(prepared, "synthetic.json"), "{}");
+  expect((await scan()).calls).toBe(1);
+  expect((await scan()).calls).toBe(0);
+  await writeFile(join(client, "record.pdf"), Buffer.concat([Buffer.from(await pdf.save()), Buffer.from("\n")]));
+  expect((await scan()).calls).toBe(1);
+});
+
+test("folder intake reads the date of a document from its text or email header, never from the file change", async () => {
+  const {config, client, other, workspace} = await office();
+  const { FolderIntakes } = await import("./folder-intake.js");
+  const { DocumentPreparation } = await import("../document-preparation/service.js");
+  const { OcrManager } = await import("../ocr/manager.js");
+  const ocr = new OcrManager(join(other, ".test-ocr"));
+  const preparation = new DocumentPreparation(ocr);
+  stops.push(() => ocr.stop());
+  const service = new FolderIntakes(config, preparation);
+  stops.push(() => service.close(), () => preparation.stop());
+  await writeFile(join(client, "zmluva.txt"), "Zmluva o dielo\nV Košiciach dňa 3. marca 2026\n");
+  await writeFile(join(client, "sprava.eml"), "From: a@example.com\r\nDate: Mon, 2 Feb 2026 10:00:00 +0100\r\nSubject: Podklady\r\n\r\nDobrý deň");
+  await writeFile(join(client, "bez datumu.txt"), "Poznámka");
+  const written = async () => { service.start(workspace, true); const state = await service.settled(workspace); return ["zmluva.txt", "sprava.eml", "bez datumu.txt"].map(path => state.sources.find(f => f.path === path)?.written); };
+  expect(await written()).toEqual(["2026-03-03", "2026-02-02", undefined]);
+  // Rovnako z uloženého textu pri ďalšom čítaní.
+  expect(await written()).toEqual(["2026-03-03", "2026-02-02", undefined]);
 });
 
 test("folder intake suggests named client folders as cases and never its own OKF notes", async () => {

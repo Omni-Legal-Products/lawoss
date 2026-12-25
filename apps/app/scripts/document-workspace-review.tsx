@@ -1,3 +1,4 @@
+import "../src/lawoss/i18n/all-languages";
 import { DocumentDiscardDialog } from "../src/react-app/domains/session/artifacts/document-discard-dialog";
 // Development-only harness; absent from production build inputs. The matching
 // server script creates disposable original DOCX files and uses real API routes.

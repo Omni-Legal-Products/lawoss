@@ -27,11 +27,11 @@ Použijte tuto mapu, když víte, co chcete udělat, ale ne kde. Seznam tras a k
 | Poskytovatelé AI | Jak připojit model, hranice AI, OCR skenů? | [AI a modely](ai-a-modely.md) |
 | Integrace | Jak přidat balíček z Marketplace, konektor, skill nebo plugin? | [Integrace](integracie.md) |
 | Skills | Jak otevřít, vytvořit nebo importovat místní skill? | [Integrace](integracie.md) |
-| Oprávnění | Ke kterým složkám má agent přístup? | [Nastavení](nastavenia.md) |
+| Přístup ke složkám | Ke kterým složkám má agent přístup? | [Nastavení](nastavenia.md) |
 | Oprávnění nástrojů | Co smí agent dělat bez ptaní, YOLO Mode? | [Chaty](chaty.md), [Nastavení](nastavenia.md) |
 | Jazyk | Jak změnit jazyk rozhraní? | [Nastavení](nastavenia.md) |
 | Aktualizace | Jak aktualizovat aplikaci? | [Nastavení](nastavenia.md) |
-| Personalizace, Oznámení, Přizpůsobení, Tajné údaje, Soukromí | Ostatní nastavení | [Nastavení](nastavenia.md) |
+| Kancelář a styl, Oznámení, Zobrazení, Tajné údaje, Soukromí | Ostatní nastavení | [Nastavení](nastavenia.md) |
 | Doplňky Office, Tabelární přehled | Pokročilé nástroje | [Pokročilý režim](pokrocily-rezim.md) |
 
 ## Co je co

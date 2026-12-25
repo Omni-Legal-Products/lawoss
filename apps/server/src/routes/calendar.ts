@@ -73,7 +73,7 @@ export function registerCalendarRoutes(options: {
   route("GET", "/links", async (ctx, workspace) => ({ projectName: workspace.displayName?.trim() || workspace.name,
     sessions: (await options.listSessions(workspace, ctx.url.searchParams.get("search")?.slice(0, 255))).filter(session => resolve(session.directory) === resolve(workspace.path)).map(({ id, title }) => ({ id, title })) }));
   route("POST", "/calculate", async (ctx, workspace) => {
-    const input = z.strictObject({ skill: z.string(), input: z.unknown() }).parse(await body(ctx));
+    const input = z.strictObject({ skill: z.string(), input: z.unknown().optional() }).parse(await body(ctx));
     const result = await calculateWithSkill(workspace, input.skill, input.input);
     return { calculation: (await calendarStore(config)).recordCalculation(workspace.id, result, result.codeHash) };
   });

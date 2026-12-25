@@ -8,13 +8,15 @@
  */
 
 export const DOCUMENT_AUTHOR_STORAGE_KEY = "legalwork.preferences";
-export const DEFAULT_DOCUMENT_AUTHOR = "LegalWork";
+export const DEFAULT_DOCUMENT_AUTHOR = "LAWOSS";
+/** 🟡 LAWOSS: staršie verzie si uložili predvolené meno upstreamu, nie meno advokáta. */
+const UPSTREAM_DOCUMENT_AUTHOR = "LegalWork";
 export const MAX_DOCUMENT_AUTHOR_LENGTH = 80;
 
 export function normalizeDocumentAuthor(value: unknown): string {
   if (typeof value !== "string") return DEFAULT_DOCUMENT_AUTHOR;
   const normalized = value.trim().replace(/\s+/g, " ").slice(0, MAX_DOCUMENT_AUTHOR_LENGTH).trim();
-  return normalized || DEFAULT_DOCUMENT_AUTHOR;
+  return normalized && normalized !== UPSTREAM_DOCUMENT_AUTHOR ? normalized : DEFAULT_DOCUMENT_AUTHOR;
 }
 
 export function documentAuthorFromPreferences(value: unknown): string {

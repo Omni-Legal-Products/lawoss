@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { defaultBaseRef, developmentCacheKey, lockedMacSha, reusableBaseProducer, verifyCachedEngine } from './cache-opencode-derivative.mjs';
+import { defaultBaseRef, developmentCacheKey, lockedMacSha, reusableBaseProducer, unsignedSelection, verifyCachedEngine } from './cache-opencode-derivative.mjs';
 import { writeFixtureDerivativeDistribution } from '../../packages/opencode-release/test-fixture.mjs';
 import { sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import { assembleDerivativeDistribution } from '../../packages/opencode-release/build/distribution.mjs';
@@ -52,6 +52,16 @@ test('a cache miss reuses only a trusted base-branch producer with unchanged eng
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other] }), 456);
   assert.equal(await reusableBaseProducer({ ...options, baseSha: '', artifacts: [artifact, other], readFileAt: changedAtOther }), 123);
   await assert.rejects(reusableBaseProducer({ ...options, identity: { ...options.identity, mode: 'production' } }), /Production/);
+});
+
+test('a renewed production signer keeps the development engine reusable, another engine version does not', async () => {
+  const selection = (version, teamId) => JSON.stringify({ kind: 'source-build', version, productionMacSigner: { teamId } });
+  const artifact = { name: 'opencode-derivative-ci', expired: false,
+    workflow_run: { id: 123, head_sha: 'base-commit', head_branch: 'dev', repository_id: 1, head_repository_id: 1 } };
+  const options = { identity: { mode: 'development', files: { 'selection.json': sha256(unsignedSelection(selection('1', 'NEWTEAM001'))) } },
+    helpers: {}, baseSha: 'base-commit', baseRef: 'dev', artifacts: [artifact] };
+  assert.equal(await reusableBaseProducer({ ...options, readFileAt: () => selection('1', 'OLDTEAM001') }), 123);
+  assert.equal(await reusableBaseProducer({ ...options, readFileAt: () => selection('2', 'NEWTEAM001') }), undefined);
 });
 
 test('dev and locked isolated-Mac push runs look for a dev producer; other branches do not', () => {

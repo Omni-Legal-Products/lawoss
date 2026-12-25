@@ -26,6 +26,7 @@ import { permissionCardNote } from "@/lawoss/lite/nested-client-card";
 import { offersSessionApproval } from "@/lawoss/lite/session-approvals";
 import { OtherClientWarning } from "@/lawoss/lite/other-client-warning";
 import { useMissingFolderText } from "@/lawoss/lite/missing-folder";
+import { ClientCardEditAction } from "@/lawoss/lite/client-card-edit-action";
 import { networkApprovalContent, rawNetworkApprovalText } from "./network-approval-content";
 import { InteractionSource } from "./interaction-source";
 
@@ -66,6 +67,8 @@ type PermissionApprovalModalProps = {
   safeStringify?: (value: unknown) => string;
   /** LAWOSS (N-A7-14): priečinok chatu; karta povie, keď rozsah patrí inému klientovi. */
   chatDirectory?: string;
+  /** LAWOSS (19. 12. 2026): „Upraviť“ karty klienta zamietne kartu a vloží tento text do poľa správy. */
+  onEditProposal?: (prompt: string) => void;
 };
 
 const metadataDetailKeys: Array<{ key: string; labelKey: string; multiline?: boolean }> = [
@@ -510,6 +513,7 @@ export function PermissionApprovalPanel(props: PermissionApprovalModalProps) {
               <XCircle data-icon="inline-start" />
               {t("session.deny")}
             </Button>
+            <ClientCardEditAction permission={props.permission} busy={props.busy} respondPermission={props.respondPermission} onEditProposal={props.onEditProposal} />
             <Button
               type="button"
               size="sm"

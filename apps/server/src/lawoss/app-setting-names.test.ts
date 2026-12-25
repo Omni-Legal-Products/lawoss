@@ -6,6 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AI_PROVIDERS_SETTING, APP_NAMES_SYSTEM, OCR_SETTING } from "./app-setting-names.js";
 import { OCR_DISABLED } from "./ocr-opt-in.js";
+import { CORE_OPENCODE_FILES } from "../core-skills.js";
+import { LEGALWORK_AGENT_PROMPT } from "../legalwork-runtime-config.js";
 
 const ENGLISH_SETTINGS = /Settings ?(?:>|→)|(?:>|→) ?Permissions|AI Providers|Text recognition/;
 const here = import.meta.dir;
@@ -27,8 +29,12 @@ test("naše texty pre model nemajú anglické názvy nastavení", () => {
 });
 
 test("prompt schopností neradí „Settings > Permissions“ ani povoliť nadradený priečinok", () => {
-  const knowledge = readFileSync(join(plugins, "legalwork-capabilities-knowledge.ts"), "utf8");
-  expect(knowledge).not.toContain("Settings > Permissions");
-  expect(knowledge).not.toContain("authorize the specific folder or its parent");
-  expect(knowledge).toContain("Never ask the user to authorize a folder above the client's folder, a folder that contains other clients' folders, or a folder of another client.");
+  // Pravidlo je v stálom prompte, postupy k appke v skille legalwork-help.
+  const help = CORE_OPENCODE_FILES.find(file => file.path === ".opencode/skills/legalwork-help/SKILL.md")?.content;
+  expect(help).toBeDefined();
+  for (const text of [LEGALWORK_AGENT_PROMPT, help]) {
+    expect(text).not.toContain("Settings > Permissions");
+    expect(text).not.toContain("authorize the specific folder or its parent");
+  }
+  expect(LEGALWORK_AGENT_PROMPT).toContain("Never ask the user to authorize a folder above the client's folder, a folder that contains other clients' folders, or a folder of another client.");
 });

@@ -236,7 +236,7 @@ describe("poctivé prázdne stavy lehôt (UX P2 Denný prehľad)", () => {
     expect(hot(partial)).toContain('data-lawoss-deadlines="not_loaded"');
     expect(partial).not.toContain("nič nečaká");
     const all = html(<TodayView model={empty} locale="sk" evidence={{ complete: true, recorded: 3, unrecorded: 0 }} />);
-    expect(hot(all)).toMatch(/<p class="lw-today-empty"><svg[^>]*lucide-check[\s\S]*V najbližších 14 dňoch nie sú evidované žiadne lehoty\./);
+    expect(hot(all)).toMatch(/<p class="lw-today-empty" data-done="true"><svg[^>]*lw-drawn-check[\s\S]*V najbližších 14 dňoch nie sú evidované žiadne lehoty\./);
     expect(all).not.toContain("data-lawoss-unrecorded");
   });
   test("Domov klienta: neevidované vs nenačítané lehoty, úlohy z prípadov, typ prípadu", () => {
@@ -365,7 +365,7 @@ describe("N-A7-4: neplatný dátum úlohy vidno v prehľade prípadu a na Domove
     expect(section).not.toContain("Bez termínu");
     // „aj“: úlohy ostávajú v počte otvorených úloh (zbalený riadok vedie do Lehôt a úloh) a sú „na overenie“.
     expect(out).toContain('data-lawoss-tasks-count="4"');
-    expect(out).toMatch(/data-lawoss-waiting="verify"[^>]*>.*?<b>2<\/b>/);
+    expect(out).toMatch(/data-lawoss-waiting="verify"[^>]*>.*?<b><span class="lw-count-up">2<\/span><\/b>/);
   });
 
   test("Dnes: prípad len s neplatným dátumom má „Termíny z prípadov“, nie prázdny stav", () => {

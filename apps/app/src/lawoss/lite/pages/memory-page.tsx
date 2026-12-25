@@ -6,9 +6,9 @@
  * Lehoty, úlohy a stav veci tu nie sú; tie má Dnes a Prípad. Pohyb je dekoratívny, raz pri zobrazení,
  * a pri `prefers-reduced-motion` sa stránka ukáže hneď v konečnom stave.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AnimatePresence, animate, motion, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BookOpen, Building2, ChevronDown, FolderOpen, GraduationCap, Lightbulb, ScrollText, ShieldBan, Users } from "lucide-react";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -17,6 +17,7 @@ import { today } from "../../okf/read-model";
 import { buildMemoryModel, type MemoryEvent, type MemoryItem, type MemoryLayer, type MemoryModel, type OfficeGroup, type Verified } from "../memory-model";
 import { clientOverviewLink } from "../links";
 import { litePageProps } from "../state-text";
+import { CountUp } from "../../delight/delight";
 import "./okf-glass.css";
 import "./memory.css";
 
@@ -87,23 +88,10 @@ function Panel({ title, note, children, still, index, className }: { title: stri
   </motion.section>;
 }
 
-/** Číslo, ktoré pri prvom zobrazení dobehne od nuly. */
-function CountUp({ value, still, suffix = "" }: { value: number; still: boolean; suffix?: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const seen = useInView(ref, { once: true });
-  const [shown, setShown] = useState(still ? value : 0);
-  useEffect(() => {
-    if (still || !seen) { if (still) setShown(value); return; }
-    const control = animate(0, value, { duration: 1.4, ease: EASE, onUpdate: (v) => setShown(Math.round(v)) });
-    return () => control.stop();
-  }, [value, still, seen]);
-  return <span ref={ref}>{shown}{suffix}</span>;
-}
-
 function Kpi({ label, value, suffix, still, index, gold }: { label: string; value: number; suffix?: string; still: boolean; index: number; gold?: boolean }) {
   return <motion.div className="lw-mem-kpi" data-gold={gold || undefined} initial={still ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.25 + index * 0.08 }}>
     <dt>{label}</dt>
-    <dd><CountUp value={value} still={still} suffix={suffix} /></dd>
+    <dd><CountUp value={value} suffix={suffix} ms={1400} /></dd>
   </motion.div>;
 }
 
@@ -126,7 +114,7 @@ function LayerStack({ model, text, still, locale }: { model: MemoryModel; text: 
             transition={{ duration: still ? 0 : 1.1, ease: EASE, delay: still ? 0 : 0.2 + (2 - i) * 0.16 }}>
             <span className="lw-mem-pane-name">{text(`layer_${layer}`)}</span>
             <span className="lw-mem-dots">{Array.from({ length: Math.min(DOTS, counts[layer]) }, (_, d) =>
-              <i key={d} style={{ "--d": d } as CSSProperties} />)}</span>
+              <i key={d} />)}</span>
           </motion.div>;
         })}
       </div>
@@ -137,7 +125,7 @@ function LayerStack({ model, text, still, locale }: { model: MemoryModel; text: 
         initial={still ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.6 + i * 0.12 }}>
         <span className="lw-mem-layer-icon">{LAYER_ICON[layer]}</span>
         <span className="lw-mem-layer-text">
-          <b>{text(`layer_${layer}`)} <em><CountUp value={counts[layer]} still={still} /></em></b>
+          <b>{text(`layer_${layer}`)} <em><CountUp value={counts[layer]} ms={1400} /></em></b>
           <span>{subtitle[layer]}</span>
           {model.layers[layer].updated && <small>{text("updated", { date: formatDate(model.layers[layer].updated, locale) })}</small>}
         </span>
@@ -179,7 +167,7 @@ function Rhythm({ activity, todayIso, locale, text, still }: { activity: Map<str
         {Array.from({ length: WEEKS * 7 }, (_, i) => {
           const w = Math.floor(i / 7), d = i % 7, n = start + w * 7 + d, v = activity.get(isoOf(n)) ?? 0;
           return <i key={i} title={`${formatDate(isoOf(n), locale)}: ${v}`} data-future={n > now || undefined} data-today={n === now || undefined} data-on={v ? "" : undefined}
-            style={{ gridColumn: w + 2, gridRow: d + 2, "--v": v ? (0.35 + 0.65 * (v / max)).toFixed(2) : "0", "--wave": w + d } as CSSProperties} />;
+            style={{ gridColumn: w + 2, gridRow: d + 2, "--v": v ? (0.35 + 0.65 * (v / max)).toFixed(2) : "0" } as CSSProperties} />;
         })}
       </div>
     </div>

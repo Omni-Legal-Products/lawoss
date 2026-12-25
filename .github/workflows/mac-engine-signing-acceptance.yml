@@ -46,7 +46,7 @@ jobs:
           security unlock-keychain -p "$password" "$keychain"
           security import "$certificate" -k "$keychain" -P "$APPLE_CODESIGN_CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
-          security find-identity -v -p codesigning "$keychain" | grep -F '2CE7C6706FE03E930FE48D2BC14C6D7D54AFD377'
+          security find-identity -v -p codesigning "$keychain" | grep -F 'DEA3A9760DE4BD22394A8CAC2569FCC95FC17EDF'
           node scripts/ci/mac-engine-signing-acceptance.mjs keychain-register "$keychain" "$RUNNER_TEMP/signed-mac-search-list.json"
           node scripts/ci/mac-engine-signing-acceptance.mjs policy "$keychain" "$directory/public-policy.json"
           echo "policy=$directory/public-policy.json" >> "$GITHUB_OUTPUT"

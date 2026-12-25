@@ -22,6 +22,9 @@ import { ScheduledTaskToolCard, ScheduledTaskRunCard } from "./scheduled-task-ca
 import { parseScheduledRunMessage } from "@/react-app/domains/scheduled-tasks/scheduled-message";
 import { HistoricalAttachmentSchema } from "@legalwork/types/session-history";
 import { CalculationToolCard } from "./calculation/calculation-card";
+import { CommentaryChatCard } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS
+import { ChatCardView } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88
+import { Chevron7ChatCard, Chevron7JobsProvider, chevron7Jobs } from "@/lawoss/chat/chevron7-card"; // 🟡 LAWOSS spec 89
 import { PendingStatus } from "./pending-status";
 import { JevSearchCard } from "./review/jev-search-card";
 import { ReviewToolCard, ReviewToolGroup } from "./review/review-card";
@@ -146,6 +149,8 @@ import { t } from "@/i18n";
 import { formatUiDateTime } from "@/lawoss/i18n/format-date"; // 🟡 LAWOSS #548
 import { aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
 import { InterruptedRunNotice, isInterruptedRun } from "@/lawoss/chat/interrupted-run";
+import { StalledRunNotice } from "@/lawoss/chat/stalled-run"; // 🟡 LAWOSS
+import { NewFileCards } from "@/lawoss/chat/new-file-cards"; // 🟡 LAWOSS
 import { AssistantAvatar } from "@/react-app/domains/session/sidebar/assistant-appearance";
 import { assistantMessageSender } from "@/react-app/domains/session/sync/assistant-message-sender";
 
@@ -444,7 +449,7 @@ function AssistantMessageBubble({ text, markdown = false }: { text: string; mark
 }
 
 const AssistantMessage = React.memo(
-  ({ message, isStreaming }: AssistantMessageProps) => {
+  ({ message, isStreaming, isLastMessage }: AssistantMessageProps) => {
     const { showThinking } = useMessageList()
     const assistantRenderGroups = React.useMemo(
       () => getAssistantRenderGroups(message.parts, showThinking),
@@ -487,8 +492,11 @@ const AssistantMessage = React.memo(
             if (group.kind === "assistant-name") return <AssistantNameCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "scheduled-task") return <ScheduledTaskToolCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "calculation") return <CalculationToolCard key={group.part.toolCallId} part={group.part} />;
+            if (group.kind === "commentary") return <CommentaryChatCard key={group.part.toolCallId} part={group.part} verification={group.verification} />;
             if (group.kind === "wiki-suggestion") return <WikiSuggestionCard key={group.part.toolCallId} part={group.part} />;
             if (group.kind === "view") return <ViewToolCard key={group.part.toolCallId} part={group.part} />;
+            if (group.kind === "chat-card") return <ChatCardView key={group.part.toolCallId} card={group.card} active={isLastMessage && !isStreaming} />;
+            if (group.kind === "chevron7") return <Chevron7ChatCard key={group.part.toolCallId} part={group.part} origin={group.origin} active={isLastMessage && !isStreaming} />;
 
             if (group.kind === "file") {
               return (
@@ -996,6 +1004,7 @@ const MessageGroup = React.memo(function MessageGroup({
       {interrupted ? <InterruptedRunNotice /> : null}
       {searchLimit && !items.some(item => isSessionErrorMessage(item.message) && parseProviderUsageLimit(getMessagesText([item.message]))?.providerId === "eigenwelt") && <ErrorMessage error={searchLimit} scope="web-search" />}
       {assistantChat && <AssistantLinkedFileCards messages={items.map(item => item.message)} />}
+      {!assistantChat && !isLiveGroup ? <NewFileCards messages={items.map(item => item.message)} /> : null}{/* 🟡 LAWOSS */}
       {filedTasks.length > 0 ? <ArtifactList messages={EMPTY_MESSAGES} tasks={filedTasks} /> : null}
       {/* The graph and the sources belong under the finished answer, not among
           the retrieval steps. They are collected across the whole turn, since
@@ -1071,6 +1080,8 @@ interface SessionMessageListProps {
   /** Active text generation, computed before complete-bubble buffering. */
   assistantTyping?: boolean
   retryStatus?: RetryStatus | null
+  /** 🟡 LAWOSS: zastaví beh, v ktorom model stíchol, a nadviaže naň. */
+  onRestartSilentRun?: () => Promise<void>
   /** 🟡 LAWOSS #502: akcia „Otvoriť nastavenia poskytovateľov AI“ v karte chyby poskytovateľa. */
   onOpenAiSettings?: () => void
   /** The transcript's scroll container. When given, only rows near the viewport are rendered. */
@@ -1104,8 +1115,8 @@ const itemKey = (item: MessageListItem) => (isMessageGroup(item) ? item.messages
 const itemMessageIds = (item: MessageListItem) => itemMessages(item).map(message => message.id)
 const estimateItemSize = (item: MessageListItem) => isMessageGroup(item) ? 320 : 96
 
-function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan = null, messages: rawMessages, status, assistantTyping, retryStatus, renderUsageLimit, scrollRef, onOpenAiSettings }: SessionMessageListProps) {
-  const { assistantChat, showThinking, sessionId } = useMessageList();
+function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan = null, messages: rawMessages, status, assistantTyping, retryStatus, renderUsageLimit, scrollRef, onOpenAiSettings, onRestartSilentRun }: SessionMessageListProps) {
+  const { assistantChat, showThinking, sessionId, workspaceId, readOnly } = useMessageList();
   const messages = React.useMemo(() => assistantChat ? assistantChatMessages(rawMessages) : rawMessages, [assistantChat, rawMessages]);
   const reactions = React.useMemo(() => assistantChat ? assistantReactions(rawMessages) : new Map<string, string>(), [assistantChat, rawMessages]);
   useViewGenerations(messages, status);
@@ -1124,6 +1135,7 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
   const error = useSessionErrorMessage();
   const hasSessionErrorMessage = React.useMemo(() => messages.some(isSessionErrorMessage), [messages])
   const errorStates = React.useMemo(() => ({ states: sessionErrorStates(messages), idle: status === "ready" }), [messages, status])
+  const signingJobs = React.useMemo(() => chevron7Jobs(messages), [messages]) // 🟡 LAWOSS spec 89
   const showAssistantTyping = assistantChat && (status === "submitted" || status === "streaming") && !error &&
     (assistantTyping ?? assistantIsWriting(rawMessages, null, true))
   const lastItem = items.at(-1)
@@ -1171,6 +1183,7 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
     <EigenweltBudgetPlanContext.Provider value={eigenweltPlan}>
     <ChatInlineViewBudget messages={messages}>
     <SessionErrorStatesContext.Provider value={errorStates}>
+    <Chevron7JobsProvider value={signingJobs}>
     <div className={messageListClass}>
       {showWelcome && messages.length === 0 && <SessionWelcome variant={welcomeVariant} />}
 
@@ -1181,9 +1194,12 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
 
 
       {assistantChat ? (showAssistantTyping && <AssistantTypingBubble key="assistant-typing" />) : status === "streaming" && !hasActivityTail && <LoadingMessage activeTool={activeTool} />}
+      {/* 🟡 LAWOSS: model dlho nič neposlal */}
+      {status === "streaming" ? <StalledRunNotice key={sessionId} workspaceId={workspaceId} sessionId={sessionId} onRestart={readOnly ? undefined : onRestartSilentRun} /> : null}
       {retryStatus ? <Message className="not-prose flex w-full min-w-0"><RetryStatusCard status={retryStatus} /></Message> : null}
       {error && !hasSessionErrorMessage ? <ErrorMessage error={aiBoundariesRefusal(error) ?? error} /> : null}
     </div>
+    </Chevron7JobsProvider>
     </SessionErrorStatesContext.Provider>
     </ChatInlineViewBudget>
     </EigenweltBudgetPlanContext.Provider>

@@ -2,7 +2,7 @@ import { changeNativeLinks, nativeSources, syncNativeLinks, visibleNativeLinks }
 import { assignLocalRecords, firstSyncStatus, firstSyncBatch, editLocalCopy, createLocalRelated, pendingLocalRows, stageFirstSync } from "./first-sync.js";
 import { backOfficeTestConfig } from "./config.test-support.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ServerConfig } from "../types.js";
@@ -32,7 +32,8 @@ afterEach(async () => {
 });
 
 async function fixture(platformURL = "http://127.0.0.1:55499") {
-  const root = await mkdtemp(join(tmpdir(), "legalwork-bo-accounts-"));
+  // Canonical root: macOS tmpdir() is /var, a symlink to /private/var.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-bo-accounts-")));
   const config = backOfficeTestConfig(root, { hostToken: "fixture-host" });
   fixtures.push({ root, config });
   if (runtimeDbPath(config) !== join(root, "runtime.sqlite"))

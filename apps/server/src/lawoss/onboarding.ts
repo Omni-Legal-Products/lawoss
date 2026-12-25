@@ -325,7 +325,9 @@ export function registerOnboardingRoutes(options: {
     return { id, fingerprint, preview: { ...preview, operations: preview.plan?.operations.map(operation => operation.path) ?? [], warnings: preview.mode === "trial_clone" ? ["trial_clone"] : [], label: preview.target ?? preview.root, officeMemoryRoot } };
   };
   route("POST", "plan", async ctx => plan(await body(ctx)));
-  const applyTicketSchema = z.strictObject({ id: z.uuid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), confirm: z.literal(true) });
+  const applyTicketSchema = z.strictObject({ id: z.uuid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), confirm: z.literal(true),
+    // Hromadné pridanie: nasleduje ďalší klient, nastavenia enginu sa zverejnia raz až po poslednom.
+    moreFollow: z.literal(true).optional() });
   const apply = async (input: z.output<typeof applyTicketSchema>) => {
     if (busy.has(input.id)) throw new ApiError(409, "onboarding_busy", "This onboarding operation is already running.");
     busy.add(input.id);
@@ -366,7 +368,7 @@ export function registerOnboardingRoutes(options: {
       await canonicalDirectory(clientRoot);
       const prior = config.workspaces.find(workspace => workspace.path === clientRoot);
       const appFiles = ticket.preview.action === "matter" || ticket.preview.action === "subject" ? prior?.appFiles ?? result.appFiles : result.appFiles;
-      const { workspace } = await registerLocalProject(config, { folderPath: clientRoot, name: prior?.name ?? await registrationName(clientRoot, ticket.name), preset: "starter", registerExisting: true, appFiles });
+      const { workspace } = await registerLocalProject(config, { folderPath: clientRoot, name: prior?.name ?? await registrationName(clientRoot, ticket.name), preset: "starter", registerExisting: true, appFiles, deferPublication: input.moreFollow });
       checkpoint("register-done");
       if (ticket.officeMemoryRoot && !(await lstat(join(storage, `${input.id}.office-grant.json`)).then(() => true).catch(error => { if (missing(error)) return false; throw error; }))) {
         checkpoint("office-grant-enter");

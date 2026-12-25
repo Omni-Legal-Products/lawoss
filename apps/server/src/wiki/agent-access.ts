@@ -284,6 +284,9 @@ const WORKSPACE_TOOL_ROUTES: readonly ToolRule[] = [
   { methods: WRITE, route: /^reviews\/workers\/([^/]+)\/submit$/, ownSession: true },
   // LAWOSS: lawoss_files (lawoss/file-operations.ts); the change itself is bound to this chat below.
   { methods: WRITE, route: /^lawoss\/files\/(?:plan|apply)$/ },
+  // LAWOSS: the registered chat's data box tools. Only the host can manage accounts or initiate a send.
+  { methods: READ, route: /^datove-schranky(?:\/ds-[0-9a-f]{12}\/(?:zpravy|hledat))?$/ },
+  { methods: WRITE, route: /^datove-schranky\/ds-[0-9a-f]{12}\/zpravy\/[0-9]{1,20}\/import$/ },
   { methods: ["GET", "POST"], route: /^wiki-suggestions$/ },
   { methods: ["GET", "PUT"], route: /^wiki-suggestions\/[^/]+$/ },
   { methods: WRITE, route: /^view-generations\/([^/]+)$/, ownSession: true },
@@ -318,6 +321,8 @@ const GLOBAL_TOOL_ROUTES: readonly ToolRule[] = [
   { methods: WRITE, route: /^\/experimental\/extensions\/call$/ },
   { methods: READ, route: /^\/scheduled-tasks\/projects$/ },
   { methods: READ, route: /^\/benchmarks\/session-ablation$/ },
+  // 🟡 LAWOSS (spec 0023): read-only access to public Apache-2.0 Open Commentary index for lawoss_open_commentary.
+  { methods: READ, route: /^\/lawoss\/commentary(?:\/.+)?$/ },
 ];
 
 /**

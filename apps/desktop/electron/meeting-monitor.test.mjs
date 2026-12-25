@@ -13,7 +13,7 @@ test("native calls need microphone activity; playback and LegalWork never trigge
     assert.ok(meetingCandidate([{ bundleId, inputActive: true }]));
     assert.equal(meetingCandidate([{ bundleId, inputActive: false }]), null);
   }
-  assert.equal(meetingCandidate([{ bundleId: "com.eigenweltlabs.legalwork", inputActive: true }, null]), null);
+  assert.equal(meetingCandidate([{ bundleId: "app.lawoss.desktop", inputActive: true }, null]), null);
 });
 
 test("browser meeting pages offer recording even when joining muted", () => {

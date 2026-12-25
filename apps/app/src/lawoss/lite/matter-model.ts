@@ -58,3 +58,28 @@ export function useMatterModelGap(connection: OkfConnection | null): MatterModel
   if (!local || !target) return null;
   return matterModelGap(local.prefs.defaultModel, query.data);
 }
+
+/** Model, ktorý by vybral composer: predvolený, inak jediný pripojený poskytovateľ. Pre akcie, ktoré správu pošlú samy. */
+export function matterModelChoice(defaultModel: ModelRef | null | undefined, list: ProviderListResponse | null | undefined): ModelRef | null {
+  if (!list) return null;
+  if (defaultModel && composerModelState(onboardingModelReadiness(defaultModel, list)) === "ready") return defaultModel;
+  const automatic = getDefaultModelForSingleConnectedProvider(list);
+  return automatic && composerModelState(onboardingModelReadiness(automatic, list)) === "ready" ? automatic : null;
+}
+
+export function useMatterModel(connection: OkfConnection | null): { gap: MatterModelGap | null; model: ModelRef | null } {
+  const local = useOptionalLocal();
+  const office = officeWorkspace(connection);
+  const baseUrl = connection?.baseUrl ?? "";
+  const token = connection?.token ?? "";
+  const target = useMemo(() => {
+    if (!office) return null;
+    const endpoint = resolveWorkspaceEndpoint(office, { baseUrl, token });
+    if (!endpoint?.token) return null;
+    const directory = office.path?.trim() ?? "";
+    return { client: createClient(endpoint.opencodeBaseUrl, directory || undefined, { token: endpoint.token, mode: "legalwork" }), baseUrl: endpoint.opencodeBaseUrl, directory };
+  }, [office, baseUrl, token]);
+  const query = useProviderListQuery({ client: target?.client ?? null, baseUrl: target?.baseUrl, directory: target?.directory });
+  if (!local || !target) return { gap: null, model: null };
+  return { gap: matterModelGap(local.prefs.defaultModel, query.data), model: matterModelChoice(local.prefs.defaultModel, query.data) };
+}

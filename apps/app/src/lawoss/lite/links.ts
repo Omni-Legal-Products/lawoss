@@ -35,3 +35,16 @@ export const liteDeadlineLink = (path: string, recordId: string, date: string): 
 /** Register lehôt (`/lehoty`); `?klient=<id priečinka>` ho obmedzí na veci jedného klienta (bočný panel, Domov klienta). */
 export const LEHOTY_PATH = "/lehoty";
 export const clientDeadlinesLink = (workspaceId: string): string => `${LEHOTY_PATH}?klient=${encodeURIComponent(workspaceId)}`;
+
+/** Knihovna a čtečka otevřených právních komentářů (`/komentare`). */
+export const COMMENTARY_PATH = "/komentare";
+export const commentaryLink = (repo?: string, provisionKey?: string): string => {
+  if (!repo) return COMMENTARY_PATH;
+  const params = new URLSearchParams();
+  params.set("zakon", repo);
+  if (provisionKey) params.set("p", provisionKey);
+  return `${COMMENTARY_PATH}?${params.toString()}`;
+};
+
+/** Pošta datových schránek (`/datove-schranky`): přijaté a odeslané zprávy připojených schránek. */
+export const DATA_BOX_MAIL_PATH = "/datove-schranky";

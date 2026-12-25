@@ -65,6 +65,10 @@ describe("serve", () => {
     } finally { await first.stop(); }
   });
 
+  // Windows GitHub runners take ~10 s for this 256 MiB+1 loopback upload
+  // (Linux ~0.34 s). The per-test 10 s budget races the wall clock there;
+  // keep the same transfer, widen only the Windows watchdog (from #734, VŘ).
+  const largeEnvelopeTimeoutMs = process.platform === "win32" ? 60_000 : 10_000;
   test("streams raw HTTP envelopes beyond the former 256 MiB ceiling", async () => {
     const totalBytes = 256 * 1024 * 1024 + 1;
     const chunk = new Uint8Array(64 * 1024);
@@ -91,7 +95,7 @@ describe("serve", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ received: totalBytes });
     } finally { await server.stop(); }
-  }, 10_000);
+  }, largeEnvelopeTimeoutMs);
 
   test("keeps an active approval wait open beyond the connection idle timeout", async () => {
     const server = await serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 1,

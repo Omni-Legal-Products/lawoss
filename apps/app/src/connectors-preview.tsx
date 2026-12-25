@@ -1,3 +1,4 @@
+import "./lawoss/i18n/all-languages";
 import { HubScopeContext, HubScopeToggle, type HubScope } from "@/react-app/domains/settings/pages/hub-scope-context";
 /** @jsxImportSource react */
 // Development fixture for the real settings panel. No production build entry.

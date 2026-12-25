@@ -2,7 +2,7 @@ import os from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { openuiLicenseNotices } from "./scripts/openui-license-notices";
@@ -48,12 +48,27 @@ const buildAppVersion =
 // must be relative. Gate on an env var the electron build script sets.
 const isElectronPackagedBuild = process.env.LEGALWORK_ELECTRON_BUILD === "1";
 
+// 🟡 LAWOSS: slovníky v src/lawoss/i18n držia všetky štyri jazyky v jednom súbore. Import z locales/<jazyk>.ts dostane
+// vlastnú inštanciu modulu, takže balík jazyka obsahuje len svoje texty a pri štarte sa načíta jeden jazyk.
+const splitLawossDictionaries: Plugin = {
+  name: "lawoss-split-dictionaries",
+  apply: "build",
+  enforce: "pre",
+  async resolveId(source, importer, options) {
+    const language = importer?.match(/\/src\/(?:i18n\/locales|lawoss\/i18n\/packs)\/(en|de|sk|cs)\.ts$/)?.[1];
+    if (!language) return null;
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+    return resolved && /\/src\/lawoss\/i18n\/[\w-]+\.ts$/.test(resolved.id) ? `${resolved.id}?language=${language}` : resolved;
+  },
+};
+
 export default defineConfig({
   base: isElectronPackagedBuild ? "./" : "/",
   define: {
     "import.meta.env.VITE_LEGALWORK_APP_VERSION": JSON.stringify(buildAppVersion),
   },
   plugins: [
+    splitLawossDictionaries,
     openuiLicenseNotices(),
     {
       name: "legalwork-dev-server-id",

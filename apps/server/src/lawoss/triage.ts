@@ -25,6 +25,9 @@ async function writeNew(path: string, value: unknown): Promise<void> {
   try { await file.writeFile(JSON.stringify(value)); await file.sync(); } finally { await file.close(); }
 }
 
+/** Najviac položiek rozloženia v náhľade; zvyšok appka zhrnie počtom. */
+const LAYOUT_LIMIT = 400;
+
 /** Náhľad pre advokáta: kam čo pôjde a prečo. Obsah nových kariet zostáva na serveri. */
 function view(ticket: Ticket, proposal?: unknown) {
   const { plan, inventory } = ticket;
@@ -33,6 +36,9 @@ function view(ticket: Ticket, proposal?: unknown) {
     documents: inventory.documents.length, keepInInbox: ticket.keepInInbox, leaveInPlace: ticket.leaveInPlace ?? [], classification: plan.classification,
     matters: plan.matters, moves: plan.moves.map(({ sha256: _sha, ...move }) => move), stays: plan.stays,
     newFolders: plan.create.filter(operation => operation.kind === "directory").length,
+    // Druhý krok náhľadu (MČ 15. 12. 2026): ktoré priečinky a súbory OKF vzniknú. Len cesty, obsah kariet ostáva na serveri.
+    layout: plan.create.slice(0, LAYOUT_LIMIT).map(({ path, kind }) => ({ path, kind })),
+    layoutTotal: plan.create.length,
     ...(proposal ? { proposal } : {}),
   };
 }
@@ -159,8 +165,8 @@ export function registerTriageRoutes(options: {
     // `leaveInPlace`: odškrtnuté priečinky z predošlého náhľadu (prepínač modelu ich nestratí); bez neho predvoľba okf.
     const input = z.strictObject({ root: rootSchema, useModel: z.boolean().optional(), leaveInPlace: LEAVE_SCHEMA.optional() }).parse(await body(ctx));
     const consent = await hostConsent(input.root, { plan: true });
-    // Usporiadanie na mieste stojí na pravidlách bez modelu (spec lawOSS-like-SK-CZ#92); návrh modelu len v skúšobnom klone.
-    if (input.useModel === true && (await verifyTriageTarget(input.root, trialJournalDirectory, consent)).mode === "in_place") throw new ApiError(400, "triage_model_in_place", "A model proposal is not used when reorganising a client folder in place.");
+    // Návrh modelu platí v skúšobnom klone aj na mieste (MČ 16. 12. 2026, mení spec lawOSS-like-SK-CZ#92). Obsah ide modelu
+    // len po súhlase advokáta v paneli modelu; zápis stále len po potvrdení náhľadu s odtlačkom.
     const { inventory, plan, proposal, classification } = await prepareTriage(input.root, { trialJournalDirectory, useModelProposal: input.useModel === true, jurisdiction: await options.jurisdiction(), ...(input.leaveInPlace ? { leaveInPlace: input.leaveInPlace } : {}), ...consent });
     if (input.useModel === true && !classification) throw new ApiError(409, "triage_no_model_proposal", "No current model proposal for this folder.");
     return view(await store(inventory.root, inventory, classification, [], plan, plan.matters.filter(matter => matter.left).map(matter => matter.key)), proposal);

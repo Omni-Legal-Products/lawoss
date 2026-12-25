@@ -137,7 +137,7 @@ Kód z forku sa na lokálnom Macu nespúšťa. PR job to oznámi menom „macOS 
 
 - Push do `dev` a ručné behy (`workflow_dispatch`) zatiaľ spúšťajú macOS joby na hostovanom `macos-15`. Pri výpadku tam zlyhá len tip, nie PR. Či ich presunúť na Mac, rozhoduje MČ (ADR 0023).
 - `ci-opencode-derivative.yml` pri prázdnej cache enginu kompiluje na hostovanom `macos-15`. Bežne použije pripravený engine na Ubuntu. Push beh vetvy `ci/local-macos/pr-N/<SHA>` nemá základ PR, preto pripravený engine hľadá v behoch `dev` s rovnakými vstupmi enginu. Ak PR vstupy enginu mení, prevezme artefakt `opencode-derivative-ci` z PR behu tej istej SHA, preto serve-pr spúšťaj až po dobehnutí `opencode-derivative / build` v PR behu. Na hostovaný `macos-15` ide, len keď ani ten artefakt neexistuje.
-- Vydania (`release-macos-aarch64.yml`, `alpha-macos-aarch64.yml`) a podpisové skúšky ostávajú na hostovaných runneroch.
+- Vydania (`release-macos-aarch64.yml`), alfa bez `isolated_macos` a podpisové skúšky ostávajú na hostovaných runneroch.
 
 ### Alfa na izolovanom Macu
 
@@ -158,9 +158,15 @@ Keď hostované macOS runnery nie sú k dispozícii, macOS joby alfy (`sandbox-r
    python3 scripts/ci/local-mac/serve-alpha.py "$RUN_ID" "$REVIEWED_SHA"
    ```
 
-Skript prijme len beh `alpha-macos-aarch64.yml` spustený z `dev` tým istým operátorom, keď hlava `dev` je presne skontrolovaná SHA. Do skupiny `lawoss-macos-isolated` dočasne pridá `alpha-macos-aarch64.yml@refs/heads/dev` a `sandbox-runtime.yml@refs/heads/dev` (len položky, ktoré tam ešte neboli), obslúži runtime a potom build, každý v novom klone VM cez `one-job.py`, a na konci pridané položky odstráni. Ak sa `dev` počas behu posunie, ďalší job odmietne. Build má limit 4 hodiny. Ak v hosťovi chýba GitHub CLI, job ho doinštaluje cez Homebrew, lebo ho potrebujú kroky vydania.
+Skript prijme len beh `alpha-macos-aarch64.yml` spustený z `dev` tým istým operátorom, keď hlava `dev` je presne skontrolovaná SHA. Do skupiny `lawoss-macos-isolated` dočasne pridá `alpha-macos-aarch64.yml@refs/heads/dev`, `ci-opencode-derivative.yml@refs/heads/dev` a `sandbox-runtime.yml@refs/heads/dev` (len položky, ktoré tam ešte neboli), obslúži podpísaný engine, runtime a potom build, každý v novom klone VM cez `one-job.py`, a na konci pridané položky odstráni. Ak sa `dev` počas behu posunie, ďalší job odmietne. Build má limit 4 hodiny. Ak v hosťovi chýba GitHub CLI, job ho doinštaluje cez Homebrew, lebo ho potrebujú kroky vydania.
 
-Token behu má v hosťovi právo `contents: write`, rovnako ako na hostovanom runneri, a vytvorí koncept vydania. Podpisové identity ani hostiteľské prihlasovacie údaje do VM nejdú; alfa je ad hoc podpísaná.
+Token behu má v hosťovi právo `contents: write`, rovnako ako na hostovanom runneri, a vytvorí koncept vydania. Hostiteľské prihlasovacie údaje do VM nejdú. Bez notarizácie (`MACOS_NOTARIZE=false`) je alfa ad hoc podpísaná a do VM nejde ani podpisová identita.
+
+#### Podpísaná a notarizovaná alfa
+
+Pri `MACOS_NOTARIZE=true` spusti workflow s `draft=true`, `isolated_macos=true` a prázdnymi vstupmi `engine_reuse_*`. Engine sa vtedy vždy kompiluje a podpisuje nanovo, preto izolovaný Mac obslúži aj job `opencode-engine / build`.
+
+Joby podpisu dostanú certifikát a notarizačný kľúč z prostredia GitHub `macos-signing`, ktoré povoľuje len vetvu `dev`. Certifikát sa importuje do dočasnej kľúčenky v jednorazovom hosťovi, ktorý po jobe zanikne. Do kľúčenky hostiteľa sa nesiaha. Kód, ktorý tam beží, je len skontrolovaná hlava `dev`; joby PR tieto secrets nedostanú.
 
 ### Bezpečnosť
 
@@ -172,7 +178,7 @@ Token behu má v hosťovi právo `contents: write`, rovnako ako na hostovanom ru
   - `lawoss-ci-cleanup pr <PR> <SHA>` a `lawoss-ci-cleanup vms` (zastavené VM `lawoss-ci-*`).
   Skripty pracujú len v čistej skontrolovanej kópii `dev`, odmietnu PR z forku, starú SHA, súbežný beh, hlavu meniacu `.github/` alebo `scripts/ci/local-mac/` a prepínač `--workflows-reviewed`, a zapíšu začiatok a koniec do `~/Library/Logs/lawoss-agent-audit.log`. Vypína ich súbor `~/.config/lawoss/standing-authorization-off`. `--workflows-reviewed`, publikovanie konceptu vydania a zlúčenie do `dev` počas behu ostávajú na MČ.
 - Vetvu `ci/local-macos/...` môže vytvoriť ktokoľvek s právom zápisu. Bez operátora však jej macOS joby nedostanú runner, lebo skupina nemá jej položky a `one-job.py` vyžaduje zamknutú vetvu, otvorený PR s rovnakou hlavou a účet, ktorý vetvu vytvoril.
-- Klientske priečinky, hostiteľské prihlasovacie údaje a podpisové identity do VM nepatria. Nikdy nespúšťaj runner v hostiteľskom profile.
+- Klientske priečinky a hostiteľské prihlasovacie údaje do VM nepatria. Podpisová identita smie byť len v jobe podpísanej alfy z `dev`, z prostredia `macos-signing`. Nikdy nespúšťaj runner v hostiteľskom profile.
 
 Pri práci s výsledkom uveď udalosť, URL jobu, pokus, runner a výsledok kontrol.
 

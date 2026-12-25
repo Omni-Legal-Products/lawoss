@@ -77,7 +77,15 @@ export function createDocumentRuntime(createHost = () => document.createElement(
   const ensure = (props: ArtifactPanelProps) => {
     const key = documentKey(props);
     const existing = entries.get(key);
-    if (existing) return existing;
+    if (existing) {
+      // LAWOSS: odkaz na stranu už otvoreného PDF; dokument ostáva otvorený, zmení sa len strana.
+      const page = props.tab.sourcePage;
+      if (page && page !== existing.props.tab.sourcePage) {
+        existing.props = { ...existing.props, tab: { ...existing.props.tab, sourcePage: page } };
+        changed();
+      }
+      return existing;
+    }
     const host = createHost();
     host.className = "flex h-full min-h-0 min-w-0 flex-col";
     const entry: Entry = { key, props, host, sessions: new Set(), tasks: new Set(), dismissed: new Set(), previews: new Set(), destinations: new Map(), registration: null, generation: ++generation, fileEditing: false };

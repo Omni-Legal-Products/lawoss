@@ -15,6 +15,14 @@ export const NATIVE_STRINGS = {
     "chevron7Confirm": "Continue in Chevron7?",
     "chevron7Detail": "Chevron7 creates a signed copy beside the original and contacts its timestamp service. Choose the certificate and enter the PIN in Chevron7. LAWOSS does not verify the signature.",
     "chevron7Continue": "Continue",
+    "chevron7SignedTitle": "Signed in Chevron7",
+    "chevron7SignedValid": "The signature on {name} is valid.",
+    "chevron7SignedInvalid": "{name} is saved, but its signature is not fully valid. Check the card in the chat.",
+    "chevron7SignedUnchecked": "{name} is saved. Validation did not finish; check it in Chevron7.",
+    "upvsBlockedTitle": "slovensko.sk is blocked in the built-in browser",
+    "upvsBlockedBody": "The LAWOSS assistant can also control the built-in browser, so your slovensko.sk mailbox cannot be opened here. Open it in Safari or Chrome.",
+    "autogramConfirm": "Continue in Autogram?",
+    "autogramDetail": "Autogram shows the document; choose the certificate (for example your eID card) and enter the PIN there. The signed copy is saved beside the original as …_signed.pdf. LAWOSS checks that the copy extends this exact PDF but does not verify the signature.",
     "file": "File",
     "edit": "Edit",
     "view": "View",
@@ -42,6 +50,12 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Target",
     "publicContext": "Complete serialized system and message context to be sent",
     "changeQuestion": "Allow this workspace change?",
+    "dataBoxTitle": "Send a data message", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Send this data message? It cannot be taken back.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Send", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Sign in to a data box",
+    "dataBoxSignInQuestion": "Sign in for this operation? Signing in can deliver waiting messages and start deadlines.",
+    "dataBoxSignIn": "Sign in",
     "source": "Source",
     "host": "Host",
     "connected": "Connected app (agent or remote connection)",
@@ -97,6 +111,14 @@ export const NATIVE_STRINGS = {
     "chevron7Confirm": "Pokračovat v Chevron7?",
     "chevron7Detail": "Chevron7 vytvoří podepsanou kopii vedle originálu a kontaktuje službu časového razítka. Certifikát a PIN zadáte v Chevron7. LAWOSS podpis neověřuje.",
     "chevron7Continue": "Pokračovat",
+    "chevron7SignedTitle": "Podepsáno v Chevron7",
+    "chevron7SignedValid": "Podpis v {name} je platný.",
+    "chevron7SignedInvalid": "{name} je uložen, ale podpis není zcela platný. Zkontrolujte kartu v chatu.",
+    "chevron7SignedUnchecked": "{name} je uložen. Ověření neproběhlo, zkontrolujte ho v Chevron7.",
+    "upvsBlockedTitle": "slovensko.sk je ve vestavěném prohlížeči blokované",
+    "upvsBlockedBody": "Vestavěný prohlížeč může ovládat i asistent LAWOSS, proto v něm schránku slovensko.sk otevřít nelze. Otevřete ji v Safari nebo Chrome.",
+    "autogramConfirm": "Pokračovat v Autogramu?",
+    "autogramDetail": "Autogram zobrazí dokument; vyberete v něm certifikát (např. občanský průkaz s čipem) a zadáte PIN. Podepsaná kopie se uloží vedle originálu jako …_signed.pdf. LAWOSS ověří, že kopie navazuje přesně na tento PDF, podpis však neověřuje.",
     "file": "Soubor",
     "edit": "Úpravy",
     "view": "Zobrazení",
@@ -124,6 +146,12 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Cíl",
     "publicContext": "Úplný serializovaný systémový a zprávový kontext, který bude odeslán",
     "changeQuestion": "Povolit tuto změnu pracovního prostoru?",
+    "dataBoxTitle": "Odeslání datové zprávy", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Odeslat tuto datovou zprávu? Odeslání nelze vzít zpět.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Odeslat", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Přihlášení do datové schránky",
+    "dataBoxSignInQuestion": "Přihlásit se pro tento úkon? Přihlášením se mohou doručit čekající zprávy a začít běžet lhůty.",
+    "dataBoxSignIn": "Přihlásit se",
     "source": "Zdroj",
     "host": "Hostitel",
     "connected": "Připojená aplikace (agent nebo vzdálené spojení)",
@@ -179,6 +207,14 @@ export const NATIVE_STRINGS = {
     "chevron7Confirm": "Pokračovať v Chevron7?",
     "chevron7Detail": "Chevron7 vytvorí podpísanú kópiu vedľa originálu a kontaktuje službu časovej pečiatky. Certifikát a PIN zadáte v Chevron7. LAWOSS podpis neoveruje.",
     "chevron7Continue": "Pokračovať",
+    "chevron7SignedTitle": "Podpísané v Chevron7",
+    "chevron7SignedValid": "Podpis v {name} je platný.",
+    "chevron7SignedInvalid": "{name} je uložený, ale podpis nie je úplne platný. Pozrite kartu v chate.",
+    "chevron7SignedUnchecked": "{name} je uložený. Overenie neprebehlo, skontrolujte ho v Chevron7.",
+    "upvsBlockedTitle": "slovensko.sk je vo vstavanom prehliadači blokované",
+    "upvsBlockedBody": "Vstavaný prehliadač môže ovládať aj asistent LAWOSS, preto v ňom schránku slovensko.sk nemožno otvoriť. Otvorte ju v Safari alebo Chrome.",
+    "autogramConfirm": "Pokračovať v Autograme?",
+    "autogramDetail": "Autogram zobrazí dokument; vyberiete v ňom certifikát (napr. občiansky preukaz s eID) a zadáte PIN. Podpísaná kópia sa uloží vedľa originálu ako …_signed.pdf. LAWOSS overí, že kópia nadväzuje presne na tento PDF, podpis však neoveruje.",
     "file": "Súbor",
     "edit": "Úpravy",
     "view": "Zobrazenie",
@@ -206,6 +242,12 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Cieľ",
     "publicContext": "Úplný serializovaný systémový a správový kontext, ktorý sa odošle",
     "changeQuestion": "Povoliť túto zmenu pracovného priestoru?",
+    "dataBoxTitle": "Odoslanie dátovej správy", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Odoslať túto dátovú správu? Odoslanie sa nedá vziať späť.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Odoslať", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Prihlásenie do dátovej schránky",
+    "dataBoxSignInQuestion": "Prihlásiť sa pre tento úkon? Prihlásením sa môžu doručiť čakajúce správy a začať plynúť lehoty.",
+    "dataBoxSignIn": "Prihlásiť sa",
     "source": "Zdroj",
     "host": "Hostiteľ",
     "connected": "Pripojená aplikácia (agent alebo vzdialené spojenie)",
@@ -261,6 +303,14 @@ export const NATIVE_STRINGS = {
     "chevron7Confirm": "In Chevron7 fortfahren?",
     "chevron7Detail": "Chevron7 erstellt eine signierte Kopie neben dem Original und kontaktiert seinen Zeitstempeldienst. Zertifikat und PIN werden in Chevron7 eingegeben. LAWOSS prüft die Signatur nicht.",
     "chevron7Continue": "Fortfahren",
+    "chevron7SignedTitle": "In Chevron7 signiert",
+    "chevron7SignedValid": "Die Signatur in {name} ist gültig.",
+    "chevron7SignedInvalid": "{name} ist gespeichert, die Signatur ist aber nicht vollständig gültig. Prüfen Sie die Karte im Chat.",
+    "chevron7SignedUnchecked": "{name} ist gespeichert. Die Prüfung wurde nicht abgeschlossen; prüfen Sie sie in Chevron7.",
+    "upvsBlockedTitle": "slovensko.sk ist im integrierten Browser gesperrt",
+    "upvsBlockedBody": "Der integrierte Browser kann auch vom LAWOSS-Assistenten gesteuert werden, daher lässt sich das slovensko.sk-Postfach hier nicht öffnen. Öffnen Sie es in Safari oder Chrome.",
+    "autogramConfirm": "In Autogram fortfahren?",
+    "autogramDetail": "Autogram zeigt das Dokument; dort wählen Sie das Zertifikat (z. B. Ihren eID-Ausweis) und geben die PIN ein. Die signierte Kopie wird neben dem Original als …_signed.pdf gespeichert. LAWOSS prüft, dass die Kopie genau dieses PDF fortsetzt, verifiziert die Signatur aber nicht.",
     "file": "Datei",
     "edit": "Bearbeiten",
     "view": "Ansicht",
@@ -288,6 +338,12 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Ziel",
     "publicContext": "Vollständiger serialisierter System- und Nachrichtenkontext, der gesendet wird",
     "changeQuestion": "Diese Änderung des Arbeitsbereichs erlauben?",
+    "dataBoxTitle": "Datennachricht senden", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Diese Datennachricht senden? Das Senden lässt sich nicht zurücknehmen.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Senden", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Bei der Datenbox anmelden",
+    "dataBoxSignInQuestion": "Für diesen Vorgang anmelden? Durch die Anmeldung können wartende Nachrichten zugestellt werden und Fristen beginnen.",
+    "dataBoxSignIn": "Anmelden",
     "source": "Quelle",
     "host": "Host",
     "connected": "Verbundene App (Agent oder Fernverbindung)",
@@ -369,6 +425,21 @@ export function nativeCopy(locale = "en", app = "LAWOSS") {
   const strings = NATIVE_STRINGS[normalizeUiLocale(locale) ?? "en"];
   return Object.fromEntries(Object.entries(strings).map(([key, value]) => [key, value.replaceAll("{app}", app)]));
 }
+/** 🟡 LAWOSS: which native approval a request is shown as; anything unlisted is an ordinary workspace change. */
+const APPROVAL_KINDS = { "ai.public.synthetic": "public", "isds.send": "dataBox", "isds.signIn": "dataBoxSignIn" };
+const APPROVAL_COPY = {
+  public: { title: "publicTitle", message: "publicQuestion", allow: "allow" },
+  dataBoxSignIn: { title: "dataBoxSignInTitle", message: "dataBoxSignInQuestion", allow: "dataBoxSignIn" },
+  dataBox: { title: "dataBoxTitle", message: "dataBoxQuestion", allow: "dataBoxSend" },
+  change: { title: "approvalTitle", message: "changeQuestion", allow: "allow" },
+};
+export const approvalKind = action => APPROVAL_KINDS[action] ?? "change";
+/** Title, question and confirm label of a known approval kind in this locale; `null` for a caller-titled review. */
+export function approvalCopy(copy, kind) {
+  const keys = Object.hasOwn(APPROVAL_COPY, kind) ? APPROVAL_COPY[kind] : null;
+  return keys && { title: copy[keys.title], message: copy[keys.message], allow: copy[keys.allow] };
+}
+
 /** Presentation mirrors resolved renderer state; it never changes policy or approval decisions. */
 export function createNativeLocaleState(fallback = () => "en") {
   const windows = new WeakMap();

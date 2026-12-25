@@ -2,8 +2,8 @@
 """Serve the macOS jobs of one operator-dispatched alpha run on the isolated Mac.
 
 Dispatch alpha-macos-aarch64.yml from dev with isolated_macos=true, then run this from a reviewed dev
-checkout with the run ID and the dev SHA you reviewed. The script temporarily allows the two alpha job
-definitions on dev in the runner group, serves the protected runtime and the build, each in its own
+checkout with the run ID and the dev SHA you reviewed. The script temporarily allows the alpha job
+definitions on dev in the runner group, serves the signed engine, the protected runtime and the build, each in its own
 disposable VM (one-job.py), and removes only the entries it added.
 """
 import argparse
@@ -25,7 +25,7 @@ pr_spec.loader.exec_module(serve_pr)
 require, REPO, BASE = worker.require, worker.REPO, worker.BASE
 ROOT = f"repos/{REPO}"
 ENTRIES = [f"{REPO}/{path}@refs/heads/{BASE}" for path in worker.ALPHA_DEFINITIONS.values()]
-LANE_ORDER = ("alpharuntime", "alpha")
+LANE_ORDER = ("alphaengine", "alpharuntime", "alpha")
 POLL = 20
 DEADLINE = 6 * 3600
 
