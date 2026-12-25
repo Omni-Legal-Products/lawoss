@@ -44,23 +44,69 @@ export function encodeFrame(input: unknown): Buffer {
   return Buffer.concat([header, json, bytes]);
 }
 
+const HEADER_BYTES = 8;
+
+function frameLength(bytes: Buffer, offset: number): number {
+  const jsonLength = bytes.readUInt32BE(offset), binaryLength = bytes.readUInt32BE(offset + 4);
+  if (!jsonLength || jsonLength > JSON_LIMIT || binaryLength > BINARY_LIMIT) throw new Error("Sandbox protocol frame exceeded its limit.");
+  return HEADER_BYTES + jsonLength + binaryLength;
+}
+
+function decodeFrame(bytes: Buffer, offset: number, length: number): Record<string, unknown> {
+  const jsonStart = offset + HEADER_BYTES;
+  const jsonEnd = jsonStart + bytes.readUInt32BE(offset);
+  const frame = object(JSON.parse(bytes.toString("utf8", jsonStart, jsonEnd)));
+  const message = object(frame.message);
+  if (frame.binary !== undefined) {
+    const { parent, key } = slot(message, frame.binary);
+    if (parent[key] !== null) throw new Error("Ambiguous sandbox binary attachment.");
+    parent[key] = Buffer.from(bytes.subarray(jsonEnd, offset + length));
+  } else if (jsonEnd !== offset + length) throw new Error("Unexpected sandbox binary attachment.");
+  return message;
+}
+
 export class FrameDecoder {
-  private pending: Buffer = Buffer.alloc(0);
+  private readonly header = Buffer.alloc(HEADER_BYTES);
+  private pending: Buffer = this.header;
+  private used = 0;
+
+  // Grow only as data arrives. A header alone must never reserve its declared payload.
+  private append(chunk: Buffer, offset: number, limit: number): number {
+    const count = Math.min(chunk.length - offset, limit - this.used);
+    const needed = this.used + count;
+    if (needed > this.pending.length) {
+      const capacity = Math.min(limit, Math.max(needed, this.pending.length * 2));
+      const next = Buffer.allocUnsafe(capacity);
+      this.pending.copy(next, 0, 0, this.used);
+      this.pending = next;
+    }
+    chunk.copy(this.pending, this.used, offset, offset + count);
+    this.used = needed;
+    return offset + count;
+  }
+
   push(chunk: Buffer, receive: (message: unknown) => void): void {
-    this.pending = this.pending.length ? Buffer.concat([this.pending, chunk]) : chunk;
-    while (this.pending.length >= 8) {
-      const jsonLength = this.pending.readUInt32BE(), binaryLength = this.pending.readUInt32BE(4);
-      if (!jsonLength || jsonLength > JSON_LIMIT || binaryLength > BINARY_LIMIT) throw new Error("Sandbox protocol frame exceeded its limit.");
-      const length = 8 + jsonLength + binaryLength;
-      if (this.pending.length < length) return;
-      const frame = object(JSON.parse(this.pending.subarray(8, 8 + jsonLength).toString()));
-      const message = object(frame.message);
-      if (frame.binary !== undefined) {
-        const { parent, key } = slot(message, frame.binary);
-        if (parent[key] !== null) throw new Error("Ambiguous sandbox binary attachment.");
-        parent[key] = Buffer.from(this.pending.subarray(8 + jsonLength, length));
-      } else if (binaryLength) throw new Error("Unexpected sandbox binary attachment.");
-      this.pending = this.pending.length === length ? Buffer.alloc(0) : this.pending.subarray(length);
+    let offset = 0;
+    while (offset < chunk.length) {
+      // Complete frames, including multiple frames in one pipe read, need no staging buffer.
+      if (!this.used && chunk.length - offset >= HEADER_BYTES) {
+        const length = frameLength(chunk, offset);
+        if (chunk.length - offset >= length) {
+          receive(decodeFrame(chunk, offset, length));
+          offset += length;
+          continue;
+        }
+      }
+      if (this.used < HEADER_BYTES) {
+        offset = this.append(chunk, offset, HEADER_BYTES);
+        if (this.used < HEADER_BYTES) return;
+      }
+      const length = frameLength(this.pending, 0);
+      offset = this.append(chunk, offset, length);
+      if (this.used < length) return;
+      const message = decodeFrame(this.pending, 0, length);
+      this.pending = this.header;
+      this.used = 0;
       receive(message);
     }
   }

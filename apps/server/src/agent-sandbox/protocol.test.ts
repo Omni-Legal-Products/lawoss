@@ -43,3 +43,38 @@ test("binary attachments cannot override other fields or ambiguous contents", ()
     expect(() => new FrameDecoder().push(Buffer.concat([header, json, Buffer.alloc(1)]), () => {})).toThrow();
   }
 });
+
+test("every split of a header validates its lengths as soon as the eighth byte arrives", () => {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(24 * 1024 ** 2 + 1);
+  for (let split = 1; split < header.length; split++) {
+    const decoder = new FrameDecoder();
+    decoder.push(header.subarray(0, split), () => {});
+    expect(() => decoder.push(header.subarray(split), () => {})).toThrow("limit");
+  }
+});
+
+test("fragmented request owns its bytes and publishes only when the full frame arrives", () => {
+  const request = {
+    url: "https://example.com/submit", method: "POST", headers: {},
+    bodyBase64: Buffer.alloc(4 * 1024 ** 2, 0x71).toString("base64"),
+  };
+  const message = { run: "a".repeat(32), payload: { event: "request", id: "b".repeat(32), request } };
+  const bytes = randomBytes(128 * 1024);
+  const write = { event: "filesystem", request: { op: "write", data: bytes } };
+  const exit = { event: "exit", code: 0 };
+  const wire = encodeFrame(message);
+  const decoder = new FrameDecoder(), received: unknown[] = [];
+  const receive = (value: unknown) => received.push(value);
+  const scratch = Buffer.alloc(4096);
+  for (let i = 0; i < wire.length - 1; i += scratch.length) {
+    const copied = wire.copy(scratch, 0, i, Math.min(i + scratch.length, wire.length - 1));
+    decoder.push(scratch.subarray(0, copied), receive);
+    scratch.fill(0);
+  }
+  expect(received).toHaveLength(0);
+  const tail = Buffer.concat([wire.subarray(-1), encodeFrame(write), encodeFrame(exit)]);
+  decoder.push(tail, receive);
+  tail.fill(0);
+  expect(received).toEqual([message, write, exit]);
+});

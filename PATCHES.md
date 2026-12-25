@@ -3390,3 +3390,12 @@ Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
 | `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
 
 Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
+
+## Príjem rozdelených správ zo sandboxu (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/agent-sandbox/protocol.ts` | Dekodér číta celé rámce priamo. Pri rozdelenom rámci zväčšuje vyrovnávaciu pamäť podľa prijatých bajtov až po overený limit a po spracovaní ju uvoľní. Formát, limity a obsah žiadosti o schválenie sa nemenia. |
+| `apps/server/src/agent-sandbox/protocol.test.ts`, `apps/server/src/agent-sandbox/runtime.test.ts` | Testy rozdelenej hlavičky, veľkej požiadavky, vlastníctva bajtov a prerušenia kanála uprostred správy. |
+
+Meranie cez `node --max-old-space-size=128 apps/server/scripts/bench-sandbox-frames.mjs` alebo `bun apps/server/scripts/bench-sandbox-frames.mjs`. Ako argument možno uviesť cestu k pôvodnému `protocol.ts`.
