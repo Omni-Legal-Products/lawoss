@@ -143,11 +143,16 @@ async function office() {
   return { root, client, matter: await realpath(matter), foreign };
 }
 
-for (const [name, bin] of [["falošný engine v2 a protokolový hosť", undefined], ...(binary ? [["skutočný engine v2 (bežný aj hosť na hostiteľovi)", binary] as const] : [])] as const) {
+for (const [name, bin, foreignFirst] of [
+  ["falošný engine v2 a protokolový hosť", undefined, false],
+  ["prvý prúd otvorí iný klient spoločného enginu", undefined, true],
+  ...(binary ? [["skutočný engine v2 (bežný aj hosť na hostiteľovi)", binary, true] as const] : []),
+] as const) {
   test(`${name}: so zapnutými AI hranicami fronta prijme chránenú úlohu, proxy ukáže jej udalosti, stav a chat a iný klient ho nevidí`, async () => {
     const folders = await office();
     // Ordinary engine shared by both clients, as the managed engine is.
     let engineUrl: string, auth: { opencodeUsername: string; opencodePassword: string } | undefined, createOrdinary: (directory: string) => Promise<string>;
+    let ordinarySubscriptions: (() => number) | undefined;
     if (bin) {
       const engine = await startRealEngineV2(bin, join(folders.root, "engine"), cleanups);
       const sdk = OpenCode.make({ baseUrl: engine.url, headers: { authorization: `Basic ${Buffer.from(`${engine.username}:${engine.password}`).toString("base64")}` } });
@@ -155,6 +160,7 @@ for (const [name, bin] of [["falošný engine v2 a protokolový hosť", undefine
       createOrdinary = async directory => (await sdk.session.create({ location: { directory }, title: "Bežný chat" })).id;
     } else {
       const engine = fakeEngineV2(); cleanups.push(() => engine.stop());
+      ordinarySubscriptions = () => engine.requests.filter(request => request.path === "/api/event").length;
       engineUrl = engine.url; createOrdinary = async directory => engine.create({ id: "ses_ordinary", title: "Bežný chat", directory }).id;
     }
     const workspace = (id: string, path: string) => ({ id, name: id, preset: "starter", path, workspaceType: "local" as const, baseUrl: engineUrl, ...auth });
@@ -205,7 +211,8 @@ for (const [name, bin] of [["falošný engine v2 a protokolový hosť", undefine
     const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
     const controller = new AbortController();
     cleanups.push(async () => { controller.abort(); for (const reader of readers) await reader.cancel().catch(() => {}); });
-    for (const id of ["klient", "cudzi"] as const) {
+    const streamOrder = foreignFirst ? ["cudzi", "klient"] as const : ["klient", "cudzi"] as const;
+    for (const id of streamOrder) {
       const events = await fetch(`${base}/workspace/${id}/opencode/api/event`, { headers, signal: controller.signal });
       expect(events.status).toBe(200);
       const reader = events.body!.getReader(); readers.push(reader);
@@ -260,9 +267,15 @@ for (const [name, bin] of [["falošný engine v2 a protokolový hosť", undefine
     for (let i = 0; i < 300 && !frames.klient.includes(terminal); i++) await Bun.sleep(20);
     expect(frames.klient).toContain(protectedId);
     expect(frames.klient).toContain(terminal);
+    if (!bin) {
+      expect(frames.klient).toContain('"type":"busy"');
+      expect(frames.klient.indexOf('"type":"busy"')).toBeLessThan(frames.klient.indexOf(terminal));
+    }
+    expect(frames.cudzi).toContain('"server.connected"');
     if (bin) { expect(frames.klient).toContain('"session.execution.started"'); expect(frames.klient).toContain(ANSWER); expect(frames.klient).toContain(JSON.stringify(folders.matter)); }
     expect(frames.klient).not.toContain(GUEST_DIRECTORY);
     expect(frames.cudzi).not.toContain(protectedId);
+    if (ordinarySubscriptions) expect(ordinarySubscriptions()).toBe(1);
 
     // The snapshot the app reconciles its document binding with: the queued message identity and the reply.
     const snapshot = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`);

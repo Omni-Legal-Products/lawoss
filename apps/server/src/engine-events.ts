@@ -19,12 +19,27 @@ import type { ServerConfig, WorkspaceInfo } from "./types.js";
 const sharedClients = new Map<string, OpenCodeClient>();
 const MAX_SHARED_CLIENTS = 4;
 
+// LAWOSS: only the ordinary engine is common to all projects. Join the private
+// stream once per workspace and let the SDK share it with that workspace's windows.
+const workspaceClients = new WeakMap<WorkspaceInfo, {
+  config: ServerConfig; id: string; source: OpenCodeClient; client: OpenCodeClient;
+}>();
+
 export function sharedEngineEvents(config: ServerConfig, workspace: WorkspaceInfo): OpenCodeClient {
+  const source = sharedOrdinaryEvents(config, workspace);
+  const cached = workspaceClients.get(workspace);
+  if (cached?.config === config && cached.id === workspace.id && cached.source === source) return cached.client;
+  const client = createEngineClient(config, workspace, { eventSource: source });
+  workspaceClients.set(workspace, { config, id: workspace.id, source, client });
+  return client;
+}
+
+function sharedOrdinaryEvents(config: ServerConfig, workspace: WorkspaceInfo): OpenCodeClient {
   const { baseUrl, authHeader } = resolveWorkspaceOpencodeConnection(config, workspace);
   const key = JSON.stringify([baseUrl ?? "", authHeader ?? ""]);
   const existing = sharedClients.get(key);
   if (existing) return existing;
-  const client = createEngineClient(config, workspace);
+  const client = createEngineClient(config, workspace, { eventSource: "ordinary" });
   sharedClients.set(key, client);
   // A restarted engine gets a new address or password; forget the oldest.
   for (const old of sharedClients.keys()) {

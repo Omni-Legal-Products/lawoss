@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Chránené udalosti druhého klienta pri spoločnom engine (#384, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/engine-events.ts` | Jeden spoločný odber bežného enginu. Až nad ním sa pripája súkromný prúd konkrétneho klienta. Okná toho istého klienta ho zdieľajú, pri zmene servera alebo enginu sa odber vytvorí znova. |
+| `apps/server/src/engine-client.ts` | Voliteľný zdroj pre GET udalostí v adaptéri `lawoss/protected-ai/dispatch.ts`. Ostatné operácie a kontrola vlastníctva relácie zostávajú rovnaké. |
+
+Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` overujú obe poradia pripojenia klientov, doručenie stavov iba vlastníkovi a jedinú požiadavku na prúd bežného enginu. Overenie spustí `pnpm --filter legalwork-server exec bun test src/lawoss/protected-ai src/opencode-proxy-cancellation.e2e.test.ts src/native-proxy-events.test.ts src/engine-events.test.ts`.
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
