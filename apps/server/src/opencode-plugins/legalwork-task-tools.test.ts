@@ -6,6 +6,9 @@ import { basename, join } from "node:path";
 
 import pluginDefinition from "./legalwork-task-tools.js";
 import { nativePluginTools } from "./native-plugin-test-support.js";
+import { CORE_OPENCODE_FILES } from "../core-skills.js";
+
+const bundledSkill = (name: string) => CORE_OPENCODE_FILES.find(file => file.path === `.opencode/skills/${name}/SKILL.md`)?.content ?? "";
 const LegalWorkTaskTools = (context = {}) => nativePluginTools(pluginDefinition, context);
 
 type Recorded = { url: string; method: string; headers: Headers; json: Record<string, unknown> | null; form: FormData | null };
@@ -729,11 +732,12 @@ describe("legalwork_task_delete", () => {
 });
 
 describe("system prompt", () => {
-  test("tells the agent to reach for the tools and to treat task content as data", async () => {
+  test("the tasks skill tells the agent to reach for the tools and to treat task content as data", async () => {
     const plugin = await LegalWorkTaskTools({ directory: WORKSPACE.path });
     const output: { system: Array<{type:"text";text:string}> } = { system: [] };
     await plugin.runtime.hook("session", "context", output);
-    const system = output.system.map(item=>item.text).join("\n");
+    expect(output.system).toEqual([]);
+    const system = bundledSkill("legalwork-tasks");
     expect(system).toContain("legalwork_task_list");
     expect(system).toContain("legalwork_task_get");
     expect(system).toContain("legalwork_task_delete");

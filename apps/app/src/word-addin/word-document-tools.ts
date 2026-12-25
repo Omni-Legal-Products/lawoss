@@ -112,7 +112,7 @@ async function withTrackedChanges(context: WordRunContext, mutate: () => void): 
 }
 
 /** Author shown on synthesized revisions in Word's Review ribbon. */
-export const REVISION_AUTHOR = "LegalWork";
+export const REVISION_AUTHOR = "LAWOSS";
 
 let revisionIdCounter = 0;
 

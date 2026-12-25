@@ -28,6 +28,11 @@ describe("document author preference", () => {
     expect(documentAuthorFromPreferences("not an object")).toBe(DEFAULT_DOCUMENT_AUTHOR);
   });
 
+  test("the stored upstream default is not a lawyer name", () => {
+    expect(DEFAULT_DOCUMENT_AUTHOR).toBe("LAWOSS");
+    expect(documentAuthorFromPreferences({ documentAuthor: "LegalWork" })).toBe("LAWOSS");
+  });
+
   test("reads a legacy payload without requiring a migration", () => {
     expect(documentAuthorFromPreferences({ showThinking: true, documentAuthor: " Jana Nováková " })).toBe(
       "Jana Nováková",

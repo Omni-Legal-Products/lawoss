@@ -156,7 +156,7 @@ export function timeDirectory(
 }
 
 const serviceDay = z.iso.date();
-const clockInstant = z.iso.datetime({ offset: true });
+const clockInstant = z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })]);
 
 export function legacyServiceDate(values: BackOfficeRecord["values"]) {
   if (typeof values.serviceDate === "string" && serviceDay.safeParse(values.serviceDate).success)

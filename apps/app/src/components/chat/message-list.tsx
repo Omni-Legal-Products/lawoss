@@ -149,6 +149,8 @@ import { t } from "@/i18n";
 import { formatUiDateTime } from "@/lawoss/i18n/format-date"; // 🟡 LAWOSS #548
 import { aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
 import { InterruptedRunNotice, isInterruptedRun } from "@/lawoss/chat/interrupted-run";
+import { StalledRunNotice } from "@/lawoss/chat/stalled-run"; // 🟡 LAWOSS
+import { NewFileCards } from "@/lawoss/chat/new-file-cards"; // 🟡 LAWOSS
 import { AssistantAvatar } from "@/react-app/domains/session/sidebar/assistant-appearance";
 import { assistantMessageSender } from "@/react-app/domains/session/sync/assistant-message-sender";
 
@@ -1002,6 +1004,7 @@ const MessageGroup = React.memo(function MessageGroup({
       {interrupted ? <InterruptedRunNotice /> : null}
       {searchLimit && !items.some(item => isSessionErrorMessage(item.message) && parseProviderUsageLimit(getMessagesText([item.message]))?.providerId === "eigenwelt") && <ErrorMessage error={searchLimit} scope="web-search" />}
       {assistantChat && <AssistantLinkedFileCards messages={items.map(item => item.message)} />}
+      {!assistantChat && !isLiveGroup ? <NewFileCards messages={items.map(item => item.message)} /> : null}{/* 🟡 LAWOSS */}
       {filedTasks.length > 0 ? <ArtifactList messages={EMPTY_MESSAGES} tasks={filedTasks} /> : null}
       {/* The graph and the sources belong under the finished answer, not among
           the retrieval steps. They are collected across the whole turn, since
@@ -1077,6 +1080,8 @@ interface SessionMessageListProps {
   /** Active text generation, computed before complete-bubble buffering. */
   assistantTyping?: boolean
   retryStatus?: RetryStatus | null
+  /** 🟡 LAWOSS: zastaví beh, v ktorom model stíchol, a nadviaže naň. */
+  onRestartSilentRun?: () => Promise<void>
   /** 🟡 LAWOSS #502: akcia „Otvoriť nastavenia poskytovateľov AI“ v karte chyby poskytovateľa. */
   onOpenAiSettings?: () => void
   /** The transcript's scroll container. When given, only rows near the viewport are rendered. */
@@ -1110,8 +1115,8 @@ const itemKey = (item: MessageListItem) => (isMessageGroup(item) ? item.messages
 const itemMessageIds = (item: MessageListItem) => itemMessages(item).map(message => message.id)
 const estimateItemSize = (item: MessageListItem) => isMessageGroup(item) ? 320 : 96
 
-function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan = null, messages: rawMessages, status, assistantTyping, retryStatus, renderUsageLimit, scrollRef, onOpenAiSettings }: SessionMessageListProps) {
-  const { assistantChat, showThinking, sessionId } = useMessageList();
+function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan = null, messages: rawMessages, status, assistantTyping, retryStatus, renderUsageLimit, scrollRef, onOpenAiSettings, onRestartSilentRun }: SessionMessageListProps) {
+  const { assistantChat, showThinking, sessionId, workspaceId, readOnly } = useMessageList();
   const messages = React.useMemo(() => assistantChat ? assistantChatMessages(rawMessages) : rawMessages, [assistantChat, rawMessages]);
   const reactions = React.useMemo(() => assistantChat ? assistantReactions(rawMessages) : new Map<string, string>(), [assistantChat, rawMessages]);
   useViewGenerations(messages, status);
@@ -1189,6 +1194,8 @@ function SessionMessageList({ showWelcome = true, welcomeVariant, eigenweltPlan 
 
 
       {assistantChat ? (showAssistantTyping && <AssistantTypingBubble key="assistant-typing" />) : status === "streaming" && !hasActivityTail && <LoadingMessage activeTool={activeTool} />}
+      {/* 🟡 LAWOSS: model dlho nič neposlal */}
+      {status === "streaming" ? <StalledRunNotice key={sessionId} workspaceId={workspaceId} sessionId={sessionId} onRestart={readOnly ? undefined : onRestartSilentRun} /> : null}
       {retryStatus ? <Message className="not-prose flex w-full min-w-0"><RetryStatusCard status={retryStatus} /></Message> : null}
       {error && !hasSessionErrorMessage ? <ErrorMessage error={aiBoundariesRefusal(error) ?? error} /> : null}
     </div>

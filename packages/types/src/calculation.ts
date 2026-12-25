@@ -8,7 +8,7 @@ export const CalculationSourceInputSchema = z.object({
 export const CalculationSourceSchema = CalculationSourceInputSchema.extend({ hash: z.string() });
 export const CalculationStepSchema = z.object({
   title: z.string(), reason: z.string(), inputs: z.record(z.string(), z.unknown()).default({}),
-  output: z.unknown(), code: z.string().optional(), line: z.number().int().optional(),
+  output: z.unknown().optional(), code: z.string().optional(), line: z.number().int().optional(),
 });
 export const CalculationResultSchema = z.object({
   title: z.string(), date: z.iso.date(), cutoff: z.string(), timeZone: z.string(), calculationId: z.uuid(),

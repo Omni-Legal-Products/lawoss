@@ -72,6 +72,14 @@ export const PASSWORD = "Synteticke-Heslo-7f3a91";
 export const USERNAME = "syntuser";
 export const OWN_BOX = "adv0001";
 
+/** ISDS ranges are Prague wall-clock days or times; read as UTC, the hour after Prague midnight would lose messages. */
+function pragueInstant(value: string): number {
+  const utc = Date.parse(value.includes("T") ? `${value}Z` : value);
+  const zone = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Prague", timeZoneName: "longOffset" }).formatToParts(utc)
+    .find((part) => part.type === "timeZoneName")?.value ?? "";
+  return Date.parse(`${new Date(utc).toISOString().slice(0, 19)}${zone.replace("GMT", "") || "Z"}`);
+}
+
 export type FakeIsds = {
   clientFor: (credentials: Pick<IsdsClientOptions, "environment" | "username" | "password">) => IsdsClient;
   /** Every operation any client was asked for, in order. */
@@ -124,7 +132,7 @@ export function fakeIsds(): FakeIsds {
           allowSubstDelivery: true, legalTitle: null, attachmentSizeKb: 12,
         } satisfies MessageEnvelope;
         if (input.direction === "sent" && sent.length > 0) {
-          const from = Date.parse(input.from ?? "1970-01-01"), to = Date.parse(input.to ?? "2100-01-01") + 86_400_000;
+          const from = pragueInstant(input.from ?? "1970-01-01"), to = pragueInstant(input.to ?? "2100-01-01") + 86_400_000;
           const inRange = sent.filter((item) => Date.parse(item.deliveryTime) >= from && Date.parse(item.deliveryTime) < to);
           return { messages: inRange.map((item) => ({
             ...template, id: messageId(item.id), deliveryTime: item.deliveryTime, acceptanceTime: item.acceptanceTime,
