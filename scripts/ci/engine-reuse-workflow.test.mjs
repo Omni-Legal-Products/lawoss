@@ -173,14 +173,19 @@ test('existing required check names fail if units or a selected engine build fai
   assert.equal(workflow('ci-tests').jobs['sandbox-runtime'].with.targets,
     "${{ github.event_name == 'workflow_dispatch' && inputs.package_desktop && 'all' || 'linux-x64,linux-arm64,win32-x64,win32-arm64' }}");
   const script = gate.steps[0].run;
-  const run = (units, required, engine) => execFileSync('bash', ['-e', '-c', script], {
-    env: { ...process.env, UNIT_RESULT: units, ENGINE_REQUIRED: required, ENGINE_RESULT: engine }, stdio: 'pipe',
+  assert.equal(gate.steps[0].env.SERVER_REQUIRED, '${{ needs.changes.outputs.server }}');
+  assert.equal(gate.steps[0].env.SERVER_RESULT, '${{ needs.server-units.result }}');
+  const run = (units, required, engine, server = 'false', shards = 'skipped') => execFileSync('bash', ['-e', '-c', script], {
+    env: { ...process.env, UNIT_RESULT: units, ENGINE_REQUIRED: required, ENGINE_RESULT: engine,
+      SERVER_REQUIRED: server, SERVER_RESULT: shards }, stdio: 'pipe',
   });
   assert.doesNotThrow(() => run('success', 'false', 'skipped'));
   assert.doesNotThrow(() => run('success', 'true', 'success'));
+  assert.doesNotThrow(() => run('success', 'true', 'success', 'true', 'success'));
   for (const result of ['failure', 'cancelled', 'skipped']) {
     assert.throws(() => run(result, 'false', 'skipped'));
     assert.throws(() => run('success', 'true', result));
+    assert.throws(() => run('success', 'true', 'success', 'true', result));
   }
 });
 

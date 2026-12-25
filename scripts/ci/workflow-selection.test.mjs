@@ -50,6 +50,35 @@ test('unit jobs start independently while integration jobs require the verified 
   assert.ok(integration.needs.includes('opencode-derivative'));
 });
 
+test('Linux runs both server shards in parallel with the other units and macOS retains the full suite', () => {
+  const shards = main.jobs['server-units'], units = main.jobs['unit-tests'];
+  assert.equal(shards.needs, 'changes');
+  assert.equal(shards['runs-on'], 'ubuntu-latest');
+  assert.equal(shards.strategy['fail-fast'], false);
+  assert.deepEqual(shards.strategy.matrix, { shard: ['1/2', '2/2'] });
+  assert.deepEqual(shards.env, units.env);
+  assert.deepEqual(shards.steps.slice(0, -1), units.steps.filter(step =>
+    ['Checkout', 'Setup Node', 'Setup pnpm', 'Setup Bun', 'Install dependencies',
+      'Prepare checksum-pinned Node for worker tests', 'Build server and native plugins'].includes(step.name)));
+  const shard = shards.steps.at(-1), full = units.steps.find(step => step.name === 'Run server unit tests');
+  assert.equal(shard.env.SERVER_TEST_SHARD, '${{ matrix.shard }}');
+  assert.match(shard.run, /process\.exitCode = runTests\('server', \[\], process\.env\.SERVER_TEST_SHARD\)/);
+  assert.equal(full.run, 'pnpm --filter legalwork-server test');
+  assert.ok(main.jobs['legalwork-tests'].needs.includes('server-units'));
+  for (const paths of [['apps/server/src/server.ts'], ['apps/desktop/electron/main.ts'], ['docs/user-guide/chat.md'], null]) {
+    const scope = changeScope(paths);
+    for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+      assert.equal(condition(shards.if, scope, { event }), scope.server);
+    }
+    assert.equal(condition(full.if, scope, { os: 'Linux' }), false);
+    assert.equal(condition(full.if, scope, { os: 'macOS' }), scope.server);
+    if (scope.server) for (const step of shards.steps) assert.ok(condition(step.if ?? 'true', scope), step.name);
+  }
+  for (const key of ['mac_signing_acceptance', 'windows_archive_acceptance', 'native_source_acceptance']) {
+    assert.equal(condition(shards.if, changeScope(null), { event: 'workflow_dispatch', inputs: { [key]: true } }), false);
+  }
+});
+
 test('documentation and focused manual acceptance do not accidentally launch full unit suites', () => {
   assert.equal(condition(main.jobs['unit-tests'].if, changeScope(['docs/user-guide/chat.md'])), false);
   for (const key of ['mac_signing_acceptance', 'windows_archive_acceptance', 'native_source_acceptance']) {
