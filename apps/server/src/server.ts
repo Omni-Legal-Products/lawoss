@@ -1705,14 +1705,26 @@ function timekeepingStartupWait(config: ServerConfig): Promise<void> | undefined
   }
   return list.promise;
 }
-function waitAtMost(promise: Promise<void>, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([promise, new Promise<void>(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+async function waitForEngineStartup(startup: Promise<void>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const wake = Promise.withResolvers<boolean>();
+  const stopWaiting = () => wake.resolve(false);
+  const timer = setTimeout(stopWaiting, ENGINE_STARTUP_WAIT_MS);
+  signal.addEventListener("abort", stopWaiting, { once: true });
+  try {
+    // The engine may have set a provisional URL before the rest of startup failed.
+    const published = await Promise.race([startup.then(() => true, () => false), wake.promise]);
+    signal.throwIfAborted();
+    return published;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stopWaiting);
+  }
 }
 
 async function forwardOpencodeRequest(input: NativeProxyInput) {
-  const workspace = input.workspace;
-  if (!workspace) throw new ApiError(404, "workspace_not_found", "Project not found.");
+  if (!input.workspace) throw new ApiError(404, "workspace_not_found", "Project not found.");
+  let workspace = input.workspace;
   // LAWOSS: a protected document chat is answered by its own runtime (lawoss/protected-ai/dispatch.ts).
   {
     const url = new URL(input.request.url);
@@ -1730,12 +1742,17 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   if (path === "/experimental/session") throw new ApiError(403, "workspace_history_internal", "Global session history is host-internal");
   if (!["GET", "HEAD"].includes(method)) ensureWritable(input.config);
   let connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
-  // The model list is what the app waits for before a message can be sent:
-  // while the engine starts, answer it once the engine is up instead of with
-  // a 503 the app would retry only later. Other reads still fail fast.
-  if (!connection.baseUrl && method === "GET" && path === "/model" && input.config.managedEngineStartup) {
-    await waitAtMost(input.config.managedEngineStartup, ENGINE_STARTUP_WAIT_MS).catch(() => undefined);
-    connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+  // The desktop listener can serve workspaces before the managed engine publishes its
+  // private connection. Only the identity probe and first model list wait for it.
+  if (!connection.baseUrl && method === "GET" && (path === "/info" || path === "/model") && input.config.managedEngineStartup) {
+    if (await waitForEngineStartup(input.config.managedEngineStartup, input.request.signal)) {
+      const current = resolveWorkspaceMetadata(input.config, workspace.id);
+      if (current.id !== workspace.id || current.path !== resolve(workspace.path)) {
+        throw new ApiError(404, "workspace_not_found", "Project changed during engine startup.");
+      }
+      workspace = current;
+      connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+    }
   }
   if (!connection.baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available.");
   const client = createEngineClient(input.config, workspace);
