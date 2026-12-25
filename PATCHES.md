@@ -195,6 +195,13 @@ Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss
 |---|---|
 | `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
 
+## Paralelné zdrojové testy pre Windows (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-windows-portable.yml` | Na Windows 2022 bežia súbežne testy aplikácie, tri skupiny serverových testov a kontroly zostaveného servera s ISIR. V skupinách ostáva pôvodné poradie. Zlyhanie jednej skupiny nezruší ostatné. Manuálna diagnostika používa pôvodný postup. |
+| `scripts/ci/windows-portable.test.mjs` | Kontrola rozdelenia 54 súborov bez duplicít, prípravy závislostí a správania po chybe. |
+
 ## Časové limity testov na pomalších CI runneroch (2026-12-19)
 
 Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.
