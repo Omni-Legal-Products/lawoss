@@ -3328,3 +3328,11 @@ LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť �
 | `apps/app/src/react-app/domains/settings/state/electron-updater-state.ts` | Stiahnutie je v spoločnej `runUpdateDownload`. Pri zapnutom „Sťahovať automaticky“ sťahuje aj kontrola na pozadí a Nastavenia stiahnu verziu, ktorú kontrola našla skôr. Neúspešnú verziu pozadie znova nesťahuje. |
 
 Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
+
+## Dátum novej verzie v Aktualizáciách (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
+
+Test: `apps/app/tests/lawoss-updates-date.test.tsx`.

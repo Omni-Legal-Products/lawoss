@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { technicalSupportBundleCollect } from "../../../../app/lib/desktop";
 import { formatBytes, formatRelativeTime, isDesktopRuntime } from "../../../../app/utils";
 import { t } from "../../../../i18n";
+import { formatUiDate } from "@/lawoss/i18n/format-date"; // 🟡 LAWOSS
 import type { ReleaseChannel } from "../../../../app/types";
 import type { SettingsUpdateStatus } from "../state/electron-updater-state";
 import {
@@ -205,7 +206,7 @@ export function UpdatesView(props: UpdatesViewProps) {
                         time: formatRelativeTime(updateLastCheckedAt),
                       })
                     : updateState === "available" && updateDate
-                      ? t("settings.update_published", undefined, { date: updateDate })
+                      ? t("settings.update_published", undefined, { date: formatUiDate(updateDate) }) // 🟡 LAWOSS
                       : null}
                 </LayoutSectionItemDescription>
                 <LayoutSectionItemHeaderActions>
