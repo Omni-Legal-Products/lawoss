@@ -155,6 +155,30 @@ test('all LAWOSS package jobs retain storage checks without a duplicate six-host
   assert.equal(main.jobs['native-storage-acceptance'], undefined);
 });
 
+test('each package smoke lane checks the unpacked app from a single native build', () => {
+  const job = workflow('ci-desktop-packaging').jobs['package-smoke'];
+  const targets = {
+    win: ['Windows', '--win --${{ matrix.arch }}'],
+    linux: ['Linux', '--linux AppImage --x64'],
+    mac: ['macOS', '--mac --${{ matrix.arch }} -c.mac.identity=- --dir'],
+  };
+  for (const { platform, os } of desktopMatrix(job, {}).include) {
+    const [runner, flags] = targets[platform];
+    const steps = job.steps.filter(step => !step.if?.startsWith('runner.os') ||
+      Function('runner', `return (${step.if});`)({ os: runner }));
+    const builds = steps.filter(step => step.run?.includes('exec electron-builder '));
+    assert.deepEqual(builds.map(step => step.run), [
+      `pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml ${flags} --publish never`,
+    ], os);
+    const checks = steps.slice(steps.indexOf(builds[0]) + 1).map(step => step.run).join('\n');
+    for (const command of ['check-packaged-server-imports.mjs', 'check:packaged-security', 'probe-packaged.mjs',
+      'test:preview-security', 'packaged-startup-regression.mjs', platform === 'linux' ? 'native-modules-regression.mjs' : 'test:native']) {
+      assert.ok(checks.includes(command), `${os}: ${command}`);
+    }
+    if (platform === 'win') assert.ok(checks.includes('ls apps/desktop/dist-electron/lawoss-win-${{ matrix.arch }}-*.exe'));
+  }
+});
+
 // LAWOSS (#384): nepovinný Native ISIR nesmie zčervenať celý Desktop Package Smoke, keď Package and launch prešlo.
 test('optional Native ISIR uses continue-on-error so package smoke stays green', () => {
   const isir = workflow('ci-desktop-packaging').jobs['isir-native'];
