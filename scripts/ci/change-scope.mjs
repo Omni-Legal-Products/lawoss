@@ -19,7 +19,7 @@ export function needsMacos(paths) {
     && (MAC_PLATFORM.test(file) || MAC_WORDS.test(file) || !MAC_KNOWN.test(file)));
 }
 
-export function changeScope(paths) {
+export function changeScope(paths, { pullRequest = false } = {}) {
   const scope = Object.fromEntries(scopeNames.map(name => [name, false]));
   const enable = (...names) => names.forEach(name => { scope[name] = true; });
   if (paths === null) return Object.fromEntries(scopeNames.map(name => [name, true]));
@@ -87,7 +87,9 @@ export function changeScope(paths) {
   }
   if (needsSandboxRuntime(paths)) enable('sandbox');
   if (scope.server || scope.desktop || scope.sandbox) enable('engine');
-  scope.units = scope.app || scope.server || scope.desktop || scope.tooling || scope.engine;
+  // The dev ruleset requires the Ubuntu matrix check even for docs-only PRs.
+  // Skipping the entire matrix would publish only the unsuffixed job name.
+  scope.units = pullRequest || scope.app || scope.server || scope.desktop || scope.tooling || scope.engine;
   scope.macos = macos;
   return scope;
 }
@@ -96,7 +98,8 @@ export function eventScope(env = process.env) {
   if (!['pull_request', 'push'].includes(env.EVENT_NAME) || env.GIT_REF?.startsWith('refs/tags/')) return changeScope(null);
   if (env.EVENT_NAME === 'push' && env.GIT_REF?.startsWith('refs/heads/ci/local-macos/pr-')) return changeScope(null);
   // Git failures, deleted branches and unknown SHAs must never hide coverage.
-  try { return changeScope(changedPaths(env.BASE_SHA ?? '', env.HEAD_SHA ?? '', env.EVENT_NAME === 'pull_request')); }
+  const pullRequest = env.EVENT_NAME === 'pull_request';
+  try { return changeScope(changedPaths(env.BASE_SHA ?? '', env.HEAD_SHA ?? '', pullRequest), { pullRequest }); }
   catch (error) { console.warn(`Cannot establish changed files; running all checks: ${error.message}`); return changeScope(null); }
 }
 

@@ -81,6 +81,11 @@ test('selection covers the whole PR/push and includes deleted and renamed depend
     git('mv', 'apps/server/src/approvals.ts', 'README.txt'); git('commit', '-m', 'remove runtime input');
     writeFileSync(path.join(cwd, 'README.md'), 'later docs'); git('add', 'README.md'); git('commit', '-m', 'docs');
     const head = git('rev-parse', 'HEAD');
+    // A docs-only PR still needs the required Ubuntu matrix check. A plain push stays filtered.
+    const docsBase = git('rev-parse', 'HEAD^');
+    const docsPr = inspect(docsBase, head);
+    assert.deepEqual(Object.keys(docsPr).filter(key => docsPr[key] === 'true'), ['units']);
+    assert.ok(Object.values(inspect(docsBase, head, 'push')).every(value => value === 'false'));
     // A one-shot PR acceptance branch must exercise the complete candidate, even with a docs-only last commit.
     const alias = `refs/heads/ci/local-macos/pr-636/${head}`;
     assert.ok(Object.values(inspect(git('rev-parse', 'HEAD^'), head, 'push', alias)).every(value => value === 'true'));
