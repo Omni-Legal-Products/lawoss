@@ -47,8 +47,22 @@ export type ContentsDay = { day?: string; docs: ContentsDoc[] };
 /** Dni v poradí; dokumenty bez dátumu sú vždy posledné, aj pri obrátenom poradí. V jednom dni podľa názvu. */
 export function contentsDays(docs: readonly ContentsDoc[], newestFirst: boolean): ContentsDay[] {
   const groups = new Map<string, ContentsDoc[]>();
-  for (const doc of [...docs].sort((a, b) => a.name.localeCompare(b.name, "sk", { numeric: true }) || a.path.localeCompare(b.path))) groups.set(doc.day ?? "", [...groups.get(doc.day ?? "") ?? [], doc]);
-  return [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : newestFirst ? b.localeCompare(a) : a.localeCompare(b)).map(([day, list]) => ({ ...(day ? { day } : {}), docs: list }));
+  for (const doc of docs) {
+    const key = doc.day ?? "";
+    const group = groups.get(key);
+    if (group) group.push(doc);
+    else groups.set(key, [doc]);
+  }
+  // Only compare names within a day. Empty and single-document groups need no collator.
+  let collator: Intl.Collator | undefined;
+  const compareDocuments = (a: ContentsDoc, b: ContentsDoc) => {
+    collator ??= new Intl.Collator("sk", { numeric: true });
+    return collator.compare(a.name, b.name) || a.path.localeCompare(b.path);
+  };
+  for (const group of groups.values()) group.sort(compareDocuments);
+  return [...groups]
+    .sort(([a], [b]) => !a ? 1 : !b ? -1 : newestFirst ? b.localeCompare(a) : a.localeCompare(b))
+    .map(([day, list]) => ({ ...(day ? { day } : {}), docs: list }));
 }
 
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
