@@ -74,6 +74,15 @@ export const OWN_BOX = "adv0001";
 
 const pragueDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" });
 
+// Compare unzoned ISDS clocks in Prague, including both occurrences of a repeated hour.
+// Explicit offsets and the pinned UTC cursor already identify an exact instant.
+const pragueOffset = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Prague", timeZoneName: "longOffset" });
+function pragueInstant(value: string, deliveryTs: number): number {
+  if (/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return Date.parse(value);
+  const zone = pragueOffset.formatToParts(deliveryTs).find((part) => part.type === "timeZoneName")?.value;
+  return Date.parse(value + (zone?.replace("GMT", "") || "Z"));
+}
+
 export type FakeIsds = {
   clientFor: (credentials: Pick<IsdsClientOptions, "environment" | "username" | "password">) => IsdsClient;
   /** Every operation any client was asked for, in order. */
@@ -135,8 +144,8 @@ export function fakeIsds(): FakeIsds {
           const { from, to } = input;
           const inRange = items.filter((item) => {
             const ts = Date.parse(item.deliveryTime);
-            if (from && (from.includes("T") ? ts < Date.parse(from) : pragueDay.format(ts) < from)) return false;
-            if (to && (to.includes("T") ? ts > Date.parse(to) : pragueDay.format(ts) > to)) return false;
+            if (from && (from.includes("T") ? ts < pragueInstant(from, ts) : pragueDay.format(ts) < from)) return false;
+            if (to && (to.includes("T") ? ts > pragueInstant(to, ts) : pragueDay.format(ts) > to)) return false;
             return true;
           });
           const offset = input.offset ?? 0;

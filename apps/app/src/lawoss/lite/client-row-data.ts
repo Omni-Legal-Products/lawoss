@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RouteWorkspace } from "@/react-app/shell/route-workspaces";
 import { parseFrontmatter } from "../../../../../lawoss/okf/src/core";
 import type { OkfConnection } from "../okf/connection";
+import { OKF_IDLE_REFRESH_MS } from "../okf/overview-refresh";
 import type { OkfReadResult, OkfScope } from "../okf/read-model";
 import type { ClientNavModel } from "./client-projects";
 import { cardTitle, clientGroupOfProject, matterSourceFresh, rowDeadline, type RowDeadline } from "./client-row";
@@ -21,7 +22,7 @@ const CLIENT_CARDS = ["client.md", "klient.md"];
 export const MAX_CARD_READS = 100;
 const CARD_TITLES_STALE_MS = 30_000;
 /** Karty sa obnovia aj bez zmeny prehľadu (premenovanie klienta v karte iného, nevybraného priečinka). */
-const CARD_TITLES_REFRESH_MS = 60_000;
+const CARD_TITLES_REFRESH_MS = OKF_IDLE_REFRESH_MS;
 /** Karta klienta je krátky Markdown; väčšia sa nečíta (meno ostane natívne), z prečítanej sa parsuje len začiatok. */
 export const MAX_CARD_BYTES = 64 * 1024;
 
@@ -53,13 +54,22 @@ export async function readRootCards(client: CardClient, workspaces: readonly Pic
   return out;
 }
 
+/** Mená klientov z prehľadu ako text: rovnaký, kým sa žiadne meno nezmení, aj keď sa prehľad prečítal znova. */
+export function clientTitlesKey(data: Pick<OkfReadResult, "clients" | "inputs"> | undefined): string | undefined {
+  if (!data) return undefined;
+  return JSON.stringify([
+    (data.clients ?? []).map((c) => [c.path, c.title ?? ""]),
+    data.inputs.map((i) => [i.scopePaths ?? [], i.clientTitle ?? ""]),
+  ]);
+}
+
 const NO_CARDS: ReadonlyMap<string, RootCard> = new Map();
 
 /**
  * Karty klientov všetkých registrovaných lokálnych priečinkov panela (nie len vybraného). Obnovia sa, keď sa zmení
- * prehľad OKF (`refreshKey`, napr. zmenená karta vybraného klienta), a periodicky pre nevybrané priečinky.
+ * meno klienta v prehľade OKF (`refreshKey` z `clientTitlesKey`), a periodicky pre nevybrané priečinky.
  */
-export function useRootCards(connection: OkfConnection | null, refreshKey?: unknown): ReadonlyMap<string, RootCard> {
+export function useRootCards(connection: OkfConnection | null, refreshKey?: string): ReadonlyMap<string, RootCard> {
   const projects = useMemo(() => (connection?.workspaces ?? []).filter((w) => !isRetiredRemoteWorkspace(w) && Boolean(w.path)).slice(0, MAX_CARD_READS), [connection?.workspaces]);
   const key = projects.map((w) => `${w.id}\u0000${w.path}`).join("\u0001");
   const client = connection?.client ?? null;
@@ -72,12 +82,14 @@ export function useRootCards(connection: OkfConnection | null, refreshKey?: unkn
     refetchOnWindowFocus: false,
     queryFn: ({ signal }) => client ? readRootCards(client, projects, signal) : Promise.resolve(NO_CARDS),
   });
-  // Nové čítanie prehľadu (iný objekt dát) = karty sa prečítajú znova, prvé načítanie sa nezdvojuje.
+  // Zmenené meno klienta v prehľade = karty sa prečítajú znova; prvý prehľad ani čítanie bez zmeny mien nie.
   const queryClient = useQueryClient();
   const seen = useRef(refreshKey);
   useEffect(() => {
     if (seen.current === refreshKey) return;
-    seen.current = refreshKey;
+    const first = seen.current === undefined;
+    if (refreshKey !== undefined) seen.current = refreshKey;
+    if (first || refreshKey === undefined) return;
     void queryClient.invalidateQueries({ queryKey: ["lawoss-client-root-cards"] });
   }, [refreshKey, queryClient]);
   return query.data ?? NO_CARDS;

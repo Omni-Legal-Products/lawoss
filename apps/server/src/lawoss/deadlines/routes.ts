@@ -15,7 +15,7 @@ import { DeadlineWorkflow } from "./service.js";
 import type { RulePack, HolidaySet } from "./types.js";
 const scoped = { matterPath: z.string().max(4096) };
 const reviewInput = z.strictObject({ ...scoped, expectedRevisionHash: hashSchema });
-const deliveryInput = z.strictObject({ documentId: z.string().min(1), locatorId: idSchema, occurredAt: z.iso.datetime({ offset: true }), localDate: daySchema, timeZone: z.enum(["Europe/Prague", "Europe/Bratislava"]), recipientRef: z.string().min(1).max(200), documentIdentity: z.string().min(1).max(200), method: z.string().min(1).max(200) });
+const deliveryInput = z.strictObject({ documentId: z.string().min(1), locatorId: idSchema, occurredAt: z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })]), localDate: daySchema, timeZone: z.enum(["Europe/Prague", "Europe/Bratislava"]), recipientRef: z.string().min(1).max(200), documentIdentity: z.string().min(1).max(200), method: z.string().min(1).max(200) });
 export const candidateInputSchema = z.strictObject({ ...scoped, selection: evidenceSelectionSchema, decisionDocumentId: z.string().min(1), ruleId: idSchema, ruleVersion: z.string().min(1).max(100), delivery: deliveryInput.nullable(), statedDuration: z.number().int().positive().max(366).optional(), scenario: z.enum(["ordinary_actual_service", "deemed_service", "correction", "wrong_advice", "other"]), expectedRecordHash: hashSchema.nullable(), replacement: z.strictObject({ candidateId: idSchema, supersedesRevisionHash: hashSchema }).optional() });
 export function registerDeadlineRoutes(options: {
   routes: Route[]; config: ServerConfig; approvals: ApprovalService; documents: LawossDocuments;

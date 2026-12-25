@@ -8,7 +8,7 @@ import { z } from "zod";
 import { encodeFrame, FrameDecoder } from "./protocol.js";
 import { hostNeedsMemory, WARM_IDLE_MS } from "./resources.js";
 
-const envelope = z.object({ run: z.string().regex(/^[a-f0-9]{32}$/), payload: z.unknown() });
+const envelope = z.object({ run: z.string().regex(/^[a-f0-9]{32}$/), payload: z.unknown().optional() });
 const boot = z.object({ protocol: z.literal(5) });
 type Run = { receive: (event: unknown) => void; fail: (error: Error) => void };
 

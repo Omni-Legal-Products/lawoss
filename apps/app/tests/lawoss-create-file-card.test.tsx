@@ -11,9 +11,11 @@ import type { PendingPermission } from "../src/app/types";
 import { setLocale, t } from "../src/i18n";
 import { canOpenArtifact, getArtifactsFromMessages } from "../src/lib/artifacts";
 import { createdFilesOf, fileChangesOf } from "../src/lawoss/chat/file-changes";
+import { NewFileCards } from "../src/lawoss/chat/new-file-cards";
 import { lawossToolActivityLabel, lawossToolHistoryLabel } from "../src/lawoss/chat/tool-labels";
 import { fileOperationCard, mayDeleteFiles, readableSize } from "../src/lawoss/lite/file-operation-card";
 import { deriveOpenTargets, type OpenTarget } from "../src/react-app/domains/session/artifacts/open-target";
+import { OpenTargetProvider } from "../src/lib/target-provider";
 import { PermissionApprovalPanel } from "../src/react-app/domains/session/chat/permission-approval-modal";
 import { buildDocx } from "../../server/src/lawoss/docx-writer";
 
@@ -123,6 +125,24 @@ describe("lawoss_files create_file", () => {
     expect(getArtifactsFromMessages([message]).filter((artifact) => artifact.type === "document").some(canOpenArtifact)).toBe(false);
     expect(artifacts.map((artifact) => ({ name: artifact.name, type: artifact.type, path: artifact.path, preview: artifact.legacy_target.preview })))
       .toEqual([{ name: "Predžalobná výzva.docx", type: "document", path: "/Klienti/C001/Spisy/M001/Predžalobná výzva.docx", preview: "word" }]);
+  });
+
+  test("the finished answer shows a card for a file it saved, not for files it only mentions", () => {
+    setLocale("sk");
+    const step = (toolName: string, state: DynamicToolUIPart["state"], input: unknown, output: unknown) => ({ type: "dynamic-tool", toolName, toolCallId: `call_${toolName}_${state}`, state, input, output }) as DynamicToolUIPart;
+    const file = (value: string): OpenTarget => ({ id: `file:${value.toLowerCase()}`, kind: "file", value, name: value.split("/").at(-1)!, preview: "word", confidence: 95, reason: "tool", exists: true });
+    const message: UIMessage = { id: "msg_1", role: "assistant", parts: [
+      step("lawoss_files", "output-available", { operations: [] }, JSON.stringify({ results: [{ ...created, status: "done", path: "/Klienti/C001/Spisy/M001/Predžalobná výzva.docx" }] })),
+      step("write", "output-available", { path: "03_Drafty/Poznámka k veci.md", content: "x" }, "ok"),
+      step("write", "output-error", { path: "03_Drafty/zlyhal.md", content: "x" }, undefined),
+      step("read", "output-available", { path: "01_Podklady/zmluva.docx" }, "x"),
+      { type: "text", text: "Vychádzam zo zmluvy [s. 4](01_Podklady/zmluva.docx)." },
+    ] };
+    const verified = ["Spisy/M001/Predžalobná výzva.docx", "Spisy/M001/03_Drafty/Poznámka k veci.md", "Spisy/M001/03_Drafty/zlyhal.md", "Spisy/M001/01_Podklady/zmluva.docx"].map(file);
+    const html = (targets: OpenTarget[]) => renderToStaticMarkup(<OpenTargetProvider openTargets={targets} onOpenTarget={() => {}}><NewFileCards messages={[message]} /></OpenTargetProvider>);
+    expect([...html(verified).matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]).sort()).toEqual(["Otvoriť: Poznámka k veci.md", "Otvoriť: Predžalobná výzva.docx"]);
+    // A file that is no longer on the disk has no card.
+    expect(html(verified.map((target) => ({ ...target, exists: false })))).toBe("");
   });
 
   test("the app's own Word viewer reads the document the server builds", async () => {

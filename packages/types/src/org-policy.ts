@@ -266,7 +266,7 @@ function entryIssue(key: OrgPolicyKey, mode: OrgPolicyMode, value: unknown): str
   return null;
 }
 
-const RawEntrySchema = z.object({ mode: OrgPolicyModeSchema, value: z.unknown() });
+const RawEntrySchema = z.object({ mode: OrgPolicyModeSchema, value: z.unknown().optional() });
 
 /**
  * The valid entries of a policy as received. Unknown keys (from a newer
@@ -348,7 +348,7 @@ export const OrgPolicySnapshotSchema = z.object({
   role: z.enum(["admin", "member"]),
   updatedAt: z.string().nullable(),
   /** Parse with `parseOrgPolicyEntries`. */
-  entries: z.unknown(),
+  entries: z.unknown().optional(),
 });
 export type OrgPolicySnapshot = Omit<z.infer<typeof OrgPolicySnapshotSchema>, "entries"> & { entries: OrgPolicyEntries };
 

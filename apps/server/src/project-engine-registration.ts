@@ -3,16 +3,20 @@ import { activateEngineProject, writeLegalworkRuntimeConfigFile } from "./legalw
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 
 const publications = new WeakMap<ServerConfig, Promise<void>>();
-/** The last publication failed: the next admission publishes this project again. */
+/** The last publication failed or was deferred: the next admission publishes this project again. */
 const failedPublications = new WeakMap<ServerConfig, { workspace?: WorkspaceInfo }>();
 
 /** Initial engine startup builds the registry. Later project mutations must
- * publish their native configuration before their first task can be admitted. */
-export function commitRegisteredEngineProjects<T>(config: ServerConfig, save: () => Promise<T>, workspace?: WorkspaceInfo): Promise<T> {
+ * publish their native configuration before their first task can be admitted.
+ * LAWOSS: `defer` only saves. A batch of clients then costs one full rebuild, not one per client;
+ * the next publication or admission (awaitRegisteredEngineProjects) publishes what is pending. */
+export function commitRegisteredEngineProjects<T>(config: ServerConfig, save: () => Promise<T>, workspace?: WorkspaceInfo, options: { defer?: boolean } = {}): Promise<T> {
   const previous = publications.get(config);
+  let deferred = false;
   const operation = (async () => {
     await previous?.catch(() => {});
     const result = await save();
+    if (options.defer) { deferred = true; return result; }
     try {
       if (config.engineConfigurationMode && config.opencodeBaseUrl) {
         await writeLegalworkRuntimeConfigFile(config, workspace?.id ?? config.workspaces[0]?.id ?? "", workspace);
@@ -30,7 +34,9 @@ export function commitRegisteredEngineProjects<T>(config: ServerConfig, save: ()
   publications.set(config, pending);
   void pending.then(() => {
     if (publications.get(config) !== pending) return;
-    publications.delete(config); failedPublications.delete(config);
+    publications.delete(config);
+    if (deferred) failedPublications.set(config, {});
+    else failedPublications.delete(config);
   }, (error: unknown) => {
     console.warn(`[project-engine] publication failed${workspace ? ` for ${workspace.id}` : ""}: ${error instanceof Error && error.cause instanceof Error ? error.cause.message : String(error)}`);
     if (publications.get(config) !== pending) return;
@@ -53,6 +59,8 @@ export async function awaitRegisteredEngineProjects(config: ServerConfig, worksp
     await pending;
   }
   const failed = failedPublications.get(config);
+  // LAWOSS: taken over synchronously, so concurrent admissions wait for one publication instead of each starting its own.
+  if (failed) failedPublications.delete(config);
   if (failed) await commitRegisteredEngineProjects(config, async () => {}, failed.workspace);
   if (!workspace || !config.engineConfigurationMode || !config.opencodeBaseUrl) return;
   try { await activateEngineProject(config, workspace); }

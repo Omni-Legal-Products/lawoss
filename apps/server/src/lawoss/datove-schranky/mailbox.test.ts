@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Actor } from "../../types.js";
-import { connectedBox, deliveryZfo, harness, matter, messageZfo, type Harness } from "./test-support/fixtures.js";
+import { connectedBox, deliveryZfo, fakeIsds, harness, matter, messageZfo, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
 import { MAILBOX_SESSION_MS } from "./mailbox.js";
 
 const REMOTE: Actor = { type: "remote", scope: "owner" };
@@ -17,6 +17,23 @@ async function opened() {
   h.answer.signIn = "allow";
   return { h, box };
 }
+
+test("the paged ISDS fixture respects Prague midnight and exact UTC cursor bounds", async () => {
+  const isds = fakeIsds();
+  const client = isds.clientFor({ environment: "test", username: USERNAME, password: PASSWORD });
+  const first = "2026-03-28T23:00:00.001Z";
+  isds.sent.push(
+    { id: "8100", deliveryTime: "2026-03-28T22:59:59.999Z", acceptanceTime: null },
+    { id: "8101", deliveryTime: first, acceptanceTime: null },
+    { id: "8102", deliveryTime: "2026-03-29T21:59:59.999Z", acceptanceTime: null },
+    { id: "8103", deliveryTime: "2026-03-29T22:00:00.000Z", acceptanceTime: null },
+  );
+  const list = async (from: string, to: string) =>
+    (await client.listMessages({ direction: "sent", from, to })).messages.map((entry) => entry.id);
+  expect(await list("2026-03-29", "2026-03-29")).toEqual(["8101", "8102"]);
+  expect(await list("2026-03-29T00:00:00", first)).toEqual(["8101"]);
+  expect(await list("2026-03-29T23:59:59.999+02:00", "2026-03-29T23:59:59.999")).toEqual(["8102"]);
+});
 
 test("nothing in the mailbox signs in before the lawyer opens it", async () => {
   const { h, box } = await opened();

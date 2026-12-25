@@ -393,8 +393,11 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
           {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
-        {slovenskoSkAction}
-        {dataBoxAction}
+        {/* Schránky vedľa seba; otvorený panel ide na celú šírku. */}
+        <div className="flex flex-wrap items-start gap-2 empty:hidden [&>section]:w-full">
+          {slovenskoSkAction}
+          {dataBoxAction}
+        </div>
       </header>
 
       {/* Stavy ostávajú viditeľné aj v úzkej karte vedľa chatu, kde sa pole chatu neukazuje. */}

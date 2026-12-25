@@ -24,7 +24,7 @@ import "@eigenpal/docx-editor-react/styles.css";
 import "./office-fonts.css";
 
 import { getResolvedThemeMode, subscribeToTheme, type ResolvedThemeMode } from "@/app/theme";
-import { normalizeDocumentAuthor, readStoredDocumentAuthor } from "@/app/lib/document-author";
+import { DEFAULT_DOCUMENT_AUTHOR, normalizeDocumentAuthor, readStoredDocumentAuthor } from "@/app/lib/document-author";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { ConfirmModal } from "../../../design-system/modals/confirm-modal";
@@ -285,7 +285,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
   const fitPage = useDocxPageFit(containerRef, editorRef, commentsOpen);
   const onReviewClick = useDocxReviewCard(containerRef, editorRef);
   const recoveryFailed = useRef(false);
-  const { executeToolCall } = useDocxAgentTools({ editorRef, author: "LegalWork AI" });
+  const { executeToolCall } = useDocxAgentTools({ editorRef, author: "LAWOSS AI" });
   const revision = useRef(0);
   const ready = useRef(false);
   const pendingSave = useRef<Promise<boolean> | null>(null);
@@ -379,10 +379,10 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
   const syncTracking = (active: boolean) => {
     const paged = editorRef.current?.getEditorRef();
     const body = paged?.getView();
-    if (body) setSuggestionMode(active, body.state, body.dispatch, reviewer.trim() || "LegalWork");
+    if (body) setSuggestionMode(active, body.state, body.dispatch, reviewer.trim() || DEFAULT_DOCUMENT_AUTHOR);
     for (const view of paged?.getHfPmViews().values() ?? []) {
-      if (!suggestionModeKey.getState(view.state) && metadataRef.current.protection.mode === "trackedChanges") view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, createSuggestionModePlugin(active, reviewer.trim() || "LegalWork")] }));
-      if (suggestionModeKey.getState(view.state)) setSuggestionMode(active, view.state, view.dispatch, reviewer.trim() || "LegalWork");
+      if (!suggestionModeKey.getState(view.state) && metadataRef.current.protection.mode === "trackedChanges") view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, createSuggestionModePlugin(active, reviewer.trim() || DEFAULT_DOCUMENT_AUTHOR)] }));
+      if (suggestionModeKey.getState(view.state)) setSuggestionMode(active, view.state, view.dispatch, reviewer.trim() || DEFAULT_DOCUMENT_AUTHOR);
     }
   };
   const changeProtection = (protection: Protection) => {
@@ -401,7 +401,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
         const editor = editorRef.current;
         if (!editor) return;
         for (const view of editor.getEditorRef()?.getHfPmViews().values() ?? []) if (!view.state.plugins.includes(protectionPlugin)) {
-          const tracking = suggestionModeKey.getState(view.state) || metadataRef.current.protection.mode !== "trackedChanges" ? [] : [createSuggestionModePlugin(true, reviewer.trim() || "LegalWork")];
+          const tracking = suggestionModeKey.getState(view.state) || metadataRef.current.protection.mode !== "trackedChanges" ? [] : [createSuggestionModePlugin(true, reviewer.trim() || DEFAULT_DOCUMENT_AUTHOR)];
           view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, ...tracking, protectionPlugin] }));
         }
         decorateWordFields(host, editor, metadataRef.current);
@@ -654,7 +654,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
           // before serializing, otherwise the save can omit the new reply.
           const commentId = args.commentId;
           const text = args.text;
-          const id = flushEditorUpdate(() => editorRef.current?.replyToComment(commentId, text, "LegalWork AI"));
+          const id = flushEditorUpdate(() => editorRef.current?.replyToComment(commentId, text, "LAWOSS AI"));
           result = id === null || id === undefined ? { success: false, error: "The comment no longer exists. Read the comments again." } : { success: true, data: { commentId: id, parentId: args.commentId } };
         } else if (WORD_STRUCTURE_MUTATIONS.has(toolName)) {
           result = flushEditorUpdate(() => executeWordStructureTool({ view, document, layout: editor.getEditorRef()?.getLayout() ?? null, metadata: metadataRef.current, loadDocument: (document) => editor.loadDocument(document) }, toolName, args));
@@ -795,7 +795,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
         const currentView = editorRef.current?.getEditorRef()?.getView();
         if (!currentView) throw new Error(t("docx.editor_not_ready"));
         wordParagraphTarget(currentView.state.doc, args.paraId, "area" in args ? args.area : "main");
-        const proposal = { paraId: args.paraId, search: args.search, replaceWith: args.replaceWith, author: "LegalWork AI" };
+        const proposal = { paraId: args.paraId, search: args.search, replaceWith: args.replaceWith, author: "LAWOSS AI" };
         const applied = flushEditorUpdate(() => editorRef.current?.proposeChange(proposal));
         if (!applied) throw new Error(t("docx.target_ambiguous"));
         const view = editorRef.current?.getEditorRef()?.getView();
@@ -846,7 +846,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
           documentBuffer={editorBuffer}
           documentName={name}
           documentNameEditable={false}
-          author={reviewer.trim() || "LegalWork"}
+          author={reviewer.trim() || DEFAULT_DOCUMENT_AUTHOR}
           externalPlugins={wordPlugins}
           readOnly={readOnly || interactionLocked || ["readOnly", "comments"].includes(wordMetadata.protection.mode)}
           mode={readOnly || interactionLocked || ["readOnly", "comments"].includes(wordMetadata.protection.mode) ? "viewing" : mode}

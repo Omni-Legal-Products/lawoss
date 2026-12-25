@@ -142,6 +142,30 @@ test("požiadavka pluginu počas aktivácie lokality na aktiváciu nečaká (ina
   direct?.(); hold();
 });
 
+test("dva prípady naraz: plugin nezaevidovanej lokality nečaká na poradie prijímania (24. 12. 2026)", async () => {
+  // Engine postavil /m023 sám; poradie drží aktivácia /m022, ktorá sa dokončí až po odpovedi pluginu.
+  let answered = () => {};
+  const pluginAnswered = new Promise<void>((resolve) => { answered = resolve; });
+  const initialized: string[] = [];
+  const disposed: string[] = [];
+  const budget = createEngineMcpBudget({
+    limit: 1, idleMs: 60_000, drainMs: 500, busy: async () => false, dispose: async (s) => { disposed.push(s.directory); },
+    initialize: async (s) => { initialized.push(s.directory); await pluginAnswered; },
+  });
+  const first = budget.admit(scope("/m022"));
+  while (!initialized.includes("/m022")) await Bun.sleep(1);
+  const plugin = await Promise.race([budget.admit(scope("/m023"), { awaitReady: false }), Bun.sleep(200).then(() => null)]);
+  expect(plugin).not.toBeNull();
+  answered();
+  (await first)();
+  plugin?.();
+  // Lokalita ostane v rozpočte: zaeviduje sa na pozadí a limit platí ďalej.
+  (await budget.admit(scope("/m023")))();
+  expect(initialized).toEqual(["/m022", "/m023"]);
+  expect(disposed).toEqual(["/m022"]);
+  expect(budget.activeDirectories()).toEqual(["/m023"]);
+});
+
 test("limit 0 zachová pôvodné správanie: všetko je aktívne, nič sa neuvoľní", async () => {
   const { budget, disposed } = fixture({ limit: 0 });
   for (const directory of ["/a", "/b", "/c"]) (await budget.admit(scope(directory)))();
