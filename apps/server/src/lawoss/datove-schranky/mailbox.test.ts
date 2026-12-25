@@ -170,6 +170,9 @@ test("delta-sync caches envelopes and contacts, then offline cache, detail, prev
     const callsBeforeOffline = h.isds.calls.length;
 
     const cachedList = await h.call("GET", posta(box, "/cache?smer=prijate&q=usneseni"));
+    expect(await h.call("GET", posta(box, "/cache?smer=prijate&vodz=1"))).toMatchObject({
+      status: 200, json: { messages: [], total: 0, counts: { total: 1 } },
+    });
     expect(cachedList.status).toBe(200);
     expect(cachedList.json).toMatchObject({
       total: 1,

@@ -243,6 +243,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
       ...(quickFilter === "unread" ? { neprectene: true } : {}),
       ...(quickFilter === "open" ? { vyrizeni: "nevyrizeno" } : {}),
       ...(quickFilter === "unimported" ? { nezarazene: true } : {}),
+      ...(quickFilter === "vodz" ? { vodz: true } : {}),
       offset,
       limit: 100,
     })).then((answer) => {
@@ -308,10 +309,7 @@ export function Mailbox({ client, locale }: { client: Client; locale: Language }
     setOpenUntil(null);
   }, []);
 
-  const visible = useMemo(() => {
-    const list = rows ?? [];
-    return quickFilter === "vodz" ? list.filter((row) => row.largeVolume) : list;
-  }, [rows, quickFilter]);
+  const visible = useMemo(() => rows ?? [], [rows]);
 
   const visibleDrafts = useMemo(() => {
     const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

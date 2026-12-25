@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { syntheticHostConfig } from "../test-support/host-config.js";
+import { runtimeDbHandles } from "../../test-support/runtime-db-handles.js";
 import { createDataBoxCache, dataBoxCachePath } from "./cache.js";
 import { mailboxStatePath } from "./mailbox-state.js";
 import { parseAccountId } from "./model.js";
@@ -161,6 +162,68 @@ test("queryEnvelopes supports diacritic-free search, filters, period window, and
 
   const unimported = await cache.queryEnvelopes(acc, { direction: "received", unimportedOnly: true });
   expect(unimported.messages.map((m) => String(m.id))).toEqual(["1001", "1003"]);
+});
+
+test("a failed schema setup releases its handle before another attempt", async () => {
+  const { config, cache } = await setup();
+  const path = dataBoxCachePath(config);
+  await mkdir(dirname(path), { recursive: true });
+  const invalid = new Database(path, { create: true });
+  try {
+    invalid.exec("CREATE TABLE ds_envelopes (unexpected TEXT)");
+  } finally {
+    invalid.close();
+  }
+  await expect(cache.listDrafts()).rejects.toThrow("no such column");
+  expect(await runtimeDbHandles(await realpath(path))).toBe(0);
+  await rm(path);
+  expect(await cache.listDrafts()).toEqual([]);
+});
+
+test("VoDZ is filtered before pagination, including a sole match at position 101", async () => {
+  const { cache, config, acc } = await setup();
+  await cache.upsertEnvelopes(acc, "adv0001", "received", Array.from({ length: 101 }, (_, n) =>
+    env(String(1000 + n), n === 0 ? "Velká výzva" : "Oznámení", { largeVolume: n === 0 })));
+  const first = await cache.queryEnvelopes(acc, { direction: "received" });
+  expect(first.nextOffset).toBe(100);
+  expect(first.messages.every((row) => !row.largeVolume)).toBe(true);
+  const query = { direction: "received", largeVolumeOnly: true } as const;
+  expect(await cache.queryEnvelopes(acc, query)).toMatchObject({
+    messages: [{ id: "1000" }], total: 1, nextOffset: null, counts: { total: 101 },
+  });
+  cache.close();
+  const reopened = createDataBoxCache(config);
+  caches.push(reopened);
+  expect((await reopened.queryEnvelopes(acc, { ...query, q: "velka vyzva" })).total).toBe(1);
+  expect((await reopened.queryEnvelopes(acc, { ...query, q: "oznameni" })).total).toBe(0);
+});
+
+test("page boundaries keep equal timestamps in stable order through filtered and pending scans", async () => {
+  const { cache, acc } = await setup();
+  await cache.upsertEnvelopes(acc, "adv0001", "sent", Array.from({ length: 301 }, (_, n) =>
+    env(String(1000 + n), n % 2 === 0 ? "Velká výzva" : "Oznámení", { acceptanceTime: null })));
+  const page = await cache.queryEnvelopes(acc, { direction: "sent", q: "velka vyzva", offset: 100 });
+  expect(page.total).toBe(151);
+  expect(page.nextOffset).toBeNull();
+  expect(page.messages.map((row) => row.id)).toEqual(Array.from({ length: 51 }, (_, n) => messageId(String(1100 - 2 * n))));
+  expect(new Set((await cache.undeliveredSent(acc)).map((item) => item.id)).size).toBe(301);
+});
+
+test("repeated queries observe committed changes from another cache and preserve local flags", async () => {
+  const { cache, config, acc } = await setup();
+  await cache.upsertEnvelopes(acc, "adv0001", "received", [env("3001", "Původní")]);
+  expect((await cache.queryEnvelopes(acc, { direction: "received", q: "puvodni" })).total).toBe(1);
+  const other = createDataBoxCache(config);
+  caches.push(other);
+  const id = messageId("3001");
+  await other.setLocalState(acc, "adv0001", id, { read: true });
+  await other.putBlob(acc, "received", id, "zfo", new Uint8Array([5]));
+  await other.markImported(acc, "received", id, { workspaceId: "ws", matterPath: "Spisy/A", inputId: "IN-001" });
+  await other.upsertEnvelopes(acc, "adv0001", "received", [env("3001", "Nová výzva")]);
+  expect((await cache.queryEnvelopes(acc, { direction: "received", q: "nova vyzva" })).messages).toMatchObject([
+    { id: "3001", local: { read: true }, hasZfo: true, imported: { inputId: "IN-001" } },
+  ]);
+  expect((await cache.getLocalStates(acc, "adv0001", [id]))[id]?.read).toBe(true);
 });
 
 test("LRU eviction enforces maxBlobBytes and preserves envelopes", async () => {

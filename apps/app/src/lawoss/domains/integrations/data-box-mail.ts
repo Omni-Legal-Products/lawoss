@@ -181,6 +181,7 @@ export const mailPaths = (box: string) => {
       neprectene?: boolean;
       vyrizeni?: ProcessState;
       nezarazene?: boolean;
+      vodz?: boolean;
       offset?: number;
       limit?: number;
     }) => {
@@ -190,6 +191,7 @@ export const mailPaths = (box: string) => {
       if (params.neprectene) search.set("neprectene", "1");
       if (params.vyrizeni) search.set("vyrizeni", params.vyrizeni);
       if (params.nezarazene) search.set("nezarazene", "1");
+      if (params.vodz) search.set("vodz", "1");
       return `${base}/cache?${search}`;
     },
     list: (direction: Direction, range: { od?: string; do?: string }, offset: number) =>

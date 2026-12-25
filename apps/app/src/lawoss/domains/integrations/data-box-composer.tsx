@@ -206,6 +206,19 @@ function ComposeFields({
       ? { id: initial.recipient, name: null, ic: null, address: null, publicAuthority: null }
       : null);
   const initialFiles: SelectedFile[] = initial?.files ? [...initial.files] : [];
+  function initialSnapshot(sender: string) {
+    return JSON.stringify({
+      sender,
+      recipient: initial?.recipient ?? "",
+      pickedRecipient: initialPickedRecipient,
+      subject: initial?.subject ?? "",
+      files: initialFiles,
+      refs: initial?.refs ?? {},
+      personal: false,
+      title: EMPTY_LEGAL_TITLE,
+      messageType: initial?.messageType ?? "",
+    });
+  }
   const [boxes, setBoxes] = useState<DataBoxView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [sender, setSender] = useState(initial?.sender ?? "");
@@ -221,21 +234,38 @@ function ComposeFields({
   const [hydrated, setHydrated] = useState(false);
   const [hydrationSeq, setHydrationSeq] = useState(0);
   const [draftState, setDraftState] = useState<
-    | { phase: "idle" }
-    | { phase: "saving" }
+    | { phase: "idle" | "saving" | "discarding" | "error" }
     | { phase: "restored" | "saved"; updatedAt: number }
   >({ phase: "idle" });
   const running = useRef(false);
   const alive = useRef(false);
   const lastSavedSnapshot = useRef<string | null>(null);
-  const unsaved = useRef(false);
   const sentSuccess = useRef(false);
-  const discarded = useRef(false);
-  const pendingDraftRef = useRef<DataBoxDraftInput | null>(null);
+  const pendingDraftRef = useRef<{ input: DataBoxDraftInput; snapshot: string; saving: boolean } | null>(null);
   const onDraftChangeRef = useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
+
+  const flushDraft = useCallback(() => {
+    const change = pendingDraftRef.current;
+    if (!change || change.saving) return;
+    change.saving = true;
+    // Even an edit back to the original text needs saving once an intervening
+    // version has left the renderer.
+    lastSavedSnapshot.current = null;
+    void dataBoxDraftApi(client.lawossDataBoxRequest).save(change.input).then((saved) => {
+      if (pendingDraftRef.current !== change) return;
+      if (saved?.id !== change.input.id) throw new Error("Missing draft receipt");
+      pendingDraftRef.current = null;
+      lastSavedSnapshot.current = change.snapshot;
+      if (alive.current) setDraftState({ phase: "saved", updatedAt: saved.updatedAt });
+      onDraftChangeRef.current?.();
+    }).catch(() => {
+      change.saving = false;
+      if (alive.current && pendingDraftRef.current === change) setDraftState({ phase: "error" });
+    });
+  }, [client]);
 
   useEffect(() => {
     alive.current = true;
@@ -254,7 +284,7 @@ function ComposeFields({
         },
       );
     void dataBoxDraftApi(client.lawossDataBoxRequest)
-      .list({ workspaceId, matterPath })
+      .list({ workspaceId, matterPath }, draftId)
       .then((drafts) => {
         if (!current) return;
         const found = drafts.find((item) => item.id === draftId);
@@ -286,17 +316,7 @@ function ComposeFields({
           setDraftState({ phase: "restored", updatedAt: found.updatedAt });
           setHydrationSeq((n) => n + 1);
         } else {
-          lastSavedSnapshot.current = JSON.stringify({
-            sender: initial?.sender ?? "",
-            recipient: initial?.recipient ?? "",
-            pickedRecipient: initialPickedRecipient,
-            subject: initial?.subject ?? "",
-            files: initialFiles,
-            refs: initial?.refs ?? {},
-            personal: false,
-            title: EMPTY_LEGAL_TITLE,
-            messageType: initial?.messageType ?? "",
-          });
+          lastSavedSnapshot.current = initialSnapshot(initial?.sender ?? "");
         }
         setHydrated(true);
       })
@@ -307,15 +327,9 @@ function ComposeFields({
     return () => {
       current = false;
       alive.current = false;
-      if (unsaved.current && pendingDraftRef.current && !sentSuccess.current && !discarded.current) {
-        const payload = pendingDraftRef.current;
-        void dataBoxDraftApi(client.lawossDataBoxRequest)
-          .save(payload)
-          .then(() => onDraftChangeRef.current?.())
-          .catch(() => undefined);
-      }
+      flushDraft();
     };
-  }, [client, draftId, workspaceId, matterPath]);
+  }, [client, draftId, workspaceId, matterPath, flushDraft]);
 
   const snapshotRefs: Record<string, string> = {};
   for (const [key] of optionalFields) {
@@ -352,42 +366,30 @@ function ComposeFields({
   });
 
   useEffect(() => {
-    if (!hydrated || sentSuccess.current || discarded.current) return;
-    if (snapshotString === lastSavedSnapshot.current) {
-      unsaved.current = false;
-      return;
-    }
-    if (!draftContentPresent) {
+    if (!hydrated || sentSuccess.current) return;
+    if (snapshotString === lastSavedSnapshot.current || !draftContentPresent) {
+      if (pendingDraftRef.current) setDraftState({ phase: "idle" });
       pendingDraftRef.current = null;
-      unsaved.current = false;
       return;
     }
-    pendingDraftRef.current = currentDraftInput;
-    unsaved.current = true;
-    const timer = setTimeout(() => {
-      if (!alive.current || sentSuccess.current || discarded.current) return;
-      setDraftState({ phase: "saving" });
-      void dataBoxDraftApi(client.lawossDataBoxRequest)
-        .save(currentDraftInput)
-        .then((saved) => {
-          if (!alive.current) return;
-          lastSavedSnapshot.current = snapshotString;
-          unsaved.current = false;
-          setDraftState({ phase: "saved", updatedAt: saved?.updatedAt ?? Date.now() });
-          onDraftChangeRef.current?.();
-        })
-        .catch(() => {
-          if (alive.current) setDraftState({ phase: "idle" });
-        });
-    }, 400);
+    setDraftState({ phase: "saving" });
+    pendingDraftRef.current = { input: currentDraftInput, snapshot: snapshotString, saving: false };
+    const timer = setTimeout(flushDraft, 400);
     return () => clearTimeout(timer);
-  }, [hydrated, snapshotString, draftContentPresent, client]);
+  }, [hydrated, snapshotString, draftContentPresent, flushDraft]);
 
   async function discardDraft() {
-    discarded.current = true;
-    unsaved.current = false;
+    setDraftState({ phase: "discarding" });
     pendingDraftRef.current = null;
-    await dataBoxDraftApi(client.lawossDataBoxRequest).remove(draftId).catch(() => undefined);
+    try {
+      await dataBoxDraftApi(client.lawossDataBoxRequest).remove(draftId);
+    } catch {
+      if (alive.current) setDraftState({ phase: "error" });
+      return;
+    }
+    onDraftChangeRef.current?.();
+    if (!alive.current) return;
+    lastSavedSnapshot.current = initialSnapshot(sender);
     setRecipient(initial?.recipient ?? "");
     setPickedRecipient(initialPickedRecipient);
     setSubject(initial?.subject ?? "");
@@ -398,9 +400,8 @@ function ComposeFields({
     setMessageType(initial?.messageType ?? "");
     setHydrationSeq((n) => n + 1);
     setDraftState({ phase: "idle" });
-    onDraftChangeRef.current?.();
-    setTimeout(() => { discarded.current = false; }, 0);
   }
+  const disabled = busy || !hydrated || draftState.phase === "discarding";
   const size = totalSize(files);
   const overLimit = size.bytes > MESSAGE_LIMIT_BYTES;
   const largeVolume = !overLimit && size.bytes > ORDINARY_LIMIT_BYTES;
@@ -415,7 +416,7 @@ function ComposeFields({
     zmocneni !== null &&
     lacking === null;
   async function submit() {
-    if (!ready || running.current) return;
+    if (!ready || disabled || running.current) return;
     running.current = true;
     setBusy(true);
     setResult(null);
@@ -437,7 +438,6 @@ function ComposeFields({
       );
       if (outcome.state === "sent") {
         sentSuccess.current = true;
-        unsaved.current = false;
         pendingDraftRef.current = null;
         void Promise.resolve(onSentRef.current?.(outcome.id)).catch(() => undefined);
         void dataBoxDraftApi(client.lawossDataBoxRequest)
@@ -465,9 +465,10 @@ function ComposeFields({
       <div hidden={preview !== null} className="grid gap-4">
       {(draftState.phase !== "idle" || draftContentPresent) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-xs" data-lawoss-data-box-draft-bar>
-          <span className="flex items-center gap-1.5 text-muted-foreground" role="status">
+          <span className="flex items-center gap-1.5 text-muted-foreground" role={draftState.phase === "error" ? "alert" : "status"}>
             <FileEdit className="size-3.5 shrink-0" aria-hidden />
-            {draftState.phase === "saving"
+            {draftState.phase === "error" ? t("lawoss.datove_schranky.error_generic", locale)
+              : draftState.phase === "saving"
               ? t("lawoss.datove_schranky.draft_saving", locale)
               : draftState.phase === "restored"
                 ? t("lawoss.datove_schranky.draft_restored", locale)
@@ -475,13 +476,13 @@ function ComposeFields({
                   ? t("lawoss.datove_schranky.draft_saved", locale, { time: draftTimeLabel })
                   : t("lawoss.datove_schranky.draft_badge", locale)}
           </span>
-          <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => void discardDraft()}>
+          <Button type="button" size="xs" variant="ghost" disabled={disabled} onClick={() => void discardDraft()}>
             <Trash2 className="size-3.5" aria-hidden />
             {t("lawoss.datove_schranky.draft_discard", locale)}
           </Button>
         </div>
       )}
-      <fieldset disabled={busy} className="grid min-w-0 gap-4">
+      <fieldset disabled={disabled} className="grid min-w-0 gap-4">
         <label className="grid gap-1">
           {t("lawoss.datove_schranky.sender", locale)}
           <select
@@ -674,7 +675,7 @@ function ComposeFields({
       <p className="text-muted-foreground" role={busy ? "status" : undefined}>
         {busy ? t("lawoss.datove_schranky.pending", locale) : t("lawoss.datove_schranky.review_hint", locale)}
       </p>
-      <Button type="button" disabled={!ready || busy} onClick={() => void submit()}>
+      <Button type="button" disabled={!ready || disabled} onClick={() => void submit()}>
         {t("lawoss.datove_schranky.review_send", locale)}
       </Button>
       </div>

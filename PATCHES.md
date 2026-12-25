@@ -132,6 +132,12 @@ Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia en
 
 Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
 
+## Zatvorenie databázy českých dátových schránok (2026-12-22)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `startServer` odovzdá do `registerDataBoxRoutes` cache podľa cesty k databáze schránok. V rámci jednej generácie ju zdieľajú servery s rovnakou cestou. Posledný vlastník ju cez `runtimeDbResource` zatvorí po dokončení prijatých požiadaviek. Test `lawoss/datove-schranky/shutdown.e2e.test.ts` overuje zatvorenie súborov SQLite a zachovanie konceptu po reštarte. |
+
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
 Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).
