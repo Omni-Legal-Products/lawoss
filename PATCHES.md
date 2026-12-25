@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
+
+Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/open-target.ts` | `OpenTarget.page`; `resolveHrefOpenTarget` ju prečíta z odkazu na PDF. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` | +1 riadok: karta súboru dostane `sourcePage`. |
+
+Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
+
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
 Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
