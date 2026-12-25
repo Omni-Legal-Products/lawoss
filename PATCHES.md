@@ -11,6 +11,17 @@ Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou
 
 Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
 
+## Ohraničená pamäť pri prenose odpovede v chate (2026-12-25)
+
+Klient odkladal úryvky bez známej časti správy až do zániku pracovného priestoru a vytváral prázdne správy. Udalosť s úryvkom neobsahuje pozíciu v texte. Celú odpoveď poskytne koncová udalosť alebo čerstvá snímka chatu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Front sa spracuje pri vykreslení, po 50 ms alebo pri dosiahnutí 512 udalostí či 131 072 jednotiek UTF-16 vrátane kľúčov. Nepriradený text sa ďalej neuchováva. Obnova chýbajúcej časti sa vyžiada nanajvýš raz za päť sekúnd pre danú snímku. Ukončenie ťahu má vlastnú obnovu. |
+| `apps/app/tests/lawoss-chat-orphan-deltas.test.ts` | Overuje časovanie, opakovanie udalostí, prepnutie chatu, zmazanie, opätovné pripojenie a spracovanie veľkých dávok. |
+
+Vhodné ponúknuť upstreamu. Overenie cez `cd apps/app && bun test tests/lawoss-chat-orphan-deltas.test.ts tests/live-stream-snapshot-race.test.ts`.
+
 ## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
 
 Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
