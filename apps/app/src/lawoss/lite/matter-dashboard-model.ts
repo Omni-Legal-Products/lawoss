@@ -233,12 +233,11 @@ export function deadlinesEmpty(readState: "fresh" | "failed", views: Pick<Matter
 // ── Čo vieme, strany ───────────────────────────────────────────────────────
 
 /** Stav faktu len z toho, čo záznam má: overené, inak na overenie (rovnaké pravidlo ako záložka „Čo vieme“). */
-export type FactRow = { fact: CockpitFact; verified: boolean; source?: string };
+export type FactRow = { fact: CockpitFact; verified: boolean };
 
 export function factRows(facts: readonly CockpitFact[], limit: number): { rows: FactRow[]; total: number } {
   return {
-    rows: facts.slice(0, Math.max(0, limit)).map((fact) => ({ fact, verified: fact.provenance === "overené",
-      ...(fact.source ? { source: fact.locator ? `${fact.source} · ${fact.locator}` : fact.source } : {}) })),
+    rows: facts.slice(0, Math.max(0, limit)).map((fact) => ({ fact, verified: fact.provenance === "overené" })),
     total: facts.length,
   };
 }

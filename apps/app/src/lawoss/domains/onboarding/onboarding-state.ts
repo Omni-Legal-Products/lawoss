@@ -244,10 +244,10 @@ export type OkfEnabled = boolean | undefined;
 
 /**
  * Hlavná cesta onboardingu po krokoch (C1, alfa 2, MČ 22. 10. 2026): Kancelária → Dokumenty → Toto sme našli →
- * AI asistent → Ako agent pracuje → Pripravené. Priečinok ide pred AI, aby krok AI a schvaľovania videl
+ * AI asistent (s voľbou, ako agent pracuje) → Pripravené. Priečinok ide pred AI, aby krok AI videl
  * zaregistrovaného klienta (stav modelu, oprávnenia) a prvá úloha na konci mala splnené predpoklady.
  */
-export const MAIN_ONBOARDING_PATH: readonly OnboardingStep[] = ["identity", "folder", "found", "ai", "approvals", "ready"];
+export const MAIN_ONBOARDING_PATH: readonly OnboardingStep[] = ["identity", "folder", "found", "ai", "ready"];
 
 export function visibleOnboardingSteps(): readonly OnboardingStep[] {
   return MAIN_ONBOARDING_PATH;
@@ -260,6 +260,8 @@ export function visibleOnboardingSteps(): readonly OnboardingStep[] {
  */
 export function visibleOnboardingStep(step: OnboardingStep, hasProfile = true): OnboardingStep {
   if (!hasProfile) return "identity";
+  // Schvaľovanie bolo do 22. 12. 2026 samostatný krok, teraz je v kroku AI.
+  if (step === "approvals") return "ai";
   return step === "okf" || step === "office" || step === "packs" ? "folder" : step;
 }
 

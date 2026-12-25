@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { CaptureAction } from "@legalwork/types/time-capture";
@@ -52,7 +52,8 @@ test("document evidence keeps one stable key per path, project and day; timestam
 });
 
 test("only successful opted-in local editor saves yield a private workday suggestion", async () => {
-  const root = await mkdtemp(join(tmpdir(), "legalwork-document-capture-"));
+  // Canonical root: macOS tmpdir() is /var, a symlink to /private/var.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "legalwork-document-capture-")));
   const workspace = join(root, "project");
   await mkdir(workspace);
   const config = backOfficeTestConfig(root, {

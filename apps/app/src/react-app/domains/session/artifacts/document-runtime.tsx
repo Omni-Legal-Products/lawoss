@@ -178,6 +178,9 @@ export function PersistentArtifactPanel(props: ArtifactPanelProps) {
     runtime.changed();
     return () => { entry.destinations.delete(destination); runtime.changed(); runtime.prune(); };
   }, [runtime, key, destination, active, visible, sessions]);
+  // LAWOSS: odkaz na inú stranu, kým je karta zobrazená (`ensure` zmení len stranu).
+  const page = props.tab.sourcePage;
+  useLayoutEffect(() => { if (page && destination) runtime?.ensure(latest.current); }, [runtime, key, destination, page]);
   if (!runtime) return <ArtifactPanelContent {...props} />;
   return <div ref={setDestination} className="h-full min-h-0 min-w-0" />;
 }

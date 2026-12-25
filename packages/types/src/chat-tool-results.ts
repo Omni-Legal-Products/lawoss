@@ -7,6 +7,7 @@ import { CalendarEventDraftSchema } from "./calendar-event-draft.js";
 import { ScheduledTaskSchema } from "./scheduled-tasks.js";
 import { WikiSuggestionSchema } from "./wiki-suggestions.js";
 import { ViewPreviewSchema, ViewRecordSchema } from "./views.js";
+import { chevron7ToolResult } from "./lawoss-chat-cards.js"; // 🟡 LAWOSS #89
 import { AssistantDelegationResultSchema, AssistantNameResultSchema, AssistantReactionResultSchema, AssistantSharedFileResultSchema } from "./main-assistant.js";
 
 const callSchema = z.object({ tool: z.string(), status: z.enum(["running", "completed", "error"]), input: z.unknown().optional() });
@@ -39,6 +40,8 @@ function schemaFor(tool: string, input: unknown) {
 
 /** Validate actual native tool output before preserving it as a UI result. */
 export function chatToolResult(tool: string, input: unknown, output: unknown): unknown {
+  const chevron7 = chevron7ToolResult(tool, output); // 🟡 LAWOSS #89: karty Chevron7 aj z Code Mode
+  if (chevron7) return chevron7;
   let payload = output;
   if (payload && typeof payload === "object" && "referenceData" in payload) payload = payload.referenceData;
   if (payload && typeof payload === "object" && "result" in payload) payload = payload.result;
@@ -70,10 +73,11 @@ export function codeModeWidgetResults(callId: string, metadata: Record<string, u
     return call.success ? [call.data] : [];
   });
   const result: CodeModeWidgetResult[] = [];
-  const recorded = z.array(z.object({ tool: z.string(), input: z.unknown().optional(), output: z.unknown() })).safeParse(metadata.legalworkToolResults);
+  const recorded = z.array(z.object({ tool: z.string(), input: z.unknown().optional(), output: z.unknown().optional() })).safeParse(metadata.legalworkToolResults);
   if (recorded.success) for (const item of recorded.data) {
     const payload = chatToolResult(item.tool, item.input, item.output);
-    const index = calls.findIndex(call => call.tool === item.tool && call.status === "completed");
+    // Code Mode names MCP tools `server.tool`; the engine records them as `server_tool`.
+    const index = calls.findIndex(call => call.tool.replaceAll(".", "_") === item.tool.replaceAll(".", "_") && call.status === "completed");
     if (payload === undefined || index < 0) continue;
     calls.splice(index, 1);
     result.push({ callId, ...item, input: item.input, output: payload });

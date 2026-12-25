@@ -608,7 +608,8 @@ describe("Domov klienta: natívny ProjectHome s prehľadom OKF", () => {
   test("ProjectHome má jeden voliteľný slot a stránka doň dáva prehľad klienta", () => {
     const home = source("react-app/domains/workspace/project-home.tsx");
     expect(home).toContain("extra?: ReactNode;");
-    expect(home).toContain("{props.extra}");
+    // Bežný režim nad mapou priečinka, Pokročilý pod ňou.
+    expect(home.match(/&& props\.extra\}/g)).toHaveLength(2);
     expect(source("react-app/domains/session/chat/session-page.tsx")).toContain("extra={<ClientOverview workspaceId={props.selectedWorkspaceId} />}");
   });
 

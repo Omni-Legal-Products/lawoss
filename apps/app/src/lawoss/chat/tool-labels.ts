@@ -7,6 +7,7 @@
 import { t } from "@/i18n";
 import { toolInputPath, truncateText } from "@/components/tools/path";
 import { marketplaceToolConnector } from "@/lawoss/domains/marketplace/mcp-servers";
+import { commentaryStepLabel } from "@/lawoss/domains/commentary/tool-steps";
 
 type Labels = { active: string; done: string };
 
@@ -21,8 +22,10 @@ const TOOL_LABELS: Record<string, Labels> = {
   // Čítanie pamäte prípadu: tie isté texty ako doteraz (N-A3-3).
   lawoss_memory: { active: "tool_activity.reading_project_content", done: "tool_run.summary.read" },
   lawoss_memory_write: { active: "lawoss.tool.memory_write", done: "lawoss.tool.memory_write_done" },
+  lawoss_memory_write_many: { active: "lawoss.tool.memory_write", done: "lawoss.tool.memory_write_done" },
   lawoss_memory_deadline: { active: "lawoss.tool.memory_deadline", done: "lawoss.tool.memory_deadline_done" },
   lawoss_office_memory_write: { active: "lawoss.tool.office_memory_write", done: "lawoss.tool.office_memory_write_done" },
+  lawoss_client_card_update: { active: "lawoss.tool.client_card", done: "lawoss.tool.client_card_done" },
   legalwork_project_remote_folders: { active: "lawoss.tool.linked_folders", done: "lawoss.tool.linked_folders_done" },
   // Pripojené priečinky klienta sú často lokálne: nie „cloudový súbor“.
   storage_read_file: { active: "lawoss.tool.file_read", done: "lawoss.tool.file_read_done" },
@@ -71,6 +74,8 @@ function label(name: string, input: unknown, phase: keyof Labels): string | null
   // Príkaz s popisom od agenta (popis je v nástroji povinný) ukáže popis ako bežný príkaz `bash`.
   const description = name === "legalwork_shell" ? field(input, "description") : undefined;
   if (description) return truncateText(description, phase === "active" ? 64 : 80);
+  // Komentáre: krok podľa akcie a paragrafu („Čítam komentár k § 420 OZ 40/1964“), test MČ 15. 12. 2026.
+  if (name === "lawoss_open_commentary") return commentaryStepLabel(input, phase);
   const labels = (name === "lawoss_files" && createsDocument(input) ? CREATE_LABELS : undefined) ?? TOOL_LABELS[name] ?? inappLabels(name);
   if (labels) return t(labels[phase]);
   // Dopyt do verejného zdroja z LAWOSS Marketplace, nie „Čítanie súborov“ podľa `get` v mene nástroja.
@@ -87,14 +92,17 @@ const TOOL_CATEGORIES: Record<string, LawossToolCategory> = {
   // Presun, kópia a Kôš nie je „prehľadávanie súborov“ (vzor `files`).
   lawoss_files: "edit",
   lawoss_memory_write: "write",
+  lawoss_memory_write_many: "write",
   lawoss_memory_deadline: "write",
   lawoss_office_memory_write: "write",
+  lawoss_client_card_update: "write",
   lawoss_documents_prepare: "read",
   lawoss_documents_list: "read",
   lawoss_documents_read: "read",
   lawoss_documents_validate: "read",
   lawoss_documents_export: "write",
   legalwork_project_remote_folders: "browse",
+  lawoss_open_commentary: "read",
 };
 export const lawossToolCategory = (name: string): LawossToolCategory | null =>
   TOOL_CATEGORIES[name] ?? (marketplaceToolConnector(name) ? "search" : null);

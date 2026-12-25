@@ -24,7 +24,6 @@ import { ReactRenderWatchdogOverlay } from "./react-render-watchdog-overlay";
 import { AppMenuProvider } from "./app-menu";
 import { LegalworkControlProvider, LegalworkRouteControlActions } from "./control/control-provider";
 import { SessionRoute } from "./session-route";
-import { SettingsRoute } from "./settings-route";
 import { ShellConfigProvider } from "./shell-config";
 import { StealthMode } from "./stealth-mode";
 import { DesktopTimeActivityListener } from "./desktop-time-activity";
@@ -33,7 +32,7 @@ import { RequestNotificationsListener } from "./request-notifications-listener";
 import { TaskNotificationsListener } from "./task-notifications-listener";
 import { AssistantNotificationsListener } from "./assistant-notifications-listener";
 import { SupportTicketDialog } from "./support-ticket-dialog";
-import { WelcomeRoute } from "./welcome-route";
+import { SettingsRoute, WelcomeRoute } from "../../lawoss/shell/lazy-pages";
 import { LAWOSS_ROUTES, upstreamRoute } from "../../lawoss/shell/routes";
 import { LawossLanding } from "../../lawoss/lite/landing";
 

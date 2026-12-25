@@ -13,7 +13,9 @@ import { Input } from "@/components/ui/input";
 import { t, type Language } from "@/i18n";
 import { DiagnosticMessage } from "../i18n/diagnostic-message";
 import type { MatterOverview } from "../../../../../lawoss/okf/read";
+import type { CockpitFact } from "../../../../../lawoss/okf/cockpit";
 import type { MatterViews } from "../../../../../lawoss/okf/views";
+import { pageLabel } from "./case-contents-copy";
 import { formatDay } from "../okf/read-model";
 import { deadlineText } from "../okf/view-rules";
 import type { MatterConversation } from "./matter-conversations";
@@ -199,7 +201,7 @@ export function MatterColumns({ matter, cockpit, views, readState, todayIso, loc
   const parties = partyRows(cockpit?.parties ?? [], PARTIES);
   return <div className="lw-pripad-cols" data-cols={parties.rows.length ? 3 : 2}>
     <TermsColumn cockpit={cockpit} listed={matter.deadlines} views={views} readState={readState} todayIso={todayIso} locale={locale} text={text} onReveal={onReveal} />
-    <FactsColumn cockpit={cockpit} text={text} onKnown={onKnown} access={access} />
+    <FactsColumn cockpit={cockpit} text={text} onKnown={onKnown} access={access} locale={locale} />
     {parties.rows.length ? <section className="lw-dnes-panel lw-pripad-col" aria-labelledby="lw-pripad-parties" data-lawoss-matter-parties="">
       <h2 id="lw-pripad-parties" className="lw-dnes-h2">{t("lawoss.matters.parties", locale)}</h2>
       <ul className="lw-dnes-list">
@@ -263,14 +265,21 @@ function RowView({ row, locale, text, onReveal }: { row: MatterRow; locale: Lang
   </button>;
 }
 
-const openableFactSource = (fact: { file: string; source?: string }, access?: SourceAccess): string | undefined => {
+/** Prameň faktu, inak súbor záznamu. Názov prameňa nie je cesta, preto sa otvára len vyriešený dokument. */
+export const openableFactSource = (fact: { file: string; document?: string }, access?: SourceAccess): string | undefined => {
   if (!access) return undefined;
-  if (fact.source && !fact.source.endsWith("/") && access.canOpen(fact.source)) return fact.source;
+  if (fact.document && access.canOpen(fact.document)) return fact.document;
   if (fact.file && !fact.file.endsWith("/") && access.canOpen(fact.file)) return fact.file;
   return undefined;
 };
 
-function FactsColumn({ cockpit, text, onKnown, access }: { cockpit: DashboardCockpit | null; text: Text; onKnown: () => void; access?: SourceAccess }) {
+/** Prameň faktu pre človeka: názov a strana. Surový odkaz sa ukáže, len keď sa nedá otvoriť ako dokument. */
+export const factSourceLabel = (fact: Pick<CockpitFact, "source" | "locator" | "document" | "page">, locale: Language): string | undefined => {
+  const where = fact.document ? (fact.page ? pageLabel(fact.page, locale) : undefined) : fact.locator;
+  return fact.source ? [fact.source, where].filter(Boolean).join(" · ") : undefined;
+};
+
+function FactsColumn({ cockpit, text, onKnown, access, locale }: { locale: Language; cockpit: DashboardCockpit | null; text: Text; onKnown: () => void; access?: SourceAccess }) {
   const { rows, total } = factRows(cockpit?.facts ?? [], FACTS);
   return <section className="lw-dnes-panel lw-pripad-col" aria-labelledby="lw-pripad-facts" data-lawoss-matter-facts={total}>
     <div className="lw-pripad-head-row">
@@ -278,14 +287,15 @@ function FactsColumn({ cockpit, text, onKnown, access }: { cockpit: DashboardCoc
       {total ? <button type="button" className="lw-dnes-more lw-pripad-link" onClick={onKnown}>{text("pripad_all")}</button> : null}
     </div>
     {rows.length === 0 ? <p className="lw-dnes-quiet lw-pripad-empty"><Info aria-hidden size={13} />{text("known_empty")}</p> : <ul className="lw-dnes-list">
-      {rows.map(({ fact, verified, source }) => {
+      {rows.map(({ fact, verified }) => {
+        const source = factSourceLabel(fact, locale);
         const target = openableFactSource(fact, access);
         const content = <>
           <span className="lw-dnes-item-text"><b title={fact.title}>{fact.title}</b>{source ? <span title={source}>{source}</span> : null}</span>
           <span className="lw-dnes-pill" data-tone={verified ? "green" : "amber"}>{text(verified ? "fact_verified" : "verify")}</span>
         </>;
         return <li key={`${fact.file}/${fact.id}`}>
-          {target ? <button type="button" className="lw-dnes-item" data-kind="fact" data-lawoss-source={target} onClick={() => access?.open(target)}>{content}</button>
+          {target ? <button type="button" className="lw-dnes-item" data-kind="fact" data-lawoss-source={target} onClick={() => access?.open(target, target === fact.document ? fact.page : undefined)}>{content}</button>
             : <div className="lw-dnes-item" data-kind="fact">{content}</div>}
         </li>;
       })}

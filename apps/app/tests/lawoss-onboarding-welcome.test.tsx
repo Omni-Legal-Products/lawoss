@@ -29,10 +29,10 @@ const page = (initialStep: OnboardingStep, extra: { initialRoot?: string; comple
   );
 
 describe("LAWOSS welcome flow", () => {
-  test("onboarding má šesť krokov a krok Dokumenty ponúkne obe voľby (C1)", () => {
+  test("onboarding má päť krokov a krok Dokumenty ponúkne obe voľby (C1)", () => {
     const html = page("folder");
     expect(html).toContain('data-lawoss-onboarding-step="folder"');
-    expect(html).toContain("repeat(6, minmax(0, 1fr))");
+    expect(html).toContain("repeat(5, minmax(0, 1fr))");
     expect(html).not.toContain("grid-cols-5");
     expect(html).toContain("Connect an existing folder");
     expect(html).toContain("Start fresh");
@@ -43,11 +43,13 @@ describe("LAWOSS welcome flow", () => {
     expect(html).toMatch(/Continue without AI|>Continue</);
   });
 
-  test("kroky Ako agent pracuje a Pripravené sú v sprievodcovi so Späť pri nadpise a bez päty (C1)", () => {
+  test("kroky AI s voľbou schvaľovania a Pripravené sú v sprievodcovi so Späť pri nadpise a bez päty (C1)", () => {
+    // Uložený starý krok „approvals“ sa otvorí ako krok AI.
     const approvals = page("approvals");
-    expect(approvals).toContain("repeat(6, minmax(0, 1fr))");
-    expect(approvals).toMatch(/<li data-state="current" aria-current="step"><span class="lw-onb-step-bar"><\/span><span class="lw-onb-step-label">5\. How the agent works/);
-    expect(approvals).toContain('data-lawoss-wizard-screen="approvals"');
+    expect(approvals).toContain("repeat(5, minmax(0, 1fr))");
+    expect(approvals).toMatch(/<li data-state="current" aria-current="step"><span class="lw-onb-step-bar"><\/span><span class="lw-onb-step-label">4\. AI assistant/);
+    expect(approvals).toContain('data-lawoss-wizard-screen="ai"');
+    expect(approvals).toContain("How the agent works");
     expect(approvals).toContain("Ask before every change");
     expect(approvals).toMatch(/>Back<\/button>/);
     expect(approvals).not.toContain("<footer");

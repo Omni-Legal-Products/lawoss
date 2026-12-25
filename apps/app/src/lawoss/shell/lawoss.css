@@ -531,6 +531,7 @@
 .lw-row-due-near { color: var(--lw-warning); }
 .lw-nav-meta { margin-left: auto; flex: none; font-family: var(--lw-font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--lw-text-tertiary); }
 .lw-nav-meta[data-tone="warning"] { color: var(--lw-warning); }
+.lw-nav-meta[data-tone="accent"] { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--lw-accent, #c9a45c) 22%, transparent); color: var(--lw-accent, #c9a45c); font-size: 11px; }
 .lw-row-due { flex: none; white-space: nowrap; font-family: var(--lw-font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Alfa 14, bežný režim: riadok klienta. Tlačidlá Nový chat a Možnosti priečinka (`[data-workspace-actions]`) si
    miesto v riadku berú len vtedy, keď sú vidieť: pri hoveri, zameraní klávesnicou (`:focus-visible`, nie fokus po

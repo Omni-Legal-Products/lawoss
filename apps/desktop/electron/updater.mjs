@@ -370,8 +370,8 @@ function runDefaults(args) {
 }
 
 // Squirrel.Mac's `ShipIt` helper (which swaps the .app on macOS) reads its
-// options from this NSUserDefaults domain.
-const SHIP_IT_DEFAULTS_DOMAIN = "com.eigenweltlabs.legalwork.ShipIt";
+// options from this NSUserDefaults domain: `mac.appId` from electron-builder.yml plus `.ShipIt`.
+const SHIP_IT_DEFAULTS_DOMAIN = "app.lawoss.desktop.ShipIt";
 
 // Squirrel.Mac defaults to moving the *entire* app bundle through a temp
 // directory. On repeat installs that move can leave the staged bundle missing,

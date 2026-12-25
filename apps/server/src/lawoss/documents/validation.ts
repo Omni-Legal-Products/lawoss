@@ -92,7 +92,7 @@ export const summarySchema = z.object({
     date: z.string().max(100),
     type: z.string().max(200),
     summary: z.string().max(12000),
-    coverage: z.unknown(),
+    coverage: z.unknown().optional(),
   })).max(20),
   legalApproval: z.literal(false).optional(),
 });

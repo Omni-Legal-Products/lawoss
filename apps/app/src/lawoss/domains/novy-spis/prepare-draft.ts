@@ -3,8 +3,7 @@ import { currentLocale, t, type Language } from "@/i18n";
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { workspaceRelativePath } from "../../okf/plan-groups";
 import type { RouteWorkspace } from "@/react-app/shell/route-workspaces";
-import { NOVY_SPIS_SKILL_NAME, OKF_CLI_RESOURCE_NAME, OKF_MEMORY_CLI_RESOURCE_NAME, OKF_PAMAT_SKILL_NAME, novySpisSkillBody, okfCliSource, okfMemoryCliSource, pamatSkillBody } from "../../okf/skill-bundle";
-import { refreshOkfSkills, type OkfSkillClient } from "../../okf/skill-refresh";
+import type { OkfSkillClient } from "../../okf/skill-refresh";
 import { notifyModifiedOkfSkills } from "../../okf/skill-refresh-notice";
 import { reloadAfterSkillWrites } from "../../okf/skill-availability";
 
@@ -21,9 +20,10 @@ export async function prepareOkfDraft(
   if (isRetiredRemoteWorkspace(workspace) || !workspace.path) throw new Error(t("lawoss.setup.error.localWorkspace"));
   const capabilities = await client.capabilities();
   if (!capabilities.skills.write || !capabilities.skillResources?.write) throw new Error(t("lawoss.setup.error.skillWrite"));
+  const [bundle, { refreshOkfSkills }] = await Promise.all([import("../../okf/skill-bundle"), import("../../okf/skill-refresh")]);
   const { modified, written } = await refreshOkfSkills(client, workspace.id, [
-    { name: NOVY_SPIS_SKILL_NAME, body: novySpisSkillBody(locale), resource: OKF_CLI_RESOURCE_NAME, source: okfCliSource() },
-    { name: OKF_PAMAT_SKILL_NAME, body: pamatSkillBody(locale), resource: OKF_MEMORY_CLI_RESOURCE_NAME, source: okfMemoryCliSource() },
+    { name: bundle.NOVY_SPIS_SKILL_NAME, body: bundle.novySpisSkillBody(locale), resource: bundle.OKF_CLI_RESOURCE_NAME, source: bundle.okfCliSource() },
+    { name: bundle.OKF_PAMAT_SKILL_NAME, body: bundle.pamatSkillBody(locale), resource: bundle.OKF_MEMORY_CLI_RESOURCE_NAME, source: bundle.okfMemoryCliSource() },
   ]);
   notifyModifiedOkfSkills(modified, locale ?? currentLocale());
   await reloadAfterSkillWrites(client, workspace.id, written);

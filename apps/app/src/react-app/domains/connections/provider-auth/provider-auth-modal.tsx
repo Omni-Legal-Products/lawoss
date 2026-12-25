@@ -52,6 +52,7 @@ import { NativeFormPanel } from "../../session/modals/native-form-panel";
 import { t } from "@/i18n";
 import { primaryChatGptMethod, providerMethodLabel } from "@/lawoss/providers/method-labels";
 import { isCommercialSurfaceHidden } from "@/lawoss/feature-flags";
+import { commonProviders } from "@/lawoss/domains/ai/provider-list";
 import type {
   CustomProviderApiType,
   CustomProviderEditData,
@@ -301,6 +302,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
   const [oauthCodeInput, setOauthCodeInput] = useState("");
   const [oauthSession, setOauthSession] = useState<ProviderOAuthSession | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showAllProviders, setShowAllProviders] = useState(false); // 🟡 LAWOSS: najprv bežní poskytovatelia
   const [activeEntryIndex, setActiveEntryIndex] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
   const [oauthAutoBusy, setOauthAutoBusy] = useState(false);
@@ -539,14 +541,14 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
 
   const filteredEntries = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return entries;
+    if (!query) return showAllProviders ? entries : commonProviders(entries); // 🟡 LAWOSS
     return entries.filter((entry) => {
       const methodText = entry.methods
         .map((method) => `${method.label} ${providerMethodLabel(method)}`) // 🟡 LAWOSS #502: hľadanie aj podľa prekladu
         .join(" ");
       return `${entry.name} ${entry.id} ${methodText}`.toLowerCase().includes(query);
     });
-  }, [entries, searchQuery]);
+  }, [entries, searchQuery, showAllProviders]);
 
   const oauthInstructions = oauthSession?.authorization.instructions?.trim() ?? "";
   const isOpenAiHeadlessSession = Boolean(
@@ -591,6 +593,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
     setOauthCodeInput("");
     setOauthSession(null);
     setSearchQuery("");
+    setShowAllProviders(false);
     setActiveEntryIndex(0);
     setLocalError(null);
     setOauthCodeCopied(false);
@@ -1504,7 +1507,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
                                 <div className="truncate text-[11px] text-dls-secondary">
                                   {t("provider_auth.custom_provider_description")}
                                 </div>
-                              ) : (
+                              ) : entry.id === LOCAL_PROVIDER_ENTRY_ID ? null : (
                                 <div className="truncate font-mono text-[11px] text-dls-secondary">
                                   {entry.id}
                                 </div>
@@ -1543,6 +1546,13 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
                       {entries.length ? t("provider_auth.no_match") : t("provider_auth.none_available")}
                     </div>
                   )}
+
+                  {/* 🟡 LAWOSS: ostatní poskytovatelia po rozbalení (lawoss/domains/ai/provider-list.ts) */}
+                  {!searchQuery.trim() && filteredEntries.length < entries.length ? (
+                    <Button variant="outline" size="sm" className="mt-1" disabled={actionDisabled} onClick={() => setShowAllProviders(true)}>
+                      {t("lawoss.providers.show_all", { count: entries.length })}
+                    </Button>
+                  ) : null}
 
                   <div className="px-1 pt-1.5 text-[11px] text-dls-secondary">
                     {t("providers.keyboard_hint")}

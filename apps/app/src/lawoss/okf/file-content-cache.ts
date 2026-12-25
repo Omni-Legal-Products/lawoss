@@ -51,6 +51,11 @@ export function createFileContentCache(options: { maxTotalBytes?: number; maxFil
         remove(oldest);
       }
     },
+    /** Čo z klienta je uložené (cesta → veľkosť, čas zmeny): snímka zo servera nezmenený obsah neposiela. */
+    known(workspaceId: string): Record<string, [number, number]> {
+      const prefix = keyOf(workspaceId, "");
+      return Object.fromEntries([...files].flatMap(([key, file]) => key.startsWith(prefix) ? [[file.path, [file.bytes, file.updatedAt] satisfies [number, number]]] : []));
+    },
     get totalBytes() { return total; },
     get size() { return files.size; },
   };

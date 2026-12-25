@@ -40,7 +40,7 @@ import { matterUrgency, useMinuteTick } from "./live";
 import { comparable, within, type MatterConversation } from "./matter-conversations";
 import { groupByClient } from "./today-model";
 import { matterSourceFresh, rowDeadline } from "./client-row";
-import { buildClientRows, useRootCards } from "./client-row-data";
+import { buildClientRows, clientTitlesKey, useRootCards } from "./client-row-data";
 import { ANCESTOR_CLASS, rowDeadlineText, urgencyTextClass } from "./client-row-text";
 import { useUiMode } from "./ui-mode";
 import { cardTitles, rememberCardTitles } from "./client-titles";
@@ -146,7 +146,8 @@ export function useClientNavData(live?: { groups?: readonly WorkspaceSessionGrou
     pending, failed, rootUnknown: practiceRoot === undefined, incomplete: Boolean(data && (data.truncated || data.problems.length > 0)),
   }), [pending, failed, practiceRoot, data]);
   // B3: fakty riadkov klientov raz pre celý panel; karty v koreňoch priečinkov nezávisle od výberu (I-1, I-4).
-  const rootCards = useRootCards(connection, data);
+  const titlesKey = useMemo(() => clientTitlesKey(data), [data]);
+  const rootCards = useRootCards(connection, titlesKey);
   const todayIso = today();
   const rows = useMemo(() => buildClientRows({ workspaces: connection?.workspaces ?? [], scope, data, groups, model, excludedWorkspaceIds, rootCards, todayIso, reading: pending }),
     [connection?.workspaces, scope, data, groups, model, excludedWorkspaceIds, rootCards, todayIso, pending]);

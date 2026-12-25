@@ -35,6 +35,8 @@ export type OpenTarget = {
   streaming?: boolean;
   size?: number;
   updatedAt?: number;
+  /** Page of a PDF named by the clicked link (`contract.pdf#page=4`). */
+  page?: number;
 };
 
 const WORKSPACES_PREFIX_PATTERN = /^workspaces\/[^/]+\//i;
@@ -270,7 +272,7 @@ function localPathFromHref(href: string) {
   catch { return path; }
 }
 
-export function resolveHrefOpenTarget(href: string, openTargets: OpenTarget[]) {
+export function resolveHrefOpenTarget(href: string, openTargets: OpenTarget[]): OpenTarget | null {
   if (/^https?:\/\//i.test(href)) {
     return { id: `url:${href}`, kind: "url", value: href, name: href, preview: "browser", confidence: 100, reason: "link" } satisfies OpenTarget;
   }
@@ -282,7 +284,9 @@ export function resolveHrefOpenTarget(href: string, openTargets: OpenTarget[]) {
 
   // Prefer a verified transcript artifact; otherwise build one from the path so
   // plain file mentions (not just edited/attached files) are openable too.
-  return resolvePathOpenTarget(path, openTargets);
+  const target = resolvePathOpenTarget(path, openTargets);
+  const page = target?.preview === "pdf" ? Number(/#page=(\d{1,5})$/i.exec(href.trim())?.[1]) || undefined : undefined;
+  return target && page ? { ...target, page } : target;
 }
 
 const absoluteFilePath = /^(?:\/|[a-z]:\/)/i;

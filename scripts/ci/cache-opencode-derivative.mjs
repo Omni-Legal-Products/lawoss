@@ -9,6 +9,15 @@ import { pathToFileURL } from 'node:url';
 import { prepareOpencodeEngine, sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import recipe from '../../packages/opencode-release/build/recipe.json' with { type: 'json' };
 
+const SELECTION = 'packages/opencode-release/selection.json';
+
+// 🟡 LAWOSS: the production signer never reaches a development engine, so renewing the Apple
+// certificate must not force a macOS compilation of identical development bytes.
+export function unsignedSelection(bytes) {
+  const { productionMacSigner, ...selection } = JSON.parse(bytes);
+  return JSON.stringify(selection);
+}
+
 export function developmentCacheKey(identity, helpers) {
   assert.equal(identity.mode, 'development', 'Production engines cannot use a development cache');
   assert.match(identity.sourceKey, /^[a-f0-9]{64}$/);
@@ -29,7 +38,7 @@ export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef
     for (const [name, hash] of Object.entries(inputs)) {
       // 🟡 LAWOSS: a commit without this input (dev before engine v2) cannot seed the cache.
       let bytes;
-      try { bytes = await readFileAt(sha, name); } catch { return false; }
+      try { bytes = await readFileAt(sha, name); if (name === SELECTION) bytes = unsignedSelection(bytes); } catch { return false; }
       if (createHash('sha256').update(bytes).digest('hex') !== hash) return false;
     }
     return true;
@@ -87,6 +96,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const builder = 'darwin-arm64';
     const identity = { ...await sourceBuildIdentity({ mode: 'development', targets: recipe.targets }),
       host: builder, compiler: recipe.toolchain.executables[builder] };
+    const selection = createHash('sha256').update(unsignedSelection(await readFile(new URL(`../../${SELECTION}`, import.meta.url)))).digest('hex');
+    identity.sourcePolicySha256 = selection;
+    identity.files = { ...identity.files, 'selection.json': selection };
     const helpers = {};
     for (const name of ['build-opencode-derivative.mjs']) {
       helpers[name] = createHash('sha256').update(await readFile(new URL(name, import.meta.url))).digest('hex');

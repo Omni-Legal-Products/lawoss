@@ -11,7 +11,7 @@ import { workspaceFileRoot } from "@legalwork/types/workspace";
 import { timePage } from "../domains/back-office/time-routes";
 import { useRequestsAccess } from "../domains/requests/requests-access";
 import { FirmRequestsPage } from "../domains/requests/firm-requests";
-import { BackOfficePage } from "../domains/back-office/back-office-page";
+import { BackOfficePage, CalendarView, EvalsPane, SettingsSurface, WikiManager } from "@/lawoss/shell/lazy-pages";
 import { defaultProjectFields, useProjectDefaultsStore } from "@/react-app/domains/workspace/project-defaults-store";
 import {ensureNativeCatalogReady} from "@/app/lib/opencode-catalog-ready";
 import type { Client } from "@/app/types";
@@ -39,7 +39,6 @@ import { AssistantUpgradeModal } from "./assistant-upgrade";
 import { currentAssistantQuery, resolveAssistantChat, savedAssistantQuery, seedSavedAssistant } from "./assistant-navigation";
 import { useSessionInbox } from "./use-session-inbox";
 import { ScheduledTasksPage } from "../domains/scheduled-tasks/scheduled-tasks-page";
-import { CalendarView } from "../domains/calendar/calendar-view";
 import { sessionMainPage, workdayProjectForRoute } from "./workspace-routes";
 import { projectErrorMessage } from "../domains/workspace/project-errors";
 /** @jsxImportSource react */
@@ -60,12 +59,10 @@ import { LAWOSS_ROUTES, lawossScreenTitle } from "../../lawoss/shell/routes"; //
 import { isLandingPath } from "../../lawoss/lite/visibility";
 import { liteClientFormPath } from "../../lawoss/lite/client-entry"; // 🟡 LAWOSS #424
 import { useDetachedWindow } from "./use-detached-window";
-import { EvalsPane } from "./evals-route";
 import { RecorderPane } from "../domains/recorder/recorder-pane";
 import { TasksPane } from "../domains/tasks/tasks-pane";
 import { openTaskProject } from "../domains/tasks/task-project-navigation";
 import { useQuery } from "@tanstack/react-query";
-import { WikiManager } from "../domains/wiki/wiki-manager";
 import { useResearchWiki } from "../domains/wiki/use-research-wiki";
 import { PageLoading, PageLoadingSpinner } from "@/components/page";
 import type { WikiVault } from "@legalwork/types/wiki";
@@ -282,7 +279,6 @@ import { useWorkspaceRouteState } from "./use-workspace-route-state";
 import { getReactQueryClient, refreshSessionSnapshotsOnSync } from "@/react-app/infra/query-client";
 import { useSessionControlActions } from "@/react-app/domains/session/control/session-control-actions";
 import { wikiWorkspaceRoute, composerSettingsPath, homeRoute, homeProjectIdFromSearch, isSessionIndexRoute, workspaceProjectRoute, workspaceSessionRoute, workspaceSettingsRoute, workspaceTasksRoute, type ComposerSettingsSection } from "./workspace-routes";
-import { SettingsSurface } from "./settings-route";
 import { loadPluginSelectionContext } from "@/react-app/domains/session/surface/composer/plugin-selection";
 import { WorkspaceProvider } from "./workspace-provider";
 import {

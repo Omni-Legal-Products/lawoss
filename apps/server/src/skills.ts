@@ -1,5 +1,5 @@
 import { composedSkill, SkillLessonInputSchema } from "./skill-composition.js";
-import { cp, lstat, readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { cp, lstat, readdir, readFile, realpath, writeFile, mkdir, rm } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -194,7 +194,12 @@ export async function listSkillsInDir(dir: string, scope: "project" | "global", 
   return items;
 }
 
-export async function listSkills(workspace: SkillWorkspace, includeGlobal: boolean, skipped?: SkippedSkill[], coreRoot?: string): Promise<SkillItem[]> {
+// LAWOSS: skills that are the same for every client. A publication of all clients reads them once.
+export type SharedSkills = { global: SkillItem[]; core: SkillItem[] };
+const listCoreSkills = (coreRoot: string, skipped?: SkippedSkill[]) => listSkillsInDir(join(coreRoot, ".opencode", "skills"), "global", skipped);
+export const readSharedSkills = async (coreRoot: string): Promise<SharedSkills> => ({ global: await listGlobalSkills(), core: await listCoreSkills(coreRoot) });
+
+export async function listSkills(workspace: SkillWorkspace, includeGlobal: boolean, skipped?: SkippedSkill[], coreRoot?: string, shared?: SharedSkills): Promise<SkillItem[]> {
   const workspaceRoot = typeof workspace === "string" ? workspace : workspace.path;
   const contentRoot = typeof workspace === "string" ? workspace : workspace.contentPath || workspace.path;
   const roots = [...new Set([workspaceRoot, ...await findWorkspaceRoots(contentRoot)])];
@@ -211,7 +216,7 @@ export async function listSkills(workspace: SkillWorkspace, includeGlobal: boole
   }
 
   if (includeGlobal) {
-    items.push(...await listGlobalSkills(skipped));
+    items.push(...shared?.global ?? await listGlobalSkills(skipped));
   } else {
     // Remote clients also get shipped workflows, without listing the host's
     // other personal workflows or skills.
@@ -225,7 +230,7 @@ export async function listSkills(workspace: SkillWorkspace, includeGlobal: boole
 
   // App-owned defaults are available to every project, including clients that
   // cannot list the server owner's personal library. Authored overrides win.
-  if (coreRoot) items.push(...await listSkillsInDir(join(coreRoot, ".opencode", "skills"), "global", skipped));
+  if (coreRoot) items.push(...shared?.core ?? await listCoreSkills(coreRoot, skipped));
 
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -345,7 +350,8 @@ export async function upsertSkill(
         const info = await lstat(path).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
         if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new ApiError(409, "skill_override_conflict", "Choose another skill name: its destination must be an ordinary folder.");
       }
-      if (await exists(skillDir) && (scope !== "project" || !await unchangedCoreSkill(workspaceRoot, skillPath, coreRoot))) {
+      // skillDir is canonical (resolveWorkspaceFilePath); compare it with the canonical root, not a symlinked spelling.
+      if (await exists(skillDir) && (scope !== "project" || !await unchangedCoreSkill(await realpath(workspaceRoot), skillPath, coreRoot))) {
         throw new ApiError(409, "skill_override_conflict", "Choose another skill name to preserve the existing package.");
       }
       await cp(dirname(source), skillDir, { recursive: true });

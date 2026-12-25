@@ -17,7 +17,7 @@ const SHARED = ["legalwork-extensions-preview", "legalwork-capabilities-knowledg
   "legalwork-anthropic-tool-schema", "legalwork-openai-tool-call-ids", "legalwork-word-tools", "legalwork-excel-tools", "legalwork-powerpoint-tools",
   "legalwork-benchmark-tools", "legalwork-skill-tools", "legalwork-storage-tools", "legalwork-task-tools", "legalwork-calendar-tools",
   "legalwork-draft-tools", "legalwork-scheduled-task-tools", "legalwork-assistant-tools", "legalwork-project-tools", "legalwork-tool-output",
-  "legalwork-tool-recovery", "legalwork-review-tools", "lawoss-okf-handoff", "lawoss-file-operations", "lawoss-memory-tools",
+  "legalwork-tool-recovery", "legalwork-review-tools", "lawoss-okf-handoff", "lawoss-file-operations", "lawoss-memory-tools", "lawoss-open-commentary-tools",
   LAWOSS_LOAD_WIKI_TOOLS ? "legalwork-wiki-tools" : "lawoss-view-tools", "legalwork-org-policy-guard"];
 
 let root = "", settingsPath = "", server: ReturnType<typeof Bun.serve> | undefined;

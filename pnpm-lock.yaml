@@ -539,7 +539,7 @@ importers:
         version: 1.23.2
       openai:
         specifier: ^7.8.0
-        version: 7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.19.0)(zod@4.3.6)
+        version: 7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.19.0)(zod@4.6.7)
       paddleocr:
         specifier: 1.2.0
         version: 1.2.0
@@ -589,8 +589,8 @@ importers:
         specifier: ^2.6.1
         version: 2.8.2
       zod:
-        specifier: ^4.3.6
-        version: 4.3.6
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@legalwork/types':
         specifier: workspace:*
@@ -736,7 +736,7 @@ importers:
         version: 1.23.2
       openai:
         specifier: ^7.8.0
-        version: 7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.22.0)(zod@4.3.6)
+        version: 7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.22.0)(zod@4.6.7)
       paddleocr:
         specifier: 1.2.0
         version: 1.2.0
@@ -777,9 +777,12 @@ importers:
         specifier: ^2.6.1
         version: 2.8.2
       zod:
-        specifier: ^4.3.6
-        version: 4.3.6
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
+      '@legalwork/isds':
+        specifier: workspace:*
+        version: link:../../packages/isds
       '@legalwork/openui':
         specifier: workspace:*
         version: link:../../packages/openui
@@ -842,7 +845,7 @@ importers:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
-        version: 1.30.0(zod@4.5.4)
+        version: 1.30.0(zod@4.6.7)
       ajv:
         specifier: ^8.17.1
         version: 8.20.0
@@ -850,8 +853,8 @@ importers:
         specifier: ^3.0.1
         version: 3.0.1(ajv@8.20.0)
       zod:
-        specifier: ^4.3.6
-        version: 4.5.4
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^22.10.2
@@ -859,6 +862,31 @@ importers:
       bun-types:
         specifier: ^1.3.6
         version: 1.3.6
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+
+  packages/isds:
+    dependencies:
+      '@legalwork/types':
+        specifier: workspace:*
+        version: link:../types
+      fast-xml-parser:
+        specifier: 5.11.1
+        version: 5.11.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.19.7
+      asn1js:
+        specifier: 3.0.10
+        version: 3.0.10
+      bun-types:
+        specifier: ^1.3.6
+        version: 1.3.6
+      pkijs:
+        specifier: 3.4.0
+        version: 3.4.0
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
@@ -881,16 +909,16 @@ importers:
         version: link:../types
       '@openuidev/lang-core':
         specifier: 0.4.1
-        version: 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
+        version: 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(zod@4.6.7)
       '@openuidev/react-headless':
         specifier: 0.17.1
-        version: 0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
+        version: 0.17.1(ai@6.0.146(zod@4.6.7))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
       '@openuidev/react-lang':
         specifier: 0.4.1
-        version: 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)
+        version: 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@openuidev/react-ui':
         specifier: 0.17.1
-        version: 0.17.1(@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4)))(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
+        version: 0.17.1(@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.6.7))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4)))(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
       react:
         specifier: 'catalog:'
         version: 19.2.4
@@ -898,8 +926,8 @@ importers:
         specifier: 'catalog:'
         version: 19.2.4(react@19.2.4)
       zod:
-        specifier: ^4.3.6
-        version: 4.5.4
+        specifier: ^4.6.7
+        version: 4.6.7
       zustand:
         specifier: 4.5.7
         version: 4.5.7(@types/react@19.2.14)(react@19.2.4)
@@ -914,8 +942,8 @@ importers:
   packages/types:
     dependencies:
       zod:
-        specifier: ^4.3.6
-        version: 4.3.6
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@opencode/client':
         specifier: 2.1.4
@@ -9878,6 +9906,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   tweetnacl@0.14.5:
     resolution: {integrity: sha512-KXXFFdAbFXY4geFIwoyNK+f5Z1b7swfXABfL7HXCmoIWMKU3dmS26672A4EeQtDzLKy7SXmfBu51JolvEKwtGA==}
@@ -10178,6 +10207,7 @@ packages:
   webdav@5.10.0:
     resolution: {integrity: sha512-fVPuRLtcduVGvSO7Tn/6TQCzIvI/g6BO/+xPRctCvi/GytYpjn4czxWbh4HsArsdom9qz9BI63k9/v2HBUui1A==}
     engines: {node: '>=14'}
+    deprecated: 'This version of WebDAV contains critical vulnerabilities: please upgrade to at least 5.12.1'
 
   webdriver-bidi-protocol@1.0.1:
     resolution: {integrity: sha512-WXWs/aXF2a6Al1Z2/V/7Gp2oPZOAAmHjJOTmv4KCXRJ122IMj3tSSMc6a4q3K4QOmhQbse/Ahr+oTVJOU2dUiw==}
@@ -10398,15 +10428,6 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
-  zod@4.3.6:
-    resolution: {integrity: sha512-rftlrkhHZOcjDwkGlnUtZZkvaPHCsDATp4pGpuOOMDaTdDDXF91wuVDJoWoPsKX/3YPQ5fHuF3STjcYyKr+Qhg==}
-
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
-
-  zod@4.5.4:
-    resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -10452,28 +10473,12 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@ai-sdk/gateway@3.0.88(zod@4.5.4)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.8
-      '@ai-sdk/provider-utils': 4.0.22(zod@4.5.4)
-      '@vercel/oidc': 3.1.0
-      zod: 4.5.4
-    optional: true
-
   '@ai-sdk/gateway@3.0.88(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 3.0.8
       '@ai-sdk/provider-utils': 4.0.22(zod@4.6.7)
       '@vercel/oidc': 3.1.0
       zod: 4.6.7
-
-  '@ai-sdk/provider-utils@4.0.22(zod@4.5.4)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.8
-      '@standard-schema/spec': 1.1.0
-      eventsource-parser: 3.0.6
-      zod: 4.5.4
-    optional: true
 
   '@ai-sdk/provider-utils@4.0.22(zod@4.6.7)':
     dependencies:
@@ -12924,7 +12929,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/sdk@1.30.0(zod@4.4.3)':
+  '@modelcontextprotocol/sdk@1.30.0(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 1.19.11(hono@4.12.12)
       ajv: 8.20.0
@@ -12941,30 +12946,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
-      zod: 4.4.3
-      zod-to-json-schema: 3.25.2(zod@4.4.3)
-    transitivePeerDependencies:
-      - supports-color
-
-  '@modelcontextprotocol/sdk@1.30.0(zod@4.5.4)':
-    dependencies:
-      '@hono/node-server': 1.19.11(hono@4.12.12)
-      ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
-      content-type: 1.0.5
-      cors: 2.8.6
-      cross-spawn: 7.0.6
-      eventsource: 3.0.7
-      eventsource-parser: 3.0.6
-      express: 5.2.1
-      express-rate-limit: 8.4.1(express@5.2.1)
-      hono: 4.12.12
-      jose: 6.1.3
-      json-schema-typed: 8.0.2
-      pkce-challenge: 5.0.1
-      raw-body: 3.0.2
-      zod: 4.5.4
-      zod-to-json-schema: 3.25.2(zod@4.5.4)
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -13586,49 +13569,49 @@ snapshots:
       - typescript
       - web-tree-sitter
 
-  '@openuidev/devtools@0.2.3(@openuidev/observability@0.0.4)(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@openuidev/devtools@0.2.3(@openuidev/observability@0.0.4)(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@openuidev/observability': 0.0.4
       lucide-react: 0.575.0(react@19.2.4)
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
     optionalDependencies:
-      '@openuidev/react-lang': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)
+      '@openuidev/react-lang': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
 
-  '@openuidev/lang-core@0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)':
+  '@openuidev/lang-core@0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       ci-info: 4.4.0
-      zod: 4.5.4
+      zod: 4.6.7
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.30.0(zod@4.5.4)
+      '@modelcontextprotocol/sdk': 1.30.0(zod@4.6.7)
 
   '@openuidev/observability@0.0.4': {}
 
-  '@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))':
+  '@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.6.7))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))':
     dependencies:
       '@ag-ui/core': 0.0.53
       '@openuidev/observability': 0.0.4
       react: 19.2.4
       zustand: 4.5.7(@types/react@19.2.14)(react@19.2.4)
     optionalDependencies:
-      ai: 6.0.146(zod@4.5.4)
+      ai: 6.0.146(zod@4.6.7)
 
-  '@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)':
+  '@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)':
     dependencies:
-      '@openuidev/devtools': 0.2.3(@openuidev/observability@0.0.4)(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@openuidev/lang-core': 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
+      '@openuidev/devtools': 0.2.3(@openuidev/observability@0.0.4)(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@openuidev/lang-core': 0.4.1(patch_hash=8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892)(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(zod@4.6.7)
       '@openuidev/observability': 0.0.4
       react: 19.2.4
-      zod: 4.5.4
+      zod: 4.6.7
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.30.0(zod@4.5.4)
+      '@modelcontextprotocol/sdk': 1.30.0(zod@4.6.7)
       react-dom: 19.2.4(react@19.2.4)
 
-  '@openuidev/react-ui@0.17.1(@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4)))(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))':
+  '@openuidev/react-ui@0.17.1(@openuidev/react-headless@0.17.1(ai@6.0.146(zod@4.6.7))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4)))(@openuidev/react-lang@0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))':
     dependencies:
       '@floating-ui/react-dom': 2.1.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@openuidev/react-headless': 0.17.1(ai@6.0.146(zod@4.5.4))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
-      '@openuidev/react-lang': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.5.4)
+      '@openuidev/react-headless': 0.17.1(ai@6.0.146(zod@4.6.7))(react@19.2.4)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.4))
+      '@openuidev/react-lang': 0.4.1(@modelcontextprotocol/sdk@1.30.0(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@radix-ui/react-accordion': 1.2.21(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@radix-ui/react-aspect-ratio': 1.1.16(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@radix-ui/react-checkbox': 1.3.12(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -13664,7 +13647,7 @@ snapshots:
       remark-math: 6.0.0
       tiny-invariant: 1.3.3
       unist-util-visit: 5.1.0
-      zod: 4.5.4
+      zod: 4.6.7
       zustand: 4.5.7(@types/react@19.2.14)(react@19.2.4)
     transitivePeerDependencies:
       - '@types/react'
@@ -15836,15 +15819,6 @@ snapshots:
       - supports-color
 
   agent-base@7.1.4: {}
-
-  ai@6.0.146(zod@4.5.4):
-    dependencies:
-      '@ai-sdk/gateway': 3.0.88(zod@4.5.4)
-      '@ai-sdk/provider': 3.0.8
-      '@ai-sdk/provider-utils': 4.0.22(zod@4.5.4)
-      '@opentelemetry/api': 1.9.0
-      zod: 4.5.4
-    optional: true
 
   ai@6.0.146(zod@4.6.7):
     dependencies:
@@ -19461,21 +19435,21 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.19.0)(zod@4.3.6):
+  openai@7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.19.0)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
       '@smithy/signature-v4': 5.7.4
       undici: 8.12.3
       ws: 8.19.0
-      zod: 4.3.6
+      zod: 4.6.7
 
-  openai@7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.22.0)(zod@4.3.6):
+  openai@7.8.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(ws@8.22.0)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
       '@smithy/signature-v4': 5.7.4
       undici: 8.12.3
       ws: 8.22.0
-      zod: 4.3.6
+      zod: 4.6.7
 
   opentype.js@2.0.0: {}
 
@@ -19792,11 +19766,11 @@ snapshots:
 
   pptx-viewer-mcp@2.1.7(@xmldom/xmldom@0.9.12)(yjs@13.6.32):
     dependencies:
-      '@modelcontextprotocol/sdk': 1.30.0(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.30.0(zod@4.6.7)
       fast-xml-parser: 5.11.1
       jszip: 3.10.1
       pptx-viewer-core: 3.3.4(@xmldom/xmldom@0.9.12)
-      zod: 4.4.3
+      zod: 4.6.7
     optionalDependencies:
       yjs: 13.6.32
     transitivePeerDependencies:
@@ -21636,21 +21610,11 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  zod-to-json-schema@3.25.2(zod@4.4.3):
+  zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
-      zod: 4.4.3
-
-  zod-to-json-schema@3.25.2(zod@4.5.4):
-    dependencies:
-      zod: 4.5.4
+      zod: 4.6.7
 
   zod@3.25.76: {}
-
-  zod@4.3.6: {}
-
-  zod@4.4.3: {}
-
-  zod@4.5.4: {}
 
   zod@4.6.7: {}
 

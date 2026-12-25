@@ -62,6 +62,8 @@ const ATTEMPTS = 8;
 const RETRY_MS = 750;
 /** Jeden pokus na priestor za beh appky; obnova je idempotentná, opakovanie by len zaťažilo server. */
 const synced = new Set<string>();
+/** Klient bol v tomto behu appky otvorený, skilly mu dopĺňa `OkfWorkspaceSkillSync`. */
+export const okfSkillSyncStarted = (workspaceId: string): boolean => synced.has(workspaceId);
 
 /** Bez vzhľadu; vložené do bočného panela, ktorý je pri každom otvorenom pracovnom priestore. */
 export function OkfWorkspaceSkillSync({ workspaceId }: { workspaceId: string }) {

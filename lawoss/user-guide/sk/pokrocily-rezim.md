@@ -20,8 +20,10 @@ Pod klientom sú všetky položky v jednom zozname (bez skupiny **Viac**), vrát
 
 Karta **Doplnky Office** (len v desktopovej aplikácii na macOS a Windows) nainštaluje bočný panel s agentom do aplikácií Word, Excel a PowerPoint. Pri aplikácii zvoľte **Nainštalovať**, potom **Otvoriť**. Inštalácia vytvorí lokálny certifikát len pre localhost a požiada operačný systém o jednorazové potvrdenie. Doplnok odstránite tlačidlom **Odinštalovať**.
 
+Ak macOS nepustí LAWOSS k údajom Wordu, Excelu alebo PowerPointu, pri aplikácii sa ukáže návod. Zvoľte **Otvoriť nastavenia macOS**, v časti **Súbory a priečinky** kliknite pri LAWOSS na ⓘ, zapnite príslušnú aplikáciu Microsoft a po návrate zvoľte **Skúsiť znova**. Úplný prístup k disku LAWOSS nepotrebuje.
+
 ## Ďalšie karty nastavení
 
-**Oprávnenia nástrojov**, **Upozornenia**, **Prispôsobenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
+**Oprávnenia nástrojov**, **Upozornenia**, **Zobrazenie**, **Tajné údaje** a **Súkromie** opisuje [Nastavenia](nastavenia.md).
 
 Súvisí: [Mapa obrazoviek](obrazovky.md), [Nastavenia](nastavenia.md).

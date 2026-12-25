@@ -104,3 +104,34 @@ test("native sandbox removes host tools, guards shell creation and preserves man
     adoptWikiAgentSecret(previous.token ?? "");
   }
 });
+
+// LAWOSS: chat prípadu beží v podpriečinku klienta (alfa 47: asistent hľadal „03_Drafty/…“ v koreni klienta).
+test("a case chat's reminder names its own folder as the base of relative paths", async () => {
+  const client = "/practice/Klient", folder = "Spisy/M022-lehota";
+  const read = async (directory: string, state: Record<string, unknown>) => {
+    const runtime = nativePluginTestRuntime(directory);
+    const api = Bun.serve({ port: 0, fetch(request) {
+      return new URL(request.url).pathname === "/workspaces" ? Response.json({ items: [{ id: "klient", path: client }] })
+        : Response.json({ enabled: false, networkMode: "allow", shell: "/bin/zsh", platform: "darwin", contentPath: client, enginePath: client, ...state });
+    } });
+    const previous = process.env.LEGALWORK_SERVER_URL;
+    process.env.LEGALWORK_SERVER_URL = api.url.origin;
+    adoptWikiAgentSecret("sandbox-case-test");
+    try {
+      await runtime.start(LegalWorkSandbox);
+      await runtime.hook("session", "prompt", { sessionID: "ses_case", prompt: { text: "Uprav zmluvu" } });
+      return runtime.prompts[0]?.text ?? "";
+    } finally {
+      await runtime.close();
+      api.stop(true);
+      if (previous === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = previous;
+      adoptWikiAgentSecret("");
+    }
+  };
+  const matter = await read(`${client}/${folder}`, { chatFolder: folder, cwd: `${client}/${folder}` });
+  expect(matter).toContain(`Engine directory on host: ${client}/${folder}. Command default: engine directory. Document workdir on host: engine directory.`);
+  expect(matter).toContain(`This chat works in ${folder} inside the client's folder ${client}.`);
+  const own = await read(client, { chatFolder: "", cwd: client });
+  expect(own).toContain(`Engine directory on host: ${client}. Command default: engine directory. Document workdir on host: engine directory.`);
+  expect(own).not.toContain("This chat works in");
+});

@@ -8,7 +8,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { toggledLeave, triageApply, triageReplan, type TriageClient, type TriagePreview } from "../roztriedenie/api";
 import { friendlyError, TriagePreviewView, useTriageText } from "../roztriedenie/triage-page";
 import type { OnboardingApi, OnboardingApplyResult, OnboardingSuggestion } from "./api";
-import { addMovedAsNew, addOkfFiles, answerClient, linkMovedItem, batchOffersChat, chatTarget, childPath, clientName, cloudFolderKind, connectPractice, severalPractices, createClientChatFlow, firstWorkspaceResult, folderName, createReorganizeFlow, practiceView, retryFailed, rootClientName, workspaceResults, type Answer, type BatchItem, type FoundIdentity, nestedClientWarnings, nestedClientWarningText, nestedInClient } from "./found-flow";
+import { addMovedAsNew, addOkfFiles, answerClient, linkMovedItem, batchOffersChat, chatTarget, childPath, clientName, cloudFolderKind, connectPractice, severalPractices, createClientChatFlow, firstWorkspaceResult, folderName, createReorganizeFlow, matterClientPath, matterOnly, practiceView, retryFailed, rootClientName, workspaceResults, type Answer, type BatchItem, type FoundIdentity, nestedClientWarnings, nestedClientWarningText, nestedInClient } from "./found-flow";
 import { clientChatPrompt, type ClientChatOutcome, type ClientChatRequest, type ClientChatUnavailable } from "./client-chat";
 import type { FoundTextKey } from "./found-text";
 import { OkfNotice } from "./okf-notice";
@@ -105,6 +105,7 @@ export function FoundView({ text, busy, suggestion: proposed, level, scope, sele
   // Prax po klientoch bez označeného klienta: nie je čo urobiť, kancelária sa nezapíše.
   const nothingSelected = level === "practice" && scope === "client" && selected.length === 0;
   const pickedName = folderName(suggestion.root);
+  const locked = matterOnly(proposed);
 
   const nestedWarnings = nestedClientWarnings(suggestion, level);
   const noClients = level === "practice" && scope === "client" && suggestion.clients.length === 0;
@@ -149,17 +150,21 @@ export function FoundView({ text, busy, suggestion: proposed, level, scope, sele
       <label className="grid gap-1.5 text-sm font-medium">
         {text("correctLabel")}
         <select className="lw-onb-select" value={level} disabled={busy} onChange={(event) => { const value = event.target.value; if (value === "practice" || value === "client" || value === "matter") onLevel(value); }}>
-          <option value="client">{text("asClient")}</option>
-          <option value="practice">{text("asPractice")}</option>
+          <option value="client" disabled={locked}>{text("asClient")}</option>
+          <option value="practice" disabled={locked}>{text("asPractice")}</option>
           <option value="matter">{text("asMatter")}</option>
         </select>
       </label>
       {level === "matter" ? (
         <div className="lw-onb-inset grid gap-2">
           <p>{text("matterHint", { name: suggestion.root })}</p>
+          {locked ? <p>{text("matterOnly")}</p> : null}
           <OkfNotice text={text} />
 
-          <div><button type="button" className="lw-btn gold" disabled={busy} onClick={() => onAnswer("no")}>{text("usePicked", { name: pickedName })}</button></div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="lw-btn gold" disabled={busy} onClick={() => onAnswer("no")}>{text("usePicked", { name: pickedName })}</button>
+            {locked ? <button type="button" className="lw-btn" disabled={busy} onClick={() => onPickRoot(matterClientPath(suggestion.root))}>{text("pickParent", { name: folderName(matterClientPath(suggestion.root)) })}</button> : null}
+          </div>
           <p className="text-xs text-muted-foreground">{text("acknowledge")}</p>
         </div>
       ) : null}
@@ -269,7 +274,7 @@ export function ReorganizeView({ text, triageText, busy, name, preview, more, on
   return (
     <div className="lw-triage lw-triage-embedded" data-lawoss-reorganize>
       <h2 className="text-xl font-semibold">{text("reorganizeFor", { name })}</h2>
-      <TriagePreviewView preview={preview} text={triageText} busy={busy} inPlace onKeep={onKeep} onLeave={onLeave} onConfirm={onConfirm} onModel={() => undefined} />
+      <TriagePreviewView key={preview.root} preview={preview} text={triageText} busy={busy} inPlace onKeep={onKeep} onLeave={onLeave} onConfirm={onConfirm} onModel={() => undefined} />
       <div><button type="button" className="lw-btn" disabled={busy} onClick={onSkip}>{more ? text("skipClient") : text("finish")}</button></div>
     </div>
   );

@@ -30,7 +30,8 @@ const preview: TriagePreview = {
 
 describe("roztriedenie v appke", () => {
   test("náhľad je tabuľka pre advokáta: odkiaľ, kam, prečo, istota, nová vec", () => {
-    const out = html(<TriagePreviewView preview={preview} text={(key, params) => t(`lawoss.triage.${key}`, "sk", params)} busy={false} onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+    const view = (step: "matters" | "layout") => html(<TriagePreviewView preview={preview} text={(key, params) => t(`lawoss.triage.${key}`, "sk", params)} busy={false} onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep={step} />);
+    const out = view("matters") + view("layout");
     for (const label of ["Dokument", "Odkiaľ", "Kam", "Prečo", "Istota", "Nechať na zatriedenie"]) expect(out).toContain(label);
     expect(out).toContain("Komunikácia");
     expect(out).toContain("Dôležitá pošta");
@@ -111,14 +112,14 @@ test("existujúci priečinok veci bez karty sa v náhľade nehlási ako vec zo s
   for (const locale of ["sk", "cs", "en", "de"] as const) expect(t("lawoss.triage.matter_from_folder", locale)).not.toBe("lawoss.triage.matter_from_folder");
 });
 
-test("na mieste sa model neponúka, návrh je len deterministický (spec #92, rozhodnutie MČ 12. 10.)", () => {
+test("model sa ponúka aj v priečinku klienta na mieste (MČ 16. 12. 2026, mení spec #92)", () => {
   const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
   const ready: TriagePreview = { ...preview, proposal: { state: "ready", file: ".lawoss/triage/navrh.json", documents: 2, matters: 1 }, classification: { used: true, documents: 2 } };
   const panel = <section data-testid="model-panel">panel modelu</section>;
   const inPlace = html(<TriagePreviewView preview={ready} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} model={panel} />);
-  expect(inPlace).not.toContain("panel modelu");
-  expect(inPlace).not.toContain(text("model_use"));
-  expect(inPlace).not.toContain(text("model_rules_only"));
+  expect(inPlace).toContain("panel modelu");
+  expect(inPlace).toContain(text("model_use"));
+  expect(inPlace).toContain(text("model_rules_only"));
   const trial = html(<TriagePreviewView preview={ready} text={text} busy={false} onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} model={panel} />);
   expect(trial).toContain("panel modelu");
   expect(trial).toContain(text("model_use"));
@@ -126,7 +127,7 @@ test("na mieste sa model neponúka, návrh je len deterministický (spec #92, ro
 
 test("priečinok na mieste nehovorí o klone", () => {
   const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
-  const out = html(<TriagePreviewView preview={preview} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  const out = html(<TriagePreviewView preview={preview} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep="layout" />);
   expect(out).toContain("Dokumenty sa presunú priamo vo vašom priečinku. Presun sa dá vrátiť na stránke Roztriedenie.");
   expect(out).not.toMatch(/klon/i);
   const empty = html(<TriagePreviewView preview={{ ...preview, documents: 0, moves: [] }} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
@@ -246,7 +247,7 @@ test("náhľad je čitateľný: odkiaľ ako meno priečinka, riadky zoskupené p
       { id: "d4", from: "odpoved.eml", to: "05_Komunikacia/odpoved.eml", size: 1, role: "correspondence", source: "rules", confidence: "high", rule: "email_file", matched: ".eml" },
     ],
   };
-  const out = html(<TriagePreviewView preview={grouped} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  const out = html(<TriagePreviewView preview={grouped} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep="layout" />);
   // Skupina na prípad: hlavička skupiny, pod ňou jeho dokumenty; najprv klient, potom prípady podľa názvu.
   const groups = [...out.matchAll(/data-lawoss-triage-group="([^"]*)"[^>]*>(?:<[^>]+>)*([^<]+)/g)].map((match) => [match[1], match[2]]);
   expect(groups).toEqual([["", text("root_folder")], ["existing-0", m4], ["existing-1", m5]]);
@@ -272,7 +273,8 @@ test("existujúci priečinok sa dá odškrtnúť; v skupine je „existujúci pr
     moves: [{ id: "d1", from: `${m4}/01-zmluva.docx`, to: `${m4}/01_Podklady/01-zmluva.docx`, size: 1, role: "client_documents", matter: "existing-0", source: "rules", confidence: "medium", rule: "contract", matched: "zmluva" }],
   };
   const calls: [string, boolean][] = [];
-  const out = html(<TriagePreviewView preview={folders} text={text} busy={false} inPlace onKeep={() => {}} onLeave={(key, leave) => calls.push([key, leave])} onConfirm={() => {}} onModel={() => {}} />);
+  const view = (step: "matters" | "layout") => html(<TriagePreviewView preview={folders} text={text} busy={false} inPlace onKeep={() => {}} onLeave={(key, leave) => calls.push([key, leave])} onConfirm={() => {}} onModel={() => {}} initialStep={step} />);
+  const out = view("matters") + view("layout");
   expect(out).toContain(`data-lawoss-triage-group="existing-0"`);
   expect(out).toContain("existujúci priečinok");
   expect(out).not.toContain("nový prípad");
@@ -297,7 +299,9 @@ test("replan posiela odškrtnuté priečinky", async () => {
 test("fix round 2: nad limit prípadov náhľad vopred povie, čo odškrtnúť, a nedovolí potvrdiť; chyba servera tiež", () => {
   const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
   const many: TriagePreview = { ...preview, keepInInbox: [], matters: Array.from({ length: MAX_TRIAGE_MATTERS + 1 }, (_, index) => ({ key: `existing-${index}`, title: `Vec ${index}`, folder: `Vec ${index}`, date: "2026-10-19", dateSource: "today" as const, kind: "non_contentious", source: "folder" as const, documents: 1 })) };
-  const out = html(<TriagePreviewView preview={many} text={text} busy={false} inPlace onKeep={() => {}} onLeave={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  const view = (step: "matters" | "layout") => html(<TriagePreviewView preview={many} text={text} busy={false} inPlace onKeep={() => {}} onLeave={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep={step} />);
+  const out = view("matters") + view("layout");
+  expect(out).toMatch(/<button[^>]*disabled=""[^>]*data-lawoss-triage-next=""/);
   expect(out).toContain(`Naraz sa dá založiť najviac ${MAX_TRIAGE_MATTERS} prípadov.`);
   expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Potvrdiť a roztriediť/);
   const quiet = spyOn(console, "warn").mockImplementation(() => undefined);
@@ -322,7 +326,7 @@ test("fix round 2: prepínač modelu nesie odškrtnuté priečinky", async () =>
 test("fix round 3: súbor so značkou odškrtnutého priečinka má v náhľade poznámku", () => {
   const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
   const noted: TriagePreview = { ...preview, keepInInbox: [], matters: [], moves: [{ id: "d1", from: "Uznesenie 18Cb 47 2026.pdf", to: "00_Na_zatriedenie/Uznesenie 18Cb 47 2026.pdf", size: 1, role: "inbox", source: "rules", confidence: "medium", rule: "court_decision", matched: "uznesenie", leftFolder: "Spor BETA 18Cb-47-2026" }] };
-  const out = html(<TriagePreviewView preview={noted} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  const out = html(<TriagePreviewView preview={noted} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep="layout" />);
   expect(out).toContain("Patrí k priečinku Spor BETA 18Cb-47-2026, ktorý ste nechali bez zmeny");
   for (const locale of ["sk", "cs", "en", "de"] as const) {
     const note = t("lawoss.triage.reason_left_folder", locale, { name: "X" });
@@ -341,4 +345,41 @@ test("priveľký klient: kód servera triage_too_large dá advokátovi vetu v je
     expect(friendlyError(error, (key, params) => t(`lawoss.triage.${key}`, "en", params))).toContain("“No, leave it as it is”");
     expect(friendlyError(error, (key, params) => t(`lawoss.triage.${key}`, "de", params))).toContain("„Nein, so lassen, wie er ist“");
   } finally { console.warn = warn; }
+});
+
+test("náhľad má dva kroky: najprv prípady, potom priečinky a súbory (MČ 15. 12. 2026)", () => {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
+  const withLayout: TriagePreview = { ...preview, layout: [
+    { path: "Spisy", kind: "directory" }, { path: "Spisy/2026-10 Konanie 8C 123-2023", kind: "directory" }, { path: "Spisy/2026-10 Konanie 8C 123-2023/matter.md", kind: "file" },
+    { path: "05_Komunikacia", kind: "directory" }, { path: "VSTUPY.md", kind: "file" },
+  ], layoutTotal: 7 };
+  const first = html(<TriagePreviewView preview={withLayout} text={text} busy={false} onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  expect(first).toContain('data-lawoss-triage-step="matters"');
+  expect(first).toContain("Konanie 8C 123-2023");
+  expect(first).toContain("Pokračovať na priečinky");
+  expect(first).not.toContain("Potvrdiť a roztriediť");
+  expect(first).not.toContain("Dokument</th>");
+  const second = html(<TriagePreviewView preview={withLayout} text={text} busy={false} onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} initialStep="layout" />);
+  expect(second).toContain("Nové priečinky a súbory");
+  expect(second).toContain("matter.md");
+  expect(second).toContain("VSTUPY.md");
+  expect(second).toContain("A ďalších 2 položiek.");
+  expect(second).toContain("Späť na prípady");
+  expect(second).toContain("Potvrdiť a roztriediť");
+  // Bez prípadov z pravidiel začne náhľad tiež prípadmi: tam je panel modelu, ktorý ich navrhne z obsahu (test 16. 12. 2026).
+  const panel = <section>panel modelu</section>;
+  const plain = html(<TriagePreviewView preview={{ ...withLayout, matters: [] }} text={text} busy={false} inPlace onKeep={() => {}} onConfirm={() => {}} onModel={() => {}} model={panel} />);
+  expect(plain).toContain('data-lawoss-triage-step="matters"');
+  expect(plain).toContain("panel modelu");
+  expect(plain).toContain(text("matters_none"));
+  expect(plain).not.toContain("Potvrdiť a roztriediť");
+  for (const locale of ["sk", "cs", "en", "de"] as const) for (const key of ["step_matters", "step_layout", "step_next", "step_back", "matters_lead", "matters_none", "layout_title", "layout_more"]) expect(t(`lawoss.triage.${key}`, locale, { count: 2 })).not.toBe(`lawoss.triage.${key}`);
+});
+
+test("zdôvodnenie modelu pri existujúcom priečinku je v prvom kroku (MČ 15. 12. 2026)", () => {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, "sk", params);
+  const judged: TriagePreview = { ...preview, matters: [{ key: "existing-1", title: "2 - Corporate", folder: "2 - Corporate", date: "2026-12-15", dateSource: "today", kind: "non_contentious", source: "folder", documents: 0, left: true, reason: "Tematický priečinok so zmluvami viacerých vecí." }] };
+  const out = html(<TriagePreviewView preview={judged} text={text} busy={false} onKeep={() => {}} onLeave={() => {}} onConfirm={() => {}} onModel={() => {}} />);
+  expect(out).toContain("Tematický priečinok so zmluvami viacerých vecí.");
+  expect(out).toContain("Priečinok ostane presne tak, ako je.");
 });

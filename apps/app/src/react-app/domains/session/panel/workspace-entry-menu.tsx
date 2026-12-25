@@ -2,7 +2,7 @@ import type { ViewSummary } from "@legalwork/types/views";
 import { ViewRenameDialog } from "../../views/view-rename-dialog";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useChevron7FileAction } from "@/lawoss/domains/integrations/chevron7-file-action";
+import { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import { FileSignature, FolderOpen, FolderPlus, Loader2, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryEntry, LegalworkWorkspaceFileOperation } from "@/app/lib/legalwork-server";
 import { FileEntryActions } from "./file-entry-actions";
@@ -36,7 +36,7 @@ export function WorkspaceEntryMenu({ client, workspaceId, workspaceRoot, isRemot
   const queryClient = useQueryClient();
   const projectFiles = useProjectFiles();
   const source = entry?.kind === "file" && client && workspaceId ? projectFiles?.identify(client, workspaceId, entry) : undefined;
-  const signing = useChevron7FileAction(entry?.kind === "file" && client && workspaceId && !isRemoteWorkspace
+  const signing = usePdfSigningAction(entry?.kind === "file" && client && workspaceId && !isRemoteWorkspace
     ? { workspaceId, serverUrl: client.baseUrl, relativePath: entry.path } : null);
   const formId = useId();
   const uploadRef = useRef<HTMLInputElement>(null);

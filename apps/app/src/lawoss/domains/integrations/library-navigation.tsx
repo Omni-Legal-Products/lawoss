@@ -3,12 +3,13 @@ import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { resolveBrandIconSrc } from "@/react-app/design-system/extension-icon-src";
 
+// MČ 15. 12. 2026: Marketplace s nástrojmi kancelárie je prvé, čo advokát v Integráciách vidí.
 const sections = [
+  { id: "marketplace", label: "LAWOSS Marketplace", Icon: Store },
+  { id: "office", label: "lawoss.integrations.office_tools", Icon: Boxes },
+  { id: "google", label: "Google Workspace", Icon: null },
   { id: "available", label: "lawoss.integrations.available", Icon: LayoutGrid },
   { id: "installed", label: "catalog.installed", Icon: Cable },
-  { id: "marketplace", label: "LAWOSS Marketplace", Icon: Store },
-  { id: "google", label: "Google Workspace", Icon: null },
-  { id: "office", label: "lawoss.integrations.office_tools", Icon: Boxes },
 ] as const;
 export type IntegrationSection = typeof sections[number]["id"];
 
@@ -16,7 +17,8 @@ export function integrationSection(value: string | null, marketplace: boolean, o
   const selected = sections.find(section => section.id === value)?.id;
   if ((selected === "google" || selected === "marketplace") && !marketplace) return "available";
   if (selected === "office" && !office) return "available";
-  return selected ?? (initialMarketplace && marketplace ? "marketplace" : "available");
+  // Bez výberu: Marketplace, kde je LAWOSS (`initialMarketplace` už nemení predvoľbu, ostáva kvôli volajúcim).
+  return selected ?? (marketplace ? "marketplace" : "available");
 }
 
 export function GoogleMark() {

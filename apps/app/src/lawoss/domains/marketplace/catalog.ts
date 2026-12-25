@@ -35,6 +35,7 @@ export type MarketplaceSnapshot = {
     ref: string | null;
     kind: "mcp-skill-cli" | "skill-only";
     category: string;
+    featured?: boolean;
     jurisdictions: CatalogJurisdiction[];
     title: LocalizedText;
     summary: LocalizedText;
@@ -62,6 +63,7 @@ export type MarketplaceEntry = {
   channel: MarketplaceChannel;
   /** Kategória z marketplace (`sk`, `cz`, `general`); OKF je `bundled`. */
   category: string;
+  featured?: boolean;
   jurisdictions: readonly CatalogJurisdiction[];
   /** Verzia v katalógu; porovnáva sa s nainštalovanou (`provenance.version`). */
   version: string | null;
@@ -101,6 +103,7 @@ function snapshotEntry(plugin: MarketplaceSnapshot["plugins"][number], snapshot:
   return {
     id: plugin.name, name: plugin.title.sk, description: plugin.summary.sk,
     kind: skillOnly ? "skill" : "plugin", channel: "lab", category: plugin.category,
+    ...(plugin.featured !== undefined ? { featured: plugin.featured } : {}),
     jurisdictions: plugin.jurisdictions, version: plugin.version,
     source: { repository: snapshot.repository, ref: plugin.ref ?? PENDING_REF },
     dependencies: skillOnly ? [] : ["internet"],

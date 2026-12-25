@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 // Dev-only fixture, deliberately absent from production Vite inputs.
 // The real settings shell, overview, and privacy controls use local sample state.
+import "./lawoss/i18n/all-languages";
 import { useState } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { createRoot } from "react-dom/client";
@@ -21,7 +22,11 @@ import type { OcrSettingsView, OcrServerInput } from "@legalwork/types/ocr";
 import { SystemOneSettingsSection } from "@/react-app/domains/settings/pages/systemone-view";
 import { AiSettingsView, type AiSettingsViewProps } from "@/react-app/domains/settings/pages/ai-view";
 import type { SystemOneSettings, SystemOneProviderInput, SystemOneSelection } from "@legalwork/types/systemone";
-import { GeneralSettingsView } from "@/react-app/domains/settings/pages/general-view";
+import { SettingsOverviewView } from "@/lawoss/domains/settings/overview";
+import { SETTINGS_GROUPS } from "@/lawoss/domains/settings/settings-map";
+import { bootstrapTheme } from "@/app/theme";
+import { initUiMode } from "@/lawoss/lite/ui-mode";
+import { bootstrapLawoss } from "../../../lawoss/theme/bootstrap";
 import { PreferencesView } from "@/react-app/domains/settings/pages/preferences-view";
 import { SettingsShell } from "@/react-app/domains/settings/shell/settings-shell";
 import { AppearanceView } from "@/react-app/domains/settings/pages/appearance-view";
@@ -37,6 +42,9 @@ import { OrgPolicyConfirmDialog } from "@/react-app/domains/connections/org-poli
 import "./app/index.css";
 
 if (!import.meta.env.DEV) throw new Error("The settings fixture is available only in development.");
+bootstrapLawoss();
+bootstrapTheme();
+initUiMode();
 initLocale();
 
 const params = new URLSearchParams(window.location.search);
@@ -144,7 +152,7 @@ function SettingsPreview() {
   useLocale();
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     const requested = params.get("tab");
-    return requested === "preferences" || requested === "appearance" || requested === "ai" || requested === "assistant" ? requested : "general";
+    return requested === "preferences" || requested === "appearance" || requested === "ai" || requested === "assistant" || requested === "shell" ? requested : "general";
   });
   const [compact, setCompact] = useState(params.has("compact"));
   const [selectedWorkspace, setSelectedWorkspace] = useState(workspaces[0]);
@@ -186,7 +194,10 @@ function SettingsPreview() {
           onClose={() => toast("Settings preview", { description: "Use the session preview to return to a sample conversation." })}
         >
           {activeTab === "general" ? (
-            <GeneralSettingsView onNavigateTab={setActiveTab} developerMode={false} />
+            <SettingsOverviewView developerMode={false} initialQuery={params.get("q") ?? ""} live={params.has("fresh")
+              ? { providers: [], registers: "none", lawyer: null, yolo: { enabled: false, locked: false, source: "default" }, version: "0.2.1", update: null, workspace: selectedWorkspace.name }
+              : { providers: providers.map((provider) => provider.name), registers: { state: "ready", ready: 6, total: 6 }, lawyer: "Mgr. Jana Vzorová", yolo: { enabled: params.has("yolo"), locked: false, source: "user" }, version: "0.2.1", update: params.has("update") ? "0.2.2" : null, workspace: selectedWorkspace.name }}
+              onNavigate={(path) => setActiveTab(SETTINGS_GROUPS.flatMap((group) => group.tabs).find((tab) => tab === path.split("/")[0]) ?? "general")} />
           ) : activeTab === "ai" ? (
             <AiSettingsView
               busy={false}

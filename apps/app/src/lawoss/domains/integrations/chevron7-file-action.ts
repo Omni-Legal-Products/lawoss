@@ -54,7 +54,7 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
   const install = installation?.installed === false;
   const unsupported = installation?.installed === true && installation.signingAvailable === false;
   const labelKey = statusQuery.isPending ? "checking" : !installation ? "retry" : install ? "install" : unsupported ? "unsupported" : "sign";
-  const label = t(`lawoss.integrations.chevron7.${labelKey}`);
+  const label = t(`lawoss.integrations.chevron7.${busy && labelKey === "sign" ? "signing" : labelKey}`);
   const onClick = async () => {
     if (busy) return;
     setBusy(true);
@@ -64,8 +64,17 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
         return;
       }
       if (install) return await openDesktopUrl(CHEVRON7_INSTALL_URL);
-      const { status } = await desktopBridge.chevron7SignPdf(selection);
+      const result = await desktopBridge.chevron7SignPdf(selection);
+      const { status } = result;
       if (status === "cancelled") return;
+      if (result.status === "signed") {
+        refreshChevron7Files(cache, selection);
+        const name = result.output.split("/").pop() ?? result.output;
+        const check = result.validation;
+        if (check?.status === "validated" && !check.fullyValid) toast.warning(t("lawoss.integrations.chevron7.signed_invalid", { name }));
+        else toast.success(t(check?.status === "validated" ? "lawoss.integrations.chevron7.signed_valid" : "lawoss.integrations.chevron7.signed", { name }));
+        return;
+      }
       if (status === "unavailable") {
         const fresh = await statusQuery.refetch();
         if (!fresh.isError && fresh.data?.installed === false) {

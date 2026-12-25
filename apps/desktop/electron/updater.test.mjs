@@ -688,7 +688,7 @@ describe("registered updater download IPC", () => {
 describe("staleUpdaterStatePaths", () => {
   it("targets the ShipIt cache on macOS", { skip: process.platform !== "darwin" }, () => {
     assert.deepEqual(staleUpdaterStatePaths(fakeApp), [
-      "/Users/test/Library/Caches/com.eigenweltlabs.legalwork.ShipIt",
+      "/Users/test/Library/Caches/app.lawoss.desktop.ShipIt",
     ]);
   });
 
