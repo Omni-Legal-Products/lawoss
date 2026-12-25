@@ -199,6 +199,33 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   }
 });
 
+test('only newer PR events compete for the same desktop or Windows source runners', () => {
+  const groups = new Set();
+  for (const name of ['ci-desktop-packaging', 'ci-windows-portable']) {
+    const policy = workflow(name).concurrency;
+    function evaluate(expression, id, event = 'pull_request', pr = 42, attempt = 1) {
+      const github = { event_name: event, run_id: id, run_attempt: attempt,
+        event: event === 'pull_request' ? { pull_request: { number: pr } } : {} };
+      const [prefix, js] = expression.slice(0, -2).split('${{');
+      return prefix + Function('github', 'format', `return (${js});`)(github, (s, n) => s.replace('{0}', n));
+    }
+    const group = (...args) => evaluate(policy.group, ...args);
+    const cancel = (...args) => evaluate(policy['cancel-in-progress'], ...args);
+    assert.equal(group(1), group(2));
+    assert.equal(cancel(2), 'true');
+    assert.notEqual(group(1), group(3, 'pull_request', 43));
+    assert.notEqual(group(1), group(1, 'pull_request', 42, 2));
+    assert.equal(cancel(1, 'pull_request', 42, 2), 'false');
+    for (const event of ['push', 'workflow_dispatch']) {
+      assert.notEqual(group(1), group(42, event));
+      assert.notEqual(group(1, event), group(2, event));
+      assert.equal(cancel(1, event), 'false');
+    }
+    groups.add(group(1));
+  }
+  assert.equal(groups.size, 2);
+});
+
 test('every PR runs its hosted checks and only explains where macOS comes from', () => {
   const name = 'ci-pr-verification', called = './.github/workflows/' + name + '.yml';
   const desktop = workflow('ci-desktop-packaging').jobs;

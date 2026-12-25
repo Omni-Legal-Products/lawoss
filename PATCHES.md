@@ -596,6 +596,12 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 |---|---|
 | `.github/workflows/ci-tests.yml` (job `legalwork-tests`), `scripts/ci/engine-reuse-workflow.test.mjs`, `docs/ci-engine-reuse.md` | Matrix `os: macos-14` → `macos-15`, `runs-on: ${{ matrix.os }}`. Ruleset na `dev` vyžaduje status check `legalwork-tests (macos-15)`; predchádzajúci remap `macos-14`→runner `macos-15` nechal meno checku na `macos-14` a blokoval merge. |
 
+## Súbežné behy po aktualizácii PR (2026-12-26)
+
+V `.github/workflows/ci-desktop-packaging.yml` a `.github/workflows/ci-windows-portable.yml` nový beh PR zruší starší beh rovnakého workflow pre ten istý PR. Ručné opakovanie, push do dev, zamknutá vetva Macu a ručná diagnostika majú samostatné skupiny. Výber testov aj povinné kontroly ostávajú rovnaké.
+
+Testy: `node --test scripts/ci/workflow-selection.test.mjs`.
+
 ## Tip-dev CI: menej macOS contention + nepovinný ISIR (2026-11-20)
 
 | Súbor | Zmena |
