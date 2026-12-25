@@ -205,6 +205,17 @@ Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemeni
 | `apps/server/src/managed-opencode.test.ts` | Test cudzej verzie enginu: `timeoutMs` 15 s a limit testu 20 s; hostovaný macOS runner štartoval falošný engine dlhšie ako 5 s. |
 | `apps/server/src/wiki/store.test.ts` | Test 500 výsledkov hľadania: limit 30 s; 620 bežných zápisov trvá ~4,5 s, samotné hľadanie ~0,1 s. |
 
+## Životnosť náhľadov OpenUI v chate (2026-12-25)
+
+Rozpočet pamäte [#367](https://github.com/Omni-Legal-Products/lawoss/issues/367). Pri synchronizácii s upstreamom zachovať opätovné prehratie rozpracovaného volania a možnosť otvoriť pôvodný náhľad.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/views/use-view-generations.ts` | Odber SSE len počas živého volania nástroja. Pri odchode zrušiť čítanie snímky, opätovné pripájanie aj najviac štyri rozpracované vstupy. |
+| `apps/app/src/react-app/domains/views/view-generation-sync.ts`, `view-generation.ts`, `view-tool-card.tsx` | Zastaviť oneskorené spracovanie po zmene chatu. Z uloženého súboru si ponechať súhrn vrátane informácie o živých dotazoch. Pôvodný náhľad a jeho úpravy ostávajú dostupné. |
+| `apps/app/src/lawoss/chat/view-generation-lifetime.ts` | Po odchode posledného čitateľa chatu ponechať iba návrhy v otvorených paneloch. Po zatvorení posledného panelu ich uvoľniť. |
+| `apps/app/tests/view-generation-sync.test.ts`, `apps/app/tests/lawoss-view-generation-lifetime.test.tsx` | Overiť súhrn, zachovanie návrhu, prepnutie chatu, ukončenie a obnovu odberu aj zrušenie požiadavky. |
+
 ## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
 
 Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.

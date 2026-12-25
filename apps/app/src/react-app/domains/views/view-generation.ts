@@ -5,7 +5,7 @@ import type { ViewPanelTab } from "./view-reference";
 import { t } from "@/i18n";
 
 export type ViewDraftTab = { id: string; type: "view-draft"; serverUrl: string; generationId: string; label: string };
-export type ViewGeneration = { serverUrl: string; workspaceId: string; sessionId: string; toolCallId: string; replacesId?: string; sourceTab?: ViewPanelTab; layoutEdit?: boolean; title: string; program: string; status: "streaming" | "failed" | "preview" | "saved"; error?: string; preview?: ViewPreview; saved?: ViewRecord | ViewSummary };
+export type ViewGeneration = { serverUrl: string; workspaceId: string; sessionId: string; toolCallId: string; replacesId?: string; sourceTab?: ViewPanelTab; layoutEdit?: boolean; title: string; program: string; status: "streaming" | "failed" | "preview" | "saved"; error?: string; preview?: ViewPreview; saved?: ViewSummary; savedLive?: boolean };
 export function viewGenerationId(serverUrl: string, sessionId: string, toolCallId: string) { return `view-generation:${JSON.stringify([serverUrl, sessionId, toolCallId])}`; }
 /** Each edit keeps its own save receipt, while the original tab follows its revision chain. */
 export function latestDraftId(id: string, entries: Record<string, ViewGeneration>) {
@@ -52,6 +52,12 @@ export function viewToolOutcome(output: unknown): { view: ViewRecord } | { previ
   return parsed.success ? { view: parsed.data } : { error: t("views.preview_missing") };
 }
 const savedSummarySchema = ViewRecordSchema.pick({ id: true, title: true, mode: true, updatedAt: true, revision: true, owner: true }).strip();
+/** Keep the unsaved original available to the chat, never a second copy of the saved dataset. */
+export function savedGeneration(current: ViewGeneration, view: ViewRecord | ViewSummary): ViewGeneration {
+  const saved = savedSummarySchema.parse(view);
+  return { ...current, status: "saved", saved, title: saved.title, program: "", error: undefined,
+    savedLive: "queries" in view && Object.keys(view.queries).length > 0 };
+}
 type GenerationState = {
   entries: Record<string, ViewGeneration>;
   savedResults: Record<string, ViewSummary>;
@@ -66,7 +72,7 @@ export const useViewGenerationStore = create<GenerationState>()(persist((set) =>
   update: (id, next) => set(state => ({ entries: { ...state.entries, [id]: next } })),
   fail: (id, error) => set(state => { const current = state.entries[id]; return current?.status === "streaming" ? { entries: { ...state.entries, [id]: { ...current, status: "failed", error } } } : state; }),
   markSaved: (id, view) => set(state => ({
-    entries: state.entries[id] ? { ...state.entries, [id]: { ...state.entries[id], status: "saved", saved: view, error: undefined } } : state.entries,
+    entries: state.entries[id] ? { ...state.entries, [id]: savedGeneration(state.entries[id], view) } : state.entries,
     savedResults: Object.fromEntries(Object.entries({ ...state.savedResults, [id]: savedSummarySchema.parse(view) }).slice(-200)),
   })),
 }), {
