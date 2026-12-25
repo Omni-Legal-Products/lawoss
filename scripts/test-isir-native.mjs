@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadNativeCorpus } from "../lawoss/testing/isir/native/corpus.mjs";
 import { startProvider, decodeNativeToolOutput } from "../lawoss/testing/isir/native/provider.mjs";
 import { partialPdf } from "../lawoss/testing/isir/native/partial-pdf.mjs";
-import { connectRenderer, nativePostResponse, until as nativeUntil } from "../lawoss/testing/isir/native/cdp.mjs";
+import { connectRenderer, nativeAttachmentUploadResponse, nativePostResponse, until as nativeUntil } from "../lawoss/testing/isir/native/cdp.mjs";
 import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/protected-approvals.mjs";
 import { stopForRelaunch } from "../lawoss/testing/isir/native/relaunch-stop.mjs";
 import { readNativeQuitAcceptance } from "../lawoss/testing/isir/native/quit-acceptance.mjs";
@@ -576,6 +576,7 @@ try {
   await click('Run task',chatObservation);
   const chatQueuePath=`/workspace/${chatWorkspace.id}/sessions/${chatEvidence.sessionId}/queue`;
   const chatRequest=await until(()=>cdp.events.slice(chatStart).find(e=>e.method==='Network.requestWillBeSent'&&e.params.request.method==='POST'&&new URL(e.params.request.url).pathname===chatQueuePath&&JSON.parse(e.params.request.postData??'{}').type==='enqueue'),'ordinary native chat queue submission');
+  assert.equal(new URL(chatRequest.params.request.url).origin,new URL(serverInfo.baseUrl).origin,'Native chat targets the owned server');
   const queuedChat=JSON.parse(chatRequest.params.request.postData);
   // LAWOSS v2 queued prompt (system-reminder.ts queuedNativePrompt): text, typed `files` and a native model reference.
   assert.equal(queuedChat.execution.kind,'prompt');assert.deepEqual(queuedChat.execution.model,{providerID:'isir-native',id:'synthetic',variant:'high'});assert.equal(queuedChat.execution.agent,'legalwork');
@@ -588,7 +589,7 @@ try {
   const attachmentPath=path.relative(chatWorkspace.path,attachment).replaceAll('\\','/');
   assert.match(attachmentPath,/^\.legalwork\/attachments\/[a-f0-9-]{36}\//);
   assert.ok(chatRequest.params.request.postData.includes(attachmentPath),'Native prompt carries this newly saved attachment reference');
-  const uploaded=cdp.events.slice(attachStart).find(e=>e.method==='Network.responseReceived'&&e.params.response.url.endsWith(`/workspace/${chatWorkspace.id}/files/raw`)&&e.params.response.status===200);
+  const uploaded=nativeAttachmentUploadResponse(cdp.events,attachStart,chatRequest,chatWorkspace.id,attachmentPath);
   assert.ok(uploaded,'Actual authenticated binary upload returned200');
   extraEvidence.chat={path:attachmentPath,hash:sha256(await readFile(attachment)),uploadStatus:200,promptRequestId:chatRequest.params.requestId};
   const attachmentMarker=m=>typeof m.text==='string'&&m.text.includes('Native attachment submission fixture.');

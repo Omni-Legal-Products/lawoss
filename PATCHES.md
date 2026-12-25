@@ -743,6 +743,14 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 
 Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` overujú obe poradia pripojenia klientov, doručenie stavov iba vlastníkovi a jedinú požiadavku na prúd bežného enginu. Overenie spustí `pnpm --filter legalwork-server exec bun test src/lawoss/protected-ai src/opencode-proxy-cancellation.e2e.test.ts src/native-proxy-events.test.ts src/engine-events.test.ts`.
 
+## Natívny ISIR a nahrávanie prílohy do chatu (#384, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/cdp.mjs` | Klient posiela súbor cez `/files/raw?path=...`. Pred odoslaním správy musí test zachytiť binárny POST na server daného pracoviska s presnou cestou uloženej prílohy a odpoveď 200 s rovnakým CDP `requestId`. |
+
+Kontrolu prenosu aj jej zapojenie do natívneho testu overí `node --test lawoss/testing/isir/native/{cdp,native-harness-guards}.test.mjs`.
+
 ## Natívny ISIR: stav prípravy pri vypršaní orákula a voľba „High“ (#384, #220) (2026-11-17)
 
 | Súbor | Zmena |

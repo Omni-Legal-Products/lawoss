@@ -20,6 +20,27 @@ export function nativePostResponse(events, start, url) {
     && event.params.requestId === request.params.requestId);
 }
 
+/** The composer streams a File before it queues the prompt. Bind both sides
+ * of that POST to the exact saved path and reject redirected request IDs. */
+export function nativeAttachmentUploadResponse(events, start, chatRequest, workspaceId, attachmentPath) {
+  const end = events.indexOf(chatRequest, start);
+  if (end < 0) return undefined;
+  const url = new URL(`/workspace/${encodeURIComponent(workspaceId)}/files/raw`, chatRequest.params.request.url);
+  url.searchParams.set("path", attachmentPath);
+  const recent = events.slice(start, end);
+  const upload = recent.find(event => event.method === "Network.requestWillBeSent"
+    && event.params.request.method === "POST" && event.params.request.url === url.href);
+  if (!upload?.params.requestId || upload.params.redirectResponse) return undefined;
+  const binary = Object.entries(upload.params.request.headers ?? {}).some(([name, value]) =>
+    name.toLowerCase() === "content-type" && value === "application/octet-stream");
+  if (!binary) return undefined;
+  const transaction = recent.filter(event => event.params?.requestId === upload.params.requestId
+    && ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed"].includes(event.method));
+  const [request, response] = transaction;
+  if (transaction.length !== 2 || request !== upload || response.method !== "Network.responseReceived") return undefined;
+  return response.params.response.url === url.href && response.params.response.status === 200 ? response : undefined;
+}
+
 export async function connectRenderer(url, request = fetch, observeEvent) {
   const parsed = new URL(url);
   if (parsed.hostname !== "127.0.0.1" || parsed.protocol !== "http:" || !parsed.port) throw new Error("Explicit loopback CDP URL required");

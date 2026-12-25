@@ -43,6 +43,12 @@ test('integrated harness keeps the selected-engine identity and cold-to-selected
   assert.throws(()=>assertIntegratedHarness(source,startup.replace('`${baseUrl}/info`','`${baseUrl}/path?directory=${encodeURIComponent(directory)}`')));
 });
 
+test('integrated harness binds the streamed upload to the queued chat and saved attachment', async () => {
+  const source = await read('scripts/test-isir-native.mjs');
+  assert.ok(source.includes('assert.equal(new URL(chatRequest.params.request.url).origin,new URL(serverInfo.baseUrl).origin,'));
+  assert.match(source, /const uploaded=nativeAttachmentUploadResponse\(cdp\.events,attachStart,chatRequest,chatWorkspace\.id,attachmentPath\);\s*assert\.ok\(uploaded,/);
+});
+
 test('removed frozen engine experiments leave no job, module or workflow reference while native packaging stays active',async()=>{
   const workflow=await read('.github/workflows/ci-desktop-packaging.yml');
   for(const name of ['windows-engine-baseline','windows-engine-compile-monitor','windows-engine-empty-auth-probe'])assert.ok(!workflow.includes(`  ${name}:`),name);
