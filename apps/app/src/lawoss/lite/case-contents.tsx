@@ -10,6 +10,7 @@ import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import type { Language } from "@/i18n";
 import type { FolderIntake } from "@legalwork/types/folder-intake";
 import type { RecordDocument } from "../../../../../lawoss/okf/cockpit";
+import { useOkfAgentReads } from "../okf/overview-refresh";
 import { formatDay, today } from "../okf/read-model";
 import { caseContentsCopy, pageLabel } from "./case-contents-copy";
 import { caseContents, contentsDays, searchContents, type ContentsDoc } from "./case-contents-model";
@@ -85,8 +86,10 @@ export function CaseContentsPanel({ client, workspaceId, root, folder, records, 
     refetchInterval: (q) => q.state.data?.state === "scanning" ? 400 : false });
   const { refetch } = query;
   const refresh = () => { fresh.current = false; void refetch(); };
-  const seen = useRef(revision);
-  useEffect(() => { if (seen.current === revision) return; seen.current = revision; fresh.current = false; void refetch(); }, [revision, refetch]);
+  // Súbor, ktorý práve zapísal asistent v chate, sa ukáže bez kliknutia na obnovenie.
+  const change = `${revision ?? ""}:${useOkfAgentReads()}`;
+  const seen = useRef(change);
+  useEffect(() => { if (seen.current === change) return; seen.current = change; fresh.current = false; void refetch(); }, [change, refetch]);
   const ready = useLastReady(query.data, `${client.baseUrl}\u0000${root}`);
   const docs = useMemo(() => caseContents(ready?.sources ?? [], folder, records, today()), [ready, folder, records]);
   const state = query.error || query.data?.state === "failed" ? "failed" : query.data?.state === "ready" ? "ready" : "reading";

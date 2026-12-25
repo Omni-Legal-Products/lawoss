@@ -217,7 +217,7 @@ the `index` from `inspect`** (the same index works for body paragraphs and table
 
 ```json
 {
-  "author": "Eigenwelt Reviewer",
+  "author": "LAWOSS",
   "comments":  [ { "paragraphIndex": 181, "text": "Cap is low for this deal — propose €75k.", "search": "EUR 55,000.00" } ],
   "proposals": [ { "paragraphIndex": 181, "search": "EUR 55,000.00", "replaceWith": "EUR 75,000.00" } ]
 }

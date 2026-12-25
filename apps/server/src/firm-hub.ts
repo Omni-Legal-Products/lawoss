@@ -68,7 +68,7 @@ const CatalogSchema = z.object({
   })),
 });
 const AddedSchema = z.object({ orgId: z.string(), ids: z.array(z.string()) });
-const CachedSchema = z.object({ version: z.number(), payload: z.unknown() });
+const CachedSchema = z.object({ version: z.number(), payload: z.unknown().optional() });
 const MarkerSchema = z.object({ id: z.string(), version: z.number() });
 const ConnectorSchema = z.object({
   key: z.string().min(1),

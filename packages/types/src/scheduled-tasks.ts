@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const common = { startAt: z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ local: true })]), timeZone: z.string().min(1).max(100) };
+const common = { startAt: z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 }), z.iso.datetime({ local: true })]), timeZone: z.string().min(1).max(100) };
 export const TaskScheduleSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("once"), ...common }),
   z.strictObject({ kind: z.literal("interval"), ...common, minutes: z.number().int().min(1).max(525600) }),

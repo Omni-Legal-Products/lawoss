@@ -6,6 +6,9 @@ import LegalWorkSkillToolsDefinition from "./legalwork-skill-tools.js";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CORE_OPENCODE_FILES } from "../core-skills.js";
+
+const bundledSkill = (name: string) => CORE_OPENCODE_FILES.find(file => file.path === `.opencode/skills/${name}/SKILL.md`)?.content ?? "";
 import {
   buildSkillMarkdown,
   fitSkillName,
@@ -162,8 +165,9 @@ describe("SKILL.md content", () => {
     const plugin = await LegalWorkSkillTools();
     const guidance: { system: Array<{type:"text";text:string}> } = { system: [] };
     await plugin.runtime.hook("session", "context", guidance);
-    expect(guidance.system.map((item: {text:string})=>item.text).join(" ")).toContain("author-review-prompts");
-    expect(guidance.system.map((item: {text:string})=>item.text).join(" ")).toContain("legalwork_review_library_save");
+    expect(guidance.system).toEqual([]);
+    expect(bundledSkill("legalwork-skill-authoring")).toContain("author-review-prompts");
+    expect(bundledSkill("legalwork-skill-authoring")).toContain("legalwork_review_library_save");
   });
 });
 
@@ -253,9 +257,10 @@ describe("system prompt", () => {
     const plugin = await LegalWorkSkillTools();
     const output: { system: Array<{type:"text";text:string}> } = { system: [] };
     await plugin.runtime.hook("session", "context", output);
-    expect(output.system.map((item: {text:string})=>item.text).join("\n")).toContain("legalwork_skill_create");
-    expect(output.system.map((item: {text:string})=>item.text).join("\n")).toContain("Both kinds can be loaded automatically");
-    expect(output.system.map((item: {text:string})=>item.text).join("\n")).toContain("kind=workflow, lesson=");
+    expect(output.system).toEqual([]);
+    expect(bundledSkill("legalwork-skill-authoring")).toContain("legalwork_skill_create");
+    expect(bundledSkill("legalwork-skill-authoring")).toContain("Both kinds can be loaded automatically");
+    expect(bundledSkill("legalwork-skill-authoring")).toContain("kind=workflow, lesson=");
   });
 });
 
@@ -274,7 +279,8 @@ test("configured skill resources are used without speculative template reconfirm
   try {
     const context: { system: Array<{ type: "text"; text: string }> } = { system: [] };
     await plugin.runtime.hook("session", "context", context);
-    const guidance = context.system.map(item => item.text).join("\n");
+    expect(context.system).toEqual([]);
+    const guidance = plugin.tool.legalwork_skill_load.description;
     expect(guidance).toContain("load and use its configured resources, templates and defaults");
     expect(guidance).toContain("Do not ask the user to reconfirm the firm name");
     expect(guidance).toContain("an approval the skill or tool explicitly requires");

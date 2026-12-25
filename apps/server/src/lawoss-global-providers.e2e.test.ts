@@ -179,6 +179,9 @@ test("zmena adresy servera vyžaduje potvrdenie aj pri zhodnom starom bloku a pr
 
   // rovnaká adresa, iný názov: bez potvrdenia
   expect((await patch({ opencode: { providers: { ollama: { ...local, name: "Ollama v2" } } } })).status).toBe(200);
+  // Appka uloženú adresu nevidí a pri úprave názvu pošle prázdne `settings`: adresa ostáva, nie je na čo sa pýtať (alfa 47).
+  expect((await patch({ opencode: { providers: { ollama: { ...local, name: "Ollama v3", settings: {} } } } })).status).toBe(200);
+  expect((await readRuntimeOpencodeConfig(config, GLOBAL_PROVIDERS_ID)).providers).toMatchObject({ ollama: { name: "Ollama v3", settings: local.settings } });
 
   const confirmed = await patch({ opencode: { providers: { ollama: cloud } }, confirmProviderOverwrite: true });
   expect(confirmed.status).toBe(200);

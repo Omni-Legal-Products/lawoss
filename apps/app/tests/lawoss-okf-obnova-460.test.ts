@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { okfOverviewQueryOptions, okfScope, type OkfScopeClient } from "../src/lawoss/okf/read-model";
-import { chatsFinished, OKF_IDLE_REFRESH_MS, revalidateOkfAfterAgentTool, revalidateOkfAfterAgentTurn, revalidateOkfOnFocus, writesPracticeFiles } from "../src/lawoss/okf/overview-refresh";
+import { chatsFinished, noteOkfTurnEvent, OKF_IDLE_REFRESH_MS, revalidateOkfAfterAgentTool, revalidateOkfAfterAgentTurn, revalidateOkfAfterFinishedChats, revalidateOkfOnFocus, writesPracticeFiles } from "../src/lawoss/okf/overview-refresh";
+import { clientTitlesKey } from "../src/lawoss/lite/client-row-data";
 import { lawossToolCategory } from "../src/lawoss/chat/tool-labels";
 import { getReactQueryClient } from "../src/react-app/infra/query-client";
 import { __applySessionSyncEventForTest, __createWorkspaceSessionSyncForTest, trackWorkspaceSessionSync } from "../src/react-app/domains/session/sync/session-sync";
@@ -67,7 +68,7 @@ describe("#460 obnova prehľadu OKF", () => {
       await settle();
       while (observer.getCurrentResult().isFetching) await settle();
       expect(counter.lists).toBe(2 * perRead);
-      revalidateOkfAfterAgentTurn(queries);
+      revalidateOkfAfterAgentTurn(queries, "ses");
       await settle();
       while (observer.getCurrentResult().isFetching) await settle();
       expect(counter.lists).toBe(3 * perRead);
@@ -96,10 +97,56 @@ describe("#460 obnova prehľadu OKF", () => {
   });
 
   test("chat ktoréhokoľvek klienta, ktorý prestal bežať, je koniec ťahu", () => {
-    expect(chatsFinished([], ["a"])).toBe(false);
-    expect(chatsFinished(["a"], ["a", "b"])).toBe(false);
-    expect(chatsFinished(["a", "b"], ["b"])).toBe(true);
-    expect(chatsFinished(["a"], [])).toBe(true);
+    expect(chatsFinished([], ["a"])).toEqual([]);
+    expect(chatsFinished(["a"], ["a", "b"])).toEqual([]);
+    expect(chatsFinished(["a", "b"], ["b"])).toEqual(["a"]);
+    expect(chatsFinished(["a"], [])).toEqual(["a"]);
+  });
+
+  test("textová odpoveď prax nečíta, ťah s nástrojom raz a ťah s nevideným začiatkom vždy", () => {
+    const queries = new QueryClient();
+    const key = ["okf-overview", "scope"];
+    const reads = (run: () => void) => { queries.setQueryData(key, {}); run(); return queries.getQueryState(key)?.isInvalidated; };
+    noteOkfTurnEvent(queries, "a", "session.execution.started");
+    expect(reads(() => revalidateOkfAfterAgentTurn(queries, "a"))).toBe(false);
+    expect(reads(() => revalidateOkfAfterFinishedChats(queries, ["a"]))).toBe(false);
+    noteOkfTurnEvent(queries, "a", "session.execution.started");
+    noteOkfTurnEvent(queries, "a", "session.tool.called");
+    expect(reads(() => revalidateOkfAfterAgentTurn(queries, "a"))).toBe(true);
+    expect(reads(() => revalidateOkfAfterFinishedChats(queries, ["a"]))).toBe(false);
+    // The app joined a running chat: a tool may have run before.
+    expect(reads(() => revalidateOkfAfterAgentTurn(queries, "b"))).toBe(true);
+    // A chat of another client whose events the app does not follow.
+    expect(reads(() => revalidateOkfAfterFinishedChats(queries, ["b", "c"]))).toBe(true);
+    queries.clear();
+  });
+
+  test("počítadlo práce agenta (Obsah spisu) sa zmení po nástroji a po ťahu, nie po návrate do okna ani po textovej odpovedi", async () => {
+    const queries = new QueryClient();
+    const reads = () => queries.getQueryData<number>(["okf-agent-reads"]) ?? 0;
+    revalidateOkfOnFocus(queries, 1_000_000);
+    noteOkfTurnEvent(queries, "a", "session.execution.started");
+    revalidateOkfAfterAgentTurn(queries, "a");
+    revalidateOkfAfterFinishedChats(queries, ["a"]);
+    revalidateOkfAfterAgentTool(queries, "read", { settleMs: 0 });
+    await settle();
+    expect(reads()).toBe(0);
+    revalidateOkfAfterAgentTool(queries, "write", { settleMs: 0 });
+    await settle();
+    expect(reads()).toBe(1);
+    noteOkfTurnEvent(queries, "a", "session.tool.called");
+    revalidateOkfAfterAgentTurn(queries, "a");
+    expect(reads()).toBe(2);
+    revalidateOkfAfterFinishedChats(queries, ["b"]);
+    expect(reads()).toBe(3);
+    queries.clear();
+  });
+
+  test("karty klientov sa čítajú znova len po zmene mena, nie po každom čítaní prehľadu", () => {
+    const data = (title: string) => ({ clients: [{ path: "Klienti/K1", title }], inputs: [] }) as unknown as Parameters<typeof clientTitlesKey>[0];
+    expect(clientTitlesKey(undefined)).toBeUndefined();
+    expect(clientTitlesKey(data("A"))).toBe(clientTitlesKey(data("A"))!);
+    expect(clientTitlesKey(data("A"))).not.toBe(clientTitlesKey(data("B"))!);
   });
 
   test("návrat do okna číta najviac raz za 30 s", async () => {

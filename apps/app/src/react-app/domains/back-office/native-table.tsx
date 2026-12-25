@@ -358,7 +358,7 @@ export function NativeTable({
           return;
         }
         if (!(e instanceof LegalworkServerError) || e.code !== "native_field_conflict") throw e;
-        const current = z.object({ value: z.unknown() }).parse(e.details);
+        const current = z.object({ value: z.unknown().optional() }).parse(e.details);
         if (
           (await ask(
             t("back_office.conflict.title"),

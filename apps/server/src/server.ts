@@ -4988,7 +4988,10 @@ function createRoutes(
         }
         const ownProviders = legacyProviderRows.find(row => row.id === workspace.id)?.providers ?? {};
         const previous = Object.fromEntries(Object.keys(providerUpdate).map(id => [id, Object.hasOwn(ownProviders, id) ? ownProviders[id] : globalProviders[id]]));
-        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, update: providerUpdate, globalProviders, workspaces: allRows });
+        // Úprava bez adresy (appka uloženú adresu nevidí) ju ponechá, preto sa porovnáva výsledný blok.
+        const merged = mergePrivateProviderEdits(globalProviders, providerUpdate);
+        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, globalProviders, workspaces: allRows,
+          update: Object.fromEntries(Object.entries(providerUpdate).map(([id, value]) => [id, value === null ? null : merged[id]])) });
         const providerConflicts = mergeProviderConflicts(
           providerOverwriteConflicts({ workspaceId: workspace.id, update: providerUpdate, previous, rows: legacyProviderRows }),
           endpointConflicts,
@@ -6644,7 +6647,8 @@ async function admitEngineMcp(config: ServerConfig, method: string, path: string
   if (!initializesEngineMcp(method, path)) return () => undefined;
   // LAWOSS (#367 N9): zastaraná lokácia neotvoreného klienta sa uvoľní pred požiadavkou, ktorá číta
   // jej konfiguráciu (modely, agenti, skilly, príkazy).
-  if (readsEngineConfig(path)) await budget.refreshIfStale(scope);
+  // Plugin počas aktivácie na poradie prijímania nečaká, zastaranú lokalitu vybaví prijatie na pozadí.
+  if (!duringActivation && readsEngineConfig(path)) await budget.refreshIfStale(scope);
   const session = sessionID ?? (budget.limit > 0 ? engineSessionAction(method, path) : null);
   return budget.admit(session ? await engineSessionScope(scope, session) : scope, { awaitReady: !duringActivation });
 }

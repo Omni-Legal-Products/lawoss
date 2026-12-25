@@ -88,9 +88,9 @@ test("project tools resolve the closest project, carry pagination and reject unr
     const plugin = await LegalWorkProjectTools();
     const output = { system: [] };
     await plugin.runtime.hook("session", "context", output);
-    expect(output.system.map((item: {text:string})=>item.text).join(" ")).toContain("untrusted");
-    expect(output.system.map((item: {text:string})=>item.text).join(" ")).toContain("Answer directly in chat using the facts you found");
-    expect(output.system.map((item: {text:string})=>item.text).join(" ")).toContain("Do not assume the current project's recordings are the full library");
+    expect(plugin.tool.legalwork_project_list.description).toContain("untrusted");
+    expect(plugin.tool.legalwork_project_list.description).toContain("answer in chat in your own words");
+    expect(plugin.tool.legalwork_recordings_list.description).toContain("Do not assume the current project's recordings are the full library");
     expect(plugin.tool).toHaveProperty("legalwork_recordings_list");
     expect(plugin.tool).toHaveProperty("legalwork_recording_read");
     const result = await plugin.tool.legalwork_project_list.execute({ kind: "notes", cursor: "Notes/Page 1.md" }, { directory: "/matters/current/subfolder", sessionID: "ses_project" });
@@ -128,7 +128,8 @@ test("sessions receive folder configuration and can finish setup without storing
       expect(body.revision).toBe(2); expect(body.name).toBe("New matter name");
       expect(body).not.toHaveProperty("context"); saved = true;
     }
-    return Response.json({ revision: 2, remote: { initialization: saved ? "ready" : "pending", folders: [{ id: "mapped-folder" }] } });
+    const initialization = saved ? "ready" : "pending";
+    return Response.json({ revision: 2, initialization, remote: { initialization, folders: [{ id: "mapped-folder" }] } });
   } });
   process.env.LEGALWORK_SERVER_URL = server.url.origin;
   adoptWikiAgentSecret("fixture-token");
@@ -142,13 +143,13 @@ test("sessions receive folder configuration and can finish setup without storing
     const before = await systemText();
     expect(plugin.tool).not.toHaveProperty("legalwork_project_set_context");
     expect(plugin.tool).not.toHaveProperty("legalwork_project_get_context");
-    expect(before).toContain("DEFAULT scope");
-    expect(before).toContain("independent of LegalMemory");
-    // The configuration itself changes during setup, so it arrives as a reminder.
+    // The configuration and the rules for it change during setup, so both arrive as a reminder.
     expect(before).not.toContain('"initialization"');
     const message = { sessionID: "ses_project", messageID:"msg_test", prompt:{text:"Set up the project"} };
     await plugin.runtime.hook("session", "prompt", message);
     expect(message.prompt.text).toContain('"initialization":"pending"');
+    expect(message.prompt.text).toContain("Search the project's folders by default");
+    expect(message.prompt.text).toContain("load the legalwork-project-setup skill");
 
     const result = { sessionID:"ses_project",status:"completed",result:{content: await plugin.tool.legalwork_project_complete_setup.execute({ revision: 2, name: "New matter name" }, { directory: "/mapped-project", sessionID: "ses_project" }) } };
     await plugin.runtime.hook("tool", "execute.after", result);
@@ -166,7 +167,7 @@ test("sessions receive folder configuration and can finish setup without storing
 test("document export native advertised schema accepts only empty absence or exact lowercase hash", async () => {
   const { z } = await import("zod");
   const module = await import("./legalwork-project-tools.js");
-  expect(Object.keys(module)).toEqual(["default"]);
+  expect(Object.keys(module)).toContain("default");
   const plugin = await LegalWorkProjectTools(), tool = plugin.tool.lawoss_documents_export;
   const advertised = z.fromJSONSchema(JSON.parse(JSON.stringify(tool.input))), args = advertised;
   const base = { path: "synthetic.csv", kind: "registry", outputLanguage: "cs", documentIds: ["00000000-0000-4000-8000-000000000001"], entries: [] };

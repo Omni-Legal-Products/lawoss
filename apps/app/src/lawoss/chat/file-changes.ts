@@ -5,7 +5,7 @@
  * „Skrátiť rozhovor?“ (`trim-confirm.ts`) aj číslo v hlavičke krokov nad odpoveďou
  * (`components/chat/tool-run.tsx`, PATCHES.md).
  */
-import type { DynamicToolUIPart, ToolUIPart } from "ai";
+import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
 
 type ToolPart = ToolUIPart | DynamicToolUIPart;
 
@@ -63,6 +63,14 @@ export function withCreatedFiles(paths: readonly string[], parts: ReadonlyArray<
   const plain = (path: string) => path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
   const same = (path: string) => created.some((file) => plain(file) === plain(path) || plain(file).endsWith(`/${plain(path)}`));
   return [...paths.filter((path) => !same(path)), ...created];
+}
+
+/** Dokončené kroky, ktoré zapísali súbor. Text odpovede sa vynechá, inak by kartu dostal každý spomenutý súbor. */
+export function newFileSteps(messages: UIMessage[]): UIMessage[] {
+  return messages.flatMap((message) => {
+    const parts = message.parts.filter((part) => part.type === "dynamic-tool" && part.state === "output-available" && (part.toolName === "write" || part.toolName === BATCH_TOOL));
+    return parts.length ? [{ ...message, parts }] : [];
+  });
 }
 
 const toolName = (part: ToolPart) => part.type === "dynamic-tool" ? part.toolName : part.type.replace(/^tool-/, "");
