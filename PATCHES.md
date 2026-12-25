@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Zoznam a vyhľadávanie úloh jedného projektu (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/task-store.ts` | Pri najviac 200 väzbách projektu SQLite vyberá úlohy cez existujúci index `task_projects_project`. Od 201 väzieb zostáva pôvodný dopyt. Globálne vyhľadávanie sa nemení. |
+| `apps/server/src/task-store.test.ts` | Kontrola poradia pri zhode času, stránkovania, koša a prístupu podľa firmy na oboch stranách hranice. |
+
+Meranie na dočasnej databáze spustí `bun apps/server/scripts/bench-project-tasks.ts`.
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
