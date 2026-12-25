@@ -14,10 +14,12 @@ const decoder = new FrameDecoder();
 process.stdin.on('data', chunk => decoder.push(chunk, message => {
   if (message.op === 'run' && message.config.drop) {
     const ready = encodeFrame({run: message.run, payload: {event: 'ready'}});
-    const frame = encodeFrame({run: message.run, payload: {event: 'request', body: 'x'.repeat(128 * 1024)}});
-    process.stdout.write(Buffer.concat([ready, frame.subarray(0, -1)]), () => process.exit(0));
+    const frame = encodeFrame({run: message.run, payload: {event: 'request', body: 'partial'}});
+    // Wait for the host to acknowledge the complete event, not a stdout write callback.
+    process.stdout.write(Buffer.concat([ready, frame.subarray(0, -1)]));
     return;
   }
+  if (message.op === 'reply' && message.payload.drop) process.exit(0);
   if (message.op === 'run') setTimeout(() => {
     process.stdout.write(encodeFrame({run: message.run, payload: {event: 'exit'}}));
   }, message.config.delay || 0);
@@ -107,10 +109,17 @@ test("cancellation completes without discarding the healthy shared runtime", asy
 test("a dropped guest pipe fails the run without publishing the partial request", async () => {
   const f = await runtime(async () => false);
   const received: unknown[] = [];
+  const watchdog = setTimeout(() => f.vm.stop(new Error("Guest did not disconnect after acknowledgement")), 3000);
   try {
-    const active = f.vm.execute({ drop: true }, new AbortController().signal, event => { received.push(event); });
+    const active = f.vm.execute({ drop: true }, new AbortController().signal, (event, reply) => {
+      received.push(event);
+      if (received.length === 1) void reply({ drop: true }).catch(error => f.vm.stop(error));
+    });
     await expect(active).rejects.toThrow("Protected runtime stopped unexpectedly");
     expect(received).toEqual([{ event: "ready" }]);
     expect(f.isClosed()).toBe(true);
-  } finally { await f.vm.close(); }
+  } finally {
+    clearTimeout(watchdog);
+    await f.vm.close();
+  }
 });
