@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
+
+Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/resources/core-opencode/skills/docx-edit/{SKILL.md,assets/docx-agent.mjs}` | Predvolený autor aj ukážka plánu: `LAWOSS`. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-docx-editor.tsx` | Zmeny a odpovede asistenta: `LAWOSS AI`. Bez mena advokáta platí `DEFAULT_DOCUMENT_AUTHOR`. |
+| `apps/app/src/app/lib/document-author.ts` (+ test) | `DEFAULT_DOCUMENT_AUTHOR` je `LAWOSS`; uložené `LegalWork` zo starších verzií sa číta ako nevyplnené meno. |
+| `apps/app/src/react-app/domains/settings/pages/personalisation-view.tsx` | Zástupný text poľa podľa tej istej konštanty. |
+| `apps/app/src/word-addin/word-document-tools.ts` | `REVISION_AUTHOR` je `LAWOSS`. |
+
+Testy: `cd apps/server && bun test src/lawoss/docx-agent-author.test.ts`, `cd apps/app && bun test tests/document-author.test.ts tests/lawoss-office-profile.test.ts tests/word-revision-ooxml.test.ts`.
+
 ## Nálezy z izolovaného testu alfy 47 (2026-12-25)
 
 Alfa z `c3a9c96` neprešla izolovaným testom na Macu, preto sa nezverejnila. Kým model písal dlhý dokument cez nástroj, appka tvrdila, že „nič neposlal“, a „Nadviazať znova“ zahodilo rozpísanú prácu: engine 2.1.4 posiela pri vstupe nástroja len začiatok a koniec, nie priebeh. Úprava Wordu v chate prípadu raz zo štyroch pokusov skončila, lebo nástroje editora brali cestu `03_Drafty/…` od koreňa klienta a pripomienka sandboxu označovala za priečinok enginu klienta, nie prípad.
