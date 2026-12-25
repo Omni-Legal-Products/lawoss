@@ -1,5 +1,25 @@
 # LAWOSS downstream patches
 
+## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
+
+Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 klientoch zaberal 435 MB, z toho väčšina vznikla už pri štarte: tisíce schém zod 4.3 (každá drží vlastné funkcie) a príručka aplikácie, ktorú konfigurácia enginu načítala kvôli pár agentom a príkazom. Po zmene 230 MB (Linux PSS). Druhý nález zo skúšok: model uprostred kroku stíchol a chat 3 minúty ukazoval prácu. Tretí nález: po každej správe, aj po „Ahoj“, appka čítala celú prax (24 klientov: asi 170 požiadaviek a 2 s práce servera). Teraz 37 požiadaviek a 0,6 s; prax sa číta len po ťahu, ktorý použil nástroj, a raz, karty klientov len po zmene mena.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/{server,desktop}/package.json`, `packages/{types,openui,actaport-mcp}/package.json`, `pnpm-lock.yaml` | `zod` ^4.6.7; v strome ostáva jediná verzia 4 (predtým štyri). |
+| `apps/server/src/agent-sandbox/raw-http-node-code.ts`, `apps/server/src/calendar/calculator-code.ts` | Len pregenerované s novým zod. |
+| `apps/server/src/{agent-sandbox/runtime,firm-hub,host-channel,host-channel-schema,browser-extension-channel,managed-engine-settings,plugin-import-install}.ts`, `apps/server/src/reviews/executor.ts`, `apps/server/src/routes/{browser,calendar,mcp-oauth}.ts`, `apps/app/src/react-app/domains/back-office/native-table.tsx`, `packages/types/src/{back-office,calculation,chat-tool-results,org-policy}.ts` | Od zod 4.4 chýbajúci kľúč s `z.unknown()` alebo `z.undefined()` neprejde. Pridané `.optional()`, vstup sa prijíma ako predtým. Pri syncu dať rovnako novým schémam. |
+| `apps/server/src/connectors/calendar.ts`, `apps/server/src/back-office/timesheet-data.ts`, `packages/types/src/{calendar,scheduled-tasks}.ts` | Od zod 4.5 čas s posunom vyžaduje sekundy. `precision: -1` prijíma aj čas bez nich, ako predtým. |
+| `scripts/gen-core-skills.mjs` | Index nesie aj obsah agentov a príkazov a odtlačky `SKILL.md` pribalených workflowov. |
+| `apps/server/src/{managed-core-library,bundled-workflows}.ts`, `apps/server/src/reviews/agent.ts` | Čítajú index namiesto celého `core-skills.ts` (asi 40 MB v pamäti). |
+| `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Dva riadky: čas poslednej udalosti behu (`lawoss/chat/run-progress.ts`) a začiatok ťahu či spustený nástroj pre prehľad OKF (`lawoss/okf/overview-refresh.ts`); koniec ťahu posiela aj id chatu. |
+| `apps/app/src/components/chat/message-list.tsx` | `StalledRunNotice` pod bežiacou odpoveďou (`lawoss/chat/stalled-run.tsx`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | `restartSilentRun`: zastaví beh a nadviaže naň rovnakou skrytou správou ako „Skúsiť znova“. |
+
+Vhodné ponúknuť upstreamu: nový zod a index bez príručky.
+
+Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/lawoss/zod-missing-keys.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
+
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.

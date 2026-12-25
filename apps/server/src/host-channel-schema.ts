@@ -55,7 +55,7 @@ export const channelMessage: z.ZodType<ChannelMessage> = z.union([
   z.object({ type: z.literal("startFailed"), error: serializedError }),
   z.object({ type: z.literal("call"), id: z.number().int(), kind: z.string(), input: z.array(z.unknown()) }),
   z.object({ type: z.literal("abort"), id: z.number().int() }),
-  z.object({ type: z.literal("result"), id: z.number().int(), ok: z.literal(true), value: z.unknown() }),
+  z.object({ type: z.literal("result"), id: z.number().int(), ok: z.literal(true), value: z.unknown().optional() }),
   z.object({ type: z.literal("result"), id: z.number().int(), ok: z.literal(false), error: serializedError }),
   z.object({ type: z.literal("workStart"), id: z.string(), kind: z.enum(["ocr", "document-preparation", "transcription", "sandbox-boot"]),
     origin: z.enum(["interactive", "user", "background"]), label: z.string(), cancellable: z.boolean() }),

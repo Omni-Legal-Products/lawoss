@@ -97,7 +97,7 @@ export async function installPluginImport(config: ServerConfig, workspaceId: str
   }
 }
 
-const snapshotSchema = z.object({ configurationVersion: z.literal(2).optional(), plugin: z.unknown(), locations: z.array(z.object({ location: z.string(), backup: z.string().nullable() })), mcp: z.record(z.string(), z.record(z.string(), z.unknown())) });
+const snapshotSchema = z.object({ configurationVersion: z.literal(2).optional(), plugin: z.unknown().optional(), locations: z.array(z.object({ location: z.string(), backup: z.string().nullable() })), mcp: z.record(z.string(), z.record(z.string(), z.unknown())) });
 export async function rollbackPluginImport(config: ServerConfig, workspaceId: string, root: string, pluginId: string, global: boolean) {
   const registry = global ? GLOBAL_MCP_ID : workspaceId;
   const installed = (await readInstalledCloudPlugins(config, registry)).plugins[pluginId];
