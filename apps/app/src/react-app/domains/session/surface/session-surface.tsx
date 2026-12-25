@@ -101,6 +101,8 @@ import { useEngineStarting } from "@/react-app/shell/engine-readiness";
 import { buildComposerDraft } from "./composer/composer-draft";
 import { TodoPanel } from "./todo-panel";
 import { planBarVisible } from "@/lawoss/chat/plan-bar";
+import { clickedChatTarget, resolveChatTargets } from "@/lawoss/chat/case-targets";
+import { newFileSteps } from "@/lawoss/chat/file-changes";
 import { ClientSettingsWarning } from "@/lawoss/lite/client-settings-warning"; // 🟡 LAWOSS #554
 import {
   VoicePanel,
@@ -202,6 +204,7 @@ export type SessionSurfaceProps = {
   environmentClient?: LegalworkServerClient | null;
   workspaceId: string;
   workspaceRoot: string;
+  clientRoot?: string; // 🟡 LAWOSS: chat prípadu beží v podpriečinku klienta
   sessionId: string;
   opencodeBaseUrl: string;
   legalworkToken: string;
@@ -1084,6 +1087,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     () => openTargets.map((target) => `${target.kind}:${target.value}:${target.confidence}`).join("|"),
     [openTargets],
   );
+  // 🟡 LAWOSS: chat hľadá súbor už pri začatí zápisu, preto sa po dokončení zápisu overí znova.
+  const savedFiles = useMemo(() => newFileSteps(history.messages).reduce((count, message) => count + message.parts.length, 0), [history.messages]);
   const autoOpenTarget = selectAutoOpenTarget(verifiedOpenTargets);
   const pendingSessionLoad = !snapshot && snapshotQuery.isLoading && displayedMessages.length === 0;
   const assistantOutputAfterAwaitStart = useMemo(() => {
@@ -1135,9 +1140,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
         return;
       }
       try {
-        const response = await props.client.resolveArtifacts(props.workspaceId, openTargets);
+        const nextTargets = await resolveChatTargets(props, openTargets); // 🟡 LAWOSS
         if (!cancelled) {
-          const nextTargets = response.items as OpenTarget[];
           initializeAutoOpenState(nextTargets);
           setVerifiedOpenTargets(nextTargets);
         }
@@ -1151,7 +1155,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
     }
     void verifyTargets();
     return () => { cancelled = true; };
-  }, [openTargetsFingerprint, props.client, props.sessionId, props.workspaceId]);
+  }, [openTargetsFingerprint, savedFiles, props.client, props.sessionId, props.workspaceId, props.workspaceRoot, props.clientRoot]);
+  const openChatTarget = useCallback((target: OpenTarget, options?: OpenTargetOptions) => {
+    void clickedChatTarget({ client: props.client, workspaceId: props.workspaceId, workspaceRoot: props.workspaceRoot, clientRoot: props.clientRoot }, verifiedOpenTargets, target)
+      .then((file) => props.onOpenTarget?.(file, options));
+  }, [props.client, props.workspaceId, props.workspaceRoot, props.clientRoot, props.onOpenTarget, verifiedOpenTargets]);
 
   useEffect(() => {
     usePanelTabStore.getState().syncTranscriptArtifacts(props.sessionId, verifiedOpenTargets);
@@ -2207,7 +2215,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
               <DevProfiler id="MessageList">
                 <OpenTargetProvider
                   openTargets={verifiedOpenTargets}
-                  onOpenTarget={props.onOpenTarget}
+                  onOpenTarget={props.onOpenTarget && openChatTarget}
                 >
                   <EnvironmentVariableProvider
                     client={props.isRemoteWorkspace ? null : props.environmentClient ?? props.client}

@@ -1,5 +1,42 @@
 # LAWOSS downstream patches
 
+## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
+
+Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/open-target.ts` | `OpenTarget.page`; `resolveHrefOpenTarget` ju prečíta z odkazu na PDF. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` | +1 riadok: karta súboru dostane `sourcePage`. |
+
+Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
+
+## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
+
+Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Overenie súborov cez `resolveChatTargets`, kliknutie cez `clickedChatTarget`; voliteľná prop `clientRoot` (posiela ju `WorkspaceChat`); po dokončenom zápise sa súbory overia znova (`savedFiles`), lebo prvé overenie beží ešte pred schválením zápisu. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: `NewFileCards` pod hotovou odpoveďou. |
+| `apps/app/src/lawoss/chat/{case-targets.ts,new-file-cards.tsx,file-changes.ts}` (LAWOSS, prvé dva nové) | Relatívna cesta sa najprv hľadá v priečinku prípadu, potom u klienta. Chat klienta posiela ten istý jeden dopyt ako predtým. Kartu má len súbor, ktorý odpoveď zapísala (`write`, `lawoss_files` `create_file`). |
+
+Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-create-file-card.test.tsx`.
+
+## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
+
+Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/resources/core-opencode/skills/docx-edit/{SKILL.md,assets/docx-agent.mjs}` | Predvolený autor aj ukážka plánu: `LAWOSS`. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-docx-editor.tsx` | Zmeny a odpovede asistenta: `LAWOSS AI`. Bez mena advokáta platí `DEFAULT_DOCUMENT_AUTHOR`. |
+| `apps/app/src/app/lib/document-author.ts` (+ test) | `DEFAULT_DOCUMENT_AUTHOR` je `LAWOSS`; uložené `LegalWork` zo starších verzií sa číta ako nevyplnené meno. |
+| `apps/app/src/react-app/domains/settings/pages/personalisation-view.tsx` | Zástupný text poľa podľa tej istej konštanty. |
+| `apps/app/src/word-addin/word-document-tools.ts` | `REVISION_AUTHOR` je `LAWOSS`. |
+
+Testy: `cd apps/server && bun test src/lawoss/docx-agent-author.test.ts`, `cd apps/app && bun test tests/document-author.test.ts tests/lawoss-office-profile.test.ts tests/word-revision-ooxml.test.ts`.
+
 ## Nálezy z izolovaného testu alfy 47 (2026-12-25)
 
 Alfa z `c3a9c96` neprešla izolovaným testom na Macu, preto sa nezverejnila. Kým model písal dlhý dokument cez nástroj, appka tvrdila, že „nič neposlal“, a „Nadviazať znova“ zahodilo rozpísanú prácu: engine 2.1.4 posiela pri vstupe nástroja len začiatok a koniec, nie priebeh. Úprava Wordu v chate prípadu raz zo štyroch pokusov skončila, lebo nástroje editora brali cestu `03_Drafty/…` od koreňa klienta a pripomienka sandboxu označovala za priečinok enginu klienta, nie prípad.

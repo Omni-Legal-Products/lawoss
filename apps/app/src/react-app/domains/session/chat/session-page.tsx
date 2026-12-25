@@ -759,6 +759,7 @@ export function SessionPage(props: SessionPageProps) {
       value: target.value,
       size: target.size,
       updatedAt: target.updatedAt,
+      sourcePage: target.page,
     });
     preserveSidePanelOnPanelOpenRef.current = true;
     setCurrentSidePanel("panel");

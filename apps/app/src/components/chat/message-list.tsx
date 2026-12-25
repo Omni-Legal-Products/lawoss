@@ -150,6 +150,7 @@ import { formatUiDateTime } from "@/lawoss/i18n/format-date"; // 🟡 LAWOSS #54
 import { aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
 import { InterruptedRunNotice, isInterruptedRun } from "@/lawoss/chat/interrupted-run";
 import { StalledRunNotice } from "@/lawoss/chat/stalled-run"; // 🟡 LAWOSS
+import { NewFileCards } from "@/lawoss/chat/new-file-cards"; // 🟡 LAWOSS
 import { AssistantAvatar } from "@/react-app/domains/session/sidebar/assistant-appearance";
 import { assistantMessageSender } from "@/react-app/domains/session/sync/assistant-message-sender";
 
@@ -1003,6 +1004,7 @@ const MessageGroup = React.memo(function MessageGroup({
       {interrupted ? <InterruptedRunNotice /> : null}
       {searchLimit && !items.some(item => isSessionErrorMessage(item.message) && parseProviderUsageLimit(getMessagesText([item.message]))?.providerId === "eigenwelt") && <ErrorMessage error={searchLimit} scope="web-search" />}
       {assistantChat && <AssistantLinkedFileCards messages={items.map(item => item.message)} />}
+      {!assistantChat && !isLiveGroup ? <NewFileCards messages={items.map(item => item.message)} /> : null}{/* 🟡 LAWOSS */}
       {filedTasks.length > 0 ? <ArtifactList messages={EMPTY_MESSAGES} tasks={filedTasks} /> : null}
       {/* The graph and the sources belong under the finished answer, not among
           the retrieval steps. They are collected across the whole turn, since
