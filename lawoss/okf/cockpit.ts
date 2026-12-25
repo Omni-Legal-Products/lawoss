@@ -11,8 +11,9 @@ import { isManagedDeadline, managedDeadlineTrusted, type DeadlineWorkflowEvidenc
  */
 import type { OkfRecord } from "../okf-pamat/src/record.ts";
 import { isRecordType, valueLabel, type KnownRecordType, type RecordType } from "../okf-pamat/src/schema.ts";
+import { documentLink, documentRoots } from "./documents.ts";
 import { pendingInputs } from "./inputs.ts";
-import { deadlineBasis, deadlineConfirmed, deadlineLabel, deadlineTier, type DeadlineBasis, isOpenTask, isRetired, recordDeadlines, taskDue, validVerificationTime, type MatterInput, type MatterOverview } from "./read.ts";
+import { deadlineBasis, deadlineConfirmed, deadlineLabel, deadlineTier, type DeadlineBasis, isOfficeFile, isOpenTask, isRetired, recordDeadlines, taskDue, validVerificationTime, type MatterInput, type MatterOverview } from "./read.ts";
 
 /** Odkiaľ údaj pochádza. Slovo, nie farba — stav musí byť čitateľný aj bez nej. */
 type Provenance = "overené" | "AI návrh" | "zapísané" | "overenie neurčené" | "strojovo overené";
@@ -36,6 +37,9 @@ export type CockpitFact = {
   kind: string;
   source?: string;
   locator?: string;
+  /** Súbor prameňa v priečinku prípadu alebo klienta a jeho strana, ak ju záznam uvádza. */
+  document?: string;
+  page?: number;
   date?: string;
   provenance: Provenance;
   file: string;
@@ -155,7 +159,24 @@ export function clientFromPath(path: string): string | undefined {
   return parts[0] === "AK" && parts.length >= 3 ? parts[2] : undefined;
 }
 
+/** Čo záznamy hovoria o jednom dokumente prípadu: dátum listiny, strana, či ho overil človek. */
+export type RecordDocument = { document: string; page?: number; day?: string; verified: boolean; title: string };
+
+/**
+ * Dokumenty, na ktoré odkazujú platné záznamy prípadu a klienta. Dátum listiny (`origin_date`, pri listine `signed_at`)
+ * patrí dokumentu, len keď má záznam jediný prameň; pri viacerých sa nedá povedať, ktorého je.
+ */
+export function recordDocuments(input: MatterInput): RecordDocument[] {
+  const roots = documentRoots(input);
+  return input.records.filter((r) => !isRetired(r) && !isOfficeFile(input.recordFiles?.[r.id])).flatMap((r) => (r.sources ?? []).flatMap((s) => {
+    const { document, page } = documentLink(input.recordFiles?.[r.id], s.resource, roots);
+    const day = r.sources?.length === 1 ? (r.signed_at ?? r.origin_date)?.slice(0, 10) : undefined;
+    return document ? [{ document, verified: provenance(r, input.deadlineWorkflowEvidence) === "overené", title: r.title, ...(page ? { page } : {}), ...(day ? { day } : {}) }] : [];
+  }));
+}
+
 function facts(input: MatterInput): CockpitFact[] {
+  const roots = documentRoots(input);
   return input.records
     .filter((r) => isFact(r.type))
     .map((r) => {
@@ -166,6 +187,7 @@ function facts(input: MatterInput): CockpitFact[] {
         kind: kindLabel(r.type),
         provenance: provenance(r,input.deadlineWorkflowEvidence),
         file: fileOf(input, r),
+        ...documentLink(input.recordFiles?.[r.id], src?.resource, roots),
       };
       if (src?.title) fact.source = src.title;
       if (src?.resource) fact.locator = src.resource;

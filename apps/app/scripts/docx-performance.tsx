@@ -1,3 +1,4 @@
+import "../src/lawoss/i18n/all-languages";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import JSZip from "jszip";

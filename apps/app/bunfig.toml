@@ -1,2 +1,5 @@
+# LAWOSS: aj samostatné procesy testov (tests/fixtures, scripts) majú všetky jazyky; hlavné okno načíta len používaný.
+preload = ["./src/lawoss/i18n/all-languages.ts"]
+
 [test]
 preload = ["./test-preload-lawoss.ts"]

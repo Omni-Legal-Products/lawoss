@@ -16,13 +16,14 @@
  */
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
+import { dataBoxStatuses } from "./lawoss-data-box-client.js";
 import { nativeTool } from "./native-tool.js";
 
 export const INTEGRATIONS_TOOL = "lawoss_integrations";
 export const EXTENSION_LISTING_TOOL = "legalwork_extension_list_actions";
 
 /** Fixed text for the model (unchanged between turns, prompt caching). */
-export const INTEGRATIONS_SYSTEM = "The lawyer's integrations in LAWOSS are the registers and add-ons installed from the LAWOSS Marketplace (for example the business register ORSR, court decisions, the register of financial statements RÚZ, Slov-Lex and the legal calculators) and any connector the lawyer added; each is an MCP server whose tools carry its name as a prefix (for example orsr_…). When the lawyer asks which integrations, registers, connections or MCP servers are available or connected, call lawoss_integrations and name every server it returns with its state in plain words (connected, turned off, needs sign-in, not working); leave none out and say how many there are. Cloud connectors (Gmail, Outlook mail and calendar, Google Calendar, Google Drive, Google Workspace, OneDrive, SharePoint, image generation) are not part of LAWOSS: do not list or offer them as available integrations, and do not treat the actions from legalwork_extension_list_actions as connected integrations; mention one only if lawoss_integrations shows it connected or the lawyer asks about it by name.";
+export const INTEGRATIONS_SYSTEM = "The lawyer's integrations in LAWOSS are the registers and add-ons installed from the LAWOSS Marketplace (for example the business register ORSR, court decisions, the register of financial statements RÚZ, Slov-Lex and the legal calculators) and any connector the lawyer added; each is an MCP server whose tools carry its name as a prefix (for example orsr_…). When the lawyer asks which integrations, registers, connections or MCP servers are available or connected, call lawoss_integrations and name every server it returns with its state in plain words (connected, turned off, needs sign-in, not working); leave none out and say how many there are. Cloud connectors (Gmail, Outlook mail and calendar, Google Calendar, Google Drive, Google Workspace, OneDrive, SharePoint, image generation) are not part of LAWOSS: do not list or offer them as available integrations, and do not treat the actions from legalwork_extension_list_actions as connected integrations; mention one only if lawoss_integrations shows it connected or the lawyer asks about it by name. Connected Czech data boxes (datové schránky) come in the same result under dataBoxes; name them with their state too.";
 
 const STATE: Record<string, string> = {
   connected: "connected",
@@ -49,7 +50,7 @@ export function integrationStates(servers: readonly { name: string; status: unkn
 export function integrationsTool(ctx: Plugin.Context) {
   return nativeTool(ctx, {
     name: INTEGRATIONS_TOOL,
-    description: "List the integrations available in this chat: the registers and add-ons from the LAWOSS Marketplace and the lawyer's own connectors (MCP servers of this client's folder), each with its state (connected, turned off, needs sign-in, not working). Read-only, no approval card. Use it whenever the lawyer asks what integrations, registers or connections are available.",
+    description: "List the integrations available in this chat: the registers and add-ons from the LAWOSS Marketplace and the lawyer's own connectors (MCP servers of this client's folder), each with its state (connected, turned off, needs sign-in, not working), and the connected data boxes. Read-only, no approval card. Use it whenever the lawyer asks what integrations, registers or connections are available.",
     schema: z.object({}),
     // Read-only status of this chat's own folder: nothing to approve, so no card for its name.
     permission: "domain",
@@ -57,7 +58,9 @@ export function integrationsTool(ctx: Plugin.Context) {
       if (!context.directory) throw new Error("Listing integrations requires a chat in a client's folder.");
       const { data } = await ctx.mcp.list({ location: { directory: context.directory } });
       const integrations = integrationStates(data);
-      return JSON.stringify({ count: integrations.length, integrations,
+      // Data boxes are not MCP servers: the server holds their credentials (lawoss/datove-schranky).
+      const dataBoxes = await dataBoxStatuses(context);
+      return JSON.stringify({ count: integrations.length, integrations, ...(dataBoxes.length ? { dataBoxes } : {}),
         note: integrations.length ? "These are all integrations of this chat. Name each one with its state." : "No register or add-on is installed for this client. The lawyer can install them in Settings › Integrations › LAWOSS Marketplace." });
     },
   });

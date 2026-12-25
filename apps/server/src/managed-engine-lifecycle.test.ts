@@ -189,6 +189,70 @@ test("catalog reload defers active sessions, admission and service-mode sign-ins
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("LAWOSS #530: a client outside the running engine's roots replaces the engine once it is idle", async () => {
+  const root = await mkdtemp(join(tmpdir(), "legalwork-lifecycle-stops-")), script = join(root, "control.mjs");
+  await writeFile(script, `
+    import { mock } from "bun:test";
+    import assert from "node:assert/strict";
+    const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
+    let active = {}, authStatus = "pending", authReads = 0, affinity, created = [], reloads = 0, failReload = false;
+    const reloadStarted = deferred(), reloadRelease = deferred();
+    mock.module(${JSON.stringify(new URL("./managed-image-affinity.ts", import.meta.url).href)}, () => ({ createManagedImageAffinity: async () => ({
+      async connect() { affinity = { storageNamespace: "same-owned-history", connectionGeneration: {} }; },
+      disconnect() { affinity = undefined; }, resolve() { return affinity; },
+    }) }));
+    mock.module(${JSON.stringify(new URL("./native-engine-recovery.ts", import.meta.url).href)}, () => ({ inspectNativeEngineRecovery: async () => ({ sessions: [] }), assertNativeEngineRecoveryProjectsReady: async () => {} }));
+    mock.module(${JSON.stringify(new URL("./session-history-permissions.ts", import.meta.url).href)}, () => ({ assertRegisteredLegacySessionPermissionsReady: async () => {}, restoreRegisteredLegacySessionPermissions: async () => {}, restoreLegacySessionPermissions: async (_config, _workspace, _client, session) => session }));
+    mock.module(${JSON.stringify(new URL("./legalwork-runtime-config.ts", import.meta.url).href)}, () => ({ writeLegalworkRuntimeConfigFile: async () => "synthetic-config", publishRuntimeConfigChanges: (_config, _id, update) => update() }));
+    mock.module(${JSON.stringify(new URL("./native-saved-approval-migration.ts", import.meta.url).href)}, () => ({ migrateStoppedNativeSavedApprovals: async () => ({ changed: false }) }));
+    mock.module(${JSON.stringify(new URL("./managed-opencode-service.ts", import.meta.url).href)}, () => ({ stopManagedOpencodeService: async () => {} }));
+    mock.module(${JSON.stringify(new URL("./managed-opencode.ts", import.meta.url).href)}, () => ({ createManagedOpencodeServer: async () => { throw new Error("Use injected owned creator"); } }));
+    mock.module(${JSON.stringify(import.meta.resolve("@opencode/client"))}, () => ({ OpenCode: { make: () => ({
+      location: { reload: async () => { if (failReload) throw new Error("Synthetic native catalog reload failure"); reloads++; reloadStarted.resolve(); await reloadRelease.promise; } },
+      session: { active: async () => active }, integration: { oauth: { status: async () => { authReads++; return { data: { status: authStatus } }; } }, command: { status: async () => { authReads++; return { data: { status: authStatus } }; } } },
+      event: { async *subscribe({ signal }) { await new Promise(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", resolve, { once: true }); }); } },
+    }) } }));
+    const { startManagedEngineLifecycle } = await import(${JSON.stringify(new URL("./managed-engine-lifecycle.ts", import.meta.url).href)});
+    const workspace = { id: "project", path: ${JSON.stringify(root)}, name: "Project", preset: "starter", workspaceType: "local" }, config = { workspaces: [workspace] };
+    const lifecycle = await startManagedEngineLifecycle({ config, database: "synthetic", service: {}, create: async mode => {
+      assert.equal(created.filter(entry => !entry.closed).length, 0, "previous child must close before replacement starts");
+      const child = { mode, url: "http://127.0.0.1:" + (32500 + created.length), username: "synthetic", password: "synthetic", closed: false, async close() { this.closed = true; } };
+      created.push(child); return child;
+    } });
+    const until = async check => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10)); assert(check()); };
+    try {
+      assert.equal(config.managedEngineRecoveryState().mode, "service");
+      config.managedEngineProjectStops = [workspace.path];
+      config.refreshManagedEngineProjectStops();
+      await new Promise(resolve => setTimeout(resolve, 500));
+      assert.equal(created.length, 1, "covered clients keep the running engine");
+      // Klient mimo koreňov bežiaceho enginu, kým chat pracuje: engine sa nesmie vymeniť.
+      active = { working: { type: "running" } };
+      config.managedEngineProjectStops = [workspace.path + "-iny"];
+      config.refreshManagedEngineProjectStops();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      assert.equal(created.length, 1, "a working chat keeps its engine");
+      assert.equal(created[0].closed, false);
+      active = {};
+      await until(() => created.length === 2 && config.managedEngineRecoveryState().mode === "service");
+      assert.equal(created[0].closed, true);
+      assert.equal(created[1].mode, "service");
+      assert.equal(config.opencodeBaseUrl, created[1].url);
+      assert.equal(workspace.baseUrl, created[1].url);
+      await config.withManagedEngineAdmission("new", async () => new Response());
+      config.managedEngineProjectStops = [workspace.path];
+    } finally { await lifecycle.close(); }
+    assert(created.every(child => child.closed));
+    assert.equal(config.refreshManagedEngineProjectStops, undefined);
+    console.log("completed project stops");
+  `);
+  try {
+    const child = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
+    const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect({ exit, stderr: exit === 0 ? "" : stderr, stdout }).toEqual({ exit: 0, stderr: "", stdout: "completed project stops\n" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 // LAWOSS v0.3.26: reštart spadnutého enginu robí LAWOSS supervízor (#454), upstreamový reštart sa neregistruje; pokrýva lawoss/engine-supervisor.test.ts.
 test.skip("an engine that exits on its own is restarted in the same mode, reported as starting meanwhile, and repeated crashes stop at error", async () => {
   const root = await mkdtemp(join(tmpdir(), "legalwork-lifecycle-supervise-")), script = join(root, "control.mjs");

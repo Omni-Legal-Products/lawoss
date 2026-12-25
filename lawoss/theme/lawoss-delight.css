@@ -1,0 +1,51 @@
+/* ============================================================================
+   LAWOSS: malé animované detaily (MČ 22. 12. 2026).
+   Pohyb odpovedá na čin používateľa alebo raz ukáže výsledok; v pokoji nič nebeží.
+   Len transform, opacity a ťah čiary. `prefers-reduced-motion` skráti všetko
+   na konečný stav (globálne pravidlo v apps/app/src/styles/design-system.css).
+   ========================================================================== */
+:root { --lw-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+/* ── prepínač: palec sa pri stlačení natiahne a doskočí ── */
+[data-slot="switch-thumb"] { transition: transform 260ms var(--lw-ease-spring), scale 160ms var(--lw-ease-expo); }
+[data-slot="switch"]:active:not([data-disabled]) [data-slot="switch-thumb"] { scale: 1.12 0.9; }
+
+/* ── oznámenie „podarilo sa“: fajka sa dokreslí ── */
+[data-sonner-toast] .lucide-circle-check path,
+[data-sonner-toast] .lucide-circle-check-big path { stroke-dasharray: 14; animation: lw-draw-toast 420ms 160ms var(--lw-ease-expo) both; }
+@keyframes lw-draw-toast { from { stroke-dashoffset: 14; } to { stroke-dashoffset: 0; } }
+
+/* ── zaškrtávacie políčko: znak vyskočí ── */
+[data-slot="checkbox"][data-checked] [data-slot="checkbox-indicator"] { animation: lw-pop 240ms var(--lw-ease-spring) both; }
+@keyframes lw-pop { from { opacity: 0; scale: 0.4; } to { opacity: 1; scale: 1; } }
+
+/* ── dokreslená fajka ── */
+.lw-drawn-check { overflow: visible; }
+.lw-drawn-check circle { opacity: 0.35; stroke-dasharray: 1; animation: lw-draw 620ms var(--lw-ease-expo) both; }
+.lw-drawn-check path { stroke-dasharray: 1; animation: lw-draw 380ms 340ms var(--lw-ease-expo) both; }
+@keyframes lw-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+.lw-count-up { font-variant-numeric: tabular-nums; }
+
+/* ── slnko a mesiac pri pozdrave ── */
+.lw-day-sky { flex: none; stroke: var(--lw-gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.lw-day-sky-body { fill: color-mix(in srgb, var(--lw-gold) 22%, transparent); transform-origin: 20px 20px; animation: lw-sky-rise 900ms var(--lw-ease-expo) both; }
+.lw-day-sky-rays { transform-origin: 20px 20px; animation: lw-sky-rays 1100ms 180ms var(--lw-ease-expo) both; }
+.lw-day-sky-star { transform-box: fill-box; transform-origin: center; animation: lw-pop 420ms 620ms var(--lw-ease-spring) both; }
+.lw-day-sky-star + .lw-day-sky-star { animation-delay: 780ms; }
+.lw-day-sky-horizon { opacity: 0.5; }
+@keyframes lw-sky-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes lw-sky-rays { from { opacity: 0; transform: rotate(-60deg) scale(0.5); } to { opacity: 1; transform: none; } }
+
+/* ── ikony nastavení: každá urobí svoj pohyb pri ukázaní alebo zameraní riadku ── */
+:where([data-lw-delight]) svg { transform-box: fill-box; transform-origin: center; }
+[data-lw-delight]:is(:hover, :focus-visible) [data-lw-icon] > svg { animation: lw-icon-nod 460ms var(--lw-ease-spring) 1; }
+[data-lw-delight="updates"]:is(:hover, :focus-visible) [data-lw-icon] > svg { animation: lw-icon-spin 700ms var(--lw-ease-expo) 1; }
+[data-lw-delight="notifications"]:is(:hover, :focus-visible) [data-lw-icon] > svg { transform-origin: 50% 10%; animation: lw-icon-ring 620ms ease-in-out 1; }
+[data-lw-delight="environment"]:is(:hover, :focus-visible) [data-lw-icon] > svg { animation: lw-icon-turn 560ms var(--lw-ease-expo) 1; }
+[data-lw-delight="ai"]:is(:hover, :focus-visible) [data-lw-icon] > svg { animation: lw-icon-flash 520ms ease-out 1; }
+@keyframes lw-icon-nod { 40% { transform: translateY(-2px) scale(1.1); } }
+@keyframes lw-icon-spin { to { transform: rotate(360deg); } }
+@keyframes lw-icon-ring { 20% { transform: rotate(14deg); } 45% { transform: rotate(-11deg); } 70% { transform: rotate(6deg); } }
+@keyframes lw-icon-turn { 50% { transform: rotate(-38deg); } }
+@keyframes lw-icon-flash { 25% { opacity: 0.25; } 40% { opacity: 1; transform: scale(1.14); } 60% { opacity: 0.5; } }

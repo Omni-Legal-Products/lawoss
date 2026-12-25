@@ -1,5 +1,313 @@
 # LAWOSS downstream patches
 
+## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
+
+Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/open-target.ts` | `OpenTarget.page`; `resolveHrefOpenTarget` ju prečíta z odkazu na PDF. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` | +1 riadok: karta súboru dostane `sourcePage`. |
+
+Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
+
+## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
+
+Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Overenie súborov cez `resolveChatTargets`, kliknutie cez `clickedChatTarget`; voliteľná prop `clientRoot` (posiela ju `WorkspaceChat`); po dokončenom zápise sa súbory overia znova (`savedFiles`), lebo prvé overenie beží ešte pred schválením zápisu. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: `NewFileCards` pod hotovou odpoveďou. |
+| `apps/app/src/lawoss/chat/{case-targets.ts,new-file-cards.tsx,file-changes.ts}` (LAWOSS, prvé dva nové) | Relatívna cesta sa najprv hľadá v priečinku prípadu, potom u klienta. Chat klienta posiela ten istý jeden dopyt ako predtým. Kartu má len súbor, ktorý odpoveď zapísala (`write`, `lawoss_files` `create_file`). |
+
+Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-create-file-card.test.tsx`.
+
+## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
+
+Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/resources/core-opencode/skills/docx-edit/{SKILL.md,assets/docx-agent.mjs}` | Predvolený autor aj ukážka plánu: `LAWOSS`. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-docx-editor.tsx` | Zmeny a odpovede asistenta: `LAWOSS AI`. Bez mena advokáta platí `DEFAULT_DOCUMENT_AUTHOR`. |
+| `apps/app/src/app/lib/document-author.ts` (+ test) | `DEFAULT_DOCUMENT_AUTHOR` je `LAWOSS`; uložené `LegalWork` zo starších verzií sa číta ako nevyplnené meno. |
+| `apps/app/src/react-app/domains/settings/pages/personalisation-view.tsx` | Zástupný text poľa podľa tej istej konštanty. |
+| `apps/app/src/word-addin/word-document-tools.ts` | `REVISION_AUTHOR` je `LAWOSS`. |
+
+Testy: `cd apps/server && bun test src/lawoss/docx-agent-author.test.ts`, `cd apps/app && bun test tests/document-author.test.ts tests/lawoss-office-profile.test.ts tests/word-revision-ooxml.test.ts`.
+
+## Nálezy z izolovaného testu alfy 47 (2026-12-25)
+
+Alfa z `c3a9c96` neprešla izolovaným testom na Macu, preto sa nezverejnila. Kým model písal dlhý dokument cez nástroj, appka tvrdila, že „nič neposlal“, a „Nadviazať znova“ zahodilo rozpísanú prácu: engine 2.1.4 posiela pri vstupe nástroja len začiatok a koniec, nie priebeh. Úprava Wordu v chate prípadu raz zo štyroch pokusov skončila, lebo nástroje editora brali cestu `03_Drafty/…` od koreňa klienta a pripomienka sandboxu označovala za priečinok enginu klienta, nie prípad.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts` | +1 import; `inapp_documents_open` (`path`, `copy_to`) a `inapp_markdown_create` (`path`) prevedú relatívnu cestu cez `chatToolPath` (`lawoss-case-paths.ts`, + test): najprv priečinok chatu, potom koreň klienta. Pripojené úložisko (`connection_id`) sa nemení. |
+| `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | To isté pre `lawoss_documents_prepare`, `_export` a `_validate`. |
+| `apps/server/src/routes/agent-sandbox.ts` | Stav sandboxu chatu nesie aj `chatFolder` (priečinok chatu pod koreňom klienta). |
+| `apps/server/src/opencode-plugins/legalwork-sandbox.ts` (+ test) | V chate prípadu je „Engine directory“ priečinok chatu a jedna veta povie, kam patria mená a relatívne cesty od advokáta. Chat klienta a dáta appky mimo priečinka ostávajú bez zmeny. |
+| `apps/server/src/server.ts` | Zmena adresy poskytovateľa sa posudzuje na výslednom bloku: úprava názvu bez adresy sa už nepýta „Zmeniť adresu servera aj pre ďalších klientov?“. |
+| `apps/app/src/react-app/domains/session/artifacts/{document-runtime-store.ts,document-runtime.tsx}` | Odkaz na stranu zmení stranu aj v už otvorenom PDF; dokument ostáva otvorený. |
+
+Bez zmeny upstreamu: `lawoss/chat/{run-progress.ts,stalled-run.tsx}` rozlišuje ticho modelu (minúta) a písanie vstupu nástroja (5 minút, vlastný text) a `lawoss/lite/case-contents.tsx` obnoví „Obsah spisu“ po práci asistenta.
+
+Testy: `cd apps/server && bun test src/opencode-plugins/lawoss-case-paths.test.ts src/opencode-plugins/legalwork-sandbox.test.ts src/lawoss-global-providers.e2e.test.ts src/lawoss/session-list-isolation.e2e.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-case-contents-refresh.test.tsx tests/lawoss-okf-obnova-460.test.ts tests/document-runtime.test.js`.
+
+## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
+
+Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 klientoch zaberal 435 MB, z toho väčšina vznikla už pri štarte: tisíce schém zod 4.3 (každá drží vlastné funkcie) a príručka aplikácie, ktorú konfigurácia enginu načítala kvôli pár agentom a príkazom. Po zmene 230 MB (Linux PSS). Druhý nález zo skúšok: model uprostred kroku stíchol a chat 3 minúty ukazoval prácu. Tretí nález: po každej správe, aj po „Ahoj“, appka čítala celú prax (24 klientov: asi 170 požiadaviek a 2 s práce servera). Teraz 37 požiadaviek a 0,6 s; prax sa číta len po ťahu, ktorý použil nástroj, a raz, karty klientov len po zmene mena.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/{server,desktop}/package.json`, `packages/{types,openui,actaport-mcp}/package.json`, `pnpm-lock.yaml` | `zod` ^4.6.7; v strome ostáva jediná verzia 4 (predtým štyri). |
+| `apps/server/src/agent-sandbox/raw-http-node-code.ts`, `apps/server/src/calendar/calculator-code.ts` | Len pregenerované s novým zod. |
+| `apps/server/src/{agent-sandbox/runtime,firm-hub,host-channel,host-channel-schema,browser-extension-channel,managed-engine-settings,plugin-import-install}.ts`, `apps/server/src/reviews/executor.ts`, `apps/server/src/routes/{browser,calendar,mcp-oauth}.ts`, `apps/app/src/react-app/domains/back-office/native-table.tsx`, `packages/types/src/{back-office,calculation,chat-tool-results,org-policy}.ts` | Od zod 4.4 chýbajúci kľúč s `z.unknown()` alebo `z.undefined()` neprejde. Pridané `.optional()`, vstup sa prijíma ako predtým. Pri syncu dať rovnako novým schémam. |
+| `apps/server/src/connectors/calendar.ts`, `apps/server/src/back-office/timesheet-data.ts`, `packages/types/src/{calendar,scheduled-tasks}.ts` | Od zod 4.5 čas s posunom vyžaduje sekundy. `precision: -1` prijíma aj čas bez nich, ako predtým. |
+| `scripts/gen-core-skills.mjs` | Index nesie aj obsah agentov a príkazov a odtlačky `SKILL.md` pribalených workflowov. |
+| `apps/server/src/{managed-core-library,bundled-workflows}.ts`, `apps/server/src/reviews/agent.ts` | Čítajú index namiesto celého `core-skills.ts` (asi 40 MB v pamäti). |
+| `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Dva riadky: čas poslednej udalosti behu (`lawoss/chat/run-progress.ts`) a začiatok ťahu či spustený nástroj pre prehľad OKF (`lawoss/okf/overview-refresh.ts`); koniec ťahu posiela aj id chatu. |
+| `apps/app/src/components/chat/message-list.tsx` | `StalledRunNotice` pod bežiacou odpoveďou (`lawoss/chat/stalled-run.tsx`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | `restartSilentRun`: zastaví beh a nadviaže naň rovnakou skrytou správou ako „Skúsiť znova“. |
+
+Vhodné ponúknuť upstreamu: nový zod a index bez príručky.
+
+Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/lawoss/zod-missing-keys.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
+
+## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/lawoss/engine-mcp-budget.ts` (LAWOSS, + test) | `admit(…, { awaitReady: false })` nikdy nečaká na poradie prijímania; nezaevidovanú lokalitu zaeviduje na pozadí, limit platí ďalej. |
+| `apps/server/src/server.ts` | `admitEngineMcp` počas aktivácie nečaká ani na uvoľnenie zastaranej lokality (`refreshIfStale`). |
+
+Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
+
+## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/document-project.ts` | `resolveDocumentProject` číta vždy zoznam servera, rovnako ako bočný panel; `workspaceBootstrap` sa tu nepoužíva. |
+| `apps/app/tests/document-project-manual.test.ts` | Klient, ktorý je len na serveri desktopovej appky, sa nájde. |
+
+Testy: `cd apps/app && bun test tests/document-project-manual.test.ts tests/lawoss-document-project.test.js`.
+
+## Kratšie stále pokyny modelu, postupy v návodoch (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc znakov pokynov a nástrojov skôr, než advokát niečo napísal, a opisovala aj nástroje, ktoré LAWOSS zamieta. Podrobné postupy sú teraz v skills, popisoch nástrojov a pripomienkach, ktoré model dostane, až keď ich potrebuje. Podľa upstreamu legalwork #626 (v0.3.38), výberovo a s textami LAWOSS. Neprevzaté: zhustený katalóg skills a nástrojov (`legalwork_skill_describe`), pripojené účty, `view=proposed` vo Worde, zmeny chatu, skill na plánovanie. Pokyny LAWOSS (klient, pamäť, karty, ďalšie kroky) sú bez zmeny.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/legalwork-runtime-config.ts` | Kratší `LEGALWORK_AGENT_PROMPT` (exportovaný): zásady práce, dôvernosť, lehoty a smerovanie na skills. |
+| `apps/server/src/opencode-plugins/legalwork-{calendar,digest,draft,excel,history-image,powerpoint,review,scheduled-task,skill,storage,support,task,word}-tools.ts`, `legalwork-tool-image-originals.ts`, `legalwork-capabilities-knowledge.ts`, `legalwork-extensions-preview.ts` | Nepridávajú stály systémový text; pravidlá sú v skills, popisoch nástrojov alebo v pripomienke otvoreného panela. |
+| `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | V stálom texte ostali len dva riadky LAWOSS; pravidlá priečinkov idú s pripomienkou projektu. |
+| `apps/server/src/opencode-plugins/{legalwork-sandbox,legalwork-tool-output,recording-tools,pdf-reading}.ts`, `apps/server/src/calculations/guidance.ts`, `apps/server/src/pdf-read-schema.ts` | Kratšie texty a popisy. |
+| `apps/server/resources/core-opencode/skills/legalwork-{documents,browser,file-storage,project-setup,skill-authoring,tasks}/` | Nové skills z upstreamu; `project-setup` a `tasks` bez Back Office a účtu Eigenwelt. |
+| `apps/server/resources/core-opencode/skills/{legalwork-help,start-tabular-review,benchmark-task,pdf-tools}/SKILL.md`, `scripts/gen-core-skills.mjs` | Presunuté postupy, kratšie popisy, zoznam nových skills. |
+| `apps/server/src/time-capture/activity-startup.routes.test.ts` | Len test: limit 1000 ms padal na vyťaženom runneri, teraz polovica odkladu 6 s. |
+| `apps/server/src/scheduled-tasks/engine.test.ts` | Len test: predvoľby plánovania (pásmo, 06:00) sú v popise nástroja, nie v stálom texte. |
+
+Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečinkoch iných klientov musí ostať v stálom texte, stráži ho posledný test v `legalwork-runtime-config.test.ts`.
+
+Testy: `cd apps/server && bun test src/legalwork-runtime-config.test.ts src/legalwork-help.test.ts src/opencode-plugins src/lawoss/plugin-text-direct-tools.test.ts src/lawoss/user-guide.test.ts`.
+
+## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/project-engine-registration.ts` | `commitRegisteredEngineProjects` má voľbu `defer`; súbežné požiadavky čakajú na jedno zverejnenie namiesto vlastných. |
+| `apps/server/src/routes/workspaces.ts` | `registerLocalProject` prenáša `deferPublication` (1 pole, 1 argument). |
+| `apps/server/src/legalwork-runtime-config.ts` | Kombinované pluginy, spoločné skills a uložené hodnoty sa čítajú raz pre celé zverejnenie (`SharedClientSettings`); namiesto `resolveCapabilityLibrary` sa volá priamo `listSkills`, natívne skills sa tu nepoužívali. |
+| `apps/server/src/skills.ts` | `readSharedSkills` a voliteľný parameter `shared` v `listSkills`. |
+| `apps/server/src/engine-project.ts` | `writeNativeProjectProjection` prijme spoločnú mapu už zapísaných hodnôt (`PublishedConfigValues`). |
+| `apps/server/src/native-provider-display.ts` | Poskytovateľ pridaný v appke je v spoločnom súbore enginu, nie v projekcii klienta, preto sa hlásil ako cudzí a nedal sa upraviť ani odpojiť. Vhodné ponúknuť upstreamu. |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx` | Najprv bežní a pripojení poskytovatelia, ostatní po „Zobraziť všetkých“ (`lawoss/domains/ai/provider-list.ts`); pri lokálnom modeli sa neukazuje interné id. |
+| `apps/app/src/react-app/domains/settings/pages/ai-view.tsx` | `AiGuidance` s `liteDisclosure` ako v Integráciách: v bežnom režime zbalené, v pokročilom bez zmeny. |
+
+Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
+
+## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
+
+Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Po prijatom zamietnutí bez komentára zavolá `releaseDeclinedChat` (3 riadky). |
+| `apps/server/src/managed-engine-lifecycle.ts`, `apps/server/src/types.ts` | Pripojenie na spravovaný engine; kým sa chat uvoľňuje, engine sa nevymení (1 import, jedna funkcia, 1 pole). |
+| `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
+| `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
+
+## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
+
+Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/shell/settings-page.tsx` | Bočný panel: dve skupiny nahradené `groupSettingsTabs(...)` a značkou `SettingsNavMark`; nadpis prehľadu má šírku prehľadu (+2 importy). |
+| `apps/app/src/react-app/domains/settings/shell/settings-shell.tsx` | Úzka ponuka berie tie isté skupiny (+1 import); ľavá časť úzkej hlavičky má `overflow-hidden`, aby sa názov klienta neprekrýval s prepínačom Pokročilé. |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Karta `general` vykreslí `LawossSettingsOverview` namiesto `GeneralSettingsView` (1 import, 1 vetva). |
+| `apps/app/src/react-app/domains/settings/pages/general-view.tsx` | Bez zmeny, appka ho už nepoužíva; ostáva kvôli syncu. |
+| `apps/app/src/settings-preview.tsx` | Vývojový náhľad: tmavá téma, režim Lite/Pro a nový prehľad s ukážkovým stavom. |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/settings-overview.ts` (+1 import, 1 riadok). |
+
+Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
+
+Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
+
+## Prehľad jednou požiadavkou na klienta a založenie prípadu do pamäte jednou kartou (2026-12-21)
+
+**Výkon.** Prehľad kancelárie čítal každý priečinok a súbor pamäte osobitnou požiadavkou. Nová trasa `POST /workspace/:id/lawoss/memory/snapshot` (`apps/server/src/lawoss/memory-snapshot.ts`) vráti výpisy a zmenené súbory pamäte klienta naraz; čo v nej chýba (odkaz v priečinku, strop, starší server), prečíta appka doterajšími trasami. Stropy: 400 priečinkov, 20 000 položiek, 1 MiB na súbor, 4 MiB na odpoveď, 8 čítaní naraz; nič nesleduje, takže obnova prehľadu už nevytláča sledovanie priečinka otvoreného v Súboroch (`folder-change-watch.ts`, 8 miest). Syntetická kancelária (24 klientov, 72 prípadov, 1 254 záznamov), Linux kontajner, rovnaký odtlačok výsledku: prvé čítanie 2 018 požiadaviek a 1,67 s → 24 a 0,59 s; obnova 432 a 0,65 s → 24 a 0,27 s (CPU 1,1 s → 0,45 s).
+
+**Pamäť.** Nástroj `lawoss_memory_write_many` zapíše 2 až 20 nových záznamov L2 jedného prípadu po jednej karte, všetky alebo žiadny; predtým mal každý záznam vlastnú kartu. Dávka ide existujúcou trasou zápisu (`kind: "batch"`) s tou istou hranicou klienta, pred kartou sa overia aj odkazy medzi záznamami. Povolenie pre sedenie ju nepokryje.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Registrácia snímky (+2 importy, 1 riadok) a voľba `writeMemoryBatchForChat` v trase `lawoss/memory/write`. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Metóda `lawossMemorySnapshot`. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test: dva dočasné korene majú rôzny subjekt. S OpenSSL 4.1 z MSYS2 padal `sandbox-runtime` na Windows na každom PR. |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.test.ts src/lawoss/matter-memory-davka.test.ts src/opencode-plugins/lawoss-memory-tools.test.ts`, `cd apps/app && bun test tests/lawoss-okf-file-content-cache.test.ts tests/lawoss-memory-write-card.test.ts tests/lawoss-okf-obnova-460.test.ts && bun scripts/i18n-check.ts`.
+
+## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
+
+[oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible) sa správa ako Ollama: engine 2.1.4 deteguje vlastným pluginom len Ollamu a LM Studio, preto nový plugin `apps/server/src/opencode-plugins/lawoss-omlx.ts` (len macOS arm64) zo `settings.json` oMLX (súbor `base-path` aplikácie, inak `~/.omlx`) vezme port a kľúč API, na `127.0.0.1` načíta `GET /v1/models` a pridá poskytovateľa `omlx` s modelmi `owned_by: "omlx"` typu `llm`/`vlm` (vLLM na porte 8000 sa nepridá). Jedna požiadavka s limitom 1 s najviac raz za 30 s pre celý proces enginu, časovač `unref`. Poskytovateľa `omlx`, ktorého si používateľ nastavil sám, plugin nemení. Kľúč ide len na loopback do tej istej aplikácie, neukladá sa. Šablóna „oMLX“ v Lokálny model ostáva pre oMLX na inom počítači.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/opencode-plugins/legalwork-plugins-mandatory-tail.ts` | Import `lawoss-omlx` a jeho zaradenie pred `legalwork-managed-config` (výber modelov projektu ho potom obmedzí ako iné). |
+| `apps/server/src/legalwork-runtime-config.ts` | `{ id: "lawoss.omlx" }` v zozname `legalwork-plugins-mandatory-tail` pred `legalwork.managed-config` (+1 komentár). |
+| `packages/types/src/local-runtime-endpoints.ts` | Položka `omlx` (`http://localhost:8000/v1`) v `LOCAL_RUNTIME_BASE_URLS`. |
+| `apps/app/src/react-app/domains/connections/provider-auth/local-templates.ts` | Šablóna `omlx` hneď za Ollama s `autoDetected` (`🟡 LAWOSS`), poznámka z `lawoss/i18n/shell.ts`. |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | `providers.local_model_label` uvádza aj oMLX. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` | 1 pevná veta o oMLX (bez živého stavu, cache promptu sa nemení). |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-omlx.test.ts src/legalwork-runtime-config.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts src/packaged-imports.test.ts src/opencode-plugins/legalwork-capabilities-knowledge.test.ts`, `cd apps/app && bun test tests/provider-local-templates.test.ts && bun scripts/i18n-check.ts`.
+
+## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
+
+## Časové limity testov na pomalších CI runneroch (2026-12-19)
+
+Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/serve-node.test.ts` | Prevzaté z #734 (VŘ): `largeEnvelopeTimeoutMs = win32 ? 60_000 : 10_000` pre upload 256 MiB+1 (`portable-windows`, windows-2022 ~10 s, Linux ~0,34 s). |
+| `apps/server/src/managed-opencode.test.ts` | Test cudzej verzie enginu: `timeoutMs` 15 s a limit testu 20 s; hostovaný macOS runner štartoval falošný engine dlhšie ako 5 s. |
+| `apps/server/src/wiki/store.test.ts` | Test 500 výsledkov hľadania: limit 30 s; 620 bežných zápisov trvá ~4,5 s, samotné hľadanie ~0,1 s. |
+
+## Interaktívne karty v chate: ďalšie kroky a formulár namiesto otázok (nápad 88, 2026-12-18)
+
+Agent má dva nové nástroje bez vedľajších účinkov, `lawoss_next_steps` (1 až 4 tlačidlá) a `lawoss_ask_details` (formulár s 1 až 8 poľami). Registruje ich priamo vstupný bod pluginu `apps/server/src/opencode-plugins/lawoss-view-tools.ts` (len vstupné body smú za behu siahať na `@legalwork/types`, test `packaged-imports`) spolu s pevným pravidlom pre systémový prompt. Karta v chate (`apps/app/src/lawoss/chat/chat-cards.tsx`) len vloží text do poľa správy existujúcim `setPrompt`, poslanie ostáva na advokátovi; aktívna je len v poslednej odpovedi. Schémy zdieľa nový `packages/types/src/lawoss-chat-cards.ts`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/package.json` | Export `./lawoss-chat-cards`. |
+| `apps/app/src/components/chat/utils.ts` | Skupina `chat-card` pred kartou komentára (+1 import, 1 typ, 2 riadky). |
+| `apps/app/src/components/chat/message-list.tsx` | Vykreslenie skupiny `chat-card`; `AssistantMessage` číta aj `isLastMessage` (+1 import, 2 riadky). |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Slovník `lawoss/i18n/chat-cards.ts` (+1 import, 1 riadok). |
+
+Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-view-tools.test.ts`, `pnpm --filter legalwork-app exec bun test tests/lawoss-chat-cards.test.tsx`, `pnpm --filter legalwork-app test:i18n`.
+
+## Open Commentary — rejstřík citací CZ + SK (open-commentary-index, 2026-12-17)
+
+Napojenie na verejný statický rejstřík `https://lexaurinthedog.github.io/open-commentary-index/` (`catalog-all.json`, `catalog.json`, `sk/catalog.json`): nový serverový modul `apps/server/src/lawoss/open-commentary/citation-index.ts` parsuje české aj slovenské citácie (`§ 2910 OZ`, `čl. 36 Listiny`, `§ 137 CSP`, `§ 420 OZ SK`), kešuje JSONy v lokálnej SQLite `meta` tabuľke (`ETag` + offline fallback) a mapuje spoločné výklady rozsahov (`§ 1246` → `1245`). Pridaná read-only trasa `GET /lawoss/commentary/resolve`, akcia `resolve_citation` v nástroji `lawoss_open_commentary` a priamy skok na ustanovenie z vyhľadávania v `/komentare`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/open-commentary.ts` | Pridané schémy `CommentaryCitationCoverageSchema`, `CommentaryCitationMatchSchema`, `CommentaryResolveResponseSchema`. |
+| `apps/server/src/lawoss/open-commentary/{service,routes}.ts` | Metóda `resolveCitation`, fallback spoločných rozsahov v `getProvision`, read-only trasa `GET /lawoss/commentary/resolve`. |
+| `apps/server/src/opencode-plugins/lawoss-open-commentary-tools.ts` | Akcia `resolve_citation` a štítok kroku `lawoss.commentary.step.resolve` v `apps/app/src/lawoss/domains/commentary/tool-steps.ts`. |
+| `apps/app/src/lawoss/domains/commentary/*` + `apps/app/src/lawoss/i18n/commentary.ts` | Pás priameho skoku na citáciu v `/komentare` a 4-jazyčné texty. |
+
+Testy: `apps/server/src/lawoss/open-commentary/citation-index.test.ts`, `routes.test.ts`, `lawoss-open-commentary-tools.test.ts`, `apps/app/tests/lawoss-commentary-{model,page}.test.tsx`.
+
+## Open Commentary — lokálny index SQLite FTS5, čítačka /komentare, živé overenie a OpenUI karta (spec 0023, 2026-12-15)
+
+Nový modul `apps/server/src/lawoss/open-commentary/` sťahuje komentáre z `open-commentary.com` / `codeload.github.com` jedným tarballom (`fflate`), parsuje paragrafy a indexuje ich v lokálnej SQLite FTS5 cache (`<baseDir>/cache/open-commentary.sqlite`, 0 PII, LRU 250 MB) a priamo overuje aktuálne znenie proti e-Sbírke a Slov-Lexu. Natívny read-only plugin `lawoss-open-commentary-tools` poskytuje agentovi nástroj `lawoss_open_commentary`. V UI pribudla trojpanelová čítačka `apps/app/src/lawoss/domains/commentary/` na ceste `/komentare` (v ľavom paneli hneď pod Pamäťou), živé porovnanie vedľa seba + odovzdanie do chatu cez `requestHomePrefill`, a OpenUI karta `CommentaryExcerpt` v `packages/openui/src/lawoss/`.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/package.json` | Export `./open-commentary` k novému `packages/types/src/open-commentary.ts`. |
+| `apps/server/src/server.ts` | Inštancia `OpenCommentaryService`, `cleanups.push(() => openCommentary.close())` a `registerOpenCommentaryRoutes(...)` (`🟡 LAWOSS spec 0023`). |
+| `apps/server/src/wiki/agent-access.ts` | Pridané read-only `GET /lawoss/commentary/*` do `GLOBAL_TOOL_ROUTES` pre agentný nástroj (`🟡 LAWOSS spec 0023`). |
+| `apps/server/src/lawoss/engine-plugin-names.ts` | Pridaný `lawoss-open-commentary-tools` do `LAWOSS_PLUGIN_NAMES`. |
+| `apps/server/src/opencode-plugins/legalwork-plugins-common.ts` (+ `combined-plugins.test.ts`, `engine-plugin-inventory.test.ts`) | Zaradenie `lawoss-open-commentary-tools` do spoločného kombinovaného pluginu. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Pridaná metóda `lawossCommentaryRequest` k existujúcim `lawoss*` volaniam servera (`🟡 LAWOSS spec 0023`). |
+| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Rozšírenie o slovník `lawoss/i18n/commentary.ts`. |
+| `packages/openui/src/{catalog.ts,catalog.test.tsx,runtime.tsx,styles.css}` | Registrácia komponentu `CommentaryExcerpt`, jeho testu šablóny a štýlov do OpenUI katalógu a runtime. |
+
+Testy:
+- Server: `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary src/opencode-plugins/lawoss-open-commentary-tools.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts`
+- OpenUI & App: `pnpm --filter @legalwork/openui test`, `pnpm --filter legalwork-app exec bun test tests/lawoss-commentary-model.test.ts tests/lawoss-commentary-page.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-native-sidebar.test.tsx`, `pnpm --filter legalwork-app test:i18n`.
+
+## Rozšírenie Chrome pre schránku slovensko.sk (#727, 2026-12-14)
+
+Nové LAWOSS súbory: rozšírenie `lawoss/chrome-extension/` (MV3, len `downloads`, `nativeMessaging`, `sidePanel`), natívny hostiteľ a most `apps/desktop/electron/lawoss-chrome-{host,bridge,filing,extension}.mjs` (+ test), trasa `POST /lawoss/slovensko-sk/stiahnuty-subor` (`file-import.ts`, host token), karta `lawoss/domains/integrations/chrome-extension-card.tsx` vykreslená v `SlovenskoSkCard`, texty v `lawoss/i18n/slovensko-sk.ts`. macOS: manifest hostiteľa v Application Support, Unix socket. Windows: manifest v `userData/chrome-bridge`, kľúče `HKCU\Software\{Google\Chrome,Microsoft\Edge,Chromium}\NativeMessagingHosts`, spúšťač `.cmd` s pribaleným `node.exe`, pomenovaná rúra; podpis pri podaní Chevron7 na Macu, Autogram na Windows (#724).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | `createChromeExtension(...)` za Chevron7 za `autogramSigning` (import, ~34 riadkov, podpisovač Chevron7 na `darwin`, Autogram na `win32`, `node.exe` na Windows), `chromeExtension.start()` v `whenReady`, tri IPC `lawossChromeExtension*` za `autogramSignPdf`, `bundledNodeDirectory` v importe z `runtime.mjs`. |
+| `apps/desktop/electron-builder.yml` | `extraResources` `../../lawoss/chrome-extension` → `chrome-extension` (bez testov). |
+| `packages/types/src/desktop-ipc.ts` | Typ `LawossChromeExtensionStatus` a tri kanály `lawossChromeExtension*`. |
+
+Testy: `node --test lawoss/chrome-extension/lib.test.mjs apps/desktop/electron/lawoss-chrome-bridge.test.mjs`, `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`, `bun test tests/lawoss-chrome-extension-card.test.tsx` v `apps/app`.
+
+## slovensko.sk zablokované vo vstavanom prehliadači (nápad 86, 2026-12-14)
+
+Zdieľanú reláciu `persist:legalwork-browser` ovláda aj agent, a to podľa sieťovej politiky chatu, nie podľa domény. Nový `apps/desktop/electron/lawoss-upvs-guard.mjs` v nej ruší každú požiadavku na `slovensko.sk`, `upvs.gov.sk`, `upvsfix.gov.sk` a `upvsfixnew.gov.sk` (aj subdomény) ešte pred odoslaním (`onBeforeSendHeaders`) a zmaže ich uložené cookies. Pri zablokovanej stránke systémové upozornenie, najviac raz za minútu. Electron drží jeden poslucháč na udalosť a reláciu, preto test zlyhá, ak `onBeforeSendHeaders` zaregistruje iný modul.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/browser-panel.mjs` | `export` pred `BROWSER_SESSION_PARTITION` (1 slovo). |
+| `apps/desktop/electron/main.mjs` | Import a `installUpvsGuard(...)` na začiatku `whenReady` (+1 import, 5 riadkov, `🟡 LAWOSS nápad 86`). |
+| `apps/desktop/electron/native-locale.mjs` | `upvsBlockedTitle`, `upvsBlockedBody` v en/cs/sk/de. |
+| `apps/desktop/package.json` | `electron/lawoss-upvs-guard.test.mjs` v `test`. |
+
+Testy: `node --test apps/desktop/electron/lawoss-upvs-guard.test.mjs apps/desktop/electron/native-locale.test.mjs`.
+
+## Podpis PDF na Windows cez Autogram (2026-12-14)
+
+Na Windows LAWOSS ponúka pri lokálnom PDF akciu **Podpísať v Autograme** ako náprotivok Chevron7 na Macu. Oficiálny Autogram (slovensko-digital) zobrazí dokument, vyberie certifikát (eID) a pýta PIN. Hostiteľ pošle presne potvrdený PDF na jeho lokálne HTTP API (`127.0.0.1:37200`, `POST /sign`, `PAdES_BASELINE_B`), Autogram podľa potreby spustí cez `autogram://go` a uloží vrátenú kópiu ako `<názov>_signed.pdf` (create-only, originál sa neprepisuje). Kópia sa uloží len vtedy, keď začína presne odoslanými bajtmi (prírastková aktualizácia PAdES). Odpoveď s identitou podpisujúceho sa nikam neukladá ani nezapisuje do logu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | +1 import, inštancia `autogramSigning` (protokol cez `app.getApplicationNameForProtocol`, spustenie `shell.openExternal`), `dispose()` pri `will-quit` a v `before-quit`, handlery `autogramSigningStatus` a `autogramSignPdf` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. |
+| `apps/desktop/electron/native-locale.mjs` | `autogramConfirm`, `autogramDetail` (en, cs, sk, de). |
+| `apps/desktop/scripts/{shutdown,updater-quit}-regression.mjs`, `lawoss/testing/isir/native/native-entry.test.mjs` | Neškodný `autogramSigning` v kontexte bloku `before-quit`. |
+| `apps/desktop/package.json` | Test `electron/lawoss-autogram-signing.test.mjs` v zozname. |
+| `packages/types/src/desktop-ipc.ts` | Typy `AutogramSigningStatus`, `AutogramSignResult` a 2 záznamy v `DesktopCommandMap`. |
+| `apps/app/src/react-app/domains/session/{artifacts/artifact-panel,panel/workspace-entry-menu}.tsx` | `useChevron7FileAction` → `usePdfSigningAction` (1 import, 1 volanie). |
+| nové `apps/desktop/electron/lawoss-autogram-signing.mjs`, `apps/app/src/lawoss/domains/integrations/{autogram-file-action,pdf-signing-action}.ts` (LAWOSS); `lawoss-chevron7-signing.mjs` exportuje `selectedPdf` | Logika podpisu a akcia v UI; Chevron7 na macOS, Autogram na Windows. |
+| `apps/server/src/opencode-plugins/legalwork-capabilities-knowledge.ts` (+ test) | 1 pevná veta o akcii Sign with Autogram na Windows (bez živého stavu, cache promptu sa nemení medzi ťahmi). |
+| `apps/app/src/lawoss/i18n/integrations.ts`, `lawoss/user-guide/{sk,cs}/{integracie,klienti-a-pripady}.md` | Texty `lawoss.integrations.autogram_sign.*` a postup v príručke. |
+
+Testy: `apps/desktop/electron/lawoss-autogram-signing.test.mjs` (syntetický Autogram na náhodnom porte), `apps/app/tests/lawoss-autogram-sign-action.test.ts`. Overenie na reálnom Windows s eID je samostatná brána.
+
+## Schránka slovensko.sk, fáza 1 len na čítanie (#722, 2026-12-14)
+
+Nový modul `apps/server/src/lawoss/slovensko-sk/` (LAWOSS): klient brány kompatibilnej so slovensko-sk-api, účty v `OAuthVault`, import správy do `IN-00N` a `VSTUPY.md`, trasy len s host tokenom pod `/lawoss/slovensko-sk`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `registerSlovenskoSkRoutes(...)` za `registerClientSettingsRoutes` (+1 import, 1 riadok, `🟡 LAWOSS #722`). |
+| `apps/app/src/app/lib/legalwork-server.ts` | `lawossSlovenskoSkRequest` a `hasSlovenskoSkHostAccess` za `lawossYolo` (4 riadky). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Nástroje kancelárie v Integráciách cez `<LawossOfficeTools>`: dlaždice nad Marketplace a v záložke, karty Chevron7, slovensko.sk a datových schránok ako detail dlaždice (+1 import). |
+| `apps/app/src/i18n/locales/{en,de}.ts` (a `sk`, `cs`) | Slovník `lawoss/i18n/slovensko-sk.ts` (+1 import, 1 riadok). |
+
+Nové LAWOSS súbory v appke: `lawoss/domains/integrations/slovensko-sk.ts`, `slovensko-sk-card.tsx`, `matter-slovensko-sk.tsx` a tlačidlo „Schránka slovensko.sk“ v hlavičke spisu (`lawoss/lite/pages/matter-page.tsx`, prop `slovenskoSkAction`).
+
+Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`.
+
 ## Tri nálezy izolovaného testu alfy 2ca0534 (2026-12-11)
 
 1. Vyčerpaný limit predplatného ChatGPT (`subscription_sharing_usage_limit_exceeded`) prišiel z enginu ako `provider.invalid-request`, takže karta písala „Model požiadavku odmietol. Preformulujte požiadavku…“. Text chyby (správa, telo odpovede, kód) sa teraz najprv porovná so vzorom limitov (`QUOTA_PATTERN`, ten istý ako pri opakovaní) a ukáže sa karta „Dosiahnutý limit spotreby“ s tlačidlom Poskytovatelia AI. Len pri chybách poskytovateľa, nie pri `tool.*`.
@@ -171,7 +479,7 @@ V `apps/app/src/app/lib/legalwork-server.ts` môže klient po HTTP 503 raz zopak
 
 ## Podpis verejnej alfy (2026-11-26)
 
-Vydavateľom macOS a Windows je the Software s.r.o. Pri synchronizácii zachovať verejné odtlačky v `packages/opencode-release/selection.json`, ich kontrolu v `scripts/ci/mac-engine-signing-acceptance{,.test}.mjs`, výber produkčného enginu v `.github/workflows/{alpha-macos-aarch64,ci-opencode-derivative}.yml` a kontrolu vydavateľa vo Windows cez `.github/workflows/alpha-windows-x64.yml` a `scripts/release/verify-windows-signature.ps1`. Podrobnosti sú v [postupe vydania](docs/release-evidence.md).
+Vydavateľom macOS je Human in the Loop, s. r. o. (tím `W6478B8RSC`, od 22. 12. 2026), vydavateľom Windows the Software s.r.o. Pri synchronizácii zachovať verejné odtlačky v `packages/opencode-release/selection.json`, ich kontrolu v `scripts/ci/mac-engine-signing-acceptance{,.test}.mjs`, výber produkčného enginu v `.github/workflows/{alpha-macos-aarch64,ci-opencode-derivative}.yml` a kontrolu vydavateľa vo Windows cez `.github/workflows/alpha-windows-x64.yml` a `scripts/release/verify-windows-signature.ps1`. Podrobnosti sú v [postupe vydania](docs/release-evidence.md).
 Šablóna `scripts/release/signpath-windows-installer.xml` používa jedno pevné meno bez parametrov predplatného. Alfa aj stabilný workflow kontrolujú meno pre architektúru zostavy a vlastnosti ProductName a ProductVersion pomocou `scripts/release/stage-signpath-installer.ps1`. Postup pre projekt forku je v `docs/windows-code-signing.md`.
 
 ## Test uložených nastavení dokumentu (2026-11-26)
@@ -436,7 +744,7 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 | Súbor | Zmena |
 |---|---|
 | `docs/patches/opencode-2.1.4-lawoss-project-stop.patch` + `.receipt.json` (nové), `packages/opencode-release/build/{recipe.json,README.md}`, `packages/opencode-release/selection.json`, `.gitattributes` | Vlastný derivát LAWOSS `2.1.4-legalwork.lawoss-project-stop.1` (kumulatívny patch: `http-policy.4` bajt po bajte + 6 súborov). Nie `http-policy.5`: upstream už vydal `.5` (presun projektu) a `.6` (odkazy na súbory v histórii) s inými patchmi. Engine (`packages/core/src/config/discovery.ts`, `config.ts`, `packages/server/src/{options,routes}.ts`, `packages/cli/src/server-process.ts`) má voľbu `Config.Options.projectStop` z premennej `OPENCODE_CONFIG_PROJECT_STOP` (JSON pole absolútnych koreňov): prechod nadradených priečinkov končí na najdlhšom koreni, ktorý lokáciu lexikálne obsahuje (koreň sa ešte prehľadá), lokácia mimo koreňov sa prehľadá len sama; prázdna/nenastavená premenná = upstream. Načítanie, sledovanie, skilly, agenti, pluginy, príkazy aj MCP idú z `discover`, takže sa obmedzia naraz. Test v engine (`packages/core/test/config/config.test.ts`, 2 testy). Pri synchronizácii s upstreamom (`http-policy.6`) treba patch preniesť na upstreamový kumulatívny patch a vydať nový derivát LAWOSS. Fixtures s verziou enginu (`lawoss-memory-fixture.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`, `opencode-proxy-cancellation.ts`, `check-engine-dev-path.test.mjs`) a komentáre workflowov alfy nesú novú verziu. **Piny VM (`engine-pins.json`, `protected-engine-assets*.mjs`) ostávajú na `http-policy.4`** do vydania releasu s archívmi linux-arm64/linux-x64-baseline nového derivátu; dovtedy `build-guest.mjs` (job `guest` v `sandbox-runtime.yml`, volaný z `ci-tests`, `ci-desktop-packaging` a alfa/release workflowov) hlási nezhodu verzie receptu a pinov. Verejný skúšobný engine (`lawoss/ai-public-context.ts`) preto prijme okrem verzie pinov VM aj verziu vybraného derivátu desktopu (`opencodeEngineSelection.version`), inak by po zmene verzie odmietol engine appky. |
-| `apps/server/src/managed-engine-lifecycle.ts`, nový `apps/server/src/lawoss/engine-project-stop.ts`, `apps/server/src/lawoss/ai-public-context.ts` (LAWOSS okrem prvého, + testy `lawoss/engine-project-stop.test.ts`, `lawoss/engine-foreign-skills.released.test.ts`) | `createConfiguredManagedEngine` (spoločné pre `embedded.ts` aj `cli.ts`, volá sa pri každom štarte a reštarte enginu) pridá do `env` `OPENCODE_CONFIG_PROJECT_STOP` (+1 import, 1 riadok `🟡 LAWOSS #530`). Korene: všetky miestne pracovné priestory (klienti, `lawoss-domov`, wiki), koreň praxe z profilu (`practiceRootOf(officeRoot)`) a pracovný priečinok enginu, každý v pôvodnom zápise, ako `realpath` aj NFC. Prípad vo vnútri klienta tak dostane `.opencode` klienta; klient založený po štarte enginu v praxi skončí na koreni praxe, mimo praxe sa prehľadá len lokácia sama až do reštartu enginu. Starší engine premennú ignoruje. Známy limit: zoznam koreňov je v jednej premennej (Windows ~32 k znakov na premennú), pri stovkách klientov s dlhými cestami by engine nemusel naštartovať. Inštrukcie `AGENTS.md` majú vlastný prechod v engine (`config/plugin/instruction.ts`), ohraničený koreňom projektu (git) alebo domovom enginu, a patch ho nemení. |
+| `apps/server/src/managed-engine-lifecycle.ts`, nový `apps/server/src/lawoss/engine-project-stop.ts`, `apps/server/src/lawoss/ai-public-context.ts` (LAWOSS okrem prvého, + testy `lawoss/engine-project-stop.test.ts`, `lawoss/engine-foreign-skills.released.test.ts`) | `createConfiguredManagedEngine` (spoločné pre `embedded.ts` aj `cli.ts`, volá sa pri každom štarte a reštarte enginu) pridá do `env` `OPENCODE_CONFIG_PROJECT_STOP` (+1 import, 1 riadok `🟡 LAWOSS #530`). Korene: všetky miestne pracovné priestory (klienti, `lawoss-domov`, wiki), koreň praxe z profilu (`practiceRootOf(officeRoot)`) a pracovný priečinok enginu, každý v pôvodnom zápise, ako `realpath` aj NFC. Prípad vo vnútri klienta tak dostane `.opencode` klienta; klient založený po štarte enginu v praxi skončí na koreni praxe. Keď pribudne prax alebo klient mimo koreňov bežiaceho enginu (prvé nastavenie), `restartReloadWatchers` v `server.ts` (1 riadok) vyžiada výmenu enginu a `managed-engine-lifecycle.ts` (`replaceIdleEngine`, `types.ts` 2 polia) ju spraví, až keď nepracuje chat ani prihlásenie (22. 12. 2026; predtým chat prípadu nevidel skilly klienta do reštartu appky). Na vydanom engine to overuje `lawoss/engine-project-stop.integration.test.ts` cez `scripts/ci/run-engine-tests.mjs`. Starší engine premennú ignoruje. Známy limit: zoznam koreňov je v jednej premennej (Windows ~32 k znakov na premennú), pri stovkách klientov s dlhými cestami by engine nemusel naštartovať. Inštrukcie `AGENTS.md` majú vlastný prechod v engine (`config/plugin/instruction.ts`), ohraničený koreňom projektu (git) alebo domovom enginu, a patch ho nemení. |
 
 ## Engine bez skillov `.claude`/`.agents` mimo profilu (#530) (2026-11-17)
 
@@ -600,6 +908,7 @@ Rozhodnutia MČ 10. 11. 2026 (koordinačný záznam k ADR 0016).
 | `apps/app/src/app/utils/index.ts` (`getWorkspaceTaskLoadErrorDisplay`) | Test alfy 10. 11.: nedostupný klient mal v bočnom paneli anglické „Error“; štítok je preložený (`lawoss.sidebar.workspace_unavailable`). |
 | `apps/server/src/opencode-plugins/legalwork-assistant-tools.ts` | Test alfy 10. 11.: v chate klienta sa plugin pri každom ťahu a nástroji pýtal na `/assistant` a dostal 403 (token chatu klienta), v logu stovky riadkov. Odpoveď 403 teraz znamená „nie je hlavný asistent“ a zapamätá sa. |
 | `apps/server/src/native-config-state.ts`, `apps/server/src/lawoss/windows-rename-retry.ts` (nový, + test) | Na Windows zlyhal atómový prepis značky natívnej konfigurácie s `EPERM`, keď cieľ práve držal iný proces (CI windows-11-arm, #396). `replaceMarker` volá `renameSyncWithRetry`, ktorý na Windows zopakuje `EPERM`/`EACCES`/`EBUSY` najviac 2 s; iné chyby a platformy sú bez zmeny. |
+| `apps/server/src/engine-project.ts` (register `native-project-approvals.json`), `apps/server/src/generated-config-file.ts` | Tá istá príčina 22. 12. 2026 na windows-2022 (PR #773, `managed-config.released.test.ts`): register aj vygenerované nastavenia číta bežiaci engine a `rename` cez otvorený súbor skončil s `EPERM`. Volajú `renameWithRetry` (asynchrónna verzia, neblokuje server). Prepis projektového nastavenia vo `writeProjectProjection` sa zámerne neopakuje: súbor môže mať otvorený advokát a oneskorený prepis by zahodil jeho zmenu. |
 | `apps/server/src/native-saved-approval-migration.ts`, `apps/server/src/lawoss/engine-db-read-retry.ts` (nový, + test) | `snapshot` uložených povolení číta DB enginu cez `readEngineDbWithRetry`: pri prechodnej chybe SQLite (I/O, BUSY, LOCKED, READONLY_CANTINIT) sa celé čítanie zopakuje najviac 5 s, iné chyby a chyba po limite sa vrátia pôvodné. Na Windows (CI lawoss#397, `windows-2022` aj `windows-11-arm`) prvé čítanie po zastavení enginu prešlo a druhé o chvíľu neskôr zlyhalo s `SQLITE_IOERR_TRUNCATE`; tá istá cesta beží pri štarte appky. |
 | `.github/workflows/ci-tests.yml` (job `orchestrator-tests` odstránený, `needs` v `ci-result`, `NODE_OPTIONS` v `sandbox-engine`), `scripts/ci/host-review-workflow.test.mjs` | Krok „Verify the shipped engine uses protected execution“ v `sandbox-engine` má `NODE_OPTIONS: --max-old-space-size=6144` ako `unit-tests`: `tsc` v builde servera LAWOSS na `macos-15` padal na nedostatok pamäte (exit 134, lawoss#397). LAWOSS job `orchestrator-tests` (len push do `dev`, nepovinný) odstránený podľa upstreamu v0.3.9, ktorý ho nemá; od syncu v2 padal na upstream testoch vyradených príkazov orchestrátora. `ci-result.needs` je zhodné s upstreamom. Test kroku host review vymedzuje job `legalwork-tests` po nasledujúci `sandbox-engine`. Rozhodnutie MČ 10. 11. 2026 (koordinačný záznam k ADR 0016). |
 | `apps/server/src/engine-client.ts`, `apps/server/src/server.ts`, `apps/server/src/types.ts`, `apps/server/src/routes/native-command-definitions.ts`, `apps/server/src/lawoss/engine-mcp-budget.ts` (+ test) | Zámka pri aktivácii lokality: rozpočet MCP pred požiadavkou aktivuje lokalitu (`GET /api/model`), aktivácia čaká na pluginy a plugin príkazov `legalwork.commands` počas nej číta definície príkazov cez server, ktorý čakal na tú istú aktiváciu. Engine po 5 s vrátil 503 „Location plugins did not finish activating“ a plugin príkazov sa nenačítal. Trasa definícií príkazov ide cez rozpočet s `duringActivation` (`admit(…, { awaitReady: false })`). Zistené v CI po návrate macOS runnerov (Package and launch, legalwork-tests). |
@@ -687,6 +996,15 @@ Merge presného tagu `v0.3.9` (obsahuje v0.3.1 až v0.3.9) na základ v0.3.0 s O
 | Súbor | Zmena |
 |---|---|
 | `apps/app/src/react-app/domains/settings/pages/mcp-view.tsx` | Odinštalovanie skillu z detailu najprv otvorí `ConfirmModal` (upstream kľúče `skills.uninstall_*`), nie hneď natrvalo (A3). |
+
+## Importy, archívy a životný cyklus aplikácie (#716, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/audio/recorder-service.mjs`, `audio-recorder.test.mjs` | Overiť identifikátor nahrávky pred prístupom k jej priečinku. |
+| `apps/desktop/electron/main.mjs`, `updater.mjs`, `updater.test.mjs` | Pred reštartom kvôli aktualizácii odovzdať schválený stav ukončenia aplikácii. |
+| `apps/desktop/electron/workspace-archive.mjs`, `workspace-archive.test.mjs` | Obmedziť veľkosť a počet položiek pri načítaní aj rozbaľovaní archívu. |
+| `apps/server/src/managed-opencode.ts`, `plugin-import-checks.ts`, `server.ts` | Po štarte naďalej čítať stdout, umožniť nastavenie prihlasovacích údajov konektora a použiť priečinok aplikácie pre importy. Pokrytie v `wave1-regression.test.ts`. |
 
 ## Sync upstream v0.3.0: OpenCode 2.1.4 (2026-11-08, ADR 0016, rozhodnutie MČ 8. 11.)
 
@@ -1260,8 +1578,8 @@ Podklad: plán alfa2 úloha B2, nálezy N-3, N-6, N-11, F1, K5, K6. Nový LAWOSS
 
 | Súbory | Downstream doplnenie a dôvod |
 | --- | --- |
-| `apps/app/src/i18n/index.ts` | `TRANSLATIONS.en` / `.de` = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
-| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). |
+| `apps/app/src/i18n/index.ts` | Anglický a nemecký balík (`lawoss/i18n/packs/{en,de}.ts`) = upstream slovník + `termsEn` / `termsDe`. Prepísať upstream kľúče priamo v `en.ts` / `de.ts` by pri každom synce konfliktovalo na stovkách riadkov. |
+| `apps/app/scripts/i18n-check.ts` | Kontrola pokrytia a štýlu beží nad zlúčeným slovníkom (rovnaké zlúčenie ako v `index.ts`). +1 riadok v `GERMAN_KEEPS_ENGLISH`: `lawoss.chevron7_card.qes` (QES podľa eIDAS) a `lawoss.chevron7_card.detail` (Details) sú po nemecky rovnaké. |
 | `apps/app/src/react-app/domains/session/surface/use-model-behavior.ts` | `useLocale()` a jazyk v deps memoizácie, inak ostane „Miera uvažovania“ zo starého jazyka (N-11). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | `useLocale()` a jazyk v deps oboch `useMemo(describePermissionRequest)`, inak karta ostane v pôvodnom jazyku (K6). Vhodné poslať upstream. |
 | `apps/app/src/react-app/domains/session/home/app-home.tsx` | Chyba odoslania sa ukladá ako druh (`SendError`), text sa vykreslí pri renderi (K5). |
@@ -2943,6 +3261,25 @@ Rozhodnutie MČ: hostované macOS runnery nebudú k dispozícii, macOS joby alfy
 
 Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred registráciou runnera overí beh, meno jobu, operátora, hlavu `dev` a položku skupiny. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
 
+## Podpísaná alfa na izolovanom Macu (22. 12. 2026)
+
+| Súbor | Odchýlka a overenie pri synce |
+|---|---|
+| `.github/workflows/ci-opencode-derivative.yml` | Vstup `isolated-macos`: produkčný engine alfy z `dev` sa kompiluje a podpisuje na izolovanom Macu (štítok `...-alphaengine`). Pri `production` používa job prostredie `macos-signing`. |
+| `.github/workflows/alpha-macos-aarch64.yml` | Apple secrets sa čítajú z prostredia `macos-signing`, len keď sa podpisuje. `CSC_NAME` je Human in the Loop. Na izolovanom Macu sa pred podpisom pridá `scripts/ci/apple/DeveloperIDG2CA.pem` (verejný medziľahlý certifikát Apple, odtlačok sa kontroluje). |
+| `scripts/ci/cache-opencode-derivative.mjs` (+ test) | Verejné údaje podpisovateľa nevstupujú do kľúča vývojového enginu, takže výmena certifikátu nevyžaduje novú kompiláciu pre PR. Produkčný engine sa kompiluje vždy. |
+
+Overiť `node --test scripts/ci/{engine-reuse-workflow,cache-opencode-derivative,mac-engine-signing-acceptance}.test.mjs` a testy v `scripts/ci/local-mac`.
+
+## Vlastné ID appky na macOS (22. 12. 2026)
+
+| Súbor | Odchýlka a overenie pri synce |
+|---|---|
+| `apps/desktop/electron-builder.yml` | `mac.appId: app.lawoss.desktop`. Hlavné `appId` ostáva `com.eigenweltlabs.legalwork`, lebo z neho NSIS odvodzuje GUID inštalátora na Windows. |
+| `apps/desktop/electron/updater.mjs` (+ test) | Doména ShipIt `app.lawoss.desktop.ShipIt` podľa ID balíka. |
+
+Priečinok s dátami (`APP_IDENTIFIER`), schéma `legalwork://` a vývojové ID sa nemenia, preto dáta testerov ostávajú na mieste. Hodnoty drží `lawoss/scripts/check-branding.mjs`.
+
 ## macOS gate a rýchly pruh (10. 12. 2026)
 
 | Súbor | Odchýlka a overenie pri synce |
@@ -2952,3 +3289,113 @@ Hostiteľ (`scripts/ci/local-mac/one-job.py`, nový `serve-alpha.py`) pred regis
 | `.github/workflows/ci-pr-verification.yml` | Súhrn PR spomína `macOS gate` a `serve-pr.py --fast`. |
 
 Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,nightly.sh}`. Vetva `ci/local-macos/pr-0/<SHA>` je nočná kontrola commitu, ktorý už je v `dev` (`check_on_dev`); workflowy sa nemenia, ich vzor `pr-[0-9]+` ju už pokrýva. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.
+
+## Open Commentary v chate: karta paragrafu (MČ 15. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `commentary` a 5 riadkov v `getAssistantRenderGroups`: úspešne prečítaný paragraf z `lawoss_open_commentary` (akcia `provision`) je samostatná karta, `verify_primary` toho istého paragrafu sa k nej pripojí. Chyba a prebiehajúce čítanie ostávajú bežným krokom. Logika je v `apps/app/src/lawoss/chat/commentary-card.tsx`. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `commentary` sa vykreslí ako `CommentaryChatCard` (kovový § štítok, zhrnutie, dlaždice, pečať overenia v Slov-Lexe alebo e-Sbírke, tlačidlo „Otvoriť v čítačke“). Test `apps/app/tests/lawoss-komentare-v-chate.test.tsx`. |
+
+## Chevron7: podpis cez `sign-files` namiesto skriptu rýchlej akcie (MČ 19. 12. 2026)
+
+Chevron7 PR #155 (14. 12.) odstránil z Finder Quick Action skript `chevron7-cli-sign.sh`, preto LAWOSS hlásil „Táto inštalácia nepodporuje podpisovanie PDF“. Podpis teraz ide cez pomocníka API v1 `Contents/Helpers/chevron7 --session lawoss-<hash> sign-files <pdf> --root <klient> --json`, rovnakú požiadavku, akú posiela rýchla akcia Chevron7.
+
+| Súbor | Zmena |
+|---|---|
+| `packages/types/src/desktop-ipc.ts` | `Chevron7SignResult` má navyše `{ status: "signed"; output }` (relatívna cesta podpísanej kópie v tom istom priečinku). |
+
+LAWOSS súbory: `apps/desktop/electron/lawoss-chevron7{,-cli,-signing,-helper}.mjs` (spúšťač pomocníka je v novom `lawoss-chevron7-helper.mjs`, aby detekcia v `lawoss-chevron7.mjs` nič nespúšťala; `cli` ho reexportuje), `apps/app/src/lawoss/domains/integrations/chevron7-file-action.ts`, `apps/app/src/lawoss/i18n/integrations.ts`. Test `node --test apps/desktop/electron/lawoss-chevron7-signing.test.mjs apps/desktop/electron/lawoss-chevron7-cli.test.mjs`.
+
+## Chevron7 pre asistenta a karty Chevron7 v chate (MČ 19. 12. 2026, návrh #89)
+
+Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex a Claude Code (`Contents/Helpers/chevron7 mcp`), ale s `--root .`, teda len v priečinku otvoreného klienta a bez výberu súboru. Výsledky nástrojov `chevron7_*` LAWOSS kreslí vlastnou kartou (MCP Apps karty Chevron7 sa v LAWOSS nevykresľujú).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/chat/utils.ts` | +1 import, +1 typ skupiny `chevron7` a 6 riadkov v `getAssistantRenderGroups`: úspešný výsledok `chevron7_*` je samostatná karta; ďalší výsledok tej istej úlohy podpisu (`jobId`) nahradí predchádzajúci v tej istej karte, prvý (`origin`, žiadosť o podpis s cieľovou cestou) ostane v skupine. |
+| `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` s `origin`. `SessionMessageList`: 1 riadok `chevron7Jobs(messages)` a obal `Chevron7JobsProvider`, lebo asistent volá `chevron7_sign` a `chevron7_job_get` v rôznych krokoch: karta stavu tak pozná výstup podpisu a súbor, staršia karta tej istej úlohy sa skryje a sledovanie podpisu beží pre úlohu z posledného ťahu (po poslednej správe používateľa). |
+| `apps/app/src/react-app/shell/settings-route.tsx` | Karta Chevron7 v Integráciách dostane klienta a `runtimeWorkspaceId` (1 zmenený riadok) pre prepínače „Chevron7 pre asistenta“ a „Len overovanie“. |
+| `packages/types/src/chat-tool-results.ts` | +1 import a 2 riadky v `chatToolResult`: obálka Chevron7 API v1 (`chevron7ToolResult` v `lawoss-chat-cards.ts`) sa zaznamená aj z Code Mode (`execute`, nástroj `chevron7.chevron7_*`, výstup MCP ako `[{type:"text"}]`), takže karta sa ukáže ako pri priamom volaní. V `codeModeWidgetResults` sa názvy porovnávajú bez rozdielu `.`/`_` (Code Mode volá `chevron7.chevron7_sign`, engine zaznamená `chevron7_chevron7_sign`). |
+| `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP), typ `Chevron7WatchResult` a kanál `chevron7WatchSigned`. |
+| `apps/desktop/electron/main.mjs` | +2 importy, inštancie `chevron7Cli` a `chevron7Watch` (natívna notifikácia po overení), `dispose()` pri `will-quit` a v `before-quit`, handler `chevron7WatchSigned` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. `chevron7SignPdf` už nezobrazuje natívny dialóg (potvrdenie robí okno Chevron7) a podpísanú kópiu overí cez CLI a ohlási notifikáciou. |
+| `apps/desktop/electron/native-locale.mjs` | `chevron7SignedTitle`, `chevron7SignedValid`, `chevron7SignedInvalid`, `chevron7SignedUnchecked` (en, cs, sk, de). |
+| `apps/desktop/package.json` | Test `electron/lawoss-chevron7-watch.test.mjs` v zozname. |
+| `apps/desktop/scripts/shutdown-regression.mjs`, `apps/desktop/scripts/updater-quit-regression.mjs` | Zástupné `chevron7Watch` a `chevron7Cli` v izolovanom kontexte `before-quit` (inak ReferenceError). |
+
+LAWOSS súbory: `apps/app/src/lawoss/chat/chevron7-card.{tsx,css}`, `apps/app/src/lawoss/domains/integrations/chevron7-assistant{.ts,-section.tsx}`, `chevron7-integration-card.tsx`, `apps/app/src/lawoss/i18n/{chat-cards,integrations}.ts`. Živé sledovanie: asistentova úloha MCP patrí jeho relácii Chevron7, ktorú hostiteľ nevidí, preto `lawoss-chevron7-watch.mjs` sleduje cieľový PDF (len v priečinku otvoreného klienta, najviac 4 naraz, 15 minút), po ustálení veľkosti ho overí cez CLI a karta zobrazí výsledok bez otázky asistentovi. Pri synce over, že `getAssistantRenderGroups` stále dostáva časti nástrojov s `output` a že názov nástroja MCP má tvar `<server>_<nástroj>`.
+
+## Onboarding nečaká na skilly ostatných klientov (22. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/shell/welcome-route.tsx` | Cyklus skillov ostatných klientov dávky nahradil `void installSkillsInBackground(...)` z LAWOSS `lawoss/domains/onboarding/background-skills.ts` (import zmenený, 1 riadok). Dokončenie čaká len na skilly otvoreného klienta; rozlíšenie `background`/`opened` z `install-pack.ts` ostáva. Klienta otvoreného medzitým dopĺňa `OkfWorkspaceSkillSync`. Texty „Connecting LAWOSS…“ a „Open Settings“ idú cez `t("lawoss.setup.welcome.connecting")` a `t("lawoss.setup.welcome.openSettings")`. |
+
+## Ľahší štart appky (MČ 22. 12. 2026)
+
+Hlavné okno pri štarte načítavalo 12,6 MB JavaScriptu: štyri jazyky, Nastavenia, prvé nastavenie, terminál aj plochy skryté v alfe. Teraz načíta len používaný jazyk a zvyšok pri prvom otvorení. Lenivé obaly sú na jednom mieste v LAWOSS `apps/app/src/lawoss/shell/lazy-pages.tsx`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/index.ts` | Statické importy jazykov nahradili `registerTranslations`, `loadLanguage` a `startLocale`; balíky sú v LAWOSS `lawoss/i18n/packs/*`. Jazyk sa prepne, až keď je načítaný; pri rýchlom prepínaní vyhrá posledná voľba. Angličtina ako náhrada sa doplní po vykreslení. |
+| `apps/app/src/index.react.tsx` | Namiesto `initLocale()` sa vykresľuje po `startLocale()`. Bez top-level await: balík jazyka môže importovať z hlavného súboru. Potom `preloadSettingsWhenIdle()`. |
+| `apps/app/src/{live-overlay,overlay,word-addin}/index.tsx`, `apps/app/src/*-preview.tsx`, `apps/app/scripts/*-review.tsx`, `apps/app/scripts/docx-performance.tsx`, `office-workbook.worker.ts` | +1 import `lawoss/i18n/all-languages` (všetky jazyky naraz a synchrónne ako doteraz). Nový vstupný bod ho potrebuje tiež, inak ukáže kľúče namiesto textov. |
+| `apps/app/{bunfig.toml,test-preload-lawoss.ts}` | Testy a ich podprocesy majú všetky jazyky naraz. |
+| `apps/app/vite.config.ts` | Plugin `lawoss-split-dictionaries`: slovník z `src/lawoss/i18n` so štyrmi jazykmi sa pri builde rozdelí podľa jazyka. |
+| `apps/app/src/react-app/shell/{app-root,session-route,settings-route,loading-overlay}.tsx`, `domains/session/chat/session-page.tsx`, `domains/back-office/back-office-workspace.tsx` | Importy `SettingsRoute`, `SettingsSurface`, `WelcomeRoute`, `EvalsPane`, `BenchmarkView`, `BackOfficePage`, `CalendarView`, `WikiManager`, `WikiPane`, `WikiPagePicker` a `TerminalDock` idú z `lazy-pages.tsx`; JSX bez zmeny. Pri synchronizácii ponechať typové importy z pôvodných súborov. |
+
+## Zmena karty klienta kartou schválenia (MČ 19. 12. 2026)
+
+Po overení klienta v registri agent žiadal napísať „áno“ a kartu prepísal natívnou úpravou (v YOLO bez karty). Nový nástroj `lawoss_client_card_update` (`apps/server/src/opencode-plugins/lawoss-client-card.ts`, `apps/server/src/lawoss/client-card-update.ts`) mení len polia hlavičky `client.md` po karte s vlastným povolením `lawoss_client_card`, ktorá sa pýta vždy, aj v YOLO (`clientCardRules`). Karta v appke: `apps/app/src/lawoss/lite/client-card-update-card.ts`, tlačidlo „Upraviť“ `client-card-edit-action.tsx`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/chat/permission-approval-modal.tsx` | +1 import, +1 voliteľná vlastnosť `onEditProposal` a v `PermissionApprovalPanel` +1 riadok `ClientCardEditAction` medzi Zamietnuť a Povoliť raz. Iné karty bez zmeny (komponent sa ukáže len pri `metadata.lawossClientCard`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | +1 riadok: `PermissionApprovalPanel` dostane `onEditProposal={handleMessageListSetPrompt}` (ten istý vstup do poľa správy ako karty ďalších krokov). |
+
+## Prístup k údajom Wordu na macOS 27 (MČ 22. 12. 2026, návrh MF č. 93)
+
+Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#178. macOS 27 bez výzvy odmieta zápis do kontajnera aplikácie iného vývojára, takže inštalácia doplnku Office zlyhala len s technickou chybou. Pri aplikácii teraz ostane návod s tlačidlami Otvoriť nastavenia macOS, Skúsiť znova a Neskôr.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/office-addin-platform.mjs` | Zápis manifestu na macOS vracia pri `EPERM` a `EACCES` `reason: "office_manifest_access_denied"` bez cesty (`macManifestWriteFailure`). Iné chyby a Windows bez zmeny. |
+| `apps/desktop/electron/office-addin-manager.mjs` | `install` prenesie `reason` do výsledku (1 riadok). |
+| `apps/desktop/electron/main.mjs` | Príkaz `officeAddinOpenAccessSettings`: pevná adresa panela Súbory a priečinky, len macOS. |
+| `packages/types/src/desktop-ipc.ts` | `OfficeAddinActionResult.reason` a typ nového príkazu. |
+| `apps/app/src/react-app/domains/onboarding/office-step.tsx`, `apps/app/src/react-app/domains/settings/pages/office-addins-view.tsx` | Návod pri odmietnutej aplikácii; upozornenie, keď sa doplnok nainštaluje, ale lokálna služba nebeží. Krok onboardingu rešpektuje zákaz kancelárie `officeAddins.allow`. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | +1 import a +1 riadok s textami z `lawoss/i18n/office-access.ts`. |
+
+LAWOSS súbory: `apps/app/src/lawoss/domains/office/{office-access.ts,office-access-guide.tsx}`, `apps/app/src/lawoss/i18n/office-access.ts`. Testy `apps/app/tests/lawoss-office-access.test.tsx`, `apps/desktop/electron/office-addin-{platform,manager}.test.mjs`.
+
+## Mapa priečinka a cesta nového klienta (MČ 21. 12. 2026)
+
+Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient videl prázdne dlaždice. Prehľad teraz ukáže kroky priečinok, prípady, spracovanie (živé čítanie, jedna hlavná akcia), mapu dokumentov a dokumenty na kartách prípadov. Dáta sú z existujúceho `lawoss/folder-intake`, bez nového endpointu a bez modelu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/workspace/project-home.tsx` | V bežnom režime je slot `extra` (prehľad klienta) nad `ClientFolderPanel`, v Pokročilom ostáva pod ním (2 podmienky). „Detaily klienta“ sú v bežnom režime na začiatku zbalené (počiatočná hodnota `detailsOpen`). |
+| `apps/server/src/reviews/evidence.ts` | Čakanie na prípravu dokumentu začína na 15 ms a zdvojuje sa do pôvodných 750 ms. Pevných 750 ms na každé PDF robilo z opakovaného prečítania malého priečinka 9 sekúnd, hoci pri `cachedOnly` je výsledok hneď. |
+| `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
+
+LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
+
+## Zverejnenie Mac alfy cez GitHub (23. 12. 2026)
+
+LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento skript, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
+
+## Automatické sťahovanie aktualizácie (23. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/state/electron-updater-state.ts` | Stiahnutie je v spoločnej `runUpdateDownload`. Pri zapnutom „Sťahovať automaticky“ sťahuje aj kontrola na pozadí a Nastavenia stiahnu verziu, ktorú kontrola našla skôr. Neúspešnú verziu pozadie znova nesťahuje. |
+
+Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
+
+## Dátum novej verzie v Aktualizáciách (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
+
+Test: `apps/app/tests/lawoss-updates-date.test.tsx`.

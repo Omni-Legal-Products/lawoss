@@ -151,6 +151,6 @@ export type ChannelMessage =
   | { type: "startFailed"; error: SerializedError }
   | { type: "call"; id: number; kind: string; input: unknown[] }
   | { type: "abort"; id: number }
-  | { type: "result"; id: number; ok: true; value: unknown }
+  | { type: "result"; id: number; ok: true; value?: unknown }
   | { type: "result"; id: number; ok: false; error: SerializedError }
   | WorkMessage;

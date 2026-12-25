@@ -58,6 +58,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   "workspace.overview", // Home is the shared navigation label in both languages.
   "content_search.sessions", "tasks.sessions_count", // LAWOSS terms: "Chats" is the same word in English and German.
   "assistant.name", "assistant.icon_panda", "assistant.icon_otter", // Identical German and English nouns.
+  "lawoss.chevron7_card.qes", "lawoss.chevron7_card.detail", // LAWOSS: QES (eIDAS) and Details are the same in German.
   "scheduled.name", // Identical German and English noun.
   "projects.schema.priority_normal", "projects.schema.budget", // Identical German and English terms.
   "review.status", // Identical German and English noun.

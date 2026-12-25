@@ -56,7 +56,7 @@ export async function prepareTriage(root: string, options: PrepareOptions = {}):
     if (options.useModelProposal) classification = latest.classification;
   }
   const now = options.now ?? new Date();
-  const plan = buildTriagePlan(inventory, { classification, keepInInbox: options.keepInInbox, leaveInPlace: options.leaveInPlace ?? defaultLeaveInPlace(inventory), today: options.today ?? now.toISOString().slice(0, 10), runId: newRunId(now), createdAt: now.toISOString() });
+  const plan = buildTriagePlan(inventory, { classification, keepInInbox: options.keepInInbox, leaveInPlace: options.leaveInPlace ?? defaultLeaveInPlace(inventory, classification), today: options.today ?? now.toISOString().slice(0, 10), runId: newRunId(now), createdAt: now.toISOString() });
   return { inventory, plan, proposal, ...(classification ? { classification } : {}) };
 }
 

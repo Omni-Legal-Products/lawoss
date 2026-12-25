@@ -1,6 +1,6 @@
 // Detaily klienta z karty `client.md` (skúška 30. 11. 2026): čo sa ukáže, ako sa ručná zmena zapíše a kedy padne overenie.
 import { describe, expect, test } from "bun:test";
-import { clientIdentity, registryHint, validIdentityValue, writeClientIdentity } from "../src/lawoss/lite/client-identity";
+import { addressParts, clientIdentity, personParts, registryHint, registrySummary, validIdentityValue, writeClientIdentity } from "../src/lawoss/lite/client-identity";
 import { cardDetails } from "../src/lawoss/lite/client-cards";
 import type { MatterViews, ViewItem, ViewSection } from "../../../lawoss/okf/views";
 
@@ -47,6 +47,16 @@ describe("detaily klienta z karty", () => {
     expect(client.writes).toHaveLength(1);
   });
 
+  test("obchodné meno je údaj karty; jeho ručná zmena zruší overenie", async () => {
+    expect(clientIdentity({ legal_name: " SYN Hron Technológie, a. s. " }).values.legal_name).toBe("SYN Hron Technológie, a. s.");
+    const client = memoryClient(CARD);
+    await writeClientIdentity(client, "ws", "client.md", { legal_name: "SYN Hron Technológie, a. s." });
+    expect(client.content).toContain('legal_name: "SYN Hron Technológie, a. s."\r\n');
+    expect(client.content).toContain('registry_status: "unverified"\r\n');
+    // Meno priečinka (`title`) ostáva.
+    expect(client.content).toContain('title: "SYN Hron Technológie, a. s."\r\nico:');
+  });
+
   test("identifikátor fyzickej alebo zahraničnej osoby ostáva v `identifier` a zmena kontaktu ho nekopíruje do IČO", async () => {
     const foreign = "---\ntype: klient\nico: \"\"\nidentifier_type: \"HRB\"\nidentifier: \"HRB 12345\"\ncountry: \"DE\"\nregistry_status: verified\nregistry_source: \"Handelsregister\"\n---\n";
     const client = memoryClient(foreign);
@@ -91,5 +101,27 @@ describe("riadky karty prípadu podľa druhu veci", () => {
 
   test("vec bez rozpoznanej rodiny (poradenstvo, trestná, rodinná) nič nevymýšľa", () => {
     expect(cardDetails(views([{ id: "parties", status: "not_recorded" }], []))).toEqual({});
+  });
+});
+
+// Test 15. 12. 2026: overenie ako krátky štítok („Overené v ORSR a RPO · 15. 12.“), odkazy zvlášť; dôležité údaje veľkým písmom.
+describe("vizitka klienta v prehľade", () => {
+  test("zdroj overenia rozdelí na mená registrov a odkazy", () => {
+    expect(registrySummary("ORSR; RPO (ORSR: https://www.orsr.sk/hladaj_subjekt.asp?ICO=46946373; RPO: https://rpo.statistics.sk/rpo)")).toEqual({
+      names: ["ORSR", "RPO"],
+      links: [{ name: "ORSR", url: "https://www.orsr.sk/hladaj_subjekt.asp?ICO=46946373" }, { name: "RPO", url: "https://rpo.statistics.sk/rpo" }],
+    });
+    expect(registrySummary("ORSR")).toEqual({ names: ["ORSR"], links: [] });
+    expect(registrySummary("ARES a veřejný rejstřík").names).toEqual(["ARES", "veřejný rejstřík"]);
+    expect(registrySummary("https://ares.gov.cz/ekonomicke-subjekty")).toEqual({ names: ["ares.gov.cz"], links: [{ name: "ares.gov.cz", url: "https://ares.gov.cz/ekonomicke-subjekty" }] });
+    expect(registrySummary(undefined)).toEqual({ names: [], links: [] });
+  });
+
+  test("sídlo ukáže obec, kto koná meno s funkciou a iniciálami bez titulov", () => {
+    expect(addressParts("Hlavná 88/71, 040 01 Košice – mestská časť Staré Mesto")).toEqual({ primary: "Košice", secondary: "Hlavná 88/71, 040 01 Košice – mestská časť Staré Mesto" });
+    expect(addressParts("Vinohradská 12, 120 00 Praha 2").primary).toBe("Praha 2");
+    expect(addressParts("Hlavná 1")).toEqual({ primary: "Hlavná 1" });
+    expect(personParts("Ing. Martin Schwarz – konateľ, koná samostatne")).toEqual({ name: "Ing. Martin Schwarz", role: "konateľ, koná samostatne", initials: "MS", more: 0 });
+    expect(personParts("Jana Nová, jednatelka; Petr Malý, jednatel")).toEqual({ name: "Jana Nová", role: "jednatelka", initials: "JN", more: 1 });
   });
 });

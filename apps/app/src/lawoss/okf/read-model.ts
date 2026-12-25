@@ -32,7 +32,7 @@ import { isHostAccessDenied } from "../lite/connection-problem";
 import { fileContentCacheFor } from "./file-content-cache";
 import { listenOkfFocus, okfIdleRefreshInterval } from "./overview-refresh";
 
-export type OkfReadClient = Pick<LegalworkServerClient, "listWorkspaceDirectory" | "readWorkspaceFile"> & Partial<Pick<LegalworkServerClient, "lawossDeadlineRequest">>;
+export type OkfReadClient = Pick<LegalworkServerClient, "listWorkspaceDirectory" | "readWorkspaceFile"> & Partial<Pick<LegalworkServerClient, "lawossDeadlineRequest" | "lawossMemorySnapshot">>;
 /** `folderUnavailable`: id pracovného priestoru, ktorého priečinok na disku chýba (presunutý, premenovaný, odpojený disk). */
 type ReadProblem = DiagnosticFields & { path: string; message: string; kind?: "validation"; scope?: "matter" | "client" | "office"; folderUnavailable?: string };
 
@@ -137,6 +137,12 @@ export async function readWorkspaceMemory(
   type Listing = Awaited<ReturnType<OkfReadClient["listWorkspaceDirectory"]>>;
   const cache = new Map<string, Promise<Listing["entries"]>>();
   const fileContents = fileContentCacheFor(client);
+  // Celý klient jednou požiadavkou. Čo v snímke nie je (starší server, odkaz v priečinku, strop, chyba), prečítajú
+  // bežné trasy nižšie, ktoré aj nahlásia problém; snímka sama problém nehlási.
+  const snapshot = await client.lawossMemorySnapshot?.(workspaceId, fileContents.known(workspaceId), { signal: options.signal }).catch(() => null);
+  options.signal?.throwIfAborted();
+  const snapshotFiles = new Map(snapshot?.files.map((file) => [file.path, file]));
+  const snapshotLists = new Map(Object.entries(snapshot?.lists ?? {}));
   // Rozpočet RAM (#367): nezmenený súbor sa pri tichej obnove nečíta znova. Platnosť overí výpis z tohto čítania.
   const readFile = async (path: string) => {
     const parent = cache.get(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -144,12 +150,16 @@ export async function readWorkspaceMemory(
     options.signal?.throwIfAborted();
     const unchanged = entry ? fileContents.get(workspaceId, path, entry) : null;
     if (unchanged) return unchanged;
+    const sent = snapshotFiles.get(path);
+    if (sent) { fileContents.put(workspaceId, sent); return sent; }
     const file = await client.readWorkspaceFile(workspaceId, path, { signal: options.signal });
     if (entry) fileContents.put(workspaceId, file);
     return file;
   };
   const list = (path: string, optional = false): Promise<Listing["entries"]> => {
     let pending = cache.get(path);
+    const sent = snapshotLists.get(path);
+    if (!pending && sent) cache.set(path, pending = Promise.resolve(sent));
     if (!pending) {
       pending = client.listWorkspaceDirectory(workspaceId, path, { signal: options.signal }).then((result) => {
         if (result.truncated) {
@@ -813,15 +823,23 @@ export function practiceRootRefetchInterval(error: unknown): number | false {
   return isHostAccessDenied(error) ? false : OKF_REFRESH_MS;
 }
 
-/** Koreň praxe z profilu onboardingu; `undefined`, kým sa číta, `null` bez praxe alebo pri chybe. */
+/**
+ * Koreň praxe nepoznáme: prvé čítanie zlyhalo alebo hostiteľ prístup odmietol. Zlyhaná tichá obnova (časový limit)
+ * posledný koreň nemaže, inak by klienti a prípady zmizli z panela, kým server znova neodpovie.
+ */
+export function practiceRootFailed(root: { isError: boolean; error: unknown; data: string | null | undefined }): boolean {
+  return root.isError && (root.data === undefined || isHostAccessDenied(root.error));
+}
+
+/** Koreň praxe z profilu onboardingu; `undefined`, kým sa číta, `null` bez praxe alebo keď ho nepoznáme. */
 export function usePracticeRoot(connection: OkfConnection | null): string | null | undefined {
   const root = usePracticeRootQuery(connection);
-  return !connection?.client || root.isError ? null : root.data;
+  return !connection?.client || practiceRootFailed(root) ? null : root.data;
 }
 
 /**
  * Rozsah pohľadu: koreň praxe z profilu onboardingu, kým sa nenačíta `pending` (žiadne čítanie jedného
- * klienta, ktoré by o chvíľu nahradila celá prax). Chyba čítania profilu = `unavailable` (#168).
+ * klienta, ktoré by o chvíľu nahradila celá prax). Chyba prvého čítania profilu = `unavailable` (#168).
  */
 export type ScopeResolution = { state: "ready" | "pending" | "unavailable"; scope: OkfScope | null; pending: boolean; excludedWorkspaceIds: readonly string[]; message?: string;
   /** #338: profil odmietol server, lebo pripojenie nemá prístup hostiteľa (napr. webový klient s tokenom spolupracovníka). */
@@ -829,14 +847,15 @@ export type ScopeResolution = { state: "ready" | "pending" | "unavailable"; scop
 export function useOkfScope(connection: OkfConnection | null, anchor: RouteWorkspace | null): ScopeResolution {
   const client = connection?.client ?? null;
   const root = usePracticeRootQuery(connection);
-  const practiceRoot = !client ? null : root.isError ? undefined : root.data;
+  const failed = practiceRootFailed(root);
+  const practiceRoot = !client ? null : failed ? undefined : root.data;
   const workspaces = connection?.workspaces;
   const scope = useMemo(
     () => practiceRoot === undefined ? null : okfScope(workspaces ?? [], anchor, practiceRoot),
     [workspaces, anchor, practiceRoot],
   );
-  const pending = !root.isError && practiceRoot === undefined && anchor !== null;
-  return { scope, pending, state: root.isError || (anchor && practiceRoot && !scope) ? "unavailable" : pending ? "pending" : "ready", excludedWorkspaceIds: excludedWorkspaceIds(workspaces ?? [],scope), ...(root.isError ? { message: message(root.error), ...(isHostAccessDenied(root.error) ? { hostAccessDenied: true } : {}) } : {}) };
+  const pending = !failed && practiceRoot === undefined && anchor !== null;
+  return { scope, pending, state: failed || (anchor && practiceRoot && !scope) ? "unavailable" : pending ? "pending" : "ready", excludedWorkspaceIds: excludedWorkspaceIds(workspaces ?? [],scope), ...(failed ? { message: message(root.error), ...(isHostAccessDenied(root.error) ? { hostAccessDenied: true } : {}) } : {}) };
 }
 
 /** Spojenie na server rovnako ako v Novom spise, len ako hook. */

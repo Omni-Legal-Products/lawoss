@@ -18,6 +18,10 @@ on:
         description: Independent digest required with reuse-run-id
         type: string
         default: ''
+      isolated-macos:
+        description: "LAWOSS: production compilation on the operator's isolated Mac (serve-alpha.py); only from dev"
+        type: boolean
+        default: false
     secrets:
       APPLE_CODESIGN_CERT_P12_BASE64:
         required: false
@@ -78,7 +82,14 @@ jobs:
           echo "Engine build runner: $os"
   build:
     needs: runner
-    runs-on: ${{ needs.runner.outputs.os }}
+    # 🟡 LAWOSS: podpísaný engine sa kompiluje vždy. Hostovaný macos-15 runner nebýva dostupný, preto ho
+    # pri alfe z dev obslúži izolovaný Mac (scripts/ci/local-mac/serve-alpha.py, lane alphaengine).
+    runs-on: >-
+      ${{ inputs.isolated-macos && inputs.build-mode == 'production' && github.event_name == 'workflow_dispatch' && github.repository == 'Omni-Legal-Products/lawoss' && github.ref == 'refs/heads/dev' && startsWith(github.workflow_ref, 'Omni-Legal-Products/lawoss/.github/workflows/alpha-macos-aarch64.yml@') &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-alphaengine"}}',
+          github.sha, github.run_id, github.run_attempt)) || needs.runner.outputs.os }}
+    # 🟡 LAWOSS: Apple secrets sú v prostredí macos-signing, ktoré povoľuje len vetvu dev.
+    environment: ${{ inputs.build-mode == 'production' && 'macos-signing' || '' }}
     timeout-minutes: 90
     outputs:
       manifest-sha256: ${{ steps.verified.outputs.manifest-sha256 || steps.engine.outputs.manifest-sha256 || steps.reuse.outputs.manifest-sha256 }}
@@ -113,6 +124,16 @@ jobs:
           }
           NODE
           node scripts/ci/reuse-opencode-derivative.mjs inputs
+      # 🟡 LAWOSS: čistý hosť nemusí mať medziľahlý certifikát Apple, bez neho by identita nebola platná.
+      - name: Trust chain for the Developer ID identity on the isolated Mac
+        if: runner.environment == 'self-hosted' && inputs.build-mode == 'production'
+        shell: bash
+        run: |
+          set -euo pipefail
+          certificate=scripts/ci/apple/DeveloperIDG2CA.pem
+          fingerprint="$(openssl x509 -in "$certificate" -outform DER | shasum -a 256 | cut -d' ' -f1)"
+          test "$fingerprint" = f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          sudo -n security add-certificates -k /Library/Keychains/System.keychain "$certificate"
       - name: Import the existing production identity into a temporary keychain
         if: inputs.build-mode == 'production'
         id: identity
@@ -139,7 +160,7 @@ jobs:
           security unlock-keychain -p "$password" "$keychain"
           security import "$certificate" -k "$keychain" -P "$APPLE_CODESIGN_CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
-          security find-identity -v -p codesigning "$keychain" | grep -F '2CE7C6706FE03E930FE48D2BC14C6D7D54AFD377'
+          security find-identity -v -p codesigning "$keychain" | grep -F 'DEA3A9760DE4BD22394A8CAC2569FCC95FC17EDF'
           node scripts/ci/mac-engine-signing-acceptance.mjs keychain-register "$keychain" "$RUNNER_TEMP/opencode-derivative-search-list.json"
           node scripts/ci/mac-engine-signing-acceptance.mjs policy "$keychain" "$directory/public-policy.json"
           echo "policy=$directory/public-policy.json" >> "$GITHUB_OUTPUT"

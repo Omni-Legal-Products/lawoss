@@ -1,6 +1,6 @@
 # Klienti a případy
 
-Otevřít v LAWOSS: [Klienti](legalwork://app/projects), [Oprávnění](legalwork://app/settings/permissions).
+Otevřít v LAWOSS: [Klienti](legalwork://app/projects), [Přístup ke složkám](legalwork://app/settings/permissions).
 
 ## Postranní panel
 
@@ -22,6 +22,10 @@ Po výběru složky LAWOSS automaticky otevře **Přehled** a místně projde ta
 
 Jednoznačně pojmenované případy získají vlastní kartu v **Případech**. Pojmenované podsložky klienta s podklady, například „Spor o vrácení zálohy 2025“, LAWOSS nabídne jako návrh případu. Platí to i pro věci ve sběrné složce jako **Spisy**. Pracovní složky jako **Korespondence**, **Podklady** nebo číslované složky OKF se nenavrhují. U návrhů ze složek a souvisejících dokumentů zvolte **Zaevidovat případy**. V režimu uložení pomocných souborů mimo klienta se zápis karet do spisu spustí až tímto tlačítkem. **Obnovit z disku** zpracuje změny. **Uložit přehled** uloží samostatný Markdown. Pro podrobnější analýzu nabízí Přehled volbu **Rozpoznat další případy pomocí AI** s výběrem zdrojů a zobrazením modelu. Návrh posoudíte ve stejném okně.
 
+Dokud klient nemá zpracované případy, jsou nahoře v přehledu tři kroky: **Složka**, **Případy** a **Zpracování**, vždy s jednou další akcí. Během čtení vidíte, kolik dokumentů už LAWOSS prošel a ve které složce právě je.
+
+**Složka klienta** pod přehledem je mapa dokumentů: z jakých složek se skládá, jaké druhy dokumentů v nich jsou, jak přibývaly po měsících a co přibylo naposledy. Kliknutí na složku zúží celou mapu jen na ni, kliknutí na dokument ho otevře. Druh dokumentu se určuje podle názvu a přípony souboru, ne z obsahu; co název neřekne, jsou **Ostatní**. Datum je z názvu souboru, jinak z poslední změny na disku. Podrobnosti jsou v části **Podklady a pokrytí**.
+
 **Přehled** pod klientem ukazuje **Přehled klienta**: jeho **Případy** s fází a dalším krokem, **Nejbližší lhůty**, **Nejbližší termín**, **Otevřené úkoly**, **Vstupy klienta** a **Chaty klienta**. Odkaz **Všechny lhůty klienta** otevře registr lhůt jen pro tohoto klienta. Údaje se čtou z pomocných souborů OKF ve složce klienta; pokud se něco nedalo přečíst, přehled to napíše (například **Podklady se nepodařilo přečíst, lhůty proto nejsou známé.**).
 
 V bloku **Údaje o klientovi** přehled čte kartu klienta: typ osoby, zemi, IČO nebo jiný identifikátor, adresu, kdo za klienta jedná, kontakt a stav ověření v rejstříku. **Upravit** a **Uložit do karty klienta** zapíše jen změněná pole. Změna identifikačního údaje zruší příznak ověření. **Ověřit v rejstříku** připraví v chatu klienta ověření podle země (pro Česko ARES, pro Slovensko ORSR a RPO). Kartu asistent změní až po vašem schválení. **Otevřené úkoly** jsou v jednom seznamu napříč případy, i bez termínu.
@@ -31,6 +35,8 @@ Karta případu se řídí druhem věci a nepředpokládá spor ani částku. U 
 ## Případ
 
 Kliknutím na případ otevřete jeho stránku. Karta **Přehled** shrnuje případ v blocích (například **Základ**, **Řízení**, **Korporátní agenda**, **Duševní vlastnictví**) podle toho, co LAWOSS rozpozná ze souborů. Bloky změníte přes **Upravit** a **Uložit do karty případu**. Karta **Co víme** ukazuje záznamy z paměti případu.
+
+**Obsah spisu** seřadí dokumenty případu podle data listiny, od nejstaršího; pořadí obrátíte kliknutím na **Od nejstarších**. Datum je ze záznamu v paměti případu, z e-mailu, z textu dokumentu nebo z názvu souboru a u každého dokumentu vidíte, odkud je. Datum poslední změny souboru se nepoužívá. Znak ✓ má jen datum, které ověřil člověk. Pokud zdroje uvádějí různá data, dokument má štítek **Ověřit datum**. Dokumenty **Bez data listiny** jsou vždy na konci. Pokud záznam případu uvádí stranu PDF, tlačítko **s. 4** otevře dokument přímo na ní.
 
 Tužka vedle názvu otevře **Přejmenovat případ**. Zadejte nový název a zvolte **Uložit**. Změna se týká názvu na kartě případu. Soubory a složku najdete na původní cestě. Pokud se karta mezitím změnila, obnovte přehled a zkuste úpravu znovu.
 
@@ -56,6 +62,8 @@ Při čtení vedle chatu můžete dokument rozšířit ikonou v pravém horním 
 
 Otevřete PDF v **Souborech**. Nad stránkou rozbalte **Elektronické podpisy** s uvedeným počtem. U každého nalezeného podpisu nebo časového razítka si můžete zobrazit dostupné údaje, například formát, uvedenou podepisující osobu, vydavatele jejího certifikátu a uvedený čas. U nepodepsaného pole se v detailu zobrazí **Prázdná podpisová pole** s počtem. U nalezeného podpisu se zobrazí **Důvěryhodnost neověřena**. Pokud potřebujete potvrdit platnost či kvalifikovanost podpisu, důvěryhodnost certifikátu nebo platnost časového razítka, ověřte soubor v nástroji pro validaci podpisů.
 
-Na Macu s Apple Silicon vyberte v náhledu nebo v nabídce místního PDF **Podepsat v Chevron7**. V potvrzovacím okně LAWOSS zkontrolujte soubor, v Chevron7 vyberte certifikát a zadejte PIN. Po návratu otevřete vytvořený soubor v LAWOSS. Pokud úkon v Chevron7 zrušíte, samotné zavření okna nepotvrzuje vytvoření podepsané kopie.
+Na Macu s Apple Silicon vyberte v náhledu nebo v nabídce místního PDF **Podepsat v Chevron7**. V potvrzovacím okně LAWOSS zkontrolujte soubor. V panelu Chevron7 zkontrolujte formát a certifikát a zadejte PIN. Podepsaná kopie s příponou `_podpisane` vznikne vedle originálu ve stejné složce a LAWOSS ji ohlásí jménem. Pokud výsledek není jistý, LAWOSS vás vyzve zkontrolovat Chevron7 a složku; podpis v takovém případě slepě neopakujte. Potřebujete Chevron7 1.36 nebo novější.
+
+Na Windows vyberte v náhledu nebo v nabídce místního PDF **Podepsat v Autogramu**. Potřebujete nainstalovaný [Autogram](https://github.com/slovensko-digital/autogram/releases/latest) a ovladač ke kartě (např. eObčanka). Po potvrzení v LAWOSS Autogram zobrazí dokument, vyberete certifikát a zadáte PIN. Podepsaná kopie (PAdES) se uloží vedle originálu jako `název_signed.pdf`, originál zůstane beze změny. Pokud Autogram neběží, LAWOSS ho spustí.
 
 Související: [Chaty](chaty.md), [Dnes a lhůty](dnes-a-lehoty.md), [Nastavení](nastavenia.md).

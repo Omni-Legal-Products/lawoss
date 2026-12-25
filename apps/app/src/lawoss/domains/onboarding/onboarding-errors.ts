@@ -100,6 +100,19 @@ const clientUnavailable: Record<Language, string> = {
   de: "Dieser Mandant ist in der Kanzlei nicht verbunden oder sein Ordner fehlt. Wählen Sie unten einen Mandanten.",
 };
 /**
+ * Server odmietol pridať priečinok ako klienta (`NOT_CLIENT` v lawoss/okf/src/onboarding/plan.ts): priečinok je prípad
+ * alebo kancelária. Predtým appka ukázala len „Niečo sa nepodarilo“ (test MČ 15. 12. 2026).
+ */
+const NOT_CLIENT_MESSAGE = "Select a client directory or explicitly confirm an unrecognized directory as a client.";
+const notClient: Record<Language, string> = {
+  sk: "Tento priečinok je jeden prípad alebo celá kancelária, nie klient. Pripojte ho ako jeden prípad, alebo vyberte priečinok klienta, v ktorom leží.",
+  cs: "Tato složka je jeden případ nebo celá kancelář, ne klient. Připojte ji jako jeden případ, nebo vyberte složku klienta, ve které leží.",
+  en: "This folder is one case or a whole office, not a client. Add it as one case, or choose the client folder that contains it.",
+  de: "Dieser Ordner ist ein Fall oder eine ganze Kanzlei, kein Mandant. Verbinden Sie ihn als einen Fall oder wählen Sie den Mandantenordner, in dem er liegt.",
+};
+const notClientMessage = (error: unknown, locale: Language) =>
+  error instanceof Error && error.message.includes(NOT_CLIENT_MESSAGE) ? notClient[locale] : undefined;
+/**
  * Celá prax nad priečinkom, ktorý už má priečinok kancelárie, ktorý sa nedá doplniť (holý Office, odkaz, dva
  * priečinky kancelárie), alebo nad časťou existujúcej kancelárie (N-14, 22. 10. 2026). Ďalší krok je tlačidlo
  * „Vybrať iný priečinok“ na tej istej obrazovke.
@@ -210,6 +223,7 @@ export function onboardingErrorMessage(error: unknown, locale: Language): string
   if (error instanceof Error && error.message === CLIENT_UNAVAILABLE) return clientUnavailable[locale];
   return nestedClientMessage(error, locale) ??
     movedClientMessage(error, locale) ??
+    notClientMessage(error, locale) ??
     officeMessage(error, locale) ??
     lockedFilesMessage(error, locale) ??
     identityMessage(error, locale) ??

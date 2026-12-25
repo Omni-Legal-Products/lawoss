@@ -32,9 +32,11 @@ PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and
 # Operator-dispatched alpha from the reviewed dev tip (alpha-macos-aarch64.yml, input isolated_macos).
 ALPHA = ".github/workflows/alpha-macos-aarch64.yml"
 ALPHA_JOB_NAMES = {"alpha": "Build + Publish alpha (aarch64-apple-darwin)",
+                   "alphaengine": "opencode-engine / build",
                    "alpharuntime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)"}
 # File that directly defines each alpha lane's job (the runner group decides on it).
-ALPHA_DEFINITIONS = {"alpha": ALPHA, "alpharuntime": ".github/workflows/sandbox-runtime.yml"}
+ALPHA_DEFINITIONS = {"alpha": ALPHA, "alphaengine": ".github/workflows/ci-opencode-derivative.yml",
+                     "alpharuntime": ".github/workflows/sandbox-runtime.yml"}
 ALPHA_TIMEOUT = 4 * 3600
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
@@ -43,7 +45,7 @@ TART = "/opt/homebrew/bin/tart"
 TIMEOUT = 7200
 WORKFLOWS = {
     "macos-local-probe.yml", "ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml",
-    "alpha-macos-aarch64.yml",
+    "alpha-macos-aarch64.yml", "ci-opencode-derivative.yml",
 }
 BLOCK = "in 0.0.0.0/0,out @host,out @peers,out 100.64.0.0/10,out 169.254.0.0/16"
 PREPARE = r"""

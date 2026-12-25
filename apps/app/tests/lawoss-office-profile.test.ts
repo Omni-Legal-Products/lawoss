@@ -71,6 +71,6 @@ test("onboarding doplní autora dokumentov, ale vlastné meno nechá (D1 2026-10
   expect(authorAfterOnboarding("LegalWork", "JUDr. Testovací Advokát")).toBe("JUDr. Testovací Advokát");
   expect(authorAfterOnboarding("  ", "JUDr. Testovací Advokát")).toBe("JUDr. Testovací Advokát");
   expect(authorAfterOnboarding("Mgr. Vlastné Meno", "JUDr. Testovací Advokát")).toBe("Mgr. Vlastné Meno");
-  expect(authorAfterOnboarding("LegalWork", undefined)).toBe("LegalWork");
-  expect(authorAfterOnboarding("LegalWork", "   ")).toBe("LegalWork");
+  expect(authorAfterOnboarding("LAWOSS", undefined)).toBe("LAWOSS");
+  expect(authorAfterOnboarding("LAWOSS", "   ")).toBe("LAWOSS");
 });

@@ -25,8 +25,9 @@ const mainModule: { createRemoteBackgroundWork: (options?: { setProcessPriority?
   await import(new URL("../../../desktop/electron/background-work.mjs", import.meta.url).href);
 
 const budgets = { quietMs: 40, turnStaleMs: 400, maxPauseMs: { interactive: 0, user: 120, background: 200 }, sliceMs: 60 };
-const flush = () => new Promise(resolve => setTimeout(resolve, 10));
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** 🟡 LAWOSS: one timer does not outlast a chain of channel deliveries on a busy machine; later timer turns run after them. */
+const flush = async () => { await sleep(10); for (let turn = 0; turn < 8; turn++) await sleep(0); };
 
 /** A server process (real scheduler + bridge) and main (real client), joined by an in-memory channel that delivers
  * asynchronously like a parent port. */
@@ -143,7 +144,7 @@ test("input pauses main's own import too, and its worker drops to idle priority 
   await flush();
   expect(job.pace).toBe("run");
   main.noteInput();
-  await sleep(10);
+  await flush();
   expect(job.pace).toBe("pause");
   expect(priorities.at(-1)).toEqual([7, constants.priority.PRIORITY_LOW]);
   await sleep(budgets.quietMs + 30);

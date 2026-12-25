@@ -80,6 +80,8 @@ jobs:
   signing:
     name: Require notarization or an explicit unsigned internal build
     runs-on: ubuntu-latest
+    # Apple secrets sú v prostredí macos-signing, ktoré povoľuje len vetvu dev. Nepodpísaný build ho nepoužíva.
+    environment: ${{ (vars.MACOS_NOTARIZE || 'true') == 'true' && 'macos-signing' || '' }}
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
       draft: ${{ steps.signing.outputs.draft }}
@@ -131,6 +133,7 @@ jobs:
       # Prevzatý engine overí ci-opencode-derivative.yml proti aktuálnemu receptu a manifestu (beh na ubuntu).
       reuse-run-id: ${{ inputs.engine_reuse_run_id }}
       reuse-manifest-sha256: ${{ inputs.engine_reuse_manifest_sha256 }}
+      isolated-macos: ${{ inputs.isolated_macos }}
     secrets:
       APPLE_CODESIGN_CERT_P12_BASE64: ${{ needs.signing.outputs.signed == 'true' && secrets.APPLE_CODESIGN_CERT_P12_BASE64 || '' }}
       APPLE_CODESIGN_CERT_PASSWORD: ${{ needs.signing.outputs.signed == 'true' && secrets.APPLE_CODESIGN_CERT_PASSWORD || '' }}
@@ -150,6 +153,7 @@ jobs:
       ${{ inputs.isolated_macos && github.event_name == 'workflow_dispatch' && github.repository == 'Omni-Legal-Products/lawoss' && github.ref == 'refs/heads/dev' &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-alpha"}}',
           github.sha, github.run_id, github.run_attempt)) || 'macos-15' }}
+    environment: ${{ needs.signing.outputs.signed == 'true' && 'macos-signing' || '' }}
     timeout-minutes: 180
 
     env:
@@ -304,6 +308,16 @@ jobs:
           mkdir -p apps/server/resources/agent-sandbox/runtime
           tar -xzf "$RUNNER_TEMP/sandbox-runtime/sandbox-runtime.tgz" -C apps/server/resources/agent-sandbox/runtime
 
+      # 🟡 LAWOSS: čistý hosť nemusí mať medziľahlý certifikát Apple, bez neho by identita nebola platná.
+      - name: Trust chain for the Developer ID identity on the isolated Mac
+        if: runner.environment == 'self-hosted' && env.MACOS_NOTARIZE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          certificate=scripts/ci/apple/DeveloperIDG2CA.pem
+          fingerprint="$(openssl x509 -in "$certificate" -outform DER | shasum -a 256 | cut -d' ' -f1)"
+          test "$fingerprint" = f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          sudo -n security add-certificates -k /Library/Keychains/System.keychain "$certificate"
       - name: Write notary API key
         if: env.MACOS_NOTARIZE == 'true'
         env:
@@ -331,7 +345,7 @@ jobs:
       - name: Package Electron alpha (macOS, signed + notarized)
         if: env.MACOS_NOTARIZE == 'true'
         env:
-          CSC_NAME: "the Software s.r.o. (Q7AU96CW7H)"
+          CSC_NAME: "Human in the Loop, s. r. o. (W6478B8RSC)"
           CSC_LINK: ${{ secrets.APPLE_CODESIGN_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.APPLE_CODESIGN_CERT_PASSWORD }}
           APPLE_API_KEY: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}

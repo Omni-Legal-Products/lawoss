@@ -1,3 +1,4 @@
+import { legalworkRuntimeConfigFilePath } from "./engine-storage.js";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,6 +46,9 @@ test("provider display uses authoritative endpoints across partial and remote na
       const read = () => nativeProviderDisplay(config, workspace, { authored: undefined, owned, combined: owned }, {
         entries, project: { state: "ready", required: false, directory: root, approvalScope: [], projection: { path: projection }, plugins: [] },
       });
+      expect(await read()).toEqual({ arbitrary: { hasCustomEndpoint: true, editable: true, chatCompletionsOnly: true }, ollama: { hasCustomEndpoint: true, editable: true } });
+      // A provider added in the app is shared by all clients: it comes from the app's common document and stays editable.
+      entries[0] = { type: "document", path: legalworkRuntimeConfigFilePath(config), info: { providers: owned } };
       expect(await read()).toEqual({ arbitrary: { hasCustomEndpoint: true, editable: true, chatCompletionsOnly: true }, ollama: { hasCustomEndpoint: true, editable: true } });
       entries.push({ type: "document", path: join(root, "opencode.json"), info: { providers: { arbitrary: { name: "Partial override" } } } });
       expect((await read()).arbitrary).toEqual({ hasCustomEndpoint: true, editable: false, chatCompletionsOnly: true });

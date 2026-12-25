@@ -6,6 +6,7 @@
  *
  *   okf triage status [<klon>]
  *   okf triage scan <klon> [--out FILE]
+ *   okf triage scan <priečinok klienta> --in-place      ← len čítanie; klient so súhlasom na usporiadanie na mieste
  *   okf triage plan <klon> [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD]
  *   okf triage apply <klon> --plan FILE --confirm        ← až po potvrdení človekom
  *   okf triage undo <klon> --run RUN_ID --confirm
@@ -17,7 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { readJsonFile, triageSubdirectory, writeNewJson } from "./files.ts";
 import { applyTriagePlan, latestModelProposal, listTriageRuns, prepareTriage, scanTriage, TRIAL_MARKER, undoTriage, verifyTrialClone } from "./index.ts";
 
-const usage = "okf triage status [<klon>] | scan [<klon>] [--out FILE] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
+const usage = "okf triage status [<klon>] | scan [<klon>] [--out FILE] [--in-place] | plan [<klon>] [--classification FILE] [--keep-in-inbox ID,ID] [--today RRRR-MM-DD] | apply [<klon>] --plan FILE --confirm | undo [<klon>] --run RUN_ID --confirm  (bez <klon> klon v aktuálnom priečinku; voliteľne --trial-journal DIR)";
 
 function parse(argv: string[]) {
   const args: string[] = [], flags = new Map<string, string | true>();
@@ -25,7 +26,7 @@ function parse(argv: string[]) {
     const value = argv[i]!;
     if (!value.startsWith("--")) { args.push(value); continue; }
     if (flags.has(value)) throw new Error(`Duplicitný prepínač ${value}`);
-    if (value === "--confirm" || value === "--json") flags.set(value, true);
+    if (value === "--confirm" || value === "--json" || value === "--in-place") flags.set(value, true);
     else { const next = argv[++i]; if (!next || next.startsWith("--")) throw new Error(`Chýba hodnota ${value}`); flags.set(value, next); }
   }
   return { args, flags };
@@ -58,13 +59,18 @@ export async function runTriage(argv: string[], out: (line: string) => void = co
     const trialJournalDirectory = value(flags, "--trial-journal");
     if (command === "status") {
       only(flags, []);
-      const clone = await verifyTrialClone(root, trialJournalDirectory).then(result => ({ trial: true as const, ...result }), (error: unknown) => ({ trial: false as const, reason: error instanceof Error ? error.message : String(error) }));
+      // Bez klona dostane skill aspoň cestu priečinka (`root`), aby vedel pokračovať návrhom na mieste.
+      const clone = await verifyTrialClone(root, trialJournalDirectory).then(result => ({ trial: true as const, ...result }), (error: unknown) => ({ trial: false as const, root, reason: error instanceof Error ? error.message : String(error) }));
       out(JSON.stringify({ ...clone, runs: clone.trial ? await listTriageRuns(clone.root) : [] }, null, 2));
       return clone.trial ? 0 : 1;
     }
     if (command === "scan") {
-      only(flags, ["--out"]);
-      const inventory = await scanTriage(root, { trialJournalDirectory });
+      only(flags, ["--out", "--in-place"]);
+      // `--in-place`: len čítanie originálu pre návrh modelu (MČ 16. 12. 2026). Pustí ho iba súhlas advokáta
+      // zapísaný appkou (`.lawoss/reorganize.json`); presúvať na mieste smie len appka po potvrdení náhľadu.
+      const inPlace = flags.get("--in-place") === true;
+      if (inPlace && value(flags, "--out")) throw new Error("--in-place nezapisuje súbory; --out použi len v klone.");
+      const inventory = await scanTriage(root, { trialJournalDirectory, ...(inPlace ? { allowInPlace: true } : {}) });
       const { proposal } = await latestModelProposal(inventory);
       const output = value(flags, "--out");
       if (output) await writeNewJson(output, inventory);

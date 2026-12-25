@@ -7,13 +7,14 @@ import {
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) });
 
 describe("kroky onboardingu cez priečinok", () => {
-  test("hlavná cesta má šesť krokov sprievodcu (C1): priečinok pred AI, potom schvaľovanie a Pripravené", () => {
-    expect(MAIN_ONBOARDING_PATH).toEqual(["identity", "folder", "found", "ai", "approvals", "ready"]);
-    expect(visibleOnboardingSteps()).toEqual(["identity", "folder", "found", "ai", "approvals", "ready"]);
+  test("hlavná cesta má päť krokov sprievodcu: priečinok pred AI, schvaľovanie je v kroku AI", () => {
+    expect(MAIN_ONBOARDING_PATH).toEqual(["identity", "folder", "found", "ai", "ready"]);
+    expect(visibleOnboardingSteps()).toEqual(["identity", "folder", "found", "ai", "ready"]);
   });
   test("staré kroky vedú na Priečinok, ostatné ostávajú", () => {
     for (const legacy of ["okf", "office", "packs"] as const) expect(visibleOnboardingStep(legacy)).toBe("folder");
-    for (const kept of ["identity", "ai", "folder", "found", "approvals", "ready", "client", "matter", "done"] as const) expect(visibleOnboardingStep(kept)).toBe(kept);
+    expect(visibleOnboardingStep("approvals")).toBe("ai");
+    for (const kept of ["identity", "ai", "folder", "found", "ready", "client", "matter", "done"] as const) expect(visibleOnboardingStep(kept)).toBe(kept);
   });
   test("bez profilu na serveri začína tok identitou bez ohľadu na localStorage (#147)", () => {
     for (const saved of ["ai", "folder", "found", "okf", "matter", "done"] as const) expect(visibleOnboardingStep(saved, false)).toBe("identity");

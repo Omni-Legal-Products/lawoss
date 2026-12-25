@@ -19,7 +19,7 @@ const githubAppConfig = z.object({
   url: z.literal(githubMcpOAuth.url),
   disabled: z.literal(false).optional(),
   headers: z.record(z.string(), z.string()).optional(),
-  oauth: z.object({ client_id: z.literal(githubMcpOAuth.clientId), client_secret: z.undefined() }),
+  oauth: z.object({ client_id: z.literal(githubMcpOAuth.clientId), client_secret: z.undefined().optional() }),
 });
 function isGitHubAppConfig(value: unknown): boolean {
   const parsed = githubAppConfig.safeParse(value);

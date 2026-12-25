@@ -40,3 +40,18 @@ test("an opened chat URL asks only its own workspace for the session (#480)", as
     expect(calls).toEqual(["/workspaces", "/workspace/k7/sessions/chat"]);
   } finally { server.stop(true); if (original) Object.defineProperty(globalThis, "window", original); else Reflect.deleteProperty(globalThis, "window"); }
 });
+
+test("a client registered only on the desktop app's own server is found, not just the desktop list", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const server = Bun.serve({ port: 0, fetch(request) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/workspaces") return Response.json({ items: [{ id: "home", name: "home", path: "/home", preset: "starter", workspaceType: "local" }, { id: "word", name: "Client", path: "/prax/word", preset: "starter", workspaceType: "local" }] });
+    if (pathname === "/workspace/word/sessions/chat") return Response.json({ item: { id: "chat", agent: "legalwork", location: { directory: "/prax/word/Spisy/M1" }, title: "Chat", time: { created: 1, updated: 1 } } });
+    return new Response(null, { status: 404 });
+  } });
+  const info = { running: true, baseUrl: server.url.origin, clientToken: "desktop-fixture", ownerToken: "desktop-fixture", hostToken: "desktop-host" };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, __LEGALWORK_ELECTRON__: { invokeDesktop: async (command: string) => command === "workspaceBootstrap" ? { workspaces: [{ id: "home", path: "/home", workspaceType: "local" }] } : info } } });
+  try {
+    expect(await resolveDocumentProject("chat")).toMatchObject({ projectId: "word", workspaceRoot: "/prax/word" });
+  } finally { server.stop(true); if (original) Object.defineProperty(globalThis, "window", original); else Reflect.deleteProperty(globalThis, "window"); }
+});

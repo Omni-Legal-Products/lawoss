@@ -12,16 +12,22 @@ import { protectedEngineFetch, protectedSessionResponse, registerProtectedRuntim
 import { retainWikiAgentRuntime } from "./wiki/agent-access.js";
 import { governedOcrTransport, requireGovernedEngineDispatch, requireAiBoundariesAdmission } from "./lawoss/ai-governance-engine.js";
 import { registerDeadlineRoutes } from "./lawoss/deadlines/routes.js";
+import { registerDataBoxRoutes } from "./lawoss/datove-schranky/routes.js"; // 🟡 LAWOSS: datové schránky (ISDS)
 import { registerClientSettingsRoutes } from "./lawoss/unreadable-client-settings.js"; // 🟡 LAWOSS #554
+import { registerSlovenskoSkRoutes } from "./lawoss/slovensko-sk/routes.js"; // 🟡 LAWOSS #722
+import { OpenCommentaryService } from "./lawoss/open-commentary/service.js"; // 🟡 LAWOSS spec 0023
+import { registerOpenCommentaryRoutes } from "./lawoss/open-commentary/routes.js"; // 🟡 LAWOSS spec 0023
 import { acquireRuntimeDbLifetime, runtimeDbResource, withRuntimeDb } from "./runtime-db-lifecycle.js";
 import { resolveWorkspaceFilePath, recheckWorkspaceFilePath } from "./lawoss/filesystem-boundary.js";
 import { FolderIntakes } from "./lawoss/folder-intake.js";
 import { registerFolderIntakeRoutes } from "./routes/lawoss-folder-intake.js";
+import { registerMemorySnapshotRoute } from "./lawoss/memory-snapshot.js"; // 🟡 LAWOSS: prehľad jednou požiadavkou na klienta
+import { nestedClientFileGuard } from "./lawoss/nested-client-files.js";
 import { LawossDocuments } from "./lawoss/documents/service.js";
 import { registerLawossDocumentRoutes } from "./routes/lawoss-documents.js";
 import { sessionFolder, sessionOwnershipChecked, workspaceChatOwnership, workspaceOwnsChat } from "./lawoss/session-ownership.js";
 import { getWorkspaceMemoryContext, getWorkspaceMemoryGrants, getWorkspaceMemoryStatus } from "./lawoss/workspace-memory.js";
-import { readMatterMemoryForChat, writeMatterMemoryForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
+import { readMatterMemoryForChat, isMemoryBatch, writeMatterMemoryForChat, writeMemoryBatchForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
 import { OKF_CLI_FILE, refreshOfficeFacts } from "./lawoss/office-facts.js"; // 🟡 LAWOSS #415
 import { syncDesktopProfile } from "./time-capture/desktop-activity.js";
 import { workspaceContentPath, workspaceFileRoot } from "./project-storage.js";
@@ -993,6 +999,10 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const wikiStore = new WikiStore(config);
   cleanups.push(() => wikiStore.close());
   await wikiStore.list();
+  const openCommentary = new OpenCommentaryService({ config }); // 🟡 LAWOSS spec 0023
+  cleanups.push(() => openCommentary.close());
+  // Novinky v Komentároch (MČ 16. 12. 2026): kontrola pri štarte a každých 6 hodín; v testoch sa nespúšťa.
+  if (process.env.NODE_ENV !== "test" && process.env.LAWOSS_COMMENTARY_WATCH !== "0") openCommentary.startWatching();
   // Background writers and root-bound watchers start after the engine has
   // initialized (upstream v0.3.26); until then a bootstrap needs no suppression.
   let backgroundStarted = false;
@@ -1014,6 +1024,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const restartReloadWatchers = () => {
     if (stopping) return;
     linkedFoldersMap.refresh();
+    config.refreshManagedEngineProjectStops?.(); // 🟡 LAWOSS #530
     if (!backgroundStarted) return;
     if (watcherHandle) watcherHandle.syncWorkspaces();
     else watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
@@ -1169,6 +1180,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const routes = createRoutes(config, approvals, tokens, env, officeTools, restartReloadWatchers, benchmarkRunner, ocr, preparation, reviews, corpus, documents, folderIntakes, scheduledTasks, wikiStore, wikiSync, protectedDocuments, assistantRuntime.startTimeReview, runtimeOptions.publicEngineBinary, runtimeOptions.onboardingApplyCheckpoint);
   await assistantRuntime.register(routes, { jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, requireApproval });
   registerToolImageOriginalRoutes({ routes, config, raster: toolImageRaster, jsonResponse, resolveWorkspace, ensureWritable, requireClientScope, requireApproval });
+  registerOpenCommentaryRoutes({ routes, config, service: openCommentary, jsonResponse, readJsonBodyLimited, ensureWritable }); // 🟡 LAWOSS spec 0023
   // LAWOSS: a case chat lives in a subfolder of its client; agent-access.ts compares the directory itself.
   configureWikiAgentSessionLookup(config, async (workspace, sessionID, directory, signal) => {
     const session = await createDirectoryOpencodeClient(config, workspace, directory).session.get({ sessionID }, { signal });
@@ -1837,9 +1849,11 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   const protectedExecution = input.config.agentSandboxEnabled || wikis.length > 0;
   if (protectedExecution) assertSandboxProxyAllowed(method, `/api${path}`);
   let body = method === "GET" || method === "HEAD" ? undefined : await input.request.arrayBuffer().then(value => value.byteLength ? value : undefined);
+  let declined = false;
   const permissionReply = path.match(/^\/session\/[^/]+\/permission\/([^/]+)\/reply$/);
   if (method === "POST" && sessionID && permissionReply && body) {
     const reply = z.object({ decision: z.enum(["once", "always", "reject"]), message: z.string().optional() }).parse(JSON.parse(Buffer.from(body).toString()));
+    declined = reply.decision === "reject" && !reply.message;
     if (reply.decision === "always") {
       await rememberNativeChatApproval(input.config, workspace, sessionID, permissionReply[1]);
       body = new TextEncoder().encode(JSON.stringify({ ...reply, decision: "once" })).buffer;
@@ -1889,6 +1903,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
     return jsonResponse({ ...result, data: result.data.filter((_, index) => owned[index]) });
   }
     await input.config.observeManagedEngineResponse?.({ method, path: `/api${path}`, directory }, response);
+    if (declined && sessionID && response.ok) input.config.releaseDeclinedChat?.(sessionID); // 🟡 LAWOSS: lawoss/declined-chat.ts
     return response;
   };
   // LAWOSS (RAM 2 GB, #367, ADR 0017): a forward that builds a location (plugins and every MCP) is admitted
@@ -2392,9 +2407,12 @@ function createRoutes(
   registerProtectedDocumentRoutes({routes, runtime: protectedDocuments, jsonResponse, readJsonBodyLimited});
   registerProtectedDocumentProfileRoutes({config, routes, jsonResponse});
   registerFolderIntakeRoutes(routes, config, folderIntakes, jsonResponse, readJsonBodyLimited);
+  registerMemorySnapshotRoute(routes, { config, resolveWorkspace, nestedClients: nestedClientFileGuard(config), readBody: readJsonBodyLimited, jsonResponse });
   registerLawossDocumentRoutes({ routes, config, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
   registerDeadlineRoutes({ routes, config, approvals, documents, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace });
+  registerDataBoxRoutes({ routes, config, approvals, jsonResponse, readJsonBodyLimited, ensureWritable, requireClientScope, resolveWorkspace }); // 🟡 LAWOSS: datové schránky (ISDS)
   registerClientSettingsRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, resolveWorkspace }); // 🟡 LAWOSS #554
+  registerSlovenskoSkRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, resolveWorkspace }); // 🟡 LAWOSS #722
   registerOcrRoutes({ routes, config, ocr, jsonResponse, readJsonBodyLimited, ensureWritable });
   registerLawossOcrRoutes({ routes, config, ocr, jsonResponse, readJsonBodyLimited, ensureWritable });
   const projectFolders = registerStorageRoutes({ routes, config, preparation, jsonResponse, readJsonBodyLimited, ensureWritable, requireApproval, requireClientScope, resolveWorkspace, onProjectFoldersChanged: (id) => noteProjectFoldersChanged(config, id), onProjectRenamed: (id, name) => noteProjectRenamed(config, id, name) });
@@ -3102,7 +3120,8 @@ function createRoutes(
     ensureWritable(config);
     if (!await engineAgent(config, ctx.actor)) throw new ApiError(403, "memory_agent_only", "Only a chat's case memory tool, after the user's approval, can use this route.");
     const workspace = await resolveWorkspace(config, ctx.params.id, { bootstrap: false });
-    return jsonResponse(await writeMatterMemoryForChat(config, workspace, await readJsonBody(ctx.request)));
+    const body = await readJsonBody(ctx.request);
+    return jsonResponse(await (isMemoryBatch(body) ? writeMemoryBatchForChat : writeMatterMemoryForChat)(config, workspace, body));
   });
   // 🟡 LAWOSS (koord. #115, B): lawoss_office_memory_write zapíše záznam L1/L3 do kancelárie praxe po karte, ktorá sa pýta
   // aj v YOLO; meno schvaľujúceho berie server z profilu advokáta (lawoss/matter-memory.ts).
@@ -4957,7 +4976,10 @@ function createRoutes(
         }
         const ownProviders = legacyProviderRows.find(row => row.id === workspace.id)?.providers ?? {};
         const previous = Object.fromEntries(Object.keys(providerUpdate).map(id => [id, Object.hasOwn(ownProviders, id) ? ownProviders[id] : globalProviders[id]]));
-        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, update: providerUpdate, globalProviders, workspaces: allRows });
+        // Úprava bez adresy (appka uloženú adresu nevidí) ju ponechá, preto sa porovnáva výsledný blok.
+        const merged = mergePrivateProviderEdits(globalProviders, providerUpdate);
+        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, globalProviders, workspaces: allRows,
+          update: Object.fromEntries(Object.entries(providerUpdate).map(([id, value]) => [id, value === null ? null : merged[id]])) });
         const providerConflicts = mergeProviderConflicts(
           providerOverwriteConflicts({ workspaceId: workspace.id, update: providerUpdate, previous, rows: legacyProviderRows }),
           endpointConflicts,
@@ -6613,7 +6635,8 @@ async function admitEngineMcp(config: ServerConfig, method: string, path: string
   if (!initializesEngineMcp(method, path)) return () => undefined;
   // LAWOSS (#367 N9): zastaraná lokácia neotvoreného klienta sa uvoľní pred požiadavkou, ktorá číta
   // jej konfiguráciu (modely, agenti, skilly, príkazy).
-  if (readsEngineConfig(path)) await budget.refreshIfStale(scope);
+  // Plugin počas aktivácie na poradie prijímania nečaká, zastaranú lokalitu vybaví prijatie na pozadí.
+  if (!duringActivation && readsEngineConfig(path)) await budget.refreshIfStale(scope);
   const session = sessionID ?? (budget.limit > 0 ? engineSessionAction(method, path) : null);
   return budget.admit(session ? await engineSessionScope(scope, session) : scope, { awaitReady: !duringActivation });
 }

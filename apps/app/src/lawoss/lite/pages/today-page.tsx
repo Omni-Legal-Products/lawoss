@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CalendarClock, Check, Clock, FolderPlus, Inbox, Info, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock, FolderPlus, Inbox, Info, ShieldCheck } from "lucide-react";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { useQuery } from "@tanstack/react-query";
@@ -26,6 +26,7 @@ import { registersSummary, type RegistersSummary } from "../sidebar-model";
 import { settingsPath } from "../sidebar-footer";
 import { requestHomePrefill } from "../home-prefill";
 import { homeRoute } from "@/react-app/shell/workspace-routes";
+import { CountUp, DaySky, DrawnCheck } from "../../delight/delight";
 import "./okf-glass.css";
 import "./today.css";
 
@@ -122,6 +123,8 @@ const weekdayShort = (iso: string, locale: Language) =>
 const dayOfMonth = (iso: string) => parseDay(iso).getUTCDate();
 const isWeekend = (iso: string) => [0, 6].includes(parseDay(iso).getUTCDay());
 /** Postupné odhalení panelů; pořadí nese CSS proměnná. */
+/** Poradie dňa v páse; bodky lehôt sa ukážu zľava. */
+const dayOrder = (index: number): CSSProperties & Record<"--lw-day", number> => ({ "--lw-day": index });
 const reveal = (index: number): CSSProperties & Record<"--lw-i", number> => ({ "--lw-i": index });
 
 /**
@@ -158,7 +161,7 @@ export function TodayView({ model, locale, now = new Date(), meta, name, activeI
       <header className="lw-today-hero" style={reveal(0)}>
         <div className="lw-today-hero-copy">
           <p className="lw-today-date">{longDate(todayIso, locale)}{meta ? <LiveStamp meta={meta} locale={locale} /> : null}</p>
-          <h1 className="lw-today-greeting" title={name ? `${greeting}, ${name}` : greeting}><span>{greeting}</span>{name ? <span className="lw-today-name">, {name}</span> : null}</h1>
+          <h1 className="lw-today-greeting" title={name ? `${greeting}, ${name}` : greeting}><DaySky hour={now.getHours()} /><span>{greeting}</span>{name ? <span className="lw-today-name">, {name}</span> : null}</h1>
           <p className="lw-today-lead">{leadText(todayLead(model.deadlines, dates, evidence), locale, text)}</p>
         </div>
         <div className="lw-today-actions">
@@ -215,7 +218,7 @@ function Tiles({ model, dates, unreadable, todayIso, locale, text, evidence, eve
     <Link className="lw-dnes-tile" to={LEHOTY_PATH} data-lawoss-tile="week">
       <span className="lw-dnes-tile-label">{text("tile_week")}</span>
       {pending ? <Skeleton /> : <>
-        <span className="lw-dnes-num">{week.deadlines}<small>{text("deadlines_unit", { count: week.deadlines })}</small></span>
+        <span className="lw-dnes-num"><CountUp id="today-week" value={week.deadlines} /><small>{text("deadlines_unit", { count: week.deadlines })}</small></span>
         <span className="lw-dnes-tile-sub">{text("week_dates", { count: week.dates })}</span>
       </>}
     </Link>
@@ -223,10 +226,10 @@ function Tiles({ model, dates, unreadable, todayIso, locale, text, evidence, eve
     <Link className="lw-dnes-tile" to={waitingLink(waiting, adoptLink(unadopted))} data-lawoss-tile="waiting" data-gold={!pending && waiting.total > 0 || undefined}>
       <span className="lw-dnes-tile-label">{text("tile_waiting")}</span>
       {pending ? <Skeleton /> : waiting.total > 0 ? <>
-        <span className="lw-dnes-num" data-tone="gold">{waiting.total}</span>
+        <span className="lw-dnes-num" data-tone="gold"><CountUp id="today-waiting" value={waiting.total} /></span>
         <span className="lw-dnes-tile-sub">{parts.join(" · ")}</span>
       </> : known ? <>
-        <span className="lw-dnes-num" data-tone="green"><Check aria-hidden size={28} /></span>
+        <span className="lw-dnes-num" data-tone="green"><DrawnCheck size={30} /></span>
         <span className="lw-dnes-tile-sub">{text("wait_none")}</span>
       </> : <span className="lw-dnes-num" data-tone="muted">—</span>}
     </Link>
@@ -251,7 +254,7 @@ function NearestTileView({ tile, locale, text, known }: { tile: NearestTile; loc
     <span className="lw-dnes-tile-label">{text(tile.kind === "work" ? "tile_nearest_work" : "tile_nearest")}</span>
     {tile.state === "invalid" ? <span className="lw-dnes-num" data-tone="red">?<small>{text("due_invalid")}</small></span>
       : late ? <span className="lw-dnes-num lw-dnes-num-word" data-tone="red">{text("tile_overdue")}</span>
-      : <span className="lw-dnes-num" data-tone={dayTone(days)}>{days}<small>{text("days_unit", { count: days })}</small></span>}
+      : <span className="lw-dnes-num" data-tone={dayTone(days)}><CountUp id="today-nearest" value={days} /><small>{text("days_unit", { count: days })}</small></span>}
     <span className="lw-dnes-tile-sub lw-dnes-tile-title" title={title}>{title}</span>
     {tile.kind === "work" ? <span className="lw-dnes-pill" data-tone="work">{tile.item.app ? text("app_task") : text("origin_work")}</span> : null}
   </Link>;
@@ -266,7 +269,7 @@ function RegistersTile({ registers, activeId, text }: { registers?: RegistersSum
     {label}
     {registers.state === "failing"
       ? <><span className="lw-dnes-num" data-tone="amber">{registers.failing}<small>/{registers.total}</small></span><span className="lw-dnes-tile-sub">{text("tile_reg_failing", { count: registers.failing })}</span></>
-      : <><span className="lw-dnes-num" data-tone={registers.state === "ready" ? "green" : "muted"}>{registers.ready}<small>/{registers.total}</small></span>
+      : <><span className="lw-dnes-num" data-tone={registers.state === "ready" ? "green" : "muted"}><CountUp id="today-registers" value={registers.ready} /><small>/{registers.total}</small></span>
         <span className="lw-dnes-tile-sub">{text(registers.state === "ready" ? "tile_reg_ready" : "tile_reg_starting")}</span></>}
   </Link>;
 }
@@ -342,7 +345,7 @@ function WaitingPanel({ model, dates, unreadable, events, text, pending, unadopt
       {tiles.map((tile) => <Link key={tile.kind} className="lw-dnes-mini" to={tile.to} data-tone={tile.tone} data-zero={!tile.wait && tile.count === 0 || undefined}
         data-lawoss-waiting={tile.kind} {...(tile.kind === "filing" ? { "data-lawoss-inputs-count": tile.count } : {})}>
         <span className="lw-dnes-mini-icon">{tile.icon}</span>
-        {tile.wait ? <Skeleton small /> : <b>{tile.count}</b>}
+        {tile.wait ? <Skeleton small /> : <b><CountUp id={`today-wait-${tile.kind}`} value={tile.count} /></b>}
         <span>{text(`wait_${tile.kind}`)}</span>
       </Link>)}
     </div>
@@ -423,7 +426,7 @@ function Callout({ data, children }: { data: string; children: ReactNode }) {
 }
 
 function Empty({ text, done = false }: { text: string; done?: boolean }) {
-  return <p className="lw-today-empty">{done ? <Check aria-hidden size={15} /> : null}{text}</p>;
+  return <p className="lw-today-empty" data-done={done || undefined}>{done ? <DrawnCheck size={34} /> : null}{text}</p>;
 }
 
 /** Kedy je termín: uplynulý termín nie je „po lehote“ (lehota je evidovaná zvlášť), inak „zajtra“, „o 5 dní“. */
@@ -457,7 +460,7 @@ export function DeadlineStrip({ deadlines, tasks, todayIso, locale, text, compac
     <section className="lw-today-strip" style={reveal(1)} aria-label={text("strip_title")} data-compact={compact || undefined}>
       <h2 className={compact ? "lw-dnes-tile-label" : "lw-today-section-title"}>{text("strip_title")}</h2>
       <ol className="lw-today-days">
-        {cells.map((cell) => {
+        {cells.map((cell, position) => {
           const hidden = Math.max(0, cell.items.length - STRIP_DOTS) + Math.max(0, cell.due.length - STRIP_TASK_DOTS);
           const tips = [
             ...cell.items.map((d, i) => <span key={`${d.matter.path}/${deadlineKey(d, i)}`}><b>{deadlineText(d)}</b>{d.matter.title}</span>),
@@ -481,7 +484,7 @@ export function DeadlineStrip({ deadlines, tasks, todayIso, locale, text, compac
           const open = !lead && cell.due[0]?.app ? openAppTask(cell.due[0].id) : undefined;
           const names = [...cell.items.map(deadlineText), ...cell.due.map((task) => task.title)];
           return (
-            <li key={cell.key} className="lw-today-day" data-today={cell.today || undefined} data-weekend={cell.weekend || undefined} data-overdue={cell.overdue || undefined} data-busy={names.length > 0 || undefined}>
+            <li key={cell.key} style={dayOrder(position)} className="lw-today-day" data-today={cell.today || undefined} data-weekend={cell.weekend || undefined} data-overdue={cell.overdue || undefined} data-busy={names.length > 0 || undefined}>
               {target ? <Link to={target} onClick={open} aria-label={`${cell.label} ${cell.day}: ${names.join(", ")}`}>{body}</Link> : <span>{body}</span>}
             </li>
           );

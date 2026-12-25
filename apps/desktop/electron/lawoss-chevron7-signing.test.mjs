@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm, realpath, symlink, mkdir, rename } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
-import { createChevron7Signing, currentSigningWorkspace, signingWorkspaceRoot, findChevron7Signing, isSigningPdf, runChevron7QuickAction } from "./lawoss-chevron7-signing.mjs";
+import { createChevron7Signing, currentSigningWorkspace, signingWorkspaceRoot, findChevron7Signing, isSigningPdf, runChevron7SignFiles, signFilesResult } from "./lawoss-chevron7-signing.mjs";
 
 test("unsupported platform never probes or launches installed apps", async () => {
   assert.equal(await findChevron7Signing({ platform: "linux", roots: [] }), null);
@@ -17,12 +17,14 @@ test("signing requires one valid chosen PDF and native confirmation; duplicate r
   const calls = [];
   let release = (_file) => {};
   const bridge = createChevron7Signing({ platform: "darwin", roots: [] }, {
-    find: async () => ({ available: true, bundle: "/test/Chevron7.app", script: "/test/quick-action.sh", version: "1.18.0" }),
+    find: async () => ({ available: true, bundle: "/test/Chevron7.app", helper: "/test/Chevron7.app/Contents/Helpers/chevron7", version: "1.39.2" }),
     verify: async bundle => calls.push(["verify", bundle]),
-    run: async (script, input) => { calls.push(["run", script, input]); return { status: "returned" }; },
+    run: async (helper, input, root) => { calls.push(["run", helper, input, root]); return { status: "returned" }; },
   });
   try {
     assert.equal((await bridge.status()).signingAvailable, true);
+    const status = await bridge.status();
+    assert.equal("helper" in status ? status.helper : undefined, "/test/Chevron7.app/Contents/Helpers/chevron7");
     assert.equal(calls.length, 0);
     const input = { relativePath: "SYN example.pdf", resolveWorkspace: async () => dir };
     assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => false }), { status: "cancelled" });
@@ -40,7 +42,7 @@ test("signing requires one valid chosen PDF and native confirmation; duplicate r
     assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => true }), { status: "busy" });
     release(true);
     assert.deepEqual(await first, { status: "returned" });
-    assert.deepEqual(calls, [["verify", "/test/Chevron7.app"], ["run", "/test/quick-action.sh", await realpath(file)]]);
+    assert.deepEqual(calls, [["verify", "/test/Chevron7.app"], ["run", "/test/Chevron7.app/Contents/Helpers/chevron7", await realpath(file), await realpath(dir)]]);
     bridge.dispose();
     assert.deepEqual(await bridge.sign({ ...input, confirmFile: async () => true }), { status: "unavailable" });
   } finally { bridge.dispose(); await rm(dir, { recursive: true, force: true }); }
@@ -51,7 +53,7 @@ test("rejects directories and disguised PDFs; signature verification failure doe
   const file = path.join(dir, "SYN.pdf");
   let ran = false;
   const bridge = createChevron7Signing({}, {
-    find: async () => ({ available: true, bundle: "bundle", script: "script" }),
+    find: async () => ({ available: true, bundle: "bundle", helper: "helper" }),
     verify: async () => { throw Error("invalid signature"); },
     run: async () => { ran = true; },
   });
@@ -116,7 +118,7 @@ test("refuses out-of-workspace, changed or switched documents before handoff", a
   await writeFile(outside, "%PDF-1.7");
   if (process.platform !== "win32") await symlink(outside, path.join(dir, "link.pdf"));
   const bridge = createChevron7Signing({}, {
-    find: async () => ({ available: true, bundle: "bundle", script: "script" }),
+    find: async () => ({ available: true, bundle: "bundle", helper: "helper" }),
     verify: async () => {},
     run: async () => { throw Error("unexpected handoff"); },
   });
@@ -133,15 +135,45 @@ test("refuses out-of-workspace, changed or switched documents before handoff", a
   } finally { bridge.dispose(); await rm(parent, { recursive: true, force: true }); }
 });
 
-test("helper receives literal argv, no inherited provider secret, and timeout stops descendants", async () => {
-  if (process.platform === "win32") return;
-  const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-"));
-  const script = path.join(dir, "fake.sh");
-  process.env.LAWOSS_SYN_SECRET = "do-not-inherit";
-  try {
-    await writeFile(script, '[[ "$1" == \'/tmp/SYN $(false).pdf\' ]] || exit 2\n[[ -z "$LAWOSS_SYN_SECRET" ]] || exit 3\nexit 0\n');
-    assert.deepEqual(await runChevron7QuickAction(script, "/tmp/SYN $(false).pdf"), { status: "returned" });
-    await writeFile(script, "sleep 60\n");
-    assert.deepEqual(await runChevron7QuickAction(script, "/tmp/SYN.pdf", { timeout: 30 }), { status: "interrupted" });
-  } finally { delete process.env.LAWOSS_SYN_SECRET; await rm(dir, { recursive: true, force: true }); }
+test("sign-files goes to the helper with literal argv scoped to the client root", async () => {
+  const calls = [];
+  const root = "/Users/syn/Klienti/Novak s.r.o.";
+  const file = `${root}/Zmluva $(false).pdf`;
+  const run = async (helper, args, options) => {
+    calls.push([helper, args, options.timeout]);
+    return { code: 0, envelope: { apiVersion: 1, ok: true, result: { state: "completed", result: { files: [
+      { file, state: "signed", output: `${root}/Zmluva $(false)_podpisane.pdf` }] } } } };
+  };
+  assert.deepEqual(await runChevron7SignFiles("/A/chevron7", file, root, { run }), { status: "signed", output: "Zmluva $(false)_podpisane.pdf" });
+  assert.equal(calls.length, 1);
+  const [helper, args, timeout] = calls[0];
+  assert.equal(helper, "/A/chevron7");
+  assert.equal(args[0], "--session");
+  assert.match(args[1], /^lawoss-[0-9a-f]{24}$/);
+  assert.deepEqual(args.slice(2), ["sign-files", file, "--root", root, "--json"]);
+  assert.ok(timeout > 900_000);
+});
+
+test("only a completed job naming a signed sibling in the client folder counts as signed", () => {
+  const root = "/c";
+  const file = "/c/spis/a.pdf";
+  const done = files => ({ code: 0, envelope: { apiVersion: 1, ok: true, result: { state: "completed", result: { files } } } });
+  assert.deepEqual(signFilesResult(done([{ file, state: "signed", output: "/c/spis/a_podpisane.pdf" }]), file, root), { status: "signed", output: "spis/a_podpisane.pdf" });
+  // Outside the folder, another folder or not signed: completed but unverified by LAWOSS.
+  assert.deepEqual(signFilesResult(done([{ file, state: "signed", output: "/elsewhere/a.pdf" }]), file, root), { status: "returned" });
+  assert.deepEqual(signFilesResult(done([{ file, state: "signed", output: "/c/a_podpisane.pdf" }]), file, root), { status: "returned" });
+  assert.deepEqual(signFilesResult(done([{ file, state: "notSigned", output: "/c/spis/a_podpisane.pdf" }]), file, root), { status: "returned" });
+  assert.deepEqual(signFilesResult(done([{ file: "/c/spis/b.pdf", state: "signed", output: "/c/spis/b_podpisane.pdf" }]), file, root), { status: "returned" });
+  const exit = (code, state) => ({ code, envelope: { apiVersion: 1, ok: code === 0, result: state ? { state } : undefined } });
+  assert.deepEqual(signFilesResult(exit(5, "cancelled"), file, root), { status: "cancelled" });
+  assert.deepEqual(signFilesResult(exit(3), file, root), { status: "unavailable" });
+  assert.deepEqual(signFilesResult(exit(4), file, root), { status: "busy" });
+  assert.deepEqual(signFilesResult(exit(7), file, root), { status: "invalid-file" });
+  assert.deepEqual(signFilesResult(exit(11, "failed"), file, root), { status: "failed" });
+  // Uncertain outcomes never invite a blind retry.
+  assert.deepEqual(signFilesResult(exit(9, "outcomeUnknown"), file, root), { status: "interrupted" });
+  assert.deepEqual(signFilesResult(exit(6), file, root), { status: "interrupted" });
+  assert.deepEqual(signFilesResult({ code: null, envelope: null, reason: "timeout" }, file, root), { status: "interrupted" });
+  assert.deepEqual(signFilesResult({ code: 0, envelope: null, reason: "incompatible" }, file, root), { status: "interrupted" });
+  assert.deepEqual(signFilesResult({ code: null, envelope: null, reason: "spawn" }, file, root), { status: "unavailable" });
 });

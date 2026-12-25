@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "description": "__MSG_description__",
+  "version": "0.1.0",
+  "default_locale": "sk",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq8w4TIeRqi+Q+rTV6YEm8Zl+Wn6PxQUbA6k2nZMID/HOjJVU+PdbIwD6wnrSE9FEEG7iuWXaRnIqpxTjCR07Zka/XX5lt60Tm99aIJ3QhiDUyffoqSmMpZoekIhRgEYgYHG4GU+oU2wW+bn9bc9+COlT0XH6KkNxrqZlyrOTwnLE1jmnT5HYof73pw1pZPoWjI1OSouIipfgpo1/BfCEpDutnDObFB+nn++XHlss5Hq5+o0ZlJow0UrwaPk3tv8JJeiGdhJvdtwr+0Snrkd5Lb8P/kJstNQKV5nw18vRKF4jvM7TTi0/5ZO0ghv/uOwcoWz+l3FhXKB6Pw2QW6WG7QIDAQAB",
+  "permissions": ["downloads", "nativeMessaging", "sidePanel"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": { "default_title": "__MSG_actionTitle__", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" }
+}

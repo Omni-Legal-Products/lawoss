@@ -496,7 +496,8 @@ test("search stops at 500 ranked pages, cuts excerpts only for them and returns 
   expect({ ...hits[0], score: undefined, excerpt: undefined }).toEqual({ ...page, score: undefined, excerpt: undefined });
   expect(hits[0].links[0]).toMatchObject({ target: "Pages/P000.md", resolved: true });
   expect((await store.search(wiki.id, "")).length).toBe(snapshot.pages.length);
-});
+  // 620 ordinary writes take ~4.5 s on a 4-core CI runner; the search itself ~0.1 s.
+}, 30000);
 
 test("search excerpts are cut around the first match, also deep inside a large page", async () => {
   const { searchExcerpt } = await import("./store.js");

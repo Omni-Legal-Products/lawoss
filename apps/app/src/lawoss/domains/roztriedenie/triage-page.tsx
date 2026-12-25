@@ -8,8 +8,8 @@ import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { normalizeDirectoryPath } from "@/app/utils";
 import { LawossLayout } from "../../shell/layout";
 import { activeWorkspace, useOkfConnection } from "../../okf/read-model";
-import { openSessionWithPrompt, type OkfConnection } from "../../okf/connection";
-import { AI_SETTINGS_PATH, useMatterModelGap } from "../../lite/matter-model";
+import { startSessionWithCommand, type OkfConnection } from "../../okf/connection";
+import { AI_SETTINGS_PATH, useMatterModel } from "../../lite/matter-model";
 import { LITE_CLIENTS_PATH, NEW_CLIENT_PATH, organizeFolderLink } from "../../lite/links";
 import { installMissingOnboardingSkills } from "../onboarding/install-pack";
 import { ensureSkillAvailable, workspaceSkillEngine } from "../../okf/skill-availability";
@@ -133,14 +133,13 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
     finally { if (alive.current) setPhase((current) => current.kind === "busy" ? { kind: "idle" } : current); }
   }, [text]);
 
-  // `leaveInPlace`: odškrtnuté priečinky prenesie aj prepínač modelu (nový náhľad), inak by sa stratili.
+  // `leaveInPlace`: odškrtnuté priečinky prenesie návrat k pravidlám; zapnutie modelu prevezme jeho verdikty o priečinkoch (MČ 15. 12. 2026).
   const load = useCallback(async (useModel = false, leaveInPlace?: readonly string[]) => {
     if (!client) return;
     const next = await run(text("loading"), async () => {
       const state = await triageStatus(client, root);
       if (alive.current) setStatus(state);
-      // Server pri usporiadaní na mieste model odmietne (400 triage_model_in_place).
-      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel && state.mode !== "in_place", leaveInPlace) : null;
+      return state.trial && plansPreview(state) ? triagePlan(client, root, useModel, leaveInPlace) : null;
     });
     if (alive.current && next !== undefined) setPreview(next);
   }, [client, root, run, text]);
@@ -229,31 +228,43 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
       ) : null}
 
       {busy ? <p className="lw-triage-quiet" aria-live="polite">{phase.label}</p> : null}
-      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, preview.leaveInPlace)}
+      {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, useModel ? undefined : preview.leaveInPlace)}
         model={<ModelPanel root={root} connection={connection} locale={locale} preview={preview} busy={busy} inPlace={inPlace} onOpen={(path) => navigate(path)} onError={(message) => setError(message)} />} /> : null}
     </>
   );
 }
 
+/**
+ * Spustí návrh prípadov modelom: doinštaluje skill, otvorí rozhovor v priečinku klienta a rovno pošle /roztried-spis
+ * (MČ 16. 12. 2026: kliknutie má návrh spustiť, nie predvyplniť správu). Volá sa až po súhlase advokáta s odoslaním obsahu.
+ * Vráti trasu rozhovoru; chybu ako vetu pre advokáta hodí výnimkou.
+ */
+export async function startModelProposal(connection: OkfConnection, root: string, locale: Language, mode: "clone" | "in_place" | "read", model?: { providerID: string; modelID: string } | null): Promise<string> {
+  const text = (key: string, params?: Record<string, string | number>) => t(`lawoss.triage.${key}`, locale, params);
+  const workspace = connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root));
+  if (!workspace || !connection.client) throw new Error(text("model_no_workspace"));
+  await installMissingOnboardingSkills(connection.client, workspace.id, locale);
+  // Engine musí skill vidieť skôr, než príde príkaz; inak skončí „Command not found“.
+  const engine = workspaceSkillEngine(connection, workspace);
+  const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL).catch(() => "missing" as const) : "missing";
+  // Engine skill nevidí (zdedený z kancelárie, alebo beží iná úloha a obnova by ju prerušila): úloha ide ako
+  // obyčajná správa a model si skill načíta sám, ak ho má (skúška 16. 12. 2026: „Asistent triedenia ešte nie je pripravený“).
+  const command = availability === "ready" || availability === "reloaded" ? ROZTRIED_SPIS_SKILL : null;
+  const key = mode === "in_place" ? "model_prompt_in_place" : mode === "clone" ? "model_prompt" : "model_prompt_cases";
+  const prompt = text(key, { client: lastSegment(root) }).replace(/^\/roztried-spis\s+/u, "");
+  return startSessionWithCommand(connection, workspace, command, command ? prompt : `${text("model_skill_hint")} ${prompt}`, model);
+}
+
 /** Spresnenie modelom: jasná informácia o odoslaní obsahu, súhlas, potom rozhovor so skillom /roztried-spis. */
 function ModelPanel({ root, connection, locale, preview, busy, inPlace, onOpen, onError }: { root: string; connection: OkfConnection; locale: Language; preview: TriagePreview; busy: boolean; inPlace: boolean; onOpen: (path: string) => void; onError: (message: string) => void }) {
   const text = useTriageText(locale);
-  const gap = useMatterModelGap(connection);
+  const { gap, model } = useMatterModel(connection);
   const [consent, setConsent] = useState(false);
   const [opening, setOpening] = useState(false);
-  const workspace = useMemo(() => connection.workspaces.find((item) => normalizeDirectoryPath(item.path) === normalizeDirectoryPath(root)) ?? null, [connection.workspaces, root]);
   async function open() {
-    if (!workspace || !connection.client) { onError(text("model_no_workspace")); return; }
     setOpening(true);
-    try {
-      await installMissingOnboardingSkills(connection.client, workspace.id, locale);
-      // Engine musí skill vidieť skôr, než sa rozhovor otvorí; inak prvá správa skončí „Command not found“.
-      const engine = workspaceSkillEngine(connection, workspace);
-      const availability = engine ? await ensureSkillAvailable(engine, ROZTRIED_SPIS_SKILL) : "missing";
-      if (availability === "busy" || availability === "missing") { onError(text(availability === "busy" ? "model_skill_busy" : "model_skill_missing")); return; }
-      // Advokát vidí meno klona; cestu si skill zistí sám (`triage status` v priečinku rozhovoru).
-      onOpen(await openSessionWithPrompt(connection, workspace, text("model_prompt", { client: lastSegment(root) })));
-    } catch (failure) { onError(friendlyError(failure, text)); }
+    try { onOpen(await startModelProposal(connection, root, locale, inPlace ? "in_place" : "clone", model)); }
+    catch (failure) { onError(failure instanceof Error && !(failure instanceof LegalworkServerError) ? failure.message : friendlyError(failure, text)); }
     finally { setOpening(false); }
   }
   return (
@@ -310,11 +321,39 @@ export function groupMoves(moves: readonly TriageMoveView[], matters: ReadonlyMa
   return [...byKey.values()].sort((a, b) => Number(a.key !== "") - Number(b.key !== "") || a.title.localeCompare(b.title));
 }
 
+export type TriageStep = "matters" | "layout";
+
 /**
- * Náhľad ako tabuľka: dokument, odkiaľ, kam, prečo, istota, nová vec; riadok sa dá nechať na zatriedenie.
- * `inPlace`: priečinok klienta na mieste (nie skúšobný klon), texty potom o klone nehovoria a model sa neponúka.
+ * Prvý krok má zmysel, keď je o čom rozhodnúť (navrhnutý alebo odškrtnutý prípad), alebo keď je tu panel modelu, ktorý
+ * prípady navrhne z obsahu (test 16. 12. 2026: bez prípadov z pravidiel sa náhľad otvoril v kroku priečinkov a model
+ * nebolo kde spustiť). Bez modelu (vložené usporiadanie v onboardingu) sa začína priečinkami.
  */
-export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep, onLeave, onConfirm, onModel, model }: { preview: TriagePreview; text: Text; busy: boolean; inPlace?: boolean; onKeep: (id: string, keep: boolean) => void; onLeave?: (key: string, leave: boolean) => void; onConfirm: () => void; onModel: (useModel: boolean) => void; model?: ReactNode }) {
+export const firstTriageStep = (preview: Pick<TriagePreview, "matters">, withModel = false): TriageStep => preview.matters.length || withModel ? "matters" : "layout";
+
+/** Rozloženie po priečinkoch najvyššej úrovne: „Spisy/2026-10 Spor“ → „Spisy“. Súbory v koreni sú pod prázdnym kľúčom. */
+export function groupLayout(layout: readonly { path: string; kind: "file" | "directory" }[]): { top: string; folders: string[]; files: string[] }[] {
+  const groups = new Map<string, { top: string; folders: string[]; files: string[] }>();
+  for (const item of layout) {
+    const parts = item.path.split("/");
+    const top = parts.length > 1 || item.kind === "directory" ? parts[0]! : "";
+    const group = groups.get(top) ?? { top, folders: [], files: [] };
+    groups.set(top, group);
+    const rest = top ? parts.slice(1).join("/") : item.path;
+    if (!rest) continue;
+    (item.kind === "directory" ? group.folders : group.files).push(rest);
+  }
+  return [...groups.values()].sort((a, b) => (a.top === "" ? -1 : b.top === "" ? 1 : a.top.localeCompare(b.top)));
+}
+
+/**
+ * Náhľad usporiadania v dvoch krokoch (MČ 15. 12. 2026): najprv prípady (čo appka alebo model navrhuje ako prípad,
+ * advokát odškrtne), potom rozloženie priečinkov, súborov OKF a presunov a až potom zápis.
+ * `inPlace`: priečinok klienta na mieste (nie skúšobný klon), texty potom o klone nehovoria. Model sa ponúka aj tu
+ *  (MČ 16. 12. 2026, mení spec #92): obsah dostane až po súhlase v jeho paneli, presúva stále len appka po potvrdení.
+ * `initialStep`: krok pri prvom zobrazení (testy, návrat do náhľadu); inak podľa `firstTriageStep`.
+ */
+export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep, onLeave, onConfirm, onModel, model, initialStep }: { preview: TriagePreview; text: Text; busy: boolean; inPlace?: boolean; onKeep: (id: string, keep: boolean) => void; onLeave?: (key: string, leave: boolean) => void; onConfirm: () => void; onModel: (useModel: boolean) => void; model?: ReactNode; initialStep?: TriageStep }) {
+  const [step, setStep] = useState<TriageStep>(initialStep ?? firstTriageStep(preview, Boolean(model)));
   const matters = new Map(preview.matters.map((matter) => [matter.key, matter]));
   const inbox = preview.moves.filter((move) => move.role === "inbox").length;
   const keep = new Set(preview.keepInInbox);
@@ -325,6 +364,9 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
   // Nad limit sa zápis odmietne; advokát to vidí vopred a vie, že má odškrtnúť niektoré priečinky.
   const tooMany = proposed > MAX_TRIAGE_MATTERS;
   if (preview.documents === 0) return <p className="lw-triage-quiet">{text(inPlace ? "nothing_in_place" : "nothing")}</p>;
+  const twoSteps = preview.matters.length > 0 || Boolean(model);
+  const layout = groupLayout(preview.layout ?? []);
+  const hiddenLayout = Math.max(0, (preview.layoutTotal ?? 0) - (preview.layout?.length ?? 0));
   return (
     <>
       <dl className="lw-triage-stats" style={reveal(1)}>
@@ -334,85 +376,120 @@ export function TriagePreviewView({ preview, text, busy, inPlace = false, onKeep
         <div data-tone={proposed ? "gold" : undefined}><dd>{proposed}</dd><dt>{text("stat_matters")}<small>{text("stat_matters_new", { count: created })}</small></dt></div>
       </dl>
 
-      {/* Na mieste je návrh len deterministický (spec #92): server model odmietne, panel ani prepínač sa neukážu. */}
-      {inPlace ? null : model}
-      {!inPlace && (preview.proposal?.state === "ready" || preview.classification.used) ? (
-        <div className="lw-triage-switch" role="group" style={reveal(2)}>
-          <span>{preview.classification.used ? text("model_used") : text("model_ready")}</span>
-          <button type="button" className="lw-triage-ghost" disabled={busy} aria-pressed={!preview.classification.used} onClick={() => onModel(false)}>{text("model_rules_only")}</button>
-          <button type="button" className="lw-triage-ghost" disabled={busy} aria-pressed={preview.classification.used} onClick={() => onModel(true)}>{text("model_use")}</button>
-        </div>
+      {twoSteps ? (
+        <ol className="lw-triage-steps" aria-label={text("steps_label")} style={reveal(2)} data-lawoss-triage-step={step}>
+          <li aria-current={step === "matters" ? "step" : undefined}><span>1</span>{text("step_matters")}</li>
+          <li aria-current={step === "layout" ? "step" : undefined}><span>2</span>{text("step_layout")}</li>
+        </ol>
       ) : null}
 
-      {tooMany ? <div className="lw-status warn lw-triage-alert" role="alert"><TriangleAlert aria-hidden size={18} /><span>{text("error_too_many_matters", { max: MAX_TRIAGE_MATTERS })}</span></div> : null}
-      {preview.matters.length ? (
-        <section className="lw-triage-matters" style={reveal(3)}>
-          <h2>{text("matters_title")}</h2>
-          <ul>
-            {preview.matters.map((matter) => (
-              <li key={matter.key} className="lw-triage-panel lw-triage-matter">
-                <strong>{matter.title}</strong>
-                <small>{[matter.caseNumber ? text("matter_case", { case: matter.caseNumber }) : "", matter.counterparty ? text("matter_counterparty", { name: matter.counterparty }) : "", text("matter_documents", { count: matter.documents })].filter(Boolean).join(" · ")}</small>
-                <small className="lw-triage-muted">{matter.left ? text("matter_left") : `${text(MATTER_SOURCE_KEYS[matter.source])}${matter.dateSource === "today" ? ` · ${text("matter_date_today")}` : ""}`}</small>
-                {/* Existujúci priečinok advokáta je len návrh: odškrtnutý ostane presne tak, ako je (rozhodnutie 19. 10. 2026). */}
-                {matter.source === "folder" && onLeave ? (
-                  <label className="lw-triage-leave">
-                    <input type="checkbox" aria-label={`${text("matter_keep_folder")}: ${matter.title}`} checked={!matter.left} disabled={busy} onChange={(event) => onLeave(matter.key, !event.target.checked)} />
-                    {text("matter_keep_folder")}
-                  </label>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {step === "matters" ? (
+        <>
+          {model}
+          {preview.proposal?.state === "ready" || preview.classification.used ? (
+            <div className="lw-triage-switch" role="group" style={reveal(2)}>
+              <span>{preview.classification.used ? text("model_used") : text("model_ready")}</span>
+              <button type="button" className="lw-triage-ghost" disabled={busy} aria-pressed={!preview.classification.used} onClick={() => onModel(false)}>{text("model_rules_only")}</button>
+              <button type="button" className="lw-triage-ghost" disabled={busy} aria-pressed={preview.classification.used} onClick={() => onModel(true)}>{text("model_use")}</button>
+            </div>
+          ) : null}
 
-      <section className="lw-triage-panel lw-triage-table-wrap" style={reveal(4)}>
-        <table className="lw-triage-table">
-          <thead><tr><th>{text("col_document")}</th><th>{text("col_from")}</th><th>{text("col_to")}</th><th>{text("col_reason")}</th><th>{text("col_confidence")}</th><th>{text("col_keep")}</th></tr></thead>
-          <tbody>
-            {groups.map((group) => (
-              <Fragment key={group.key}>
-                <tr className="lw-triage-group" data-lawoss-triage-group={group.key}>
-                  <th colSpan={6} scope="colgroup">
-                    <span>{group.title || text("root_folder")}</span>
-                    {group.badge ? <em className="lw-triage-matter-chip">{text(group.badge)}</em> : null}
-                  </th>
-                </tr>
-                {group.moves.map((move) => {
-                  const from = folderOf(move.from);
-                  const to = folderOf(move.to);
-                  return (
-                    <tr key={move.id} data-role={move.role}>
-                      <td className="lw-triage-name" title={move.from}>{lastSegment(move.from)}</td>
-                      <td className={from ? "lw-triage-from" : "lw-triage-from-root"} title={from || undefined}>{from ? lastSegment(from) : text("root_folder")}</td>
-                      <td>
-                        <span className="lw-triage-role">{move.role === "inbox" ? <Inbox aria-hidden size={13} /> : null}{text(`role_${move.role}`)}</span>
-                        <small className="lw-triage-target" title={to}>{lastSegment(to)}{move.renamed ? ` · ${text("renamed")}` : ""}</small>
-                      </td>
-                      <td className="lw-triage-reason">{reasonOf(move, text)}{move.truncated ? <small> · {text("truncated")}</small> : null}</td>
-                      <td><span className="lw-triage-confidence" data-level={move.confidence}>{text(`confidence_${move.confidence}`)}</span></td>
-                      <td className="lw-triage-keep"><input type="checkbox" aria-label={`${text("col_keep")}: ${lastSegment(move.from)}`} checked={keep.has(move.id)} disabled={busy || (move.role === "inbox" && !keep.has(move.id) && !move.matter)} onChange={(event) => onKeep(move.id, event.target.checked)} /></td>
+          {tooMany ? <div className="lw-status warn lw-triage-alert" role="alert"><TriangleAlert aria-hidden size={18} /><span>{text("error_too_many_matters", { max: MAX_TRIAGE_MATTERS })}</span></div> : null}
+          <section className="lw-triage-matters" style={reveal(3)}>
+            <h2>{text("matters_title")}</h2>
+            <p className="lw-triage-muted">{text(preview.matters.length ? "matters_lead" : "matters_none")}</p>
+            <ul>
+              {preview.matters.map((matter) => (
+                <li key={matter.key} className="lw-triage-panel lw-triage-matter" data-left={matter.left || undefined}>
+                  <strong>{matter.title}</strong>
+                  <small>{[matter.caseNumber ? text("matter_case", { case: matter.caseNumber }) : "", matter.counterparty ? text("matter_counterparty", { name: matter.counterparty }) : "", text("matter_documents", { count: matter.documents })].filter(Boolean).join(" · ")}</small>
+                  <small className="lw-triage-muted">{matter.left ? text("matter_left") : `${text(MATTER_SOURCE_KEYS[matter.source])}${matter.dateSource === "today" ? ` · ${text("matter_date_today")}` : ""}`}</small>
+                  {matter.reason ? <small className="lw-triage-matter-reason" data-lawoss-triage-reason=""><Sparkles aria-hidden size={12} /> {matter.reason}</small> : null}
+                  {/* Existujúci priečinok advokáta je len návrh: odškrtnutý ostane presne tak, ako je (rozhodnutie 19. 10. 2026). */}
+                  {matter.source === "folder" && onLeave ? (
+                    <label className="lw-triage-leave">
+                      <input type="checkbox" aria-label={`${text("matter_keep_folder")}: ${matter.title}`} checked={!matter.left} disabled={busy} onChange={(event) => onLeave(matter.key, !event.target.checked)} />
+                      {text("matter_keep_folder")}
+                    </label>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <footer className="lw-triage-bar" style={reveal(4)}>
+            <p>{text("matters_next_note", { count: proposed })}</p>
+            <button type="button" className="lw-today-primary" disabled={busy || tooMany} onClick={() => setStep("layout")} data-lawoss-triage-next="">{text("step_next")} <ArrowRight aria-hidden size={15} /></button>
+          </footer>
+        </>
+      ) : (
+        <>
+          {layout.length ? (
+            <section className="lw-triage-panel lw-triage-layout" style={reveal(3)} data-lawoss-triage-layout="">
+              <header><FolderTree aria-hidden size={18} /><h2>{text("layout_title")}</h2></header>
+              <p className="lw-triage-muted">{text("layout_lead")}</p>
+              <ul>
+                {layout.map((group) => (
+                  <li key={group.top || "."}>
+                    <strong>{group.top || text("root_folder")}</strong>
+                    {group.folders.length ? <small>{text("layout_folders", { count: group.folders.length })}: {group.folders.map(lastSegment).filter((name, index, all) => all.indexOf(name) === index).join(", ")}</small> : null}
+                    {group.files.length ? <small>{text("layout_files", { count: group.files.length })}: {group.files.map(lastSegment).filter((name, index, all) => all.indexOf(name) === index).join(", ")}</small> : null}
+                  </li>
+                ))}
+              </ul>
+              {hiddenLayout ? <p className="lw-triage-muted">{text("layout_more", { count: hiddenLayout })}</p> : null}
+            </section>
+          ) : null}
+
+          <section className="lw-triage-panel lw-triage-table-wrap" style={reveal(4)}>
+            <table className="lw-triage-table">
+              <thead><tr><th>{text("col_document")}</th><th>{text("col_from")}</th><th>{text("col_to")}</th><th>{text("col_reason")}</th><th>{text("col_confidence")}</th><th>{text("col_keep")}</th></tr></thead>
+              <tbody>
+                {groups.map((group) => (
+                  <Fragment key={group.key}>
+                    <tr className="lw-triage-group" data-lawoss-triage-group={group.key}>
+                      <th colSpan={6} scope="colgroup">
+                        <span>{group.title || text("root_folder")}</span>
+                        {group.badge ? <em className="lw-triage-matter-chip">{text(group.badge)}</em> : null}
+                      </th>
                     </tr>
-                  );
-                })}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      </section>
+                    {group.moves.map((move) => {
+                      const from = folderOf(move.from);
+                      const to = folderOf(move.to);
+                      return (
+                        <tr key={move.id} data-role={move.role}>
+                          <td className="lw-triage-name" title={move.from}>{lastSegment(move.from)}</td>
+                          <td className={from ? "lw-triage-from" : "lw-triage-from-root"} title={from || undefined}>{from ? lastSegment(from) : text("root_folder")}</td>
+                          <td>
+                            <span className="lw-triage-role">{move.role === "inbox" ? <Inbox aria-hidden size={13} /> : null}{text(`role_${move.role}`)}</span>
+                            <small className="lw-triage-target" title={to}>{lastSegment(to)}{move.renamed ? ` · ${text("renamed")}` : ""}</small>
+                          </td>
+                          <td className="lw-triage-reason">{reasonOf(move, text)}{move.truncated ? <small> · {text("truncated")}</small> : null}</td>
+                          <td><span className="lw-triage-confidence" data-level={move.confidence}>{text(`confidence_${move.confidence}`)}</span></td>
+                          <td className="lw-triage-keep"><input type="checkbox" aria-label={`${text("col_keep")}: ${lastSegment(move.from)}`} checked={keep.has(move.id)} disabled={busy || (move.role === "inbox" && !keep.has(move.id) && !move.matter)} onChange={(event) => onKeep(move.id, event.target.checked)} /></td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </section>
 
-      {preview.stays.length ? (
-        <section className="lw-triage-stays" style={reveal(5)}>
-          <h2>{text("stays_title")}</h2>
-          <ul>{preview.stays.map((stay) => <li key={stay.id}><span>{stay.path}</span> <small>{text(`stay_${stay.why}`)}</small></li>)}</ul>
-        </section>
-      ) : null}
+          {preview.stays.length ? (
+            <section className="lw-triage-stays" style={reveal(5)}>
+              <h2>{text("stays_title")}</h2>
+              <ul>{preview.stays.map((stay) => <li key={stay.id}><span>{stay.path}</span> <small>{text(`stay_${stay.why}`)}</small></li>)}</ul>
+            </section>
+          ) : null}
 
-      <footer className="lw-triage-bar" style={reveal(6)}>
-        <p>{inPlace ? text("confirm_note_in_place") : text("confirm_note", { count: preview.moves.length })}</p>
-        <button type="button" className="lw-today-primary" disabled={busy || tooMany || preview.moves.length === 0} onClick={onConfirm}>{text("confirm")}</button>
-      </footer>
+          <footer className="lw-triage-bar" style={reveal(6)}>
+            {twoSteps ? <button type="button" className="lw-triage-ghost" disabled={busy} onClick={() => setStep("matters")} data-lawoss-triage-back="">{text("step_back")}</button> : null}
+            <p>{inPlace ? text("confirm_note_in_place") : text("confirm_note", { count: preview.moves.length })}</p>
+            <button type="button" className="lw-today-primary" disabled={busy || tooMany || preview.moves.length === 0} onClick={onConfirm}>{text("confirm")}</button>
+          </footer>
+        </>
+      )}
     </>
   );
 }

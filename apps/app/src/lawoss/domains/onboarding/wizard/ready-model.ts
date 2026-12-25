@@ -37,7 +37,7 @@ const AGENT_TEXT: Record<AgentSummary, WizardTextKey> = { ask: "readyAsk", yolo:
 
 function approvalsRow(text: WizardText, agent: AgentSummary): ReadyRow {
   const row = { id: "approvals", label: "readyApprovals", value: text(AGENT_TEXT[agent]) } as const;
-  // Neznámy stav nie je „overujem“ (nikdy by neskončil); YOLO aj zmeny bez pýtania sa dajú zmeniť v kroku 5.
+  // Neznámy stav nie je „overujem“ (nikdy by neskončil); YOLO aj zmeny bez pýtania sa dajú zmeniť v kroku AI.
   if (agent === "ask") return { ...row, tone: "ok" };
   if (agent === "unknown") return { ...row, tone: "unknown" };
   return { ...row, tone: "warn", fix: "approvals" };
@@ -61,7 +61,7 @@ export type ReadyPlan = {
   offerTable: boolean;
 };
 
-/** Klient, s ktorým krok 6 otvorí chat: prvý s pracovným priečinkom, inak prvý pridaný. */
+/** Klient, s ktorým krok Pripravené otvorí chat: prvý s pracovným priečinkom, inak prvý pridaný. */
 export function readyChatClient(connected: WizardConnected | undefined): ConnectedClient | undefined {
   if (connected?.kind !== "clients") return undefined;
   return connected.clients.find((client) => client.result.workspace) ?? connected.clients[0];

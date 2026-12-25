@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { renameWithRetry } from "./lawoss/windows-rename-retry.js"; // 🟡 LAWOSS: engine na Windows cieľ krátko drží
 
 /** Native config watchers reload plugins on publication, even for identical bytes. */
 export async function writeGeneratedConfigFile(path: string, content: string): Promise<void> {
@@ -11,7 +12,7 @@ export async function writeGeneratedConfigFile(path: string, content: string): P
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-    await rename(temporary, path);
+    await renameWithRetry(temporary, path);
   } finally {
     await rm(temporary, { force: true });
   }

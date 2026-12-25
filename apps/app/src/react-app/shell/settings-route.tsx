@@ -79,7 +79,6 @@ import {
 import { PremiumUpsellHost } from "@/react-app/domains/recorder/premium-upsell-context";
 import { FusionSettingsSection } from "@/react-app/domains/settings/pages/fusion-settings-section";
 import { LawossOcrSettings } from "@/lawoss/domains/settings/ocr-opt-in-section";
-import { BenchmarkView } from "@/react-app/domains/benchmark/benchmark-view";
 // Side-effect imports: register extension config components into the registry.
 import "@/react-app/domains/settings/open-computer-use-config";
 import "@/react-app/domains/settings/actaport-config";
@@ -93,7 +92,7 @@ import { NotificationsView } from "@/react-app/domains/settings/pages/notificati
 import { PreferencesView } from "@/react-app/domains/settings/pages/preferences-view";
 import { PersonalisationView } from "@/react-app/domains/settings/pages/personalisation-view";
 import { ShellCustomizationView } from "@/react-app/domains/settings/pages/shell-view";
-import { GeneralSettingsView } from "@/react-app/domains/settings/pages/general-view";
+import { LawossSettingsOverview } from "@/lawoss/domains/settings/overview"; // 🟡 LAWOSS: prehľad so stavom a hľadaním
 import { AuthorizedFoldersPanel } from "@/react-app/domains/settings/panels/authorized-folders-panel";
 import { ToolPermissionsPanel } from "@/react-app/domains/settings/panels/tool-permissions-panel";
 import { YoloModeRow } from "@/lawoss/domains/yolo/yolo-mode";
@@ -109,10 +108,13 @@ import { FileMemoryIntegrationCard } from "@/lawoss/domains/integrations/file-me
 import { AiGuidance } from "@/lawoss/domains/ai/guidance";
 import { IntegrationSourcesCard } from "@/lawoss/domains/integrations/integration-sources-card";
 import { Chevron7IntegrationCard } from "@/lawoss/domains/integrations/chevron7-integration-card";
+import { SlovenskoSkCard } from "@/lawoss/domains/integrations/slovensko-sk-card"; // 🟡 LAWOSS #722
+import { DatoveSchrankyCard } from "@/lawoss/domains/integrations/datove-schranky-card";
+import { LawossOfficeTools } from "@/lawoss/domains/integrations/office-tools";
 import { McpView, type McpViewProps } from "@/react-app/domains/settings/pages/mcp-view";
 import { RecoveryView } from "@/react-app/domains/settings/pages/recovery-view";
 import { OfficeAddinsView } from "@/react-app/domains/settings/pages/office-addins-view";
-import { BackOfficePage } from "@/react-app/domains/back-office/back-office-page";
+import { BackOfficePage, BenchmarkView } from "@/lawoss/shell/lazy-pages";
 import { TimeTrackingSettingsView } from "@/react-app/domains/settings/pages/time-tracking-view";
 import { RecorderSettingsView } from "@/react-app/domains/settings/pages/recorder-view";
 import { WorkflowsView } from "@/react-app/domains/settings/pages/workflows-view";
@@ -1953,10 +1955,17 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
     switch (route.tab) {
       case "general":
         return (
-          <GeneralSettingsView
+          <LawossSettingsOverview
             assistantIcon={assistantIcon}
-            onNavigateTab={(tab) => navigateSettingsPath(tab)}
             developerMode={developerMode}
+            client={legalworkClient}
+            baseUrl={legalworkClient?.baseUrl ?? ""}
+            providers={providerListLoaded ? connectedProviders.map((provider) => provider.name) : null}
+            mcpStatuses={connectionsSnapshot.mcpLastUpdatedAt && (Object.keys(connectionsSnapshot.mcpStatuses).length || !connectionsSnapshot.mcpServers.length) ? connectionsSnapshot.mcpStatuses : null}
+            version={electronUpdaterState.appVersion}
+            update={["available", "downloading", "ready"].includes(electronUpdaterState.updateStatus?.state ?? "") ? electronUpdaterState.updateStatus?.version ?? null : null}
+            workspace={selectedWorkspaceName}
+            onNavigate={navigateSettingsPath}
           />
         );
       case "permissions":
@@ -2322,6 +2331,10 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             } : undefined}
           />
         );
+        const officeToolRequests = {
+          dataBoxRequest: legalworkClient?.lawossDataBoxRequest ?? null,
+          slovenskoSkRequest: legalworkClient?.hasSlovenskoSkHostAccess ? legalworkClient.lawossSlovenskoSkRequest : null,
+        };
         // LAWOSS: lokálna pamäť vybraného priečinka v úvode katalógu integrácií.
         const fileMemoryView = <FileMemoryIntegrationCard
               client={selectedWorkspaceEndpoint?.client ?? legalworkClient}
@@ -2351,13 +2364,17 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
             canAddSkill={canWriteWorkspaceSkills}
             initialSection={route.extensionsSection}
             onRefresh={refreshNativeIntegrations}
-            lawossIntro={<div className="space-y-4">
+            lawossIntro={<LawossOfficeTools requests={officeToolRequests} /* 🟡 LAWOSS: dlaždice nástrojov kancelárie */ details={{
+              chevron7: <Chevron7IntegrationCard client={selectedWorkspaceEndpoint?.client ?? legalworkClient} workspaceId={runtimeWorkspaceId} /* 🟡 LAWOSS #89: Chevron7 pre asistenta */ />,
+              "slovensko-sk": <SlovenskoSkCard request={officeToolRequests.slovenskoSkRequest} /* 🟡 LAWOSS #722 */ />,
+              "datove-schranky": <DatoveSchrankyCard request={officeToolRequests.dataBoxRequest} /* 🟡 LAWOSS: datové schránky (ISDS) */ />,
+            }}>
               <AiGuidance locale={currentLocale()} liteDisclosure /* 🟡 LAWOSS: lite zbalené */ />
               <IntegrationSourcesCard />
               {fileMemoryView}
-              <Chevron7IntegrationCard />
-            </div>}
-            lawossMarketplace={(googleOnly) => (
+            </LawossOfficeTools>}
+            lawossMarketplace={(googleOnly) => (<div className="space-y-8">
+              {googleOnly ? null : <LawossOfficeTools requests={officeToolRequests} grid />}
               <NativeCatalog googleOnly={googleOnly}
                 workspaceId={runtimeWorkspaceId ?? ""}
                 workspaceName={selectedWorkspaceName}
@@ -2373,7 +2390,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
                 installOkf={nativeIntegrations.installOkf}
                 refresh={nativeIntegrations.refresh}
               />
-            )}
+            </div>)}
             mcpView={mcpView}
             skillDetails={extensionsStore}
             renderPluginConnector={(name, onClose, pluginName) => cloneElement(mcpView, { detailsOnly: true, pluginName, selectedMcp: name, setSelectedMcp: next => { if (next === null) onClose(); } })}

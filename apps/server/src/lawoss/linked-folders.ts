@@ -114,16 +114,26 @@ async function appDataDirs(config: ServerConfig): Promise<string[]> {
   return [...new Set([runtime, configDir, await desktopUserData(), ...homes].filter((dir): dir is string => dir !== null))];
 }
 
-/** Rozsah pravidiel pre jeden pracovný priestor: jeho koreň, ostatní registrovaní, prax a dáta aplikácie. */
-async function conflictScope(config: ServerConfig, workspace: WorkspaceInfo) {
-  const others = await Promise.all((await clientWorkspaces(config)).filter((other) => other.id !== workspace.id).map((other) => existingCanonical(other.path)));
+/** Časť rozsahu spoločná pre všetkých klientov. Mapa ju číta raz, nie znova pre každého klienta (rástlo to s druhou mocninou). */
+async function sharedConflictScope(config: ServerConfig) {
+  const clients = await Promise.all((await clientWorkspaces(config)).map(async (client) => ({ id: client.id, root: await existingCanonical(client.path) })));
   const wikis = await Promise.all(config.workspaces.filter((entry) => entry.preset === "wiki" && entry.path).map((entry) => existingCanonical(entry.path)));
   return {
+    clients,
     contentRoots: wikis.filter((root): root is string => root !== null),
-    ownRoot: await existingCanonical(workspace.path),
-    otherRoots: others.filter((root): root is string => root !== null),
     officeRoot: await officeRoot(config),
     protectedDirs: await appDataDirs(config),
+  };
+}
+type SharedConflictScope = Awaited<ReturnType<typeof sharedConflictScope>>;
+
+/** Rozsah pravidiel pre jeden pracovný priestor: jeho koreň, ostatní registrovaní, prax a dáta aplikácie. */
+async function conflictScope(config: ServerConfig, workspace: WorkspaceInfo, shared?: SharedConflictScope) {
+  const { clients, ...rest } = shared ?? await sharedConflictScope(config);
+  return {
+    ...rest,
+    ownRoot: await existingCanonical(workspace.path),
+    otherRoots: clients.flatMap((client) => client.id !== workspace.id && client.root !== null ? [client.root] : []),
   };
 }
 
@@ -177,10 +187,11 @@ export async function buildLinkedFoldersMap(config: ServerConfig): Promise<Linke
     return { version: 1, officeRoot: practice, clients, firmManaged: true };
   }
   const clients = [];
+  const shared = await sharedConflictScope(config);
   for (const workspace of await clientWorkspaces(config)) {
     // #542: klient s nečitateľnými nastaveniami zostane hranicou pre ostatných, ale bez pripojených priečinkov.
     const linked = await clientSettingsReadable(config, workspace.id)
-      ? await clientLinkedFolders(config, workspace)
+      ? await clientLinkedFolders(config, workspace, shared)
       : await existingCanonical(workspace.path).then((root) => root ? { root, folders: [] } : null);
     if (linked) clients.push({ ...linked, client: await clientCardFolder(linked.root, practice) });
   }
@@ -188,8 +199,8 @@ export async function buildLinkedFoldersMap(config: ServerConfig): Promise<Linke
 }
 
 /** Kanonický koreň klienta a jeho pripojené priečinky z natívneho zoznamu, ktoré prejdú pravidlami; bez koreňa `null`. */
-async function clientLinkedFolders(config: ServerConfig, workspace: WorkspaceInfo): Promise<{ root: string; folders: string[] } | null> {
-  const scope = await conflictScope(config, workspace);
+async function clientLinkedFolders(config: ServerConfig, workspace: WorkspaceInfo, shared?: SharedConflictScope): Promise<{ root: string; folders: string[] } | null> {
+  const scope = await conflictScope(config, workspace, shared);
   if (!scope.ownRoot) return null;
   const grants = runtimeExternalDirectory(await readRuntimeOpencodeConfig(config, workspace.id));
   const candidates = Object.entries(externalDirectoryMap(grants)).flatMap(([key, value]) => {

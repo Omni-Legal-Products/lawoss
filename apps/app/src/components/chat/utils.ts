@@ -6,6 +6,9 @@ import { isDelegationTool } from "./delegation-card";
 import { isAssistantNameTool } from "./assistant-name-card";
 import { isScheduledTaskTool } from "./scheduled-task-card";
 import { isCalculationTool } from "./calculation/calculation-card";
+import { commentaryIdentity, commentaryProvisionOf, commentaryVerificationOf } from "@/lawoss/chat/commentary-card"; // 🟡 LAWOSS: karta komentára
+import { chatCardOf, type ChatCard } from "@/lawoss/chat/chat-cards"; // 🟡 LAWOSS nápad 88: karty ďalších krokov a formulára
+import { chevron7CardOf, chevron7JobId } from "@/lawoss/chat/chevron7-card"; // 🟡 LAWOSS spec 89: karty Chevron7
 import { shouldRenderJevSearchCard, jevSearchIdentity, withLatestJevSearchProgress } from "./review/jev-search-card";
 import { isReviewCardTool, reviewCardIdentity } from "./review/review-tool";
 import { isSubagentTool } from "./subagent-tool";
@@ -150,8 +153,11 @@ type AssistantRenderGroup =
   | { kind: "assistant-name"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "scheduled-task"; part: ToolUIPart | DynamicToolUIPart }
   | { kind: "calculation"; part: ToolUIPart | DynamicToolUIPart }
+  | { kind: "commentary"; part: ToolUIPart | DynamicToolUIPart; verification?: ToolUIPart | DynamicToolUIPart }
   | { kind: "wiki-suggestion"; part: DynamicToolUIPart }
   | { kind: "view"; part: DynamicToolUIPart }
+  | { kind: "chat-card"; part: ToolUIPart | DynamicToolUIPart; card: ChatCard }
+  | { kind: "chevron7"; part: ToolUIPart | DynamicToolUIPart; origin?: ToolUIPart | DynamicToolUIPart }
   | { kind: "subagents"; parts: Array<ToolUIPart | DynamicToolUIPart> }
   | { kind: "tools"; parts: Array<ToolUIPart | DynamicToolUIPart | ReasoningUIPart> }
 
@@ -330,6 +336,21 @@ export function getAssistantRenderGroups(
       if (isAssistantNameTool(part)) { groups.push({ kind: "assistant-name", part }); continue; }
       if (isScheduledTaskTool(part)) { groups.push({ kind: "scheduled-task", part }); continue; }
       if (isCalculationTool(part)) { groups.push({ kind: "calculation", part }); continue; }
+      // 🟡 LAWOSS nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok.
+      { const card = chatCardOf(part); if (card) { groups.push({ kind: "chat-card", part, card }); continue; } }
+      // 🟡 LAWOSS spec 89: výsledok Chevron7 je karta; volania o tej istej úlohe podpisu ukážu posledný stav.
+      if (chevron7CardOf(part)) {
+        const job = chevron7JobId(part);
+        const same = job ? groups.find(group => group.kind === "chevron7" && chevron7JobId(group.part) === job) : undefined;
+        if (same?.kind === "chevron7") { same.origin ??= same.part; same.part = part; } else groups.push({ kind: "chevron7", part });
+        continue;
+      }
+      // 🟡 LAWOSS: prečítaný paragraf Open Commentary je karta; overenie toho istého paragrafu sa k nej pripojí.
+      if (commentaryProvisionOf(part)) { groups.push({ kind: "commentary", part }); continue; }
+      if (commentaryVerificationOf(part)) {
+        const card = groups.find(group => group.kind === "commentary" && commentaryIdentity(group.part) === commentaryIdentity(part));
+        if (card?.kind === "commentary") { card.verification = part; continue; }
+      }
       const previous = groups.at(-1)
       if (previous?.kind === "tools") previous.parts.push(part)
       else if (previous?.kind === "reasoning") {

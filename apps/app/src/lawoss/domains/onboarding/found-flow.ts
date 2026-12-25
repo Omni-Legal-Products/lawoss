@@ -80,6 +80,12 @@ export const clientName = (client: { name: string; title?: string }): string => 
 /** Meno vybraného priečinka ako klienta: názov z jeho karty, inak meno priečinka. */
 export const rootClientName = (suggestion: { root: string; rootTitle?: string }): string => suggestion.rootTitle?.trim() || folderName(suggestion.root);
 
+/**
+ * Priečinok s kartou prípadu (`matter_card`) sa nedá pridať ako klient ani prax: server ho odmietne
+ * (`planClientConversion` z prípadu klienta neodvodí). Appka preto ponúkne len prípad alebo nadradený priečinok (test MČ 15. 12. 2026).
+ */
+export const matterOnly = (suggestion: { level: string; marked: boolean }): boolean => suggestion.level === "matter" && suggestion.marked;
+
 /** Meno klienta, pod ktorý patrí vybraný prípad (`matterClientPath`): názov z jeho karty, inak meno priečinka. */
 export const matterClientName = (suggestion: { root: string; matterClientTitle?: string }): string => suggestion.matterClientTitle?.trim() || folderName(matterClientPath(suggestion.root));
 
@@ -159,11 +165,11 @@ export function practiceRequest(root: string, identity: FoundIdentity, suggestio
 /** Chyba klienta ako veta pre advokáta v jazyku rozhrania (volajúci zapíše surovú správu do konzoly). */
 export type DescribeError = (reason: unknown) => string;
 
-async function convertOne(api: FlowApi, item: { root: string; name: string }, identity: FoundIdentity, today: Date, describe: DescribeError, confirmNewClient = false): Promise<BatchItem> {
+async function convertOne(api: FlowApi, item: { root: string; name: string }, identity: FoundIdentity, today: Date, describe: DescribeError, { confirmNewClient = false, moreFollow = false } = {}): Promise<BatchItem> {
   try {
     const request = convertRequest(item.root, identity, today);
     const preview = await api.planOnboarding(confirmNewClient ? { ...request, confirmNewClient } : request);
-    const result = await api.applyOnboarding({ id: preview.id, fingerprint: preview.fingerprint, confirm: true });
+    const result = await api.applyOnboarding({ id: preview.id, fingerprint: preview.fingerprint, confirm: true, ...(moreFollow ? { moreFollow } : {}) });
     if (result.workspace && result.workspace.path !== item.root) throw new Error("The server returned a different client folder.");
     // N-A4-2: ďalej (krok Pripravené, chat a jeho prvá správa) platí meno, pod ktorým server klienta zaregistroval
     // (názov z karty alebo meno zadané skôr), teda to isté, ktoré ukáže bočný panel.
@@ -176,7 +182,7 @@ async function convertOne(api: FlowApi, item: { root: string; name: string }, id
 
 /** „Pridať ako nového“ pri otázke „Je to ten istý klient?“: pridá len tento priečinok, ostatné položky ostanú. */
 export async function addMovedAsNew(api: FlowApi, items: readonly BatchItem[], root: string, identity: FoundIdentity, today: Date, describe: DescribeError): Promise<BatchItem[]> {
-  return Promise.all(items.map(item => item.root === root && item.moved ? convertOne(api, { root: item.root, name: item.name }, identity, today, describe, true) : item));
+  return Promise.all(items.map(item => item.root === root && item.moved ? convertOne(api, { root: item.root, name: item.name }, identity, today, describe, { confirmNewClient: true }) : item));
 }
 
 /**
@@ -201,7 +207,7 @@ export async function addOkfFiles(api: FlowApi, items: readonly { root: string; 
   const state: BatchItem[] = items.map(item => ({ ...item, status: "pending" }));
   onProgress([...state]);
   for (const [index, item] of items.entries()) {
-    state[index] = await convertOne(api, item, identity, today, describe);
+    state[index] = await convertOne(api, item, identity, today, describe, { moreFollow: index < items.length - 1 });
     onProgress([...state]);
   }
   return state;

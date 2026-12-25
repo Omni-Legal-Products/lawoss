@@ -2006,6 +2006,43 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     setLawossOcr: (enabled: boolean) => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     // LAWOSS: „YOLO Mode", validated by lawoss/domains/yolo/yolo-mode.tsx.
     lawossYolo: () => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, timeoutMs: timeouts.config }),
+    // 🟡 LAWOSS #722: schránka slovensko.sk, validated by lawoss/domains/integrations/slovensko-sk.ts. 120 s covers a gateway round trip and the import.
+    lawossSlovenskoSkRequest: (method: "GET" | "POST" | "DELETE", suffix = "", body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/slovensko-sk${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 120_000 }),
+    hasSlovenskoSkHostAccess: Boolean(hostToken),
+    // 🟡 LAWOSS spec 0023: Open Commentary (SQLite FTS5 cache + živé overenie e-Sbírka / Slov-Lex).
+    lawossCommentaryRequest: <T,>(
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      suffix: string,
+      options: { body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
+    ) =>
+      requestJson<T>(baseUrl, `/lawoss/commentary${suffix}`, {
+        token,
+        hostToken,
+        method,
+        ...(options.body === undefined ? {} : { body: options.body }),
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? 60_000,
+      }),
+    // LAWOSS: datové schránky (ISDS), validated by lawoss/domains/integrations/datove-schranky.ts. 45 s covers the ISDS verification.
+    lawossDataBoxRequest: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix = "", body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 45_000 }),
+    hasDataBoxHostAccess: Boolean(hostToken),
+    sendDataBoxMessage: (workspaceId: string, accountId: string, body: import("@/lawoss/domains/integrations/data-box-message").DataBoxMessage) =>
+      requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/odeslat`,
+        { token, hostToken, method: "POST", body, timeoutMs: 600_000 }),
+    // The mailbox page (lawoss/domains/integrations/data-box-mail.ts): opening waits for the native consent; downloads are bounded by the binary timeout.
+    lawossDataBoxMailbox: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix: string, body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 600_000 }),
+    downloadDataBoxMailboxFile: (suffix: string) => requestBinary(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, timeoutMs: 600_000 }),
+    // Waits for the native sign-in consent, like the send.
+    findDataBoxes: (workspaceId: string, accountId: string, query: Record<string, string>) =>
+      requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/datove-schranky/${encodeURIComponent(accountId)}/hledat?${new URLSearchParams(query)}`,
+        { token, hostToken, timeoutMs: 600_000 }),
+    // Public open-data directory (OVM + PFO) without ISDS login or consent.
+    searchDataBoxDirectory: (q: string, limit = 15) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky/rejstrik?${new URLSearchParams({ q, limit: String(limit) })}`,
+        { token, hostToken, timeoutMs: 30_000 }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
@@ -2149,6 +2186,10 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     updateProjectDetails: (workspaceId: string, payload: { revision: number; fields: ProjectField[] }) =>
       requestJson<ProjectDetails>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/project`, { token, hostToken, method: "PATCH", body: payload }),
     onboardingStatus: (): ReturnType<OnboardingApi["onboardingStatus"]> => requestJson(baseUrl, "/lawoss/onboarding/status", { token, hostToken }),
+    // 🟡 LAWOSS: výpisy priečinkov a pamäť klienta jednou odpoveďou (okf/read-model.ts).
+    lawossMemorySnapshot: (workspaceId: string, known: Record<string, [number, number]>, options?: { signal?: AbortSignal }) =>
+      requestJson<{ lists: Record<string, LegalworkWorkspaceDirectoryList["entries"]>; files: { path: string; content: string; bytes: number; updatedAt: number }[] }>(
+        baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/memory/snapshot`, { token, hostToken, method: "POST", body: { known }, signal: options?.signal, timeoutMs: 60_000 }),
     lawossOfficeMemory: (expectedPracticeRoot: string, options?: { signal?: AbortSignal }): Promise<OfficeMemoryRead> => requestJson(baseUrl, `/lawoss/onboarding/office-memory?expectedPracticeRoot=${encodeURIComponent(expectedPracticeRoot)}`, { token, hostToken, signal: options?.signal }),
     updateOnboardingProfile: (profile: Parameters<OnboardingApi["updateOnboardingProfile"]>[0]): ReturnType<OnboardingApi["updateOnboardingProfile"]> => requestJson(baseUrl, "/lawoss/onboarding/profile", { token, hostToken, method: "POST", body: profile }),
     classifyOnboarding: (input: Parameters<OnboardingApi["classifyOnboarding"]>[0]): ReturnType<OnboardingApi["classifyOnboarding"]> => requestJson(baseUrl, "/lawoss/onboarding/classify", { token, hostToken, method: "POST", body: input, timeoutMs: 120_000 }),

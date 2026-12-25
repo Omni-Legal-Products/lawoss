@@ -1,8 +1,3 @@
-import en from "./locales/en";
-import de from "./locales/de";
-import sk from "./locales/sk";
-import cs from "./locales/cs";
-import { termsDe, termsEn } from "../lawoss/i18n/terms";
 import { BRAND_NAME, UPSTREAM_BRAND_NAME } from "../lawoss/branding";
 import { desktopSystemLanguages, preferredSystemLanguage } from "../lawoss/i18n/system-language";
 export const LANGUAGE_PREF_KEY = "legalwork.language";
@@ -46,14 +41,23 @@ export const LANGUAGE_OPTIONS = [
 ] as const;
 
 /**
- * Translation maps
+ * LAWOSS: translation maps, registered per language. The main window loads only the language in use
+ * (`loadLanguage`); other entries and tests import `lawoss/i18n/all-languages` and get all of them at once.
  */
-const TRANSLATIONS: Record<Language, Record<string, string>> = {
-  // LAWOSS: Client / Case / Chats (EN) and Mandant / Fall / Chats (DE) over the upstream wording.
-  en: { ...en, ...termsEn },
-  de: { ...de, ...termsDe },
-  sk,
-  cs,
+const TRANSLATIONS: Partial<Record<Language, Record<string, string>>> = {};
+export const registerTranslations = (language: Language, strings: Record<string, string>) => {
+  TRANSLATIONS[language] = strings;
+};
+
+const LANGUAGE_PACKS: Record<Language, () => Promise<{ default: Record<string, string> }>> = {
+  en: () => import("../lawoss/i18n/packs/en"),
+  de: () => import("../lawoss/i18n/packs/de"),
+  sk: () => import("../lawoss/i18n/packs/sk"),
+  cs: () => import("../lawoss/i18n/packs/cs"),
+};
+export const loadLanguage = async (language: Language): Promise<void> => {
+  if (TRANSLATIONS[language]) return;
+  registerTranslations(language, (await LANGUAGE_PACKS[language]()).default);
 };
 
 /**
@@ -153,7 +157,17 @@ function locale(): Language {
  */
 export const currentLanguagePreference = (): LanguagePreference => preferenceValue;
 
+/** LAWOSS: the language asked for last; a slower load of an earlier choice must not win over it. */
+let requestedLocale: Language = "en";
 const applyLocale = (next: Language) => {
+  requestedLocale = next;
+  if (TRANSLATIONS[next]) return showLocale(next);
+  void loadLanguage(next)
+    .then(() => { if (requestedLocale === next) showLocale(next); })
+    .catch((error) => console.warn(`Failed to load language: ${next}`, error));
+};
+
+const showLocale = (next: Language) => {
   const changed = localeValue !== next;
   localeValue = next;
 
@@ -373,4 +387,25 @@ export const initLocale = (): Language => {
   }
 
   return resolved;
+};
+
+/**
+ * LAWOSS: start of the main window. Resolves once the strings of the chosen language are in place, so nothing
+ * paints raw keys. English, the fallback for untranslated upstream strings, follows when the window is idle.
+ */
+export const startLocale = async (): Promise<void> => {
+  const chosen = initLocale();
+  try {
+    await loadLanguage(chosen);
+  } catch (error) {
+    console.warn(`Failed to load language: ${chosen}`, error);
+    await loadLanguage("en");
+    showLocale("en");
+    return;
+  }
+  applyLocale(resolvedLocale());
+  if (chosen === "en") return;
+  const loadFallback = () => void loadLanguage("en").catch((error) => console.warn("Failed to load English", error));
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(loadFallback, { timeout: 5_000 });
+  else window.setTimeout(loadFallback, 1_000);
 };

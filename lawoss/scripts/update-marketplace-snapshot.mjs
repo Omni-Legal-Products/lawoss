@@ -49,6 +49,7 @@ export function validateSnapshot(snapshot) {
     if (plugin.ref !== null && plugin.ref !== snapshot.ref) problems.push(`${plugin.name}: ref sa líši od spoločného SHA`);
     if (!["jurisdiction", "general"].includes(categories.get(plugin.category))) problems.push(`${plugin.name}: neznáma kategória`);
     if (!["mcp-skill-cli", "skill-only"].includes(plugin.kind)) problems.push(`${plugin.name}: neznámy druh`);
+    if (plugin.featured !== undefined && typeof plugin.featured !== "boolean") problems.push(`${plugin.name}: featured musí byť boolean`);
     for (const locale of LOCALES) {
       if (!plugin.title?.[locale] || !plugin.summary?.[locale]) problems.push(`${plugin.name}: chýba text ${locale}`);
     }
@@ -80,6 +81,7 @@ export async function buildSnapshot({ from, ref, metadataRef = ref, pending = []
       ref: pending.includes(name) ? null : ref,
       kind: skillOnly.has(name) ? "skill-only" : "mcp-skill-cli",
       category: meta.category,
+      ...(meta.featured !== undefined ? { featured: meta.featured } : {}),
       jurisdictions: meta.jurisdictions,
       title: meta.title,
       summary: meta.summary,

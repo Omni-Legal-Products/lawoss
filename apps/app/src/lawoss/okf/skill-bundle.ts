@@ -15,10 +15,11 @@ import okfMemoryCli from "../../../../../lawoss/okf-pamat/bundle/okf-memory.js?r
 import vystupSkillMarkdown from "../../../../../lawoss/skills/vystup-dokumentu/SKILL.md?raw";
 import postprocessScript from "../../../../../lawoss/skills/vystup-dokumentu/postprocess_docx.py?raw";
 
-export const NOVY_SPIS_SKILL_NAME = "novy-spis";
+import { NOVY_SPIS_SKILL_NAME, OKF_PAMAT_SKILL_NAME, VYSTUP_SKILL_NAME } from "./skill-names";
+
+export { NOVY_SPIS_SKILL_NAME, OKF_PAMAT_SKILL_NAME, VYSTUP_SKILL_NAME };
 export const OKF_CLI_RESOURCE_NAME = "okf.js";
-/** Pamäť spisu — druhý skill, ktorý sa inštaluje spolu s novým spisom. */
-export const OKF_PAMAT_SKILL_NAME = "okf-pamat";
+/** CLI druhého skillu (pamäť spisu), ktorý sa inštaluje spolu s novým spisom. */
 export const OKF_MEMORY_CLI_RESOURCE_NAME = "okf-memory.js";
 
 /** SKILL.md bez frontmatteru — server si frontmatter skladá sám z name/description. */
@@ -66,7 +67,6 @@ export function roztriedSpisSkillBody(locale: Language = currentLocale()): { des
 
 // Vyhotovení dokumentu: návrh → .docx podle šablony kanceláře → PDF z téhož .docx.
 
-export const VYSTUP_SKILL_NAME = "vystup-dokumentu";
 export const POSTPROCESS_RESOURCE_NAME = "postprocess_docx.py";
 export function vystupSkillBody(): { description: string; content: string } {
   return skillBody(vystupSkillMarkdown);

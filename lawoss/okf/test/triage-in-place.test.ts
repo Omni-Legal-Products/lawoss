@@ -915,3 +915,41 @@ test.skipIf(process.platform === "win32")("klient s 2 GB dokumentom sa usporiada
   const plan = replanTriage(inventory, undefined, [], NOW);
   expect(await applyTriagePlan(plan, HOST)).toMatchObject({ status: "applied", moved: plan.moves.length });
 }, 120_000);
+
+test("CLI scan --in-place len číta originál so súhlasom a dá ten istý inventár ako appka (MČ 16. 12. 2026)", async () => {
+  const { runTriage } = await import("../src/triage/cli.ts");
+  const root = await convertedClient();
+  const lines: string[] = [];
+  const out = (line: string) => { lines.push(line); };
+  expect(await runTriage(["scan", root, "--in-place"], out)).toBe(1);
+  const before = await documentsHash(root);
+  await grantInPlaceReorganize(root);
+  lines.length = 0;
+  expect(await runTriage(["scan", root, "--in-place"], out)).toBe(0);
+  const scanned = JSON.parse(lines[0]!) as { treeDigest: string };
+  expect(scanned.treeDigest).toBe((await scanTriage(root, { allowInPlace: true })).treeDigest);
+  expect(await runTriage(["scan", root, "--in-place", "--out", join(root, "x.json")], out)).toBe(1);
+  expect(await runTriage(["plan", root, "--in-place"], out)).toBe(1);
+  expect(await documentsHash(root)).toBe(before);
+  lines.length = 0;
+  expect(await runTriage(["status", root], out)).toBe(1);
+  expect(JSON.parse(lines[0]!)).toMatchObject({ trial: false, root });
+});
+
+test("karta v Spisy/ bez pracovných priečinkov prijme dokumenty od modelu (skúška 16. 12. 2026)", async () => {
+  const root = await convertedClient();
+  await grantInPlaceReorganize(root, NOW);
+  const card = "Spisy/spis-zmluva-o-dielo";
+  await mkdir(join(root, card), { recursive: true });
+  await writeFile(join(root, card, "matter.md"), "---\ntype: spis\ntitle: \"Zmluva o dielo\"\njurisdiction: sk\nlanguage: sk\nstatus: aktívny\n---\n\nZmluva o dielo\n");
+  await writeFile(join(root, "Zmluva o dielo final.docx"), "zmluva");
+  const inventory = await scanTriage(root, HOST);
+  const matter = inventory.matters.find(item => item.path === card)!;
+  expect(Object.keys(matter.roles).length).toBeGreaterThan(0);
+  const document = inventory.documents.find(item => item.path === "Zmluva o dielo final.docx")!;
+  const classification = parseClassification({ schema: "lawoss.triage.classification/v1", treeDigest: inventory.treeDigest, matters: [], documents: [{ id: document.id, role: "client_documents", matter: matter.id, confidence: "high", reason: "zmluva k veci" }] }, inventory);
+  const plan = buildTriagePlan(inventory, { classification, today: "2026-12-16", runId: "triage-20261216-100000-abcdef", createdAt: NOW.toISOString() });
+  const move = plan.moves.find(item => item.from === "Zmluva o dielo final.docx")!;
+  expect(move.to.startsWith(`${card}/`)).toBe(true);
+  expect(move.matter).toBe(matter.id);
+});

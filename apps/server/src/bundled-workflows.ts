@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { BUNDLED_WORKFLOW_PATHS } from "./core-skills-index.js";
+import { BUNDLED_WORKFLOW_PATHS, BUNDLED_WORKFLOW_SKILL_SHA256 } from "./core-skills-index.js";
 import { coreSkillContents } from "./core-skills-lazy.js";
 import { exists } from "./utils.js";
 import { globalSkillsDir } from "./workspace-files.js";
@@ -10,8 +10,8 @@ export const BUNDLED_WORKFLOW_NAMES = [...new Set(BUNDLED_WORKFLOW_PATHS.map(pat
 
 /** Presentation identity is granted only to the exact shipped document, never its editable frontmatter. */
 export async function originalBundledWorkflow(name: string, content: string): Promise<string | undefined> {
-  const source = (await coreSkillContents()).BUNDLED_WORKFLOW_FILES.find(file => file.path === `${name}/SKILL.md`);
-  return source && Buffer.from(source.content, source.encoding).equals(Buffer.from(content)) ? name : undefined;
+  const digest = Object.hasOwn(BUNDLED_WORKFLOW_SKILL_SHA256, name) ? BUNDLED_WORKFLOW_SKILL_SHA256[name] : undefined;
+  return digest && createHash("sha256").update(content).digest("hex") === digest ? name : undefined;
 }
 
 const previousDefaults: Record<string, string[]> = {

@@ -1,3 +1,4 @@
+import "@/lawoss/i18n/all-languages";
 import { setLocale } from "@/i18n";
 import { openWorkbook } from "./office-workbook";
 import type { WorkbookWorkerRequest, WorkbookWorkerResponse } from "./office-workbook-protocol";

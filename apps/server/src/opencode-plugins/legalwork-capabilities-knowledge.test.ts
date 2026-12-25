@@ -3,22 +3,25 @@ import { adoptWikiAgentSecret, wikiAgentSecret } from "./wiki-agent-secret.js";
 import { join, resolve, sep } from "node:path";
 import LegalWorkCapabilitiesKnowledge from "./legalwork-capabilities-knowledge.js";
 import { nativePluginTestRuntime } from "./native-plugin-test-support.js";
+import { CORE_OPENCODE_FILES } from "../core-skills.js";
+
+const bundledSkill = (name: string) => CORE_OPENCODE_FILES.find(file => file.path === `.opencode/skills/${name}/SKILL.md`)?.content ?? "";
 
 const runtimes: Array<ReturnType<typeof nativePluginTestRuntime>> = [];
 afterEach(async () => { for (const runtime of runtimes.splice(0)) await runtime.close(); });
 async function pluginRuntime(directory?: string) { const runtime = nativePluginTestRuntime(directory); runtimes.push(runtime); await runtime.start(LegalWorkCapabilitiesKnowledge); return runtime; }
 
 describe("LegalWork capabilities knowledge plugin", () => {
-  test("injects local desktop product guidance", async () => {
+  test("keeps product how-to in the bundled help skill, out of the system prompt", async () => {
     const plugin = await pluginRuntime();
     const output: { system: Array<{ text: string }> } = { system: [] };
 
     await plugin.hook("session", "context", output);
 
-    const guidance = output.system.map(part => part.text).join("\n");
-    expect(guidance).toContain("local-first desktop app");
-    expect(guidance).toContain("workspace-relative path");
+    expect(output.system).toEqual([]);
+    const guidance = bundledSkill("legalwork-help");
     expect(guidance).toContain("Sign with Chevron7");
+    expect(guidance).toContain("Sign with Autogram");
     expect(guidance).toContain("separate signature validator");
     expect(guidance).toContain("visible stamp alone provides no cryptographic evidence");
   });

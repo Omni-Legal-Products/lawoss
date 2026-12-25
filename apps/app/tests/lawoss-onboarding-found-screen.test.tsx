@@ -360,3 +360,38 @@ describe("priečinok s jedným klientom, ručne „Celá prax“ (N-A7-2, test 2
     expect(headline(foundText("sk"), proposed, "client")).toBe("Neviem s istotou, čo tento priečinok je.");
   });
 });
+
+describe("priečinok s kartou prípadu (test MČ 15. 12. 2026)", () => {
+  const spis = base({ root: "/p/Novák/Spisy/2026 Predaj domu", level: "matter", marked: true, signals: ["matter_card"] });
+  test("klient a prax sú vypnuté, ponúkne prípad aj nadradeného klienta", () => {
+    let picked = "";
+    const html = renderToStaticMarkup(<FoundView {...props} onPickRoot={(root) => { picked = root; }} suggestion={spis} level="matter" />);
+    expect(html).toMatch(/<option value="client" disabled="">Klient<\/option>/);
+    expect(html).toMatch(/<option value="practice" disabled="">Celá prax<\/option>/);
+    expect(html).toContain("Priečinok má kartu prípadu");
+    expect(html).toContain("Pripojiť priečinok 2026 Predaj domu");
+    expect(html).toContain("Pripojiť nadradený priečinok Novák");
+    expect(picked).toBe("");
+  });
+  test("bez karty (len názov alebo dokumenty) ostáva voľba klienta otvorená", () => {
+    const html = renderToStaticMarkup(<FoundView {...props} suggestion={{ ...spis, marked: false, signals: ["matter_named_root"] }} level="matter" />);
+    expect(html).toMatch(/<option value="client">Klient<\/option>/);
+    expect(html).not.toContain("Priečinok má kartu prípadu");
+  });
+  test("sprievodca: rádiá klient a prax sú vypnuté, je tlačidlo nadradeného priečinka", async () => {
+    const { WizardFoundView } = await import("../src/lawoss/domains/onboarding/wizard/found-step");
+    const { wizardText } = await import("../src/lawoss/domains/onboarding/wizard/wizard-text");
+    const html = renderToStaticMarkup(<WizardFoundView text={wizardText("sk")} found={foundText("sk")} busy={false} suggestion={spis} headline="prípad" level="matter" scope="client" selected={[]} onLevel={() => undefined} onScope={() => undefined} onToggle={() => undefined} onAll={() => undefined} onAdd={() => undefined} onTable={() => undefined} onPickRoot={() => undefined} childPath={(name) => name} />);
+    const radio = (value: string) => html.match(new RegExp(`<input type="radio"[^>]*value="${value}"[^>]*/>`))?.[0] ?? "";
+    expect(radio("client")).toContain('disabled=""');
+    expect(radio("practice")).toContain('disabled=""');
+    expect(radio("matter")).not.toContain('disabled=""');
+    expect(html).toContain("Pripojiť nadradený priečinok Novák");
+  });
+  test("odmietnutie servera NOT_CLIENT má zrozumiteľnú vetu namiesto všeobecnej chyby", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    const message = onboardingErrorMessage(new Error("Select a client directory or explicitly confirm an unrecognized directory as a client."), "sk");
+    warn.mockRestore();
+    expect(message).toContain("je jeden prípad alebo celá kancelária, nie klient");
+  });
+});
