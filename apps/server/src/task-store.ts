@@ -1475,6 +1475,21 @@ export class TaskStore {
     if (due) this.recordNotification(taskId, due.kind, due.occasion, now, { delivered: true });
   }
 
+  /** Comparable only on this connection. Other connections advance data_version,
+   * while writes here (even rolled-back ones) advance total_changes. */
+  reminderRevision(now: number): string | null {
+    try {
+      const row = this.db.get("SELECT data_version, total_changes() AS writes FROM pragma_data_version");
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const offset = new Date(now).getTimezoneOffset();
+      if (!row || !Number.isSafeInteger(row.data_version) || !Number.isSafeInteger(row.writes) || !zone || !Number.isFinite(offset)) return null;
+      return `${row.data_version}:${row.writes}:${zone}:${offset}`;
+    } catch {
+      // A revision is optional. The normal scan still reports its own errors.
+      return null;
+    }
+  }
+
   /**
    * Note every open task that is due today or overdue and has not been noted
    * for that due day — of all tasks, or of the ones named.

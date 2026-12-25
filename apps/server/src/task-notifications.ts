@@ -70,22 +70,32 @@ const FIRST_REMINDER_DELAY_MS = 5_000;
 /** One check: note what is due, and once a day forget what can no longer matter. */
 export async function runTaskReminders(
   config: ServerConfig,
-  state: { prunedDay: string | null },
+  state: { prunedDay: string | null; idle?: { store: TaskStore; revision: string } },
   now: number = Date.now(),
 ): Promise<number> {
   return withRuntimeDb(config, async () => {
-  // No runtime DB yet, no tasks: nothing to open (or create) for a check.
-  if (!taskStoreAvailable(config)) return 0;
-  const store = await taskStore(config);
-  const noted = store.recordDueNotifications(now);
-  if (noted > 0) announceSyncChange(config, "tasks");
-  const today = localDayKey(now);
-  if (state.prunedDay !== today) {
-    store.pruneNotifications(now);
-    state.prunedDay = today;
-  }
-  return noted;
+    // No runtime DB yet, no tasks: nothing to open (or create) for a check.
+    if (!taskStoreAvailable(config)) {
+      delete state.idle;
+      return 0;
+    }
+    const store = await taskStore(config);
+    const today = localDayKey(now);
+    const before = store.reminderRevision(now);
+    if (state.prunedDay === today && state.idle?.store === store && state.idle.revision === before) return 0;
 
+    // Remember only a successful empty sweep with no concurrent commits.
+    delete state.idle;
+    const noted = store.recordDueNotifications(now);
+    if (noted > 0) announceSyncChange(config, "tasks");
+    if (state.prunedDay !== today) {
+      store.pruneNotifications(now);
+      state.prunedDay = today;
+    }
+    if (noted === 0 && before !== null && before === store.reminderRevision(now)) {
+      state.idle = { store, revision: before };
+    }
+    return noted;
   });
 }
 

@@ -1,11 +1,12 @@
 import { acquireRuntimeDbLifetime } from "./runtime-db-lifecycle.js";
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { onSyncChange } from "./app-sync-events.js";
 import { arrivalNotification, runTaskReminders } from "./task-notifications.js";
 import { localDayKey, TaskStore, taskAudience, taskStore, type RemoteTask, type TaskActor } from "./task-store.js";
 import type { ServerConfig } from "./types.js";
@@ -229,7 +230,7 @@ describe("task notifications: keeping", () => {
 });
 
 describe("task notifications: the reminder check", () => {
-  test("opens nothing where there is no runtime DB, and notes what is due where there is", async () => {
+  async function fixture() {
     const dir = await mkdtemp(join(tmpdir(), "legalwork-task-reminders-"));
     cleanups.push(() => rm(dir, { recursive: true, force: true }));
     const original = process.env.LEGALWORK_RUNTIME_DB;
@@ -242,17 +243,94 @@ describe("task notifications: the reminder check", () => {
     const config = { configPath: join(dir, "legalwork.json") } as ServerConfig;
     const state: { prunedDay: string | null } = { prunedDay: null };
 
+    const open = async () => {
+      const lifetime = acquireRuntimeDbLifetime(config);
+      cleanups.push(() => lifetime.release());
+      return { store: await taskStore(config), lifetime };
+    };
+    return { config, state, dir, path, open };
+  }
+
+  test("opens nothing where there is no runtime DB, and notes what is due where there is", async () => {
+    const { config, state, dir, open } = await fixture();
     expect(await runTaskReminders(config, state, at(17))).toBe(0);
     expect(existsSync(join(dir, "nested"))).toBe(false);
     expect(state.prunedDay).toBeNull();
 
-    const lifetime = acquireRuntimeDbLifetime(config);
-    cleanups.push(() => lifetime.release());
-    const store = await taskStore(config);
+    const { store } = await open();
     store.createTask({ title: "Fällig", dueDate: dueOn(17) }, ADA, at(15));
     expect(await runTaskReminders(config, state, at(17))).toBe(1);
     expect(state.prunedDay).toBe("2026-09-17");
     expect(await runTaskReminders(config, state, at(17, 10))).toBe(0);
+  });
+
+  test("skips only quiet ticks and still prunes and announces after sleep or a local write", async () => {
+    const { config, state, open } = await fixture();
+    const { store } = await open();
+    const check = spyOn(store, "recordDueNotifications");
+    const prune = spyOn(store, "pruneNotifications");
+    const changes: string[] = [];
+    cleanups.push(onSyncChange(config, (change) => changes.push(change)));
+    const run = (day: number, hour: number) => runTaskReminders(config, state, at(day, hour));
+    store.createTask({ title: "Later", dueDate: dueOn(18) }, ADA, at(15));
+    expect(await run(16, 9)).toBe(0);
+    expect(await run(16, 10)).toBe(0);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(await run(19, 9)).toBe(1);
+    expect(await run(19, 10)).toBe(0);
+    expect(await run(19, 11)).toBe(0);
+    expect(check).toHaveBeenCalledTimes(3);
+    store.createTask({ title: "Today", dueDate: dueOn(19) }, ADA, at(18));
+    expect(await run(19, 12)).toBe(1);
+    expect(await run(20, 0)).toBe(1);
+    expect(prune).toHaveBeenCalledTimes(3);
+    expect(changes).toEqual(["tasks", "tasks", "tasks"]);
+  });
+
+  test("observes external commits even during a sweep and ignores rolled-back changes", async () => {
+    const { config, state, path, open } = await fixture();
+    const { store } = await open();
+    const task = store.createTask({ title: "Later", dueDate: dueOn(20) }, ADA, at(15));
+    const other = new Database(path);
+    cleanups.push(() => other.close());
+    const update = (day: number) => other.run("UPDATE tasks SET due_date = ? WHERE id = ?", [dueOn(day), task.id]);
+    const run = () => runTaskReminders(config, state, at(17));
+    expect(await run()).toBe(0);
+    other.exec("BEGIN IMMEDIATE");
+    update(17);
+    expect(await run()).toBe(0);
+    other.exec("ROLLBACK");
+    expect(await run()).toBe(0);
+    update(17);
+    expect(await run()).toBe(1);
+    const original = store.recordDueNotifications.bind(store);
+    spyOn(store, "recordDueNotifications").mockImplementationOnce((now) => {
+      const count = original(now);
+      update(16);
+      return count;
+    });
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(1);
+    expect(store.recordDueNotifications(at(17), [task.id])).toBe(0);
+  });
+
+  test("rescans after reopening, missing revision information and a failed sweep", async () => {
+    const { config, state, open } = await fixture();
+    const first = await open();
+    const run = () => runTaskReminders(config, state, at(17));
+    expect(await run()).toBe(0);
+    await first.lifetime.release();
+    const { store } = await open();
+    const check = spyOn(store, "recordDueNotifications");
+    expect(await run()).toBe(0);
+    expect(check).toHaveBeenCalledTimes(1);
+    spyOn(store, "reminderRevision").mockReturnValueOnce(null);
+    const failure = new RangeError("scan failed");
+    check.mockImplementationOnce(() => { throw failure; });
+    await expect(run()).rejects.toBe(failure);
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(0);
+    expect(check).toHaveBeenCalledTimes(3);
   });
 });
 
