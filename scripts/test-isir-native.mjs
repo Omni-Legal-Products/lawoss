@@ -210,9 +210,13 @@ try {
     const clicked=await until(() => cdp.evaluate(`(()=>{const e=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="option"]')].find(e=>e.textContent.trim()===${JSON.stringify(text)}&&e.getBoundingClientRect().width>0&&!e.disabled);if(!e)return false;${promptObservation?`let observation=null;try{observation=(${observePromptClick.toString()})(${JSON.stringify(promptObservation.context)},e)}catch{}e.click();return {clicked:true,observation}`:'e.click();return true'}})()`), `visible native control ${text}`);
     try{if(promptObservation&&clicked?.clicked===true)diagnostics.promptClick(promptObservation.role,clicked.observation);}catch{}
   };
-  const liveEngine = await cdp.evaluate("window.__LEGALWORK_ELECTRON__.invokeDesktop('engineInfo')");
   let serverInfo = await cdp.evaluate("window.__LEGALWORK_ELECTRON__.invokeDesktop('legalworkServerInfo')");
   let engineRequest = createNativeEngineClient(serverInfo, workspaces[0].id, nativeFetch);
+  // Initial registered root only. A restart after moving the folder must never
+  // probe or recreate its missing historical root.
+  const startupReceipt=await awaitNativeStartup({engineRequest,request:nativeFetch,serverInfo,workspace:workspaces[0],expectedVersion:preparedEngine.version,observe:diagnostics.startup,onDeadline:deadline=>{engineLogDeadlineWallMs=deadline;}});
+  console.log('Native selected-instance startup',JSON.stringify(startupReceipt));
+  const liveEngine = await cdp.evaluate("window.__LEGALWORK_ELECTRON__.invokeDesktop('engineInfo')");
   // LAWOSS v2: instance-free engine identity (`GET /api/info`), never a location-bound probe.
   const healthResponse = await engineRequest('/info');
   // Closed diagnostic: only a server error code of [a-z_] (never a message or body) names the refusal.
@@ -225,10 +229,6 @@ try {
   const engineIdentities = [{ phase: 'initial', ...initialEngineIdentity }];
   await writeFile(path.join(root,'engine-identity-receipts.json'),JSON.stringify(engineIdentities,null,2),{mode:0o600});
   let serverAuth = {authorization:'Bearer '+(serverInfo.ownerToken||serverInfo.clientToken),'content-type':'application/json'};
-  // Initial registered root only. A restart after moving the folder must never
-  // probe or recreate its missing historical root.
-  const startupReceipt=await awaitNativeStartup({engineRequest,request:nativeFetch,serverInfo,workspace:workspaces[0],expectedVersion:preparedEngine.version,observe:diagnostics.startup,onDeadline:deadline=>{engineLogDeadlineWallMs=deadline;}});
-  console.log('Native selected-instance startup',JSON.stringify(startupReceipt));
   diagnostics.phase("configure-provider");
   await configureNativeProvider({request:nativeFetch,serverInfo,serverAuth,engineRequest,workspace:workspaces[0],providerConfig:syntheticEngine.providers});
   console.log(`PASS running engine ${initialEngineIdentity.version}; configured synthetic provider connected after supported workspace reload`);

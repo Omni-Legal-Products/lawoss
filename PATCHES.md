@@ -132,6 +132,16 @@ Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia en
 
 Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
 
+## Prvý dotaz na identitu spravovaného enginu (2026-12-22)
+
+Pri štarte môže desktop sprístupniť zoznam klientov skôr, ako pripraví pripojenie enginu. Súvisí s [regresiou po synchronizácii v0.3.26, bod 7](docs/upstream-sync-v0.3.26.md).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Ak pri štarte chýba adresa enginu, `GET /info` aj `GET /model` počkajú najviac 60 sekúnd na zverejnenie pripojenia. Počas čakania sa dá požiadavka zrušiť. Pred odoslaním server znova overí registráciu a cestu klienta. |
+| `apps/server/src/engine-startup-model-wait.test.ts` | Regresia pre prvý autentifikovaný dotaz, zrušenie požiadavky, zlyhanie štartu a odstránenie klienta počas čakania. |
+| `scripts/test-isir-native.mjs` | Natívny test najprv počká na studený štart a následne overí cestu k binárnemu súboru a verziu enginu. |
+
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
 Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).
