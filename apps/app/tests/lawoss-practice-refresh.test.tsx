@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { QueryClient, QueryObserver, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { useOkfScope, okfScope, okfOverviewQueryOptions, type OkfScopeClient } from "../src/lawoss/okf/read-model";
+import { useOkfScope, usePracticeRoot, okfScope, okfOverviewQueryOptions, type OkfScopeClient } from "../src/lawoss/okf/read-model";
 import { PracticeCoverage } from "../src/lawoss/okf/practice-coverage";
 import { OkfPageState } from "../src/lawoss/domains/okf-page";
-import { createLegalworkServerClient } from "../src/app/lib/legalwork-server";
+import { createLegalworkServerClient, LegalworkServerError } from "../src/app/lib/legalwork-server";
 import type { RouteWorkspace } from "../src/react-app/shell/route-workspaces";
 
 const workspace = (id: string): RouteWorkspace => ({ id, path: `/practice/${id}`, name: id, workspaceType: "local" });
@@ -86,6 +86,39 @@ test("profile_failure_does_not_fallback_to_active_client", () => {
   queries.clear();
 });
 
+
+/** Skutočné čítanie koreňa praxe: prvé prejde, tichá obnova zlyhá; rovnaká cache, akú číta panel klientov. */
+async function rootAfterFailedRefresh(error: Error) {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const connection = { client: createLegalworkServerClient({ baseUrl: "http://synthetic", token: "synthetic" }), baseUrl: "http://synthetic", token: "synthetic", workspaces: [a,b], activeWorkspaceId: "A" };
+  const queryKey = ["okf-practice-root", connection.baseUrl, connection.token, 0];
+  await queries.fetchQuery({ queryKey, queryFn: async () => "/practice" });
+  await queries.fetchQuery({ queryKey, queryFn: async () => { throw error; } }).catch(() => undefined);
+  expect(queries.getQueryState(queryKey)?.status).toBe("error");
+  const seen: { root?: string | null; resolution?: ReturnType<typeof useOkfScope> } = {};
+  function Probe() {
+    seen.root = usePracticeRoot(connection);
+    seen.resolution = useOkfScope(connection,a);
+    return null;
+  }
+  renderToStaticMarkup(<QueryClientProvider client={queries}><Probe /></QueryClientProvider>);
+  queries.clear();
+  return seen;
+}
+
+test("timed_out_practice_root_refresh_keeps_the_last_scope", async () => {
+  const { root, resolution } = await rootAfterFailedRefresh(new LegalworkServerError(408, "request_timeout", "Vypršal časový limit požiadavky."));
+  expect(root).toBe("/practice");
+  expect(resolution?.state).toBe("ready");
+  expect(resolution?.scope?.members.map((member) => member.workspace.id).sort()).toEqual(["A", "B"]);
+  expect(resolution?.message).toBeUndefined();
+});
+
+test("host_access_denied_on_refresh_drops_the_last_scope", async () => {
+  const { root, resolution } = await rootAfterFailedRefresh(new LegalworkServerError(401, "unauthorized", "Unauthorized"));
+  expect(root).toBeNull();
+  expect(resolution).toMatchObject({ state: "unavailable", scope: null, hostAccessDenied: true });
+});
 
 test("midnight refresh preserves last success in the same connection", async () => {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
