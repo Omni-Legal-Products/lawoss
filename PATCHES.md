@@ -424,6 +424,13 @@ Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `
 | `.github/workflows/ci-tests.yml` | Overenie autentifikácie enginu a natívny ISIR: `needs.changes.outputs.engine == 'true' \|\| runner.os == 'macOS'` (macOS server buildne vždy). Načítanie modulov zabaleného servera: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. Zmeny servera, desktopu a enginu majú `engine=true`, pokrytie ostáva. |
 | `scripts/ci/workflow-selection.test.mjs` | Každý krok `unit-tests`, ktorý číta `apps/server/dist`, beží pre vzorové rozsahy zmien len vtedy, keď v tom istom OS beží build servera; zmeny enginu a desktopu ho spúšťajú na Linuxe aj macOS. |
 
+## Paralelné zdrojové testy pre Windows (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-windows-portable.yml` | Na Windows 2022 bežia súbežne testy aplikácie, tri skupiny serverových testov a kontroly zostaveného servera s ISIR. V skupinách ostáva pôvodné poradie. Zlyhanie jednej skupiny nezruší ostatné. Manuálna diagnostika používa pôvodný postup. |
+| `scripts/ci/windows-portable.test.mjs` | Kontrola rozdelenia 54 súborov bez duplicít, prípravy závislostí a správania po chybe. |
+
 ## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
 
 Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
