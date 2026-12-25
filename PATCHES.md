@@ -1,5 +1,83 @@
 # LAWOSS downstream patches
 
+## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
+
+Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 klientoch zaberal 435 MB, z toho väčšina vznikla už pri štarte: tisíce schém zod 4.3 (každá drží vlastné funkcie) a príručka aplikácie, ktorú konfigurácia enginu načítala kvôli pár agentom a príkazom. Po zmene 230 MB (Linux PSS). Druhý nález zo skúšok: model uprostred kroku stíchol a chat 3 minúty ukazoval prácu. Tretí nález: po každej správe, aj po „Ahoj“, appka čítala celú prax (24 klientov: asi 170 požiadaviek a 2 s práce servera). Teraz 37 požiadaviek a 0,6 s; prax sa číta len po ťahu, ktorý použil nástroj, a raz, karty klientov len po zmene mena.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/{server,desktop}/package.json`, `packages/{types,openui,actaport-mcp}/package.json`, `pnpm-lock.yaml` | `zod` ^4.6.7; v strome ostáva jediná verzia 4 (predtým štyri). |
+| `apps/server/src/agent-sandbox/raw-http-node-code.ts`, `apps/server/src/calendar/calculator-code.ts` | Len pregenerované s novým zod. |
+| `apps/server/src/{agent-sandbox/runtime,firm-hub,host-channel,host-channel-schema,browser-extension-channel,managed-engine-settings,plugin-import-install}.ts`, `apps/server/src/reviews/executor.ts`, `apps/server/src/routes/{browser,calendar,mcp-oauth}.ts`, `apps/app/src/react-app/domains/back-office/native-table.tsx`, `packages/types/src/{back-office,calculation,chat-tool-results,org-policy}.ts` | Od zod 4.4 chýbajúci kľúč s `z.unknown()` alebo `z.undefined()` neprejde. Pridané `.optional()`, vstup sa prijíma ako predtým. Pri syncu dať rovnako novým schémam. |
+| `apps/server/src/connectors/calendar.ts`, `apps/server/src/back-office/timesheet-data.ts`, `packages/types/src/{calendar,scheduled-tasks}.ts` | Od zod 4.5 čas s posunom vyžaduje sekundy. `precision: -1` prijíma aj čas bez nich, ako predtým. |
+| `scripts/gen-core-skills.mjs` | Index nesie aj obsah agentov a príkazov a odtlačky `SKILL.md` pribalených workflowov. |
+| `apps/server/src/{managed-core-library,bundled-workflows}.ts`, `apps/server/src/reviews/agent.ts` | Čítajú index namiesto celého `core-skills.ts` (asi 40 MB v pamäti). |
+| `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Dva riadky: čas poslednej udalosti behu (`lawoss/chat/run-progress.ts`) a začiatok ťahu či spustený nástroj pre prehľad OKF (`lawoss/okf/overview-refresh.ts`); koniec ťahu posiela aj id chatu. |
+| `apps/app/src/components/chat/message-list.tsx` | `StalledRunNotice` pod bežiacou odpoveďou (`lawoss/chat/stalled-run.tsx`). |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | `restartSilentRun`: zastaví beh a nadviaže naň rovnakou skrytou správou ako „Skúsiť znova“. |
+
+Vhodné ponúknuť upstreamu: nový zod a index bez príručky.
+
+Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/lawoss/zod-missing-keys.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
+
+## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/lawoss/engine-mcp-budget.ts` (LAWOSS, + test) | `admit(…, { awaitReady: false })` nikdy nečaká na poradie prijímania; nezaevidovanú lokalitu zaeviduje na pozadí, limit platí ďalej. |
+| `apps/server/src/server.ts` | `admitEngineMcp` počas aktivácie nečaká ani na uvoľnenie zastaranej lokality (`refreshIfStale`). |
+
+Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
+
+## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
+
+Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/document-project.ts` | `resolveDocumentProject` číta vždy zoznam servera, rovnako ako bočný panel; `workspaceBootstrap` sa tu nepoužíva. |
+| `apps/app/tests/document-project-manual.test.ts` | Klient, ktorý je len na serveri desktopovej appky, sa nájde. |
+
+Testy: `cd apps/app && bun test tests/document-project-manual.test.ts tests/lawoss-document-project.test.js`.
+
+## Kratšie stále pokyny modelu, postupy v návodoch (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc znakov pokynov a nástrojov skôr, než advokát niečo napísal, a opisovala aj nástroje, ktoré LAWOSS zamieta. Podrobné postupy sú teraz v skills, popisoch nástrojov a pripomienkach, ktoré model dostane, až keď ich potrebuje. Podľa upstreamu legalwork #626 (v0.3.38), výberovo a s textami LAWOSS. Neprevzaté: zhustený katalóg skills a nástrojov (`legalwork_skill_describe`), pripojené účty, `view=proposed` vo Worde, zmeny chatu, skill na plánovanie. Pokyny LAWOSS (klient, pamäť, karty, ďalšie kroky) sú bez zmeny.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/legalwork-runtime-config.ts` | Kratší `LEGALWORK_AGENT_PROMPT` (exportovaný): zásady práce, dôvernosť, lehoty a smerovanie na skills. |
+| `apps/server/src/opencode-plugins/legalwork-{calendar,digest,draft,excel,history-image,powerpoint,review,scheduled-task,skill,storage,support,task,word}-tools.ts`, `legalwork-tool-image-originals.ts`, `legalwork-capabilities-knowledge.ts`, `legalwork-extensions-preview.ts` | Nepridávajú stály systémový text; pravidlá sú v skills, popisoch nástrojov alebo v pripomienke otvoreného panela. |
+| `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | V stálom texte ostali len dva riadky LAWOSS; pravidlá priečinkov idú s pripomienkou projektu. |
+| `apps/server/src/opencode-plugins/{legalwork-sandbox,legalwork-tool-output,recording-tools,pdf-reading}.ts`, `apps/server/src/calculations/guidance.ts`, `apps/server/src/pdf-read-schema.ts` | Kratšie texty a popisy. |
+| `apps/server/resources/core-opencode/skills/legalwork-{documents,browser,file-storage,project-setup,skill-authoring,tasks}/` | Nové skills z upstreamu; `project-setup` a `tasks` bez Back Office a účtu Eigenwelt. |
+| `apps/server/resources/core-opencode/skills/{legalwork-help,start-tabular-review,benchmark-task,pdf-tools}/SKILL.md`, `scripts/gen-core-skills.mjs` | Presunuté postupy, kratšie popisy, zoznam nových skills. |
+| `apps/server/src/time-capture/activity-startup.routes.test.ts` | Len test: limit 1000 ms padal na vyťaženom runneri, teraz polovica odkladu 6 s. |
+| `apps/server/src/scheduled-tasks/engine.test.ts` | Len test: predvoľby plánovania (pásmo, 06:00) sú v popise nástroja, nie v stálom texte. |
+
+Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečinkoch iných klientov musí ostať v stálom texte, stráži ho posledný test v `legalwork-runtime-config.test.ts`.
+
+Testy: `cd apps/server && bun test src/legalwork-runtime-config.test.ts src/legalwork-help.test.ts src/opencode-plugins src/lawoss/plugin-text-direct-tools.test.ts src/lawoss/user-guide.test.ts`.
+
+## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
+
+Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/project-engine-registration.ts` | `commitRegisteredEngineProjects` má voľbu `defer`; súbežné požiadavky čakajú na jedno zverejnenie namiesto vlastných. |
+| `apps/server/src/routes/workspaces.ts` | `registerLocalProject` prenáša `deferPublication` (1 pole, 1 argument). |
+| `apps/server/src/legalwork-runtime-config.ts` | Kombinované pluginy, spoločné skills a uložené hodnoty sa čítajú raz pre celé zverejnenie (`SharedClientSettings`); namiesto `resolveCapabilityLibrary` sa volá priamo `listSkills`, natívne skills sa tu nepoužívali. |
+| `apps/server/src/skills.ts` | `readSharedSkills` a voliteľný parameter `shared` v `listSkills`. |
+| `apps/server/src/engine-project.ts` | `writeNativeProjectProjection` prijme spoločnú mapu už zapísaných hodnôt (`PublishedConfigValues`). |
+| `apps/server/src/native-provider-display.ts` | Poskytovateľ pridaný v appke je v spoločnom súbore enginu, nie v projekcii klienta, preto sa hlásil ako cudzí a nedal sa upraviť ani odpojiť. Vhodné ponúknuť upstreamu. |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx` | Najprv bežní a pripojení poskytovatelia, ostatní po „Zobraziť všetkých“ (`lawoss/domains/ai/provider-list.ts`); pri lokálnom modeli sa neukazuje interné id. |
+| `apps/app/src/react-app/domains/settings/pages/ai-view.tsx` | `AiGuidance` s `liteDisclosure` ako v Integráciách: v bežnom režime zbalené, v pokročilom bez zmeny. |
+
+Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
+
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
 Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypnutí a nechá mu značku rozpracovanej práce, takže po reštarte appky v ňom sám pokračoval a znova oslovil model. Server po takom zamietnutí počká na koniec behu a značku uvoľní podporovaným volaním enginu (`apps/server/src/lawoss/declined-chat.ts`); databázu enginu len číta. Zároveň tým prestane čakať výmena enginu v nečinnosti (#530).
@@ -3238,3 +3316,15 @@ Spracovanie priečinka malo v bežnom režime jeden sivý riadok a nový klient 
 | `apps/server/src/agent-sandbox/raw-http-proxy.test.ts` | Len test, rovnaká zmena ako v PR #763: dva dočasné korene majú rôzny subjekt (OpenSSL 4.1 z MSYS2 na Windows). |
 
 LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `folder-map-{model,copy}.ts`, `pages/folder-map.css`, `client-{dashboard,folder-panel,overview}.tsx`, `apps/server/src/lawoss/folder-intake.ts` (nezmenené PDF sa znova nečíta), `packages/types/src/folder-intake.ts` (`modified`, `current`). Test `apps/app/tests/lawoss-folder-map.test.tsx`, `apps/server/src/lawoss/file-operations.test.ts`.
+
+## Zverejnenie Mac alfy cez GitHub (23. 12. 2026)
+
+LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento skript, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
+
+## Automatické sťahovanie aktualizácie (23. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/state/electron-updater-state.ts` | Stiahnutie je v spoločnej `runUpdateDownload`. Pri zapnutom „Sťahovať automaticky“ sťahuje aj kontrola na pozadí a Nastavenia stiahnu verziu, ktorú kontrola našla skôr. Neúspešnú verziu pozadie znova nesťahuje. |
+
+Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.

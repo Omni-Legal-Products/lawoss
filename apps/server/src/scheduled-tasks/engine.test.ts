@@ -211,8 +211,8 @@ test.skipIf(!binary)("real native engine preserves scheduled project scope, full
         expect(requests).toHaveLength(3);
         expect(last?.results.join(" ")).toContain("currentTime");
         expect(last?.results.join(" ")).toContain("Europe/Berlin");
-        expect(first?.system).toContain("Do not ask the user for their time zone");
-        expect(first?.system).toContain("use 06:00, starting at the next future morning");
+        // LAWOSS: the defaults travel with the tool description (legalwork-scheduled-task-tools.test.ts), not with every chat.
+        expect(first?.system).not.toContain("use 06:00, starting at the next future morning");
         expect(created).toHaveLength(1);
         expect(created[0]).toMatchObject({ sessionId: session.id, reuseChat: true, projectAccess: "project", model: { providerID: "openai", modelID: "fixture" }, schedule: { timeZone: "Europe/Berlin", startAt: "2026-10-25T06:00:00" } });
         expect(last?.results.join(" ")).toContain("2026-10-25T05:00:00.000Z");

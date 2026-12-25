@@ -18,7 +18,7 @@ const resultSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("error"), id: idSchema, message: z.string().max(1024) }).strict(),
   z.object({ kind: z.literal("retired"), id: idSchema }).strict(),
 ]);
-const toolSchema = z.object({ name: z.enum(TOOL_NAMES), arguments: z.unknown(), sessionId: z.string().min(1).max(256).optional() }).strict();
+const toolSchema = z.object({ name: z.enum(TOOL_NAMES), arguments: z.unknown().optional(), sessionId: z.string().min(1).max(256).optional() }).strict();
 export type ProtectedVmToolCall = z.infer<typeof toolSchema>;
 export type ProtectedVmBroker = SandboxRequestBroker;
 export type ProtectedVmSandbox = { run(input: SandboxRun): Promise<SandboxResult> };

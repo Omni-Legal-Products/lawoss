@@ -6629,7 +6629,8 @@ async function admitEngineMcp(config: ServerConfig, method: string, path: string
   if (!initializesEngineMcp(method, path)) return () => undefined;
   // LAWOSS (#367 N9): zastaraná lokácia neotvoreného klienta sa uvoľní pred požiadavkou, ktorá číta
   // jej konfiguráciu (modely, agenti, skilly, príkazy).
-  if (readsEngineConfig(path)) await budget.refreshIfStale(scope);
+  // Plugin počas aktivácie na poradie prijímania nečaká, zastaranú lokalitu vybaví prijatie na pozadí.
+  if (!duringActivation && readsEngineConfig(path)) await budget.refreshIfStale(scope);
   const session = sessionID ?? (budget.limit > 0 ? engineSessionAction(method, path) : null);
   return budget.admit(session ? await engineSessionScope(scope, session) : scope, { awaitReady: !duringActivation });
 }

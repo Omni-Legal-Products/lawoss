@@ -211,6 +211,8 @@ export type OnboardingApi = {
     id: string;
     fingerprint: string;
     confirm: true;
+    /** Hromadné pridanie: nasleduje ďalší klient, server pripraví nastavenia AI raz, po poslednom. */
+    moreFollow?: true;
   }): Promise<OnboardingApplyResult>;
   recoverOnboarding?(input: {
     id: string;
