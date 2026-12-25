@@ -27,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# Only a fresh PR event supersedes an earlier build of the same PR.
+# Give explicit reruns, pushes and manual diagnostics their own groups.
+concurrency:
+  group: desktop-smoke-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
 jobs:
   pr-verification:
     if: ${{ !github.event.deleted && github.event_name == 'pull_request' }}
