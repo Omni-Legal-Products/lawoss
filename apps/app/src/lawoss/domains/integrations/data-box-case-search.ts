@@ -36,8 +36,11 @@ export function filterChoicesLocally<T extends CaseChoiceBase>(choices: readonly
 
 /** The case a reply or forward starts with; empty without a certain match, so the lawyer always chooses it. */
 export function initialCaseKey(choices: readonly CaseChoiceBase[], workspaceId: string | undefined, matterPath: string): string {
-  const exact = workspaceId === undefined ? undefined : choices.find((choice) => choice.key === `${workspaceId}::${matterPath}`);
-  return (exact ?? (matterPath ? choices.find((choice) => choice.matterPath === matterPath) : undefined))?.key ?? "";
+  if (workspaceId === undefined && !matterPath) return "";
+  const matches = choices.filter((choice) =>
+    choice.matterPath === matterPath && (workspaceId === undefined || choice.workspaceId === workspaceId),
+  );
+  return matches.length === 1 ? matches[0]?.key ?? "" : "";
 }
 
 /**
