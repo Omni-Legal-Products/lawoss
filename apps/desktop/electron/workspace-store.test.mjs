@@ -6,11 +6,22 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { createWorkspaceStore } from "./workspace-store.mjs";
+import { importWorkspaceConfigToServer } from "./workspace-import-config.mjs";
 import { useOfficialEngineSelection } from "../../../lawoss/testing/official-engine-selection.mjs";
 
 // LAWOSS v2: one test imports runtime.mjs only for its path helper; the engine
 // selector must not depend on build output this job does not prepare.
 test.after(await useOfficialEngineSelection());
+
+// A local server registry must never participate in recovery for a temporary store.
+const priorServerConfig = process.env.LEGALWORK_SERVER_CONFIG;
+const registryRoot = await mkdtemp(path.join(tmpdir(), "lawoss-store-registry-"));
+process.env.LEGALWORK_SERVER_CONFIG = path.join(registryRoot, "server.json");
+test.after(async () => {
+  if (priorServerConfig === undefined) delete process.env.LEGALWORK_SERVER_CONFIG;
+  else process.env.LEGALWORK_SERVER_CONFIG = priorServerConfig;
+  await rm(registryRoot, { recursive: true, force: true });
+});
 
 function workspaceIdForPath(workspacePath) {
   return `ws_${createHash("sha256").update(workspacePath).digest("hex").slice(0, 12)}`;
@@ -503,4 +514,91 @@ test("concurrent window mutations cannot resurrect a forgotten project or lose a
   const final = await store.readWorkspaceState();
   assert.deepEqual(final.workspaces.map(item => item.id), [second.selectedId]);
   assert.equal(final.workspaces[0].displayName, "Renamed");
+});
+
+test("workspaceImportConfig registers with host token and selects activeId from POST /workspaces/local", async () => {
+  const calls = [];
+  const forgotten = [];
+  const selected = [];
+  const result = await importWorkspaceConfigToServer({
+    input: { archivePath: "/tmp/archive.legalwork", targetDir: "/tmp/imported-client" },
+    workspaceStore: {
+      importConfig: async () => ({
+        selectedId: "ws_local_old",
+        workspaces: [{ id: "ws_local_old", path: "/tmp/imported-client", name: "Imported Client", preset: "starter" }],
+      }),
+      forgetWorkspace: async (id) => { forgotten.push(id); },
+      setSelectedWorkspace: async (id) => { selected.push(id); return { selectedId: id }; },
+    },
+    server: {
+      baseUrl: "http://127.0.0.1:41234/",
+      clientToken: "client-token",
+      ownerToken: "owner-token",
+      hostToken: "host-token",
+    },
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({
+        activeId: "ws_server_active",
+        workspaces: [{ id: "ws_server_active", path: "/tmp/imported-client" }],
+        persisted: true,
+      }), { status: 201, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "http://127.0.0.1:41234/workspaces/local");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer owner-token");
+  assert.equal(calls[0].init.headers["X-LegalWork-Host-Token"], "host-token");
+  assert.deepEqual(forgotten, ["ws_local_old"]);
+  assert.deepEqual(selected, ["ws_server_active"]);
+  assert.deepEqual(result, { selectedId: "ws_server_active" });
+});
+
+test("workspaceCreate IPC handler delegates to workspaceStore.createWorkspace without calling non-existent POST /workspaces", async () => {
+  const mainSource = await readFile(new URL("./main.mjs", import.meta.url), "utf8");
+  const match = mainSource.match(/"workspaceCreate"\s*:\s*async\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\s*\},/);
+  assert.ok(match, "workspaceCreate IPC handler should exist in apps/desktop/electron/main.mjs");
+  assert.match(match[1], /workspaceStore\.createWorkspace\(/);
+  assert.doesNotMatch(match[1], /\/workspaces\b/);
+});
+
+test("an archive import survives a restart and switching back to the original client without duplicates", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "lawoss-import-restart-")));
+  const userData = path.join(root, "profile"), serverConfig = path.join(root, "server.json");
+  const original = path.join(root, "original"), targetDir = path.join(root, "target");
+  const archivePath = path.join(root, "config.zip");
+  const previous = process.env.LEGALWORK_SERVER_CONFIG;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.LEGALWORK_SERVER_CONFIG;
+    else process.env.LEGALWORK_SERVER_CONFIG = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  process.env.LEGALWORK_SERVER_CONFIG = serverConfig;
+  await mkdir(path.join(original, ".opencode"), { recursive: true });
+  await writeFile(path.join(original, ".opencode", "legalwork.json"), JSON.stringify({ workspace: { name: "Original" } }));
+  const store = createTestStore(root, userData);
+  const initial = await store.createWorkspace({ folderPath: original, name: "Original", registerExisting: true });
+  await store.exportConfig({ workspaceId: initial.selectedId, outputPath: archivePath });
+  await importWorkspaceConfigToServer({
+    input: { archivePath, targetDir, name: "Imported" },
+    workspaceStore: store,
+    server: { baseUrl: "http://localhost", hostToken: "fixture" },
+    fetchImpl: async (url, init) => {
+      assert.equal(url, "http://localhost/workspaces/local");
+      assert.equal(init.headers["X-LegalWork-Host-Token"], "fixture");
+      assert.equal(JSON.parse(init.body).folderPath, targetDir);
+      const workspaces = [{ id: "ws_imported", path: targetDir, name: "Imported" }];
+      await writeFile(serverConfig, JSON.stringify({ workspaces }));
+      return Response.json({ activeId: "ws_imported", workspaces, persisted: true }, { status: 201 });
+    },
+  });
+  assert.equal((await store.readWorkspaceState()).selectedId, "ws_imported");
+  const reopened = createTestStore(root, userData);
+  assert.equal((await reopened.readWorkspaceState()).selectedId, "ws_imported");
+  await reopened.setSelectedWorkspace(initial.selectedId);
+  const state = await createTestStore(root, userData).readWorkspaceState();
+  assert.equal(state.selectedId, initial.selectedId);
+  assert.deepEqual(state.workspaces.map(entry => entry.path).sort(), [original, targetDir].sort());
+  assert.equal(state.workspaces.find(entry => entry.path === targetDir)?.id, "ws_imported");
 });
