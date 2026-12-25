@@ -26,7 +26,7 @@ Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stač�
 - **Rýchlejšie pridanie klientov v sprievodcovi.** 24 skúšobných klientov trvalo 4 sekundy namiesto 13.
 - **Prehľadnejší výber poskytovateľa AI.** Navrchu sú bežní poskytovatelia, ostatných ukáže **Zobraziť všetkých poskytovateľov**. Poskytovateľa, ktorého ste pridali sami, znova upravíte aj odpojíte.
 - **Oprava úpravy Wordu.** Úprava dokumentu Word už neskončí chybou pri klientovi, ktorého ste založili z panela LAWOSS vo Worde. V chate prípadu asistent hľadá dokument najprv v priečinku prípadu.
-- **Obsah spisu a PDF.** Obsah spisu sa po práci asistenta obnoví sám. Odkaz na stranu, napríklad „s. 4“, prepne aj už otvorené PDF.
+- **Obsah spisu a PDF.** Obsah spisu sa po práci asistenta obnoví sám. Odkaz na stranu v ňom, napríklad „s. 4“, prepne aj už otvorené PDF.
 - **Prípady v ľavom paneli.** Položka už nezmizne, keď sa zoznam klientov chvíľu nenačíta.
 - **Sťahovať automaticky.** Voľba na karte Aktualizácie od tejto verzie stiahne aj novú verziu, ktorú appka nájde na pozadí. Predvolene je vypnutá.
 
@@ -247,6 +247,8 @@ Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa čast
 - **Chránený režim ISIR na Windows x64** môže pri čakaní na pripravenosť virtuálneho stroja doraziť na časový limit ([issue 384](https://github.com/Omni-Legal-Products/lawoss/issues/384)).
 - **OZ 2027: report závisí od modelu.** Pri GPT-6.2 Sol sa report LAWOSS v teste zobrazil v režime A aj B. Slabší model (napríklad GPT-5.6 Luna) pri krátkej otázke na konkrétnu zmluvu niekedy odpovie len textom. Vecný záver je aj tak uvedený; report si vyžiadate vetou „Zobraz výsledok ako report LAWOSS.“
 - **Datové schránky a schránka slovensko.sk len v testovacom prostredí.** Alfa sa pripojí len k czebox.cz a UPVS FIX. Produkčné schránky prídu v neskoršej verzii.
+- **Autor zmien vo Worde.** Ak asistent neuvedie autora, sledované zmeny majú meno „Eigenwelt Reviewer“. Iné meno uveďte v zadaní a pred odoslaním dokumentu ho skontrolujte. V ďalšej verzii tam bude LAWOSS.
+- **Odkaz na stranu v chate.** Z odkazu v chate, napríklad „s. 4“, sa PDF otvorí na prvej strane. Na uvedenej strane sa otvorí z Obsahu spisu na stránke prípadu.
 - **Dátumy v syntetických dátach** sú z októbra 2026, preto sa niektoré úlohy ukážu po lehote (časť 3).
 
 ## Pre technických testerov
