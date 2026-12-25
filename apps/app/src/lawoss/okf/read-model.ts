@@ -823,15 +823,23 @@ export function practiceRootRefetchInterval(error: unknown): number | false {
   return isHostAccessDenied(error) ? false : OKF_REFRESH_MS;
 }
 
-/** Koreň praxe z profilu onboardingu; `undefined`, kým sa číta, `null` bez praxe alebo pri chybe. */
+/**
+ * Koreň praxe nepoznáme: prvé čítanie zlyhalo alebo hostiteľ prístup odmietol. Zlyhaná tichá obnova (časový limit)
+ * posledný koreň nemaže, inak by klienti a prípady zmizli z panela, kým server znova neodpovie.
+ */
+export function practiceRootFailed(root: { isError: boolean; error: unknown; data: string | null | undefined }): boolean {
+  return root.isError && (root.data === undefined || isHostAccessDenied(root.error));
+}
+
+/** Koreň praxe z profilu onboardingu; `undefined`, kým sa číta, `null` bez praxe alebo keď ho nepoznáme. */
 export function usePracticeRoot(connection: OkfConnection | null): string | null | undefined {
   const root = usePracticeRootQuery(connection);
-  return !connection?.client || root.isError ? null : root.data;
+  return !connection?.client || practiceRootFailed(root) ? null : root.data;
 }
 
 /**
  * Rozsah pohľadu: koreň praxe z profilu onboardingu, kým sa nenačíta `pending` (žiadne čítanie jedného
- * klienta, ktoré by o chvíľu nahradila celá prax). Chyba čítania profilu = `unavailable` (#168).
+ * klienta, ktoré by o chvíľu nahradila celá prax). Chyba prvého čítania profilu = `unavailable` (#168).
  */
 export type ScopeResolution = { state: "ready" | "pending" | "unavailable"; scope: OkfScope | null; pending: boolean; excludedWorkspaceIds: readonly string[]; message?: string;
   /** #338: profil odmietol server, lebo pripojenie nemá prístup hostiteľa (napr. webový klient s tokenom spolupracovníka). */
@@ -839,14 +847,15 @@ export type ScopeResolution = { state: "ready" | "pending" | "unavailable"; scop
 export function useOkfScope(connection: OkfConnection | null, anchor: RouteWorkspace | null): ScopeResolution {
   const client = connection?.client ?? null;
   const root = usePracticeRootQuery(connection);
-  const practiceRoot = !client ? null : root.isError ? undefined : root.data;
+  const failed = practiceRootFailed(root);
+  const practiceRoot = !client ? null : failed ? undefined : root.data;
   const workspaces = connection?.workspaces;
   const scope = useMemo(
     () => practiceRoot === undefined ? null : okfScope(workspaces ?? [], anchor, practiceRoot),
     [workspaces, anchor, practiceRoot],
   );
-  const pending = !root.isError && practiceRoot === undefined && anchor !== null;
-  return { scope, pending, state: root.isError || (anchor && practiceRoot && !scope) ? "unavailable" : pending ? "pending" : "ready", excludedWorkspaceIds: excludedWorkspaceIds(workspaces ?? [],scope), ...(root.isError ? { message: message(root.error), ...(isHostAccessDenied(root.error) ? { hostAccessDenied: true } : {}) } : {}) };
+  const pending = !failed && practiceRoot === undefined && anchor !== null;
+  return { scope, pending, state: failed || (anchor && practiceRoot && !scope) ? "unavailable" : pending ? "pending" : "ready", excludedWorkspaceIds: excludedWorkspaceIds(workspaces ?? [],scope), ...(failed ? { message: message(root.error), ...(isHostAccessDenied(root.error) ? { hostAccessDenied: true } : {}) } : {}) };
 }
 
 /** Spojenie na server rovnako ako v Novom spise, len ako hook. */
