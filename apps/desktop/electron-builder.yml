@@ -15,6 +15,8 @@ directories:
   output: dist-electron
 files:
   - electron/**/*
+  # LAWOSS: node:test modules run from the source tree only.
+  - "!electron/**/*.test.mjs"
   # LAWOSS: ${os} is win, mac or linux. Keep both Windows helpers in the main file set
   # so they stay behind dependencies in the ASAR and preserve differential updates.
   - "!electron/vendor/open-computer-use/open-computer-use-windows-{amd64,arm64}.exe"

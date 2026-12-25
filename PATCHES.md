@@ -1,11 +1,11 @@
 # LAWOSS downstream patches
 
-## Binárky Open Computer Use iba pre Windows (2026-12-25)
+## Testy mimo ASAR a binárky Open Computer Use iba pre Windows (2026-12-25)
 
 | Súbor | Zmena |
 |---|---|
-| `apps/desktop/electron-builder.yml` | macOS a Linux vynechajú dve EXE s veľkosťou spolu 5 238 272 B. Windows ponechá amd64 aj arm64 v pôvodnom poradí balenia pre rozdielové aktualizácie. Licencia a dokumentácia ostanú na každej platforme. |
-| `apps/desktop/electron/open-computer-use.test.mjs` | Kontrola skutočného výberu súborov cez electron-builder pre macOS, Linux a obe konfigurácie Windows vrátane Azure. |
+| `apps/desktop/electron-builder.yml` | Všetky platformy vynechajú z ASAR moduly `electron/**/*.test.mjs`. macOS a Linux vynechajú aj dve EXE s veľkosťou spolu 5 238 272 B. Windows ponechá amd64 aj arm64 v hlavnej skupine súborov pre rozdielové aktualizácie. Licencia a dokumentácia ostanú na každej platforme. |
+| `apps/desktop/electron/open-computer-use.test.mjs` | Kontrola výberu súborov cez electron-builder pre macOS, Linux a obe konfigurácie Windows vrátane Azure. Testovacie moduly sa vynechajú v oboch úrovniach priečinkov a susedný modul aplikácie ostane. |
 
 Overenie z koreňa repozitára spustí `node --test apps/desktop/electron/open-computer-use.test.mjs apps/desktop/electron/asar-layout.test.mjs`.
 

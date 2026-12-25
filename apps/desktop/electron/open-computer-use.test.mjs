@@ -33,7 +33,7 @@ describe("Open Computer Use desktop runtime", () => {
     assert.throws(() => openComputerUseRelease("win32", "ia32"), /Intel or ARM64/);
   });
 
-  it("packs both offline executables only on Windows and keeps the vendor notices everywhere", async () => {
+  it("packs runtime modules and notices everywhere, offline executables only on Windows and no tests", async () => {
     // Use the builder's normalized file sets. Platform exclusions alone can add a second, inclusive matcher.
     const require = createRequire(import.meta.url);
     const builder = createRequire(require.resolve("electron-builder"));
@@ -53,6 +53,10 @@ describe("Open Computer Use desktop runtime", () => {
     for (const name of [...notices, ...executables]) {
       await copyFile(path.join(desktop, vendor, name), path.join(projectDir, vendor, name));
     }
+    const runtime = path.join("electron", "open-computer-use.mjs");
+    await copyFile(path.join(desktop, runtime), path.join(projectDir, runtime));
+    await copyFile(import.meta.filename, path.join(projectDir, "electron", "open-computer-use.test.mjs"));
+    await writeFile(path.join(projectDir, vendor, "nested.test.mjs"), "test only");
     await writeFile(path.join(projectDir, "unrelated.txt"), "not a runtime resource");
 
     for (const [platform, file] of [
@@ -67,8 +71,9 @@ describe("Open Computer Use desktop runtime", () => {
       assert.equal(sets.length, 1, "A separate helper file set would shift dependencies in Windows updates");
       const [set] = sets;
       const paths = set.files.map((source) => path.relative(destination, getDestinationPath(source, set)));
-      const expected = platform === "win" ? [...notices, ...executables] : notices;
-      assert.deepEqual(paths.sort(), expected.map((name) => path.join(vendor, name)).sort(), `${platform} ${file}`);
+      const vendorFiles = platform === "win" ? [...notices, ...executables] : notices;
+      const expected = [runtime, ...vendorFiles.map((name) => path.join(vendor, name))];
+      assert.deepEqual(paths.sort(), expected.sort(), `${platform} ${file}`);
     }
   });
 
