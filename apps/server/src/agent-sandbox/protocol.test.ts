@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createConnection, createServer } from "node:net";
 import { encodeFrame, FrameDecoder } from "./protocol.js";
 
 test("fragmented and coalesced frames preserve binary files, Unicode and request identities", () => {
@@ -77,4 +79,37 @@ test("fragmented request owns its bytes and publishes only when the full frame a
   decoder.push(tail, receive);
   tail.fill(0);
   expect(received).toEqual([message, write, exit]);
+});
+
+test("guest socket EOF with a partial request publishes only complete frames and a fresh connection recovers", async () => {
+  const run = "a".repeat(32);
+  const ready = { run, payload: { event: "ready" } };
+  const request = { run, payload: { event: "request", body: "partial" } };
+  const complete = Buffer.concat([encodeFrame(ready), encodeFrame(request)]);
+  const truncated = complete.subarray(0, -1);
+  let connections = 0;
+  const server = createServer(socket => socket.end(++connections === 1 ? truncated : complete));
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing test socket address");
+    const read = async (expected: Buffer) => {
+      const socket = createConnection(address.port, "127.0.0.1");
+      const decoder = new FrameDecoder(), chunks: Buffer[] = [], received: unknown[] = [];
+      try {
+        socket.setTimeout(3000, () => socket.destroy(new Error("Missing guest EOF")));
+        for await (const chunk of socket) {
+          if (!Buffer.isBuffer(chunk)) throw new Error("Expected guest bytes");
+          chunks.push(chunk);
+          decoder.push(chunk, event => received.push(event));
+        }
+        expect(socket.readableEnded).toBe(true);
+        expect(Buffer.concat(chunks).equals(expected)).toBe(true);
+        return received;
+      } finally { socket.destroy(); }
+    };
+    expect(await read(truncated)).toEqual([ready]);
+    expect(await read(complete)).toEqual([ready, request]);
+  } finally { server.close(); }
 });
