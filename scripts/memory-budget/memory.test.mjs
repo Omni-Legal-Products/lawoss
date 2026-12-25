@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseProcessTable, parseSmapsRollup, parseTopMemory, parseTopOutput, processKind, selectTree, summarize } from "./memory.mjs";
+import { parseProcessTable, parseSmapsRollup, parseTopMemory, parseTopOutput, planClientVisits, processKind, selectTree, summarize } from "./memory.mjs";
 
 test("strom procesov: potomkovia aj osirelé procesy s cestou appky", () => {
   const rows = parseProcessTable([
@@ -40,4 +40,29 @@ test("súhrn: špička rozhoduje o rozpočte", () => {
   assert.equal(result.withinBudget, false);
   assert.equal(result.maxProcesses, 10);
   assert.equal(summarize(samples.slice(0, 2), 2048).withinBudget, true);
+});
+
+test("no samples cannot certify the RAM budget", () => {
+  assert.equal(summarize([], 2048).withinBudget, false);
+  assert.equal(summarize([{ totalMb: 0, processes: 0 }], 2048).withinBudget, false);
+});
+
+test("the configured scenario requires distinct registered clients and a return visit", () => {
+  const workspaces = [{ id: "home", path: "other" }, { id: "B", path: "b" }, { id: "A", path: "a" }];
+  assert.deepEqual(planClientVisits(workspaces, ["a", "b"], 2, 2), ["B", "A", "B"]);
+  assert.deepEqual(planClientVisits(workspaces, ["a", "b"], 2, 1), ["B", "B"]);
+  assert.throws(() => planClientVisits([], ["a", "b"], 2, 2));
+  assert.throws(() => planClientVisits(workspaces, ["a", "b"], 2, 3));
+  assert.throws(() => planClientVisits(workspaces, ["a"], 2, 1));
+  assert.throws(() => planClientVisits(workspaces, ["a", "b"], 2, 0));
+  assert.throws(() => planClientVisits([...workspaces, { id: "X", path: "b" }], ["a", "b"], 2, 1));
+  assert.throws(() => planClientVisits([{ id: "B", path: "a" }, workspaces[1]], ["a", "b"], 2, 1));
+});
+
+test("a synthetic registration needs a non-empty ID unique across all workspaces", () => {
+  for (const id of ["", " ", null, 3]) {
+    assert.throws(() => planClientVisits([{ path: "a", id }], ["a"], 1, 1));
+  }
+  const workspaces = [{ id: "A", path: "a" }, { id: "A", path: "home" }];
+  assert.throws(() => planClientVisits(workspaces, ["a"], 1, 1));
 });
