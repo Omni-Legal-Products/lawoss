@@ -333,9 +333,12 @@ export function createWorkspaceStore({ app, defaultDenBaseUrl, defaultRequireSig
     });
   }
 
-  async function recoverWorkspacesFromServerConfig(onlyId) {
+  async function recoverWorkspacesFromServerConfig(onlyId, { reconcileOnly = false } = {}) {
     const config = await readJsonFile(legalworkServerConfigPath(), null);
     if (!isRecord(config) || !Array.isArray(config.workspaces)) return [];
+    // Only a migrated project can update an existing desktop entry. Keep the
+    // full ordered recovery pass for mixed registries (first matching ID wins).
+    if (reconcileOnly && !config.workspaces.some(entry => entry?.workspaceType !== "remote" && entry?.contentPath)) return [];
 
     const seen = new Set();
     const workspaces = [];
@@ -498,7 +501,7 @@ export function createWorkspaceStore({ app, defaultDenBaseUrl, defaultRequireSig
         changed = true;
       }
     }
-    const authoritative = await recoverWorkspacesFromServerConfig(onlyId);
+    const authoritative = await recoverWorkspacesFromServerConfig(onlyId, { reconcileOnly: true });
     workspaces = workspaces.map(entry => {
       const saved = authoritative.find(item => item.id === entry.id);
       if (!saved?.contentPath) return entry;
