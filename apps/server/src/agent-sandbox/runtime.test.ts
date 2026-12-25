@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { encodeFrame } from "./protocol.js";
 import { SharedVmRuntime } from "./runtime.js";
 import { shutdownSandboxRuntimes } from "./vm.js";
 
@@ -15,11 +17,9 @@ process.stdin.on('data', chunk => decoder.push(chunk, message => {
   if (message.op === 'run' && message.config.drop) {
     const ready = encodeFrame({run: message.run, payload: {event: 'ready'}});
     const frame = encodeFrame({run: message.run, payload: {event: 'request', body: 'partial'}});
-    // Wait for the host to acknowledge the complete event, not a stdout write callback.
     process.stdout.write(Buffer.concat([ready, frame.subarray(0, -1)]));
     return;
   }
-  if (message.op === 'reply' && message.payload.drop) process.exit(0);
   if (message.op === 'run') setTimeout(() => {
     process.stdout.write(encodeFrame({run: message.run, payload: {event: 'exit'}}));
   }, message.config.delay || 0);
@@ -109,16 +109,32 @@ test("cancellation completes without discarding the healthy shared runtime", asy
 test("a dropped guest pipe fails the run without publishing the partial request", async () => {
   const f = await runtime(async () => false);
   const received: unknown[] = [];
-  const watchdog = setTimeout(() => f.vm.stop(new Error("Guest did not disconnect after acknowledgement")), 3000);
+  const child = f.vm["child"];
+  const packet = (run: string) => Buffer.concat([
+    encodeFrame({ run, payload: { event: "ready" } }),
+    encodeFrame({ run, payload: { event: "request", body: "partial" } }).subarray(0, -1),
+  ]);
+  // Disconnect only this fixture's guest after the host has received the truncated frame.
+  const wire = Buffer.alloc(packet("0".repeat(32)).length);
+  let bytes = 0;
+  const observe = (chunk: Buffer) => {
+    chunk.copy(wire, bytes);
+    bytes += chunk.length;
+    if (bytes >= wire.length) child.kill("SIGKILL");
+  };
+  child.stdout.on("data", observe);
+  const watchdog = setTimeout(() => f.vm.stop(new Error("Guest never sent the truncated packet")), 3000);
   try {
-    const active = f.vm.execute({ drop: true }, new AbortController().signal, (event, reply) => {
-      received.push(event);
-      if (received.length === 1) void reply({ drop: true }).catch(error => f.vm.stop(error));
-    });
+    const active = f.vm.execute({ drop: true }, new AbortController().signal, event => { received.push(event); });
     await expect(active).rejects.toThrow("Protected runtime stopped unexpectedly");
+    expect(bytes).toBe(wire.length);
+    const first: unknown = JSON.parse(wire.toString("utf8", 8, 8 + wire.readUInt32BE(0)));
+    const { message } = z.object({ message: z.object({ run: z.string().length(32) }) }).parse(first);
+    expect(wire).toEqual(packet(message.run));
     expect(received).toEqual([{ event: "ready" }]);
     expect(f.isClosed()).toBe(true);
   } finally {
+    child.stdout.off("data", observe);
     clearTimeout(watchdog);
     await f.vm.close();
   }
