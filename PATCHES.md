@@ -997,6 +997,15 @@ Merge presného tagu `v0.3.9` (obsahuje v0.3.1 až v0.3.9) na základ v0.3.0 s O
 |---|---|
 | `apps/app/src/react-app/domains/settings/pages/mcp-view.tsx` | Odinštalovanie skillu z detailu najprv otvorí `ConfirmModal` (upstream kľúče `skills.uninstall_*`), nie hneď natrvalo (A3). |
 
+## Importy, archívy a životný cyklus aplikácie (#716, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/audio/recorder-service.mjs`, `audio-recorder.test.mjs` | Overiť identifikátor nahrávky pred prístupom k jej priečinku. |
+| `apps/desktop/electron/main.mjs`, `updater.mjs`, `updater.test.mjs` | Pred reštartom kvôli aktualizácii odovzdať schválený stav ukončenia aplikácii. |
+| `apps/desktop/electron/workspace-archive.mjs`, `workspace-archive.test.mjs` | Obmedziť veľkosť a počet položiek pri načítaní aj rozbaľovaní archívu. |
+| `apps/server/src/managed-opencode.ts`, `plugin-import-checks.ts`, `server.ts` | Po štarte naďalej čítať stdout, umožniť nastavenie prihlasovacích údajov konektora a použiť priečinok aplikácie pre importy. Pokrytie v `wave1-regression.test.ts`. |
+
 ## Sync upstream v0.3.0: OpenCode 2.1.4 (2026-11-08, ADR 0016, rozhodnutie MČ 8. 11.)
 
 Upstream prešiel na engine OpenCode 2.1.4 ako derivát `2.1.4-legalwork.http-policy.3` zostavený zo zdrojov (`packages/opencode-release/build/recipe.json`), na klienta `@opencode/client` a na API pluginov v2 (`Plugin.define`). `constants.json` má `opencodeVersion` `v2.1.4` (schválená výnimka z červenej zóny, ADR 0016). Konflikty (184 súborov) sú vyriešené ako upstream v2 a znovu aplikované háky LAWOSS.

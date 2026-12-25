@@ -460,6 +460,7 @@ export function registerUpdaterIpc({
   resolveGitHubFeed = defaultResolveGitHubFeed,
   // Upstream v0.3.9 (#369): unsaved documents are saved or discarded before the restart.
   beforeRestart = async () => true,
+  onBeforeQuitForUpdate = () => undefined,
 }) {
   const preferences = createUpdaterPreferences(app);
   ipcMain.handle("legalwork:updater:getPreferences", (_event, legacy) => preferences.read(legacy));
@@ -540,6 +541,9 @@ export function registerUpdaterIpc({
         autoUpdaterInstance.on("error", (err) => {
           updateReady = false;
           console.warn("[updater] error", err);
+        });
+        autoUpdaterInstance.on("before-quit-for-update", () => {
+          onBeforeQuitForUpdate();
         });
         // Forward download progress to the renderer so the UI can show
         // incremental bytes instead of staying stuck at 0.
@@ -700,6 +704,7 @@ export function registerUpdaterIpc({
       // Re-assert the in-place-write default right before the swap; the ShipIt
       // defaults domain may have been wiped when stale state was cleaned.
       await prepareUpdaterInstall();
+      if (typeof onBeforeQuitForUpdate === "function") onBeforeQuitForUpdate();
       updater.quitAndInstall(false, true);
       return { ok: true };
     } catch (error) {

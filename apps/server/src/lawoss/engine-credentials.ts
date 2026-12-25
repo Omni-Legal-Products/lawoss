@@ -11,8 +11,15 @@ export const SERVER_CREDENTIAL_ENV: readonly string[] = [
   "LEGALWORK_HOST_TOKEN",
   "LEGALWORK_CONTROL_TOKEN",
   "LEGALWORK_SERVER_TOKEN",
+  "LEGALWORK_ENCRYPTION_KEY",
+  "LEGALWORK_WORD_ADDIN_KEY",
+  "LEGALWORK_OPENCODE_PASSWORD",
+  "LEGALWORK_GITHUB_TOKEN",
+  "LEGALWORK_OPENAI_IMAGE_API_KEY",
 ];
 
+const SERVER_CREDENTIAL_SET = new Set(SERVER_CREDENTIAL_ENV.map((name) => name.toUpperCase()));
+
 export function withoutServerCredentials<T>(env: Record<string, T>): Record<string, T> {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_ENV.includes(name)));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_SET.has(name.toUpperCase())));
 }

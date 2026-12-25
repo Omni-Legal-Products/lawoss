@@ -2134,3 +2134,16 @@ test("stopping an import keeps what was transcribed as incomplete, stops its aud
   assert.equal((await service.getRecording(meta.id)).meta.status, "incomplete");
   assert.equal(service.stopImport(meta.id), false, "nothing left to stop");
 });
+
+test("deleteRecording rejects traversal and empty ids without deleting parent folder", async t => {
+  const root = await tempDir("lw-rec-guard-");
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const sentinel = path.join(root, "sentinel.txt");
+  await fsp.writeFile(sentinel, "keep");
+  const service = new RecorderService({ userDataDir: root });
+  await fsp.mkdir(service.recordingsDir, { recursive: true });
+  for (const badId of ["", ".", "..", "../escape", "a/b"]) {
+    await assert.rejects(service.deleteRecording(badId), /Invalid recording/);
+  }
+  assert.equal(await fsp.readFile(sentinel, "utf8"), "keep");
+});

@@ -739,3 +739,54 @@ it("alpha fallback never offers an ARM-only macOS installer to an Intel Mac", ()
   assert.match(alphaFeedUrl("win32", "x64"), /alpha-windows-latest$/);
   assert.match(alphaFeedUrl("win32", "arm64"), /alpha-windows-latest$/);
 });
+
+it("invokes onBeforeQuitForUpdate on before-quit-for-update event and installAndRestart", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "lw-updater-quit-"));
+  try {
+    const handlers = new Map();
+    const updaterInstance = Object.assign(new EventEmitter(), {
+      autoDownload: false,
+      autoInstallOnAppQuit: false,
+      disableDifferentialDownload: false,
+      feedUrl: null,
+      setFeedURL(cfg) { this.feedUrl = cfg; },
+      async checkForUpdates() { return { updateInfo: { version: "9.9.9" } }; },
+      async downloadUpdate() { return undefined; },
+      quitCalls: 0,
+      quitAndInstall() { this.quitCalls += 1; },
+    });
+    let beforeQuitCount = 0;
+    const testApp = {
+      isPackaged: true,
+      getVersion: () => "1.0.0",
+      getPath: (key) => (key === "userData" ? dir : path.join(dir, key)),
+    };
+    const testIpc = {
+      handle(name, fn) { handlers.set(name, fn); },
+    };
+    const { ensureAutoUpdater } = registerUpdaterIpc({
+      app: testApp,
+      ipcMain: testIpc,
+      getMainWindow: () => null,
+      loadElectronUpdater: async () => ({ autoUpdater: updaterInstance }),
+      prepareUpdaterInstall: async () => {},
+      onBeforeQuitForUpdate: () => { beforeQuitCount += 1; },
+    });
+    const loaded = await ensureAutoUpdater();
+    assert.equal(loaded, updaterInstance);
+    updaterInstance.emit("before-quit-for-update");
+    assert.equal(beforeQuitCount, 1);
+
+    const download = handlers.get("legalwork:updater:download");
+    const installAndRestart = handlers.get("legalwork:updater:installAndRestart");
+    assert.ok(download && installAndRestart);
+    const dl = await download();
+    assert.deepEqual(dl, { ok: true });
+    const res = await installAndRestart();
+    assert.deepEqual(res, { ok: true });
+    assert.equal(beforeQuitCount, 2);
+    assert.equal(updaterInstance.quitCalls, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
