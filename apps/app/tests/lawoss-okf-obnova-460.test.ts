@@ -121,6 +121,27 @@ describe("#460 obnova prehľadu OKF", () => {
     queries.clear();
   });
 
+  test("počítadlo práce agenta (Obsah spisu) sa zmení po nástroji a po ťahu, nie po návrate do okna ani po textovej odpovedi", async () => {
+    const queries = new QueryClient();
+    const reads = () => queries.getQueryData<number>(["okf-agent-reads"]) ?? 0;
+    revalidateOkfOnFocus(queries, 1_000_000);
+    noteOkfTurnEvent(queries, "a", "session.execution.started");
+    revalidateOkfAfterAgentTurn(queries, "a");
+    revalidateOkfAfterFinishedChats(queries, ["a"]);
+    revalidateOkfAfterAgentTool(queries, "read", { settleMs: 0 });
+    await settle();
+    expect(reads()).toBe(0);
+    revalidateOkfAfterAgentTool(queries, "write", { settleMs: 0 });
+    await settle();
+    expect(reads()).toBe(1);
+    noteOkfTurnEvent(queries, "a", "session.tool.called");
+    revalidateOkfAfterAgentTurn(queries, "a");
+    expect(reads()).toBe(2);
+    revalidateOkfAfterFinishedChats(queries, ["b"]);
+    expect(reads()).toBe(3);
+    queries.clear();
+  });
+
   test("karty klientov sa čítajú znova len po zmene mena, nie po každom čítaní prehľadu", () => {
     const data = (title: string) => ({ clients: [{ path: "Klienti/K1", title }], inputs: [] }) as unknown as Parameters<typeof clientTitlesKey>[0];
     expect(clientTitlesKey(undefined)).toBeUndefined();

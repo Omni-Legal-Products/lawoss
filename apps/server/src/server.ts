@@ -4973,7 +4973,10 @@ function createRoutes(
         }
         const ownProviders = legacyProviderRows.find(row => row.id === workspace.id)?.providers ?? {};
         const previous = Object.fromEntries(Object.keys(providerUpdate).map(id => [id, Object.hasOwn(ownProviders, id) ? ownProviders[id] : globalProviders[id]]));
-        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, update: providerUpdate, globalProviders, workspaces: allRows });
+        // Úprava bez adresy (appka uloženú adresu nevidí) ju ponechá, preto sa porovnáva výsledný blok.
+        const merged = mergePrivateProviderEdits(globalProviders, providerUpdate);
+        endpointConflicts = endpointChangeConflicts({ workspaceId: workspace.id, globalProviders, workspaces: allRows,
+          update: Object.fromEntries(Object.entries(providerUpdate).map(([id, value]) => [id, value === null ? null : merged[id]])) });
         const providerConflicts = mergeProviderConflicts(
           providerOverwriteConflicts({ workspaceId: workspace.id, update: providerUpdate, previous, rows: legacyProviderRows }),
           endpointConflicts,

@@ -107,8 +107,9 @@ function useSessionDirectory(connection: OkfConnection | null, session: TreeFocu
   if (!local || !workspace) return null;
   if (raw === undefined) return fetched.isError ? null : undefined;
   if (raw === null || direct) return raw;
-  if (where.isError) return null;
-  return where.data ? rebaseDirectory(raw, where.data.directory, workspace.path) : undefined;
+  // Zlyhaná obnova už prečítaný tvar cesty nemaže (ako koreň praxe), inak by sa strom otvoreného chatu zbalil.
+  if (where.data) return rebaseDirectory(raw, where.data.directory, workspace.path);
+  return where.isError ? null : undefined;
 }
 
 /** Bočný strom: klienti a veci z prehľadu, rozhovory len pre rozbalených klientov a otvorenú konverzáciu. */

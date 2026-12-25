@@ -1,5 +1,22 @@
 # LAWOSS downstream patches
 
+## Nálezy z izolovaného testu alfy 47 (2026-12-25)
+
+Alfa z `c3a9c96` neprešla izolovaným testom na Macu, preto sa nezverejnila. Kým model písal dlhý dokument cez nástroj, appka tvrdila, že „nič neposlal“, a „Nadviazať znova“ zahodilo rozpísanú prácu: engine 2.1.4 posiela pri vstupe nástroja len začiatok a koniec, nie priebeh. Úprava Wordu v chate prípadu raz zo štyroch pokusov skončila, lebo nástroje editora brali cestu `03_Drafty/…` od koreňa klienta a pripomienka sandboxu označovala za priečinok enginu klienta, nie prípad.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts` | +1 import; `inapp_documents_open` (`path`, `copy_to`) a `inapp_markdown_create` (`path`) prevedú relatívnu cestu cez `chatToolPath` (`lawoss-case-paths.ts`, + test): najprv priečinok chatu, potom koreň klienta. Pripojené úložisko (`connection_id`) sa nemení. |
+| `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | To isté pre `lawoss_documents_prepare`, `_export` a `_validate`. |
+| `apps/server/src/routes/agent-sandbox.ts` | Stav sandboxu chatu nesie aj `chatFolder` (priečinok chatu pod koreňom klienta). |
+| `apps/server/src/opencode-plugins/legalwork-sandbox.ts` (+ test) | V chate prípadu je „Engine directory“ priečinok chatu a jedna veta povie, kam patria mená a relatívne cesty od advokáta. Chat klienta a dáta appky mimo priečinka ostávajú bez zmeny. |
+| `apps/server/src/server.ts` | Zmena adresy poskytovateľa sa posudzuje na výslednom bloku: úprava názvu bez adresy sa už nepýta „Zmeniť adresu servera aj pre ďalších klientov?“. |
+| `apps/app/src/react-app/domains/session/artifacts/{document-runtime-store.ts,document-runtime.tsx}` | Odkaz na stranu zmení stranu aj v už otvorenom PDF; dokument ostáva otvorený. |
+
+Bez zmeny upstreamu: `lawoss/chat/{run-progress.ts,stalled-run.tsx}` rozlišuje ticho modelu (minúta) a písanie vstupu nástroja (5 minút, vlastný text) a `lawoss/lite/case-contents.tsx` obnoví „Obsah spisu“ po práci asistenta.
+
+Testy: `cd apps/server && bun test src/opencode-plugins/lawoss-case-paths.test.ts src/opencode-plugins/legalwork-sandbox.test.ts src/lawoss-global-providers.e2e.test.ts src/lawoss/session-list-isolation.e2e.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-case-contents-refresh.test.tsx tests/lawoss-okf-obnova-460.test.ts tests/document-runtime.test.js`.
+
 ## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
 
 Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 klientoch zaberal 435 MB, z toho väčšina vznikla už pri štarte: tisíce schém zod 4.3 (každá drží vlastné funkcie) a príručka aplikácie, ktorú konfigurácia enginu načítala kvôli pár agentom a príkazom. Po zmene 230 MB (Linux PSS). Druhý nález zo skúšok: model uprostred kroku stíchol a chat 3 minúty ukazoval prácu. Tretí nález: po každej správe, aj po „Ahoj“, appka čítala celú prax (24 klientov: asi 170 požiadaviek a 2 s práce servera). Teraz 37 požiadaviek a 0,6 s; prax sa číta len po ťahu, ktorý použil nástroj, a raz, karty klientov len po zmene mena.
@@ -3328,3 +3345,11 @@ LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť �
 | `apps/app/src/react-app/domains/settings/state/electron-updater-state.ts` | Stiahnutie je v spoločnej `runUpdateDownload`. Pri zapnutom „Sťahovať automaticky“ sťahuje aj kontrola na pozadí a Nastavenia stiahnu verziu, ktorú kontrola našla skôr. Neúspešnú verziu pozadie znova nesťahuje. |
 
 Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
+
+## Dátum novej verzie v Aktualizáciách (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
+
+Test: `apps/app/tests/lawoss-updates-date.test.tsx`.

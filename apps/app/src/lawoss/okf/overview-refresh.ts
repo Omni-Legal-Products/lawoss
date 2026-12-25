@@ -13,7 +13,7 @@
  * Obnova len označí dopyty `okf-overview` za neaktuálne (`invalidateQueries`); kľúč ani posledný prehľad (#418) sa
  * nemenia a číta sa len dopyt, ktorý niekto zobrazuje.
  */
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 /** Tichá obnova pri nečinnosti: zmeny mimo appky (Finder, synchronizácia disku). */
@@ -38,6 +38,8 @@ const WRITING_TOOLS = new Set([
 export const writesPracticeFiles = (tool: string): boolean => WRITING_TOOLS.has(tool);
 
 const OVERVIEW = { queryKey: ["okf-overview"] } as const;
+/** Počítadlo obnov po práci agenta; len v pamäti, nikdy sa nenačítava zo servera. */
+const AGENT_READS = { queryKey: ["okf-agent-reads"], queryFn: () => 0, enabled: false, initialData: 0, staleTime: Infinity } as const;
 const pending = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 const focusedAt = new WeakMap<QueryClient, number>();
 const toolReadAt = new WeakMap<QueryClient, number>();
@@ -48,6 +50,14 @@ function revalidate(queries: QueryClient): void {
   pending.delete(queries);
   void queries.invalidateQueries(OVERVIEW);
 }
+
+const countAgentRead = (queries: QueryClient) => { queries.setQueryData<number>(AGENT_READS.queryKey, (count) => (count ?? 0) + 1); };
+
+/**
+ * Číslo, ktoré sa zmení pri každej obnove prehľadu po práci agenta (nie pri návrate do okna ani pri nečinnosti).
+ * Časť stránky s vlastným zdrojom, ako „Obsah spisu“, podľa neho načíta súbory, ktoré agent práve zapísal.
+ */
+export const useOkfAgentReads = (): number => useQuery<number>(AGENT_READS).data ?? 0;
 
 /**
  * Nástroj chatu skončil úspešne: po zapisujúcom nástroji sa prehľad o chvíľu prečíta. Naplánované čítanie sa
@@ -62,6 +72,7 @@ export function revalidateOkfAfterAgentTool(queries: QueryClient, tool: string,
   pending.set(queries, setTimeout(() => {
     pending.delete(queries);
     toolReadAt.set(queries, now());
+    countAgentRead(queries);
     void queries.invalidateQueries(OVERVIEW, { cancelRefetch: false });
   }, wait));
 }
@@ -91,6 +102,7 @@ export function revalidateOkfAfterAgentTurn(queries: QueryClient, sessionId: str
   const known = turnsOf(queries), turn = known.get(sessionId);
   known.set(sessionId, { started: false, tools: false, ended: true });
   if (turn?.started && !turn.tools) return;
+  countAgentRead(queries);
   revalidate(queries);
 }
 
@@ -99,7 +111,9 @@ export function revalidateOkfAfterFinishedChats(queries: QueryClient, finished: 
   const known = turnsOf(queries);
   const unseen = finished.filter(id => !known.get(id)?.ended);
   for (const id of finished) known.delete(id);
-  if (unseen.length) revalidate(queries);
+  if (!unseen.length) return;
+  countAgentRead(queries);
+  revalidate(queries);
 }
 
 /**
