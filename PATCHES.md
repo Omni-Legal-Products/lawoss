@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Spoločný build rozhrania pre PR (2026-12-26)
+
+V `.github/workflows/ci-desktop-packaging.yml` vzniká rozhranie a panel Wordu raz na Linuxe súbežne s prípravou enginu a virtuálnych strojov. Balenie aj natívny ISIR pre Linux a Windows používajú artefakt z toho istého behu. Existujúci `electron-build.mjs` pred použitím overí commit, verziu, prostredie a odtlačky súborov. Natívne časti sa stavajú na cieľovom systéme. Push, ručné behy a vydania zostávajú bez zmeny.
+
+Testy: `node --test scripts/ci/workflow-selection.test.mjs scripts/ci/engine-reuse-workflow.test.mjs`.
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.

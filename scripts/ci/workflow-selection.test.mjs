@@ -289,6 +289,42 @@ test('only dev pushes compare paths and omit expensive packaging on docs-only ch
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
+test('PR smoke and native diagnostics consume one sealed UI while other events build locally', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const producer = jobs['portable-ui'];
+  assert.equal(producer.needs, 'pr-verification');
+  assert.equal(producer.if, "${{ !github.event.deleted && github.event_name == 'pull_request' && needs.pr-verification.result == 'success' }}");
+  const upload = producer.steps.at(-1);
+  assert.equal(upload.uses, 'actions/upload-artifact@v4');
+  assert.equal(upload.with['if-no-files-found'], 'error');
+  assert.deepEqual(upload.with.path.trim().split('\n'), [
+    'apps/app/dist/', 'apps/app/dist-word-addin/', 'apps/app/portable-ui-receipt.json',
+  ]);
+  assert.deepEqual(producer.steps.at(-2).run.trim().split('\n'), [
+    'LEGALWORK_ELECTRON_BUILD=1 pnpm --filter @legalwork/app build',
+    'pnpm --filter @legalwork/app build:word-addin',
+    'node scripts/ci/portable-assets.mjs seal',
+  ]);
+  for (const name of ['package-smoke', 'isir-native']) {
+    const { needs, steps, if: guard } = jobs[name];
+    assert.ok(needs.includes('portable-ui'));
+    // Keep required checks visible on a failed producer instead of skipping the job.
+    assert.match(guard, /!cancelled\(\)/);
+    assert.doesNotMatch(guard, /portable-ui/);
+    const check = steps.find(step => step.if?.includes('needs.portable-ui.result'));
+    assert.equal(check.if, "github.event_name == 'pull_request' && needs.portable-ui.result != 'success'");
+    assert.equal(check.run, 'exit 1');
+    const build = steps.findIndex(step => step.run === 'pnpm --filter @legalwork/desktop build:electron');
+    assert.ok(steps.indexOf(check) < build - 1);
+    const download = steps[build - 1];
+    assert.equal(download.uses, 'actions/download-artifact@v4');
+    assert.equal(download.if, "github.event_name == 'pull_request'");
+    assert.deepEqual(download.with, { name: upload.with.name, path: 'apps/app' });
+    assert.equal(steps[build].env.LEGALWORK_PREBUILT_UI, "${{ github.event_name == 'pull_request' && '1' || '0' }}");
+  }
+  assert.ok(!jobs['memory-budget'].needs.includes('portable-ui'));
+});
+
 test('packaging requires its selected producers and a failed planner fails the actual package check', () => {
   const jobs = workflow('ci-desktop-packaging').jobs;
   const passes = (expression, plan, runtime = 'skipped', engine = 'skipped', inputs = {}) => {
