@@ -195,6 +195,12 @@ Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss
 |---|---|
 | `apps/server/src/skills.ts` | `upsertSkill` porovnáva kanonický `skillDir` (z `resolveWorkspaceFilePath`) s kanonickým koreňom (`realpath(workspaceRoot)`). Predtým pri koreni za symlinkom (macOS `/var` → `/private/var`, priečinok klienta otvorený cez odkaz) `unchangedCoreSkill` nenašiel `.opencode/skills/...` a úprava pribaleného skillu skončila chybou „Choose another skill name“. Test `core-bundle.test.ts` so symlinkovaným `TMPDIR`. |
 
+## Súbežné testy servera na Linuxe (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml`, `scripts/ci/{workflow-selection,engine-reuse-workflow}.test.mjs` | Linux rozdelí serverové testy cez existujúci `runTests` na dve časti. Obe bežia súbežne s ostatnými testami po vlastnom zostavení servera. Ak sa vyberie server, povinná kontrola vyžaduje úspech oboch častí. macOS naďalej spúšťa celý balík. |
+
 ## Časové limity testov na pomalších CI runneroch (2026-12-19)
 
 Dev ba6adb0 bol červený len na časových limitoch, kontrakty testov sa nemenia.
