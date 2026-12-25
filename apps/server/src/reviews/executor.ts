@@ -158,7 +158,7 @@ export class ReviewExecutor {
       if (signal.aborted) throw signal.reason;
       if (deadline.aborted) throw new ReviewRetryError("The selected LLM did not respond within the request time limit. Retry this cell; completed answers are preserved.");
       const failure = findApiError(error);
-      const details = z.object({ status: z.number(), detail: z.unknown() }).safeParse(failure?.details);
+      const details = z.object({ status: z.number(), detail: z.unknown().optional() }).safeParse(failure?.details);
       if (details.success) {
         const message = z.object({ message: z.string() }).safeParse(details.data.detail);
         if (message.success) throw reviewModelError({ message: message.data.message, status: details.data.status });

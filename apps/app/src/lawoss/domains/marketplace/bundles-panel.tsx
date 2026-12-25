@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { Jurisdiction } from "../onboarding/api";
 import { bundleEntries, officeBundles, recommendedBundles } from "./base-pack";
@@ -35,6 +35,8 @@ export type BundlesPanelProps = {
   onInstalled?: () => void | Promise<void>;
   /** Onboarding: bez rámčeka a nadpisu, ten má krok. */
   embedded?: boolean;
+  /** Onboarding: vysvetlenie do zbaleného riadku spolu s opisom a balíkmi iných jurisdikcií. */
+  more?: ReactNode;
 };
 
 /**
@@ -75,13 +77,9 @@ export function RecommendedBundlesPanel(props: BundlesPanelProps) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
     finally { setWorking(false); }
   };
-  return <article data-lawoss-recommended={jurisdiction} className={props.embedded ? "space-y-3" : "space-y-3 rounded-xl border border-[rgba(201,162,74,0.35)] bg-[var(--lw-accent-soft)] p-4"}>
-    <div className="space-y-1">
-      {props.embedded ? null : <h4 className="text-sm font-semibold text-dls-text">{t("lawoss.integrations.base.title", locale)}</h4>}
-      <p className="max-w-prose text-sm text-dls-secondary">{t("lawoss.marketplace.bundles.description", locale)}</p>
-    </div>
-    <div className="grid gap-3 md:grid-cols-2">
-      {bundles.map((bundle) => <fieldset key={bundle.id} data-lawoss-bundle={bundle.id} className="space-y-2 rounded-lg border border-dls-border bg-dls-surface p-3">
+  const description = <p className="max-w-prose text-sm text-dls-secondary">{t("lawoss.marketplace.bundles.description", locale)}</p>;
+  const cards = (shown: typeof bundles) => <div className={shown.length > 1 ? "grid gap-3 md:grid-cols-2" : "grid gap-3"}>
+      {shown.map((bundle) => <fieldset key={bundle.id} data-lawoss-bundle={bundle.id} className="space-y-2 rounded-lg border border-dls-border bg-dls-surface p-3">
         <legend className="sr-only">{bundle.title[locale]}</legend>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-dls-text">{bundle.title[locale]}</span>
@@ -104,7 +102,13 @@ export function RecommendedBundlesPanel(props: BundlesPanelProps) {
           })}
         </ul>
       </fieldset>)}
-    </div>
+    </div>;
+  return <article data-lawoss-recommended={jurisdiction} className={props.embedded ? "space-y-3" : "space-y-3 rounded-xl border border-[rgba(201,162,74,0.35)] bg-[var(--lw-accent-soft)] p-4"}>
+    {props.embedded ? null : <div className="space-y-1">
+      <h4 className="text-sm font-semibold text-dls-text">{t("lawoss.integrations.base.title", locale)}</h4>
+      {description}
+    </div>}
+    {cards(props.embedded ? bundles.filter((bundle) => office.has(bundle.id)) : bundles)}
     {!missingAny ? <p role="status" className="text-sm text-dls-secondary">{t("lawoss.marketplace.bundles.all_installed", locale)}</p> : <div className="flex flex-wrap items-center gap-3">
       <Button disabled={working || props.busy || !props.permitted || chosen.length === 0} onClick={() => void install()}>
         {working ? t("lawoss.marketplace.bundles.installing", locale) : t("lawoss.marketplace.bundles.install", locale)}
@@ -116,5 +120,9 @@ export function RecommendedBundlesPanel(props: BundlesPanelProps) {
     {result?.outdated?.length ? <p role="status" data-lawoss-outdated="" className="text-sm text-dls-secondary">{t("lawoss.integrations.base.outdated_list", locale, { names: result.outdated.map((item) => `${nameOf(item.id)} (${item.installed ?? "?"} → ${item.available})`).join(", ") })}</p> : null}
     {result?.failed.length ? <p role="alert" className="text-sm text-red-11">{t("lawoss.integrations.base.failed_list", locale, { names: result.failed.map((item) => `${nameOf(item.id)} (${item.message})`).join("; ") })}</p> : null}
     {error ? <p role="alert" className="text-sm text-red-11">{error}</p> : null}
+    {props.embedded ? <details className="text-sm" data-lawoss-bundles-more="">
+      <summary className="cursor-pointer text-dls-secondary">{t("lawoss.marketplace.bundles.more", locale)}</summary>
+      <div className="mt-3 space-y-3">{props.more}{description}{cards(bundles.filter((bundle) => !office.has(bundle.id)))}</div>
+    </details> : null}
   </article>;
 }

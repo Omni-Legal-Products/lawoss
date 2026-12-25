@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/sonner";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
 import { useLocal } from "@/react-app/kernel/local-provider";
-import { MAX_DOCUMENT_AUTHOR_LENGTH, normalizeDocumentAuthor } from "@/app/lib/document-author";
+import { DEFAULT_DOCUMENT_AUTHOR, MAX_DOCUMENT_AUTHOR_LENGTH, normalizeDocumentAuthor } from "@/app/lib/document-author";
 
 import {
   LayoutSection,
@@ -229,7 +229,7 @@ export function PersonalisationView(props: PersonalisationViewProps) {
             value={documentAuthorDraft}
             maxLength={MAX_DOCUMENT_AUTHOR_LENGTH}
             onChange={(event) => setDocumentAuthorDraft(event.currentTarget.value)}
-            placeholder="LegalWork"
+            placeholder={DEFAULT_DOCUMENT_AUTHOR}
             aria-label={t("lawoss.integrations.author.title", locale)}
             className="rounded-2xl bg-surface px-4 py-3.5"
           />

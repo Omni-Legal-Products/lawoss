@@ -5,14 +5,16 @@ import type { ConnectorRequest } from "./request.js";
 import { accountInput, nativeId, nativePagePath, parseNative } from "./native.js";
 
 export const calendarListInput = accountInput.extend({ maxResults: z.number().int().min(1).max(50).default(25), pageToken: z.string().max(8192).optional() }).strict();
+// Od zod 4.5 vyžaduje predvolený formát sekundy; čas bez nich sa prijíma ďalej.
+const instant = z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })]);
 const calendarAccount = accountInput.extend({ calendarId: nativeId.default("primary") });
 const eventFields = {
   title: z.string().trim().min(1).max(500), description: z.string().max(20_000).optional(), location: z.string().max(1000).optional(),
-  start: z.union([z.iso.date(), z.iso.datetime({ offset: true })]), end: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
+  start: z.union([z.iso.date(), instant]), end: z.union([z.iso.date(), instant]),
   allDay: z.boolean().default(false), timeZone: z.string().max(100).optional(), reminders: z.array(z.number().int().min(0).max(40320)).max(20).optional(),
 };
 export const calendarEventsInput = calendarAccount.extend({
-  timeMin: z.iso.datetime({ offset: true }), timeMax: z.iso.datetime({ offset: true }),
+  timeMin: instant, timeMax: instant,
   maxResults: z.number().int().min(1).max(100).default(25), pageToken: z.string().max(8192).optional(),
 }).strict().refine((value) => Date.parse(value.timeMax) > Date.parse(value.timeMin), "The end must be after the start.");
 export const calendarEventInput = calendarAccount.extend({ eventId: nativeId }).strict();

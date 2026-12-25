@@ -73,7 +73,7 @@ export function codeModeWidgetResults(callId: string, metadata: Record<string, u
     return call.success ? [call.data] : [];
   });
   const result: CodeModeWidgetResult[] = [];
-  const recorded = z.array(z.object({ tool: z.string(), input: z.unknown().optional(), output: z.unknown() })).safeParse(metadata.legalworkToolResults);
+  const recorded = z.array(z.object({ tool: z.string(), input: z.unknown().optional(), output: z.unknown().optional() })).safeParse(metadata.legalworkToolResults);
   if (recorded.success) for (const item of recorded.data) {
     const payload = chatToolResult(item.tool, item.input, item.output);
     // Code Mode names MCP tools `server.tool`; the engine records them as `server_tool`.

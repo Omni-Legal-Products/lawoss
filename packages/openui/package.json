@@ -21,7 +21,7 @@
     "@openuidev/react-headless": "0.17.1",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "zod": "^4.3.6",
+    "zod": "^4.6.7",
     "zustand": "4.5.7"
   }
 }

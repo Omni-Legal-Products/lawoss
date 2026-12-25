@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { OpenCode } from "@opencode/client";
 import { z } from "zod";
 import { AI_BOUNDARIES_DENIAL_SOURCE } from "@legalwork/types/ai-governance";
@@ -317,6 +317,8 @@ for (const [name, bin] of engines) {
     expect(matterSandbox.status).toBe(200);
     expect(cwd.parse(matterSandbox.body).cwd).toBe(folders.matterA);
     expect(cwd.parse((await sandbox(own)).body).cwd).toBe(folders.clientA);
+    expect(matterSandbox.body).toMatchObject({ enginePath: folders.clientA, chatFolder: relative(folders.clientA, folders.matterA).split(sep).join("/") });
+    expect((await sandbox(own)).body).toMatchObject({ chatFolder: "" });
 
     // Cudzí klient (súrodenec `Klient-A` ku `Klient_A`), jeho prípad a vnorený klient ostávajú odmietnutí.
     for (const session of [foreign, foreignMatter, nested]) {

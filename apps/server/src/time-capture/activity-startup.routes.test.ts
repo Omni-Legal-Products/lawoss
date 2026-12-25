@@ -6,6 +6,9 @@ import { startServer, TIMEKEEPING_STARTUP_DEFER_MS } from "../server.js";
 import { backOfficeTestConfig } from "../back-office/config.test-support.js";
 import type { WorkspaceInfo } from "../types.js";
 
+/** LAWOSS: released by the event, not by the deferral running out. A busy CI runner took 1.2 s, so this is not a latency target. */
+const RELEASED_EARLY_MS = TIMEKEEPING_STARTUP_DEFER_MS / 2;
+
 // The window gives up on this request after 10 s (DEFAULT_LEGALWORK_SERVER_TIMEOUT_MS in the app).
 const WINDOW_TIMEOUT_MS = 10_000;
 
@@ -63,7 +66,7 @@ test("without a project no engine starts and the profile read answers at once", 
   const f = await fixture({ project: false });
   const read = f.read();
   await profile(read.response);
-  expect(read.state.ms).toBeLessThan(1_000);
+  expect(read.state.ms).toBeLessThan(RELEASED_EARLY_MS);
 });
 
 test("a failed engine start releases the profile read", async () => {
@@ -73,7 +76,7 @@ test("a failed engine start releases the profile read", async () => {
   expect(read.state.settled).toBe(false);
   f.startup.reject(new Error("engine_start_failed"));
   await profile(read.response);
-  expect(read.state.ms).toBeLessThan(1_000);
+  expect(read.state.ms).toBeLessThan(RELEASED_EARLY_MS);
 });
 
 test("a start that ends without a published engine releases the profile read", async () => {
@@ -82,7 +85,7 @@ test("a start that ends without a published engine releases the profile read", a
   await Bun.sleep(100);
   f.startup.resolve();
   await profile(read.response);
-  expect(read.state.ms).toBeLessThan(1_000);
+  expect(read.state.ms).toBeLessThan(RELEASED_EARLY_MS);
 });
 
 test("without a model list the profile read is released once, before the window gives up", async () => {
@@ -95,12 +98,12 @@ test("without a model list the profile read is released once, before the window 
   // The wait is spent: later reads answer at once.
   const again = f.read();
   await profile(again.response);
-  expect(again.state.ms).toBeLessThan(1_000);
+  expect(again.state.ms).toBeLessThan(RELEASED_EARLY_MS);
 }, 20_000);
 
 test("a remote or unmanaged engine never holds the profile read", async () => {
   const f = await fixture({ managed: false });
   const read = f.read();
   await profile(read.response);
-  expect(read.state.ms).toBeLessThan(1_000);
+  expect(read.state.ms).toBeLessThan(RELEASED_EARLY_MS);
 });
