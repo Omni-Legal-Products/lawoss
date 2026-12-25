@@ -76,6 +76,7 @@ export type CacheQueryResult = {
   total: number;
   nextOffset: number | null;
   syncedAt: number | null;
+  partial: boolean;
   counts: {
     total: number;
     unread: number;
@@ -84,11 +85,31 @@ export type CacheQueryResult = {
   };
 };
 
-export type SyncWatermark = {
-  lastSyncedAt: number;
-  newestDeliveryTs: number | null;
-  oldestDeliveryTs: number | null;
-};
+const cursorSchema = z.strictObject({
+  from: z.string().min(1).max(40),
+  to: z.string().min(1).max(40),
+  offset: z.number().int().nonnegative(),
+});
+export type SyncCursor = z.infer<typeof cursorSchema>;
+
+const watermarkSchema = z.strictObject({
+  lastSyncedAt: z.number().nullable(),
+  newestDeliveryTs: z.number().nullable(),
+  oldestDeliveryTs: z.number().nullable(),
+  listing: cursorSchema.extend({
+    days: z.number().int().positive(),
+    startedAt: z.number(),
+    newestDeliveryTs: z.number().nullable(),
+  }).nullable(),
+  recheck: cursorSchema.nullable(),
+});
+export type SyncWatermark = z.infer<typeof watermarkSchema>;
+
+function readWatermark(db: SqliteHandle, accountId: DataBoxAccountId, direction: Direction): SyncWatermark | null {
+  const row = db.prepare("SELECT progress FROM ds_sync_progress WHERE account_id = ? AND direction = ?")
+    .get(accountId, direction);
+  return row ? watermarkSchema.parse(JSON.parse(String(asRecord(row).progress))) : null;
+}
 
 type IndexedEnvelope = {
   key: string;
@@ -149,6 +170,14 @@ CREATE TABLE IF NOT EXISTS ds_sync_watermarks (
   last_synced_at INTEGER NOT NULL,
   newest_delivery_ts INTEGER,
   oldest_delivery_ts INTEGER,
+  PRIMARY KEY (account_id, direction)
+);
+
+-- Legacy watermarks may describe an incomplete five-page window. Keep the envelopes and rescan once.
+CREATE TABLE IF NOT EXISTS ds_sync_progress (
+  account_id TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  progress TEXT NOT NULL,
   PRIMARY KEY (account_id, direction)
 );
 
@@ -504,10 +533,7 @@ export function createDataBoxCache(
     async queryEnvelopes(accountId: DataBoxAccountId, query: CacheQuery): Promise<CacheQueryResult> {
       const db = await getDb();
       const index = await loadAccountIndex(accountId);
-      const wmRow = db
-        .prepare("SELECT last_synced_at FROM ds_sync_watermarks WHERE account_id = ? AND direction = ?")
-        .get(accountId, query.direction);
-      const syncedAt = wmRow && typeof wmRow === "object" && "last_synced_at" in wmRow ? Number(wmRow.last_synced_at) : null;
+      const mark = readWatermark(db, accountId, query.direction);
 
       const cutoffTs = query.periodDays && query.periodDays > 0 ? now() - query.periodDays * 86_400_000 : null;
       const inDirection: IndexedEnvelope[] = [];
@@ -555,7 +581,8 @@ export function createDataBoxCache(
         })),
         total: filtered.length,
         nextOffset,
-        syncedAt,
+        syncedAt: mark?.lastSyncedAt ?? null,
+        partial: Boolean(mark?.listing || mark?.recheck),
         counts,
       };
     },
@@ -698,37 +725,13 @@ export function createDataBoxCache(
     },
 
     async getWatermark(accountId: DataBoxAccountId, direction: Direction): Promise<SyncWatermark | null> {
-      const db = await getDb();
-      const row = db
-        .prepare("SELECT last_synced_at, newest_delivery_ts, oldest_delivery_ts FROM ds_sync_watermarks WHERE account_id = ? AND direction = ?")
-        .get(accountId, direction);
-      if (!row) return null;
-      const r = asRecord(row);
-      return {
-        lastSyncedAt: Number(r.last_synced_at),
-        newestDeliveryTs: r.newest_delivery_ts === null ? null : Number(r.newest_delivery_ts),
-        oldestDeliveryTs: r.oldest_delivery_ts === null ? null : Number(r.oldest_delivery_ts),
-      };
+      return readWatermark(await getDb(), accountId, direction);
     },
 
     async setWatermark(accountId: DataBoxAccountId, direction: Direction, mark: SyncWatermark): Promise<void> {
       const db = await getDb();
-      db.prepare(
-        `INSERT INTO ds_sync_watermarks (account_id, direction, last_synced_at, newest_delivery_ts, oldest_delivery_ts)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(account_id, direction) DO UPDATE SET
-           last_synced_at = excluded.last_synced_at,
-           newest_delivery_ts = CASE
-             WHEN ds_sync_watermarks.newest_delivery_ts IS NULL THEN excluded.newest_delivery_ts
-             WHEN excluded.newest_delivery_ts IS NULL THEN ds_sync_watermarks.newest_delivery_ts
-             ELSE MAX(ds_sync_watermarks.newest_delivery_ts, excluded.newest_delivery_ts)
-           END,
-           oldest_delivery_ts = CASE
-             WHEN ds_sync_watermarks.oldest_delivery_ts IS NULL THEN excluded.oldest_delivery_ts
-             WHEN excluded.oldest_delivery_ts IS NULL THEN ds_sync_watermarks.oldest_delivery_ts
-             ELSE MIN(ds_sync_watermarks.oldest_delivery_ts, excluded.oldest_delivery_ts)
-           END`,
-      ).run(accountId, direction, mark.lastSyncedAt, mark.newestDeliveryTs, mark.oldestDeliveryTs);
+      db.prepare("INSERT OR REPLACE INTO ds_sync_progress (account_id, direction, progress) VALUES (?, ?, ?)")
+        .run(accountId, direction, JSON.stringify(watermarkSchema.parse(mark)));
     },
 
     async upsertContacts(
@@ -856,6 +859,7 @@ export function createDataBoxCache(
         db.prepare("DELETE FROM ds_envelopes WHERE account_id = ?").run(accountId);
         db.prepare("DELETE FROM ds_blobs WHERE account_id = ?").run(accountId);
         db.prepare("DELETE FROM ds_contacts WHERE account_id = ?").run(accountId);
+        db.prepare("DELETE FROM ds_sync_progress WHERE account_id = ?").run(accountId);
         db.prepare("DELETE FROM ds_sync_watermarks WHERE account_id = ?").run(accountId);
       });
     },
