@@ -2629,6 +2629,17 @@ Sync nemení správanie: upstream wiki, OpenUI pohľady, kalendár, plánované 
 | `apps/server/src/security-file-boundary.e2e.test.ts` | Časť s aliasmi metadát (premenovanie `.opencode`) sa na Windows pri EPERM ukončí: od v0.2.9 server počas behu sleduje `.opencode` a drží v ňom handle. macOS a Linux ju pokrývajú celú. Test LAWOSS (zelená zóna), uvedené kvôli bezpečnostnému pokrytiu. |
 | `scripts/i18n-audit.mjs`, `package.json`, `apps/desktop/package.json` | `resolveSpreadImports()` s upstream `projectTemplateStrings`; skripty a zoznam testov ako zjednotenie. |
 
+## Premenovanie sledovaného skillu na Windows (2026-12-25)
+
+V kontrole PR #799 vrátil Windows pri zmene skillu na pracovný postup chybu `EPERM` s číslom `-4048`. Tá môže znamenať aj trvalé odmietnutie prístupu.
+
+| Súbor | Adaptácia LAWOSS |
+|---|---|
+| `apps/server/src/github-skills.ts` | Premenovanie priečinka deleguje na `lawoss/skill-workflow-rename.ts`. Pred každým opakovaním overí identitu pôvodného priečinka a voľný cieľ. Obsadený cieľ vráti pôvodnú chybu `409 workflow_exists`. |
+| `apps/server/src/lawoss/windows-rename-retry.ts`, `skill-workflow-rename.ts` a jeho test | Najviac šesť opakovaní počas 500 ms iba pri Windows `rename` s `EBUSY` alebo `EPERM -4048`. Pri `EACCES` sa premenovanie neopakuje. Pri zlyhaní samotného premenovania sa práva a uložené súbory nemenia. Sledovanie beží ďalej. |
+
+Pôvodný integračný test ostáva v `apps/server/src/reload-watcher.test.ts`. Overuje prijatie skutočnej udalosti pred premenovaním aj po ňom a zachovanie bajtov vnorenej prílohy.
+
 ## Ukončenie runtime spojení a natívne CI (#165)
 
 | Súbory upstreamu | Adaptácia LAWOSS |
