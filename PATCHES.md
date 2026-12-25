@@ -11,6 +11,17 @@ Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou
 
 Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
 
+## Životnosť náhľadov OpenUI v chate (2026-12-25)
+
+Rozpočet pamäte [#367](https://github.com/Omni-Legal-Products/lawoss/issues/367). Pri synchronizácii s upstreamom zachovať opätovné prehratie rozpracovaného volania a možnosť otvoriť pôvodný náhľad.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/views/use-view-generations.ts` | Odber SSE len počas živého volania nástroja. Pri odchode zrušiť čítanie snímky, opätovné pripájanie aj najviac štyri rozpracované vstupy. |
+| `apps/app/src/react-app/domains/views/view-generation-sync.ts`, `view-generation.ts`, `view-tool-card.tsx` | Zastaviť oneskorené spracovanie po zmene chatu. Z uloženého súboru si ponechať súhrn vrátane informácie o živých dotazoch. Pôvodný náhľad a jeho úpravy ostávajú dostupné. |
+| `apps/app/src/lawoss/chat/view-generation-lifetime.ts` | Po odchode posledného čitateľa chatu ponechať iba návrhy v otvorených paneloch. Po zatvorení posledného panelu ich uvoľniť. |
+| `apps/app/tests/view-generation-sync.test.ts`, `apps/app/tests/lawoss-view-generation-lifetime.test.tsx` | Overiť súhrn, zachovanie návrhu, prepnutie chatu, ukončenie a obnovu odberu aj zrušenie požiadavky. |
+
 ## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
 
 Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
