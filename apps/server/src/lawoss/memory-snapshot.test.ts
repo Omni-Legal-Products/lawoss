@@ -37,6 +37,17 @@ test("pošle výpisy a len karty, stav a záznamy pamäte; nezmenený súbor dru
   expect(second.files[0]?.updatedAt).toBe((await stat(join(root, "Spisy/M001/memory/M-001.md"))).mtimeMs);
 });
 
+test("reserved memory files stay listed without consuming the content budget", async () => {
+  for (const name of ["index.md", "INDEX.md", "log.md"]) {
+    const root = await client({ [`memory/${name}`]: "x", "memory/z-001.md": "y", "PRACOVNY-PROFIL.md": "profile" });
+    const full = await readMemorySnapshot(root);
+    expect(full.lists.memory?.map((entry) => entry.name)).toEqual([name, "z-001.md"]);
+    expect(paths(full)).toEqual(["PRACOVNY-PROFIL.md", "memory/z-001.md"]);
+    const small = await readMemorySnapshot(root, {}, { limits: { bytes: 1 } });
+    expect(paths(small)).toEqual(["memory/z-001.md"]);
+  }
+});
+
 test("priečinok s odkazom sa vynechá celý a priečinok iného klienta sa neukáže", async () => {
   const other = await client({ "memory/T-001.md": "cudzie" });
   const root = await client({ ...SYN, "Spisy/M002/matter.md": "druhý", "Vnoreny/client.md": "iný klient" });
