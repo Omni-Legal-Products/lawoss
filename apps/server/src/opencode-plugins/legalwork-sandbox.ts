@@ -47,12 +47,15 @@ export const LegalWorkSandbox = Plugin.define({
             headers: await workspaceToolHeaders(context), signal: AbortSignal.timeout(10000),
           });
           if (!response.ok) return null;
-          const state = z.object({ enabled: z.boolean(), networkMode: z.string(), shell: z.string(), platform: z.string(), cwd: z.string(), contentPath: z.string().optional(), enginePath: z.string().optional() }).parse(await response.json());
-          const engine = state.enginePath || directory, documents = state.contentPath || directory;
+          const state = z.object({ enabled: z.boolean(), networkMode: z.string(), shell: z.string(), platform: z.string(), cwd: z.string(), contentPath: z.string().optional(), enginePath: z.string().optional(), chatFolder: z.string().optional() }).parse(await response.json());
+          // LAWOSS: chat prípadu beží v podpriečinku klienta; vstavané nástroje berú relatívne cesty odtiaľ.
+          const client = state.enginePath || directory, content = state.contentPath || directory;
+          const engine = state.chatFolder ? directory : client, documents = content === client ? engine : content;
           return [
             `Sandboxing is ${state.enabled ? "on" : "off"}. Shell: ${state.shell} (${state.platform}). Engine directory on host: ${engine}.`,
             `Command default: ${state.cwd === engine ? "engine directory" : state.cwd}. Document workdir on host: ${documents === engine ? "engine directory" : documents}.`,
             "Create .legalwork/scratch/<task>/ in the default command directory. Never create, read, search for or request access to scratch files in system temp. Never request parent folder access for scratch work.",
+            ...(state.chatFolder ? [`This chat works in ${state.chatFolder} inside the client's folder ${client}. File names and relative paths the user gives mean this chat's folder, not a folder of the same name directly in the client's folder. For a tool that takes project-relative paths write ${state.chatFolder}/ in front.`] : []),
             "File tools resolve relative paths and attachments in the engine directory. Use absolute host paths for connected files. Save final documents in the configured main project folder unless directed otherwise. Use the document workdir only if no main folder is configured.",
             state.enabled
               ? `Protected Linux, shared folders only. Python 3, Node.js, /authorized/N, /skills/N. Network: ${state.networkMode}. Browser ${state.networkMode === "allow" ? "available" : "disabled, use managed web tools"}.`

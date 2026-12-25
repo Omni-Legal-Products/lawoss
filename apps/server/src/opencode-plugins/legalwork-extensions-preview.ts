@@ -9,6 +9,7 @@ import { legalworkBrowserTools } from "./legalwork-browser-tools.js";
 import { requireBrowserNetwork } from "./browser-network-policy.js";
 import { serverConnected, serverUrl, workspaceToolHeaders } from "./office-plugin-shared.js";
 import { approveEditorWrite, approveNewFile, EDITOR_WRITE_HEADERS } from "./lawoss-editor-approval.js";
+import { chatToolPath } from "./lawoss-case-paths.js";
 // 🟡 LAWOSS #578: jadro editora je priame, ostatné nástroje inapp_* texty volajú ako tools.inapp_… v execute.
 import { editorTool } from "./lawoss-direct-tool.js";
 import { uiBridgeRequest as requestUiBridge, taskDocumentSnapshot, inAppDocumentSurface, documentMatchesSession, getStringProperty, getBooleanProperty, type InAppDocumentSurface } from "../inapp-document-bridge.js";
@@ -365,6 +366,7 @@ export function extensionToolDefinitions() {
       async execute(rawArgs: unknown, context: OpenCodeContext) {
         if (!context.sessionID) throw new Error("A task is required to create a document.");
         const args = z.object({ path: z.string().min(1).max(4096), content: z.string().max(4 * 1024 * 1024), append: z.boolean().default(false), complete: z.boolean().default(false) }).parse(rawArgs);
+        args.path = await chatToolPath(context, args.path, "new"); // LAWOSS: v chate prípadu od jeho priečinka
         await approveNewFile(context, args.complete ? args.path : null); // LAWOSS N-A7-8: súbor vznikne až s complete
         const response = await uiBridgeRequest("/execute", { method: "POST", timeoutMs: 120_000, headers: EDITOR_WRITE_HEADERS, body: { actionId: "markdown.create", args: { ...args, sessionId: context.sessionID } } });
         if (getBooleanProperty(response, "ok") !== true) throw new Error(getStringProperty(response, "error") ?? "The Markdown draft could not be saved.");
@@ -378,6 +380,9 @@ export function extensionToolDefinitions() {
         if (!context.sessionID) return JSON.stringify({ ok: false, error: "A session is required to open a file." });
         const args = inAppDocumentsOpenArgsSchema.parse(rawArgs);
         if (args.show) await requireRequestedAssistantUi(context, args.userRequested);
+        // LAWOSS: relatívna cesta v chate prípadu platí najprv od priečinka prípadu, potom od koreňa klienta.
+        if (!args.connection_id) args.path = await chatToolPath(context, args.path);
+        if (args.copy_to) args.copy_to = await chatToolPath(context, args.copy_to, "new");
         await approveNewFile(context, args.copy_to); // LAWOSS N-A7-8: kópia šablóny je nový súbor
         return JSON.stringify(await uiBridgeRequest("/execute", { method: "POST", timeoutMs: 900_000, headers: EDITOR_WRITE_HEADERS, body: {
           actionId: "documents.open", args: { sessionId: context.sessionID, path: args.path, ...(args.connection_id ? { connectionId: args.connection_id } : {}), ...(args.copy_to ? { copyTo: args.copy_to } : {}), ...(args.show ? { show: true } : {}) },
