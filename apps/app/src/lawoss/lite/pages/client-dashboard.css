@@ -237,25 +237,74 @@
   .lw-klient-chevron { transition: none; }
 }
 
-/* Detaily klienta z karty (skúška 30. 11. 2026): sklenený pás nad dlaždicami, jedna zlatá akcia. */
-.lw-klient-id { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel);
-  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02)); position: relative; }
-.lw-klient-id::before { content: ""; position: absolute; left: 18px; right: 18px; top: -1px; height: 1px; background: var(--lw-panel-hairline); }
+/* Detaily klienta z karty (skúška 30. 11. 2026, prerobené po teste 15. 12.): sklenená vizitka so zlatým svitom,
+   IČO, sídlo a kto koná veľkým písmom, overenie ako jeden krátky štítok s odkazmi na registre. Pohyb riadi motion. */
+.lw-klient-id { display: flex; flex-direction: column; gap: 20px; padding: 22px 24px 20px; position: relative; overflow: hidden; isolation: isolate;
+  border-radius: calc(var(--lw-radius-panel, 14px) + 4px);
+  background:
+    radial-gradient(90% 130% at 100% 0%, color-mix(in srgb, var(--td-gold) 15%, transparent), transparent 55%),
+    radial-gradient(60% 90% at 0% 100%, color-mix(in srgb, var(--td-gold) 6%, transparent), transparent 70%),
+    var(--td-glass);
+  box-shadow: inset 0 0 0 1px var(--td-line), inset 0 1px 0 color-mix(in srgb, var(--lw-text-primary) 7%, transparent); }
 .lw-klient-id-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.lw-klient-id-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-/* Štítky karty klienta ako obrysové čipy; jediná kovová akcia obrazovky je „Overiť v registri“. */
+.lw-klient-id-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .lw-klient-id-chips .lw-dnes-pill {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px;
   border: 1px solid color-mix(in srgb, var(--lw-text-primary) 14%, transparent); background: transparent; font-size: 12.5px; font-weight: 400;
 }
 .lw-klient-id-chips .lw-dnes-pill[data-tone="amber"] { border-color: color-mix(in srgb, var(--dn-amber) 42%, transparent); }
-.lw-klient-id-chips .lw-dnes-pill[data-tone="green"] { border-color: color-mix(in srgb, var(--dn-green) 42%, transparent); color: var(--dn-green); }
+/* Pečať overenia: zelený štítok, mená registrov a dátum; adresy registrov len ako malé odkazy. */
+.lw-klient-seal { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 6px 0 9px; border-radius: 999px; font-size: 12.5px;
+  color: color-mix(in srgb, var(--dn-green) 70%, var(--lw-text-primary)); background: color-mix(in srgb, var(--dn-green) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-green) 36%, transparent); }
+.lw-klient-seal > svg { flex: none; color: var(--dn-green); }
+.lw-klient-seal > span:not(.lw-klient-seal-links) { padding-right: 4px; }
+.lw-klient-seal-links { display: inline-flex; gap: 4px; padding-left: 7px; border-left: 1px solid color-mix(in srgb, var(--dn-green) 30%, transparent); }
+.lw-klient-seal-links a { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 6px; border-radius: 6px; text-decoration: none;
+  font: 600 10.5px/1 var(--lw-font-mono); letter-spacing: .02em; color: color-mix(in srgb, var(--dn-green) 80%, var(--lw-text-primary));
+  background: color-mix(in srgb, var(--dn-green) 14%, transparent); transition: background 160ms var(--td-ease); }
+.lw-klient-seal-links a:hover { background: color-mix(in srgb, var(--dn-green) 26%, transparent); }
+.lw-klient-id :is(a, button):focus-visible { outline: 2px solid var(--td-gold); outline-offset: 2px; }
 .lw-klient-id-actions, .lw-klient-id-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lw-klient-id-actions .lw-dnes-secondary { display: inline-flex; align-items: center; gap: 6px; }
+.lw-klient-id-icon { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; cursor: pointer; color: var(--lw-text-secondary);
+  background: transparent; box-shadow: inset 0 0 0 1px var(--td-line); transition: color 160ms var(--td-ease), box-shadow 160ms var(--td-ease); }
+.lw-klient-id-icon:hover { color: var(--lw-text-primary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lw-text-primary) 22%, transparent); }
 .lw-klient-id-verify, .lw-matter-setup-go { height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--lw-metal); color: var(--lw-on-gold); font: inherit; font-size: 13px; font-weight: 600;
   box-shadow: var(--lw-gold-glow); cursor: pointer; transition: box-shadow .2s var(--lw-ease-expo), transform .2s var(--lw-ease-expo); }
 .lw-klient-id-verify:hover, .lw-matter-setup-go:hover { box-shadow: var(--lw-gold-glow-hover); transform: translateY(-1px); }
 .lw-klient-id-verify:disabled, .lw-matter-setup-go:disabled { opacity: .55; cursor: default; transform: none; }
+/* Obchodné meno alebo meno podľa registra nad údajmi, na celú šírku (test 16. 12. 2026); dlhé meno sa zalomí, neoreže. */
+.lw-klient-id-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-bottom: 14px; border-bottom: 1px solid var(--td-line); }
+.lw-klient-id-name > span { font-size: 12px; color: var(--lw-text-tertiary); }
+.lw-klient-id-name h2 { margin: 0; font-size: clamp(22px, 3.2cqi, 32px); font-weight: 600; line-height: 1.15; letter-spacing: -.02em; color: var(--lw-text-primary); overflow-wrap: anywhere; }
+.lw-klient-id-name p { margin: 0; font-size: 13px; }
+/* Štyri údaje: IČO zlatým monospace, sídlo obcou, kto koná s iniciálami; kontakt najtichší. */
+.lw-klient-id-facts { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, .8fr); margin: 0; }
+.lw-klient-id-facts > div { min-width: 0; padding: 2px 20px; border-left: 1px solid var(--td-line); }
+.lw-klient-id-facts > div:first-child { padding-left: 0; border-left: 0; }
+.lw-klient-id-facts dt { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--lw-text-tertiary); }
+.lw-klient-id-facts dt svg { flex: none; color: var(--td-gold); }
+.lw-klient-id-facts dd { display: flex; flex-direction: column; gap: 3px; margin: 8px 0 0; min-width: 0; }
+.lw-klient-id-facts dd > b, .lw-klient-id-person b { font-size: clamp(18px, 2.6cqi, 26px); font-weight: 600; line-height: 1.15; letter-spacing: -.015em; color: var(--lw-text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-klient-id-facts small { font-size: 12.5px; line-height: 1.4; color: var(--lw-text-secondary); overflow-wrap: anywhere; }
+.lw-klient-id-num { align-self: flex-start; padding: 0; border: 0; background: none; cursor: copy; font: 500 clamp(20px, 2.8cqi, 28px)/1.15 var(--lw-font-mono); letter-spacing: .04em;
+  font-variant-numeric: tabular-nums; color: var(--td-gold-hi);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--td-gold-hi) 80%, #fff), var(--td-gold)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.lw-klient-id-num + small { color: var(--lw-text-tertiary); font-size: 12px; }
+.lw-klient-id-person { flex-direction: row !important; align-items: center; gap: 12px !important; }
+.lw-klient-id-person > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lw-klient-id-person em { font-style: normal; font-size: 13px; font-weight: 500; color: var(--lw-text-tertiary); }
+.lw-klient-id-avatar { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; font-size: 13px; font-weight: 600; color: var(--td-gold-hi);
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--td-gold) 35%, transparent), color-mix(in srgb, var(--td-gold) 6%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-gold) 45%, transparent); }
+.lw-klient-id-contact { font-size: 14px; color: var(--lw-text-primary); overflow-wrap: anywhere; }
+.lw-klient-id-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12.5px;
+  color: var(--lw-text-tertiary); background: transparent; border: 1px dashed color-mix(in srgb, var(--lw-text-primary) 20%, transparent); transition: color 160ms var(--td-ease), border-color 160ms var(--td-ease); }
+.lw-klient-id-add:hover { color: var(--td-gold-hi); border-color: color-mix(in srgb, var(--td-gold) 55%, transparent); }
+.lw-klient-id-facts .lw-klient-id-empty { margin-top: 10px; }
+/* Úprava: štyri polia v mriežke. */
 .lw-klient-id-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0; border-top: 1px solid var(--td-line, rgba(255,255,255,.08)); }
 .lw-klient-id-grid > div { padding: 12px 16px 2px 0; min-width: 0; }
 .lw-klient-id-grid > div + div { padding-left: 16px; border-left: 1px solid var(--td-line, rgba(255,255,255,.08)); }
@@ -264,7 +313,28 @@
 .lw-klient-id-grid input { width: 100%; height: 32px; padding: 0 10px; border-radius: var(--lw-radius-sm); border: 1px solid var(--td-line, rgba(255,255,255,.14)); background: rgba(0,0,0,.25); color: inherit; font: inherit; font-size: 13.5px; }
 .lw-klient-id-grid input[aria-invalid] { border-color: var(--lw-hot); }
 .lw-klient-id-empty, .lw-klient-id-note { color: var(--lw-text-tertiary); font-size: 13px; }
+@container lw-klient (width < 760px) {
+  .lw-klient-id-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
+  .lw-klient-id-facts > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+@container lw-klient (width < 420px) { .lw-klient-id-facts { grid-template-columns: minmax(0, 1fr); } .lw-klient-id-facts > div { padding-left: 0; border-left: 0; } }
 @container lw-klient (width < 620px) { .lw-klient-id-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lw-klient-id-grid > div:nth-child(odd) { padding-left: 0; border-left: 0; } }
+
+/* Prstence dlaždíc: prstenec vľavo, číslo a popis vpravo; úseky sa pri načítaní dokreslia. */
+.lw-klient .lw-klient-tiles > .lw-dnes-tile { display: grid; grid-template-columns: 58px minmax(0, 1fr); column-gap: 16px; row-gap: 2px; align-content: center; }
+.lw-klient .lw-klient-tiles > .lw-dnes-tile > * { grid-column: 2; }
+.lw-klient .lw-klient-tiles > .lw-dnes-tile > .lw-klient-ring { grid-column: 1; grid-row: 1 / span 4; align-self: center; }
+.lw-klient-ring { width: 58px; height: 58px; }
+.lw-klient-ring circle { fill: none; stroke-width: 6; }
+.lw-klient-ring-track { stroke: color-mix(in srgb, var(--lw-text-primary) 8%, transparent); }
+.lw-klient-ring-seg { stroke-linecap: round; stroke: var(--td-gold); animation: lw-klient-ring-draw 1.1s var(--td-ease) .25s backwards; }
+.lw-klient-ring-seg[data-tone="green"] { stroke: var(--dn-green); }
+.lw-klient-ring-seg[data-tone="amber"] { stroke: var(--dn-amber); }
+.lw-klient-ring-seg[data-tone="red"] { stroke: var(--td-hot, var(--lw-hot, #e5484d)); }
+.lw-klient-ring-seg[data-tone="neutral"] { stroke: color-mix(in srgb, var(--lw-text-primary) 45%, transparent); }
+.lw-klient-ring-seg[data-tone="gold"] { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--td-gold) 55%, transparent)); }
+@keyframes lw-klient-ring-draw { from { stroke-dasharray: 0 400; } }
+@container lw-klient (width < 380px) { .lw-klient .lw-klient-tiles > .lw-dnes-tile { grid-template-columns: 46px minmax(0, 1fr); } .lw-klient-ring { width: 46px; height: 46px; } }
 
 /* Karta prípadu: druhý riadok s druhou stranou a riadkami podľa druhu veci (každá položka sa oreže sama). */
 .lw-klient-details { display: flex; flex-wrap: wrap; gap: 4px 18px; min-width: 0; margin-top: -4px; }
@@ -288,17 +358,24 @@
 .lw-klient-rail-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--lw-font-mono); font-size: 11.5px; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; }
 .lw-klient-rail-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--lw-text-tertiary); }
 
-/* Nespracovaný prípad: tichšia čiarkovaná karta, riadok „Zatiaľ nespracované“ a obrysová výzva (nie kovová). */
+/* Nespracovaný prípad (test 15. 12. 2026: vysoké čiarkované karty): nízky riadok, názov vľavo, výzva vpravo. */
 .lw-klient-card.lw-dnes-card[data-unprocessed] {
-  border-style: dashed; border-color: color-mix(in srgb, var(--lw-text-primary) 16%, transparent);
-  background: transparent; box-shadow: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 0; align-items: center; padding: 14px 18px;
+  border-color: color-mix(in srgb, var(--lw-text-primary) 10%, transparent);
 }
-.lw-klient-card[data-unprocessed] .lw-klient-card-title { color: var(--lw-text-secondary); }
+.lw-klient-card.lw-dnes-card[data-unprocessed] > * { grid-column: 1; }
+.lw-klient-card[data-unprocessed] .lw-dnes-card-top:not(:has(.lw-klient-kind)):has([data-kind="none"]) { display: none; }
+.lw-klient-card[data-unprocessed] .lw-klient-card-title { color: var(--lw-text-primary); font-size: 15px; }
+.lw-klient-card[data-unprocessed] .lw-klient-setup { display: contents; }
 .lw-klient-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
-.lw-klient-setup-note { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--lw-text-secondary); }
-.lw-klient-setup-note svg { flex: none; color: var(--td-gold); }
+.lw-klient-setup-note { justify-self: start; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px;
+  color: color-mix(in srgb, var(--dn-amber) 75%, var(--lw-text-primary)); background: color-mix(in srgb, var(--dn-amber) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-amber) 30%, transparent); }
+.lw-klient-setup-note svg { flex: none; color: var(--dn-amber); width: 12px; height: 12px; }
+.lw-klient-card.lw-dnes-card[data-unprocessed] .lw-klient-setup-go { grid-column: 2; grid-row: 1 / span 4; }
+.lw-klient-card[data-unprocessed] .lw-klient-setup-note { margin-top: 6px; }
 .lw-klient-setup-go {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px; flex: none;
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; flex: none;
   border: 1px solid var(--lw-gold-glaze-border); border-radius: var(--lw-radius-full, 9999px);
   font-size: 12.5px; font-weight: 500; color: var(--td-gold-hi);
   transition: background 200ms var(--td-ease), box-shadow 200ms var(--td-ease);
@@ -307,7 +384,6 @@
 
 /* Pohyb: karty a panely sa pri prvom vykreslení jemne vynoria postupne. Karty s `backwards`: výplň `both` by po
    skončení držala `transform: none` a zrušila zdvih pri hoveri. */
-.lw-klient-id { animation: lw-okf-rise 620ms var(--td-ease) both; }
 .lw-klient-grid > .lw-klient-card { animation: lw-okf-rise 560ms var(--td-ease) backwards; animation-delay: 120ms; }
 .lw-klient-grid > .lw-klient-card:nth-child(2) { animation-delay: 170ms; }
 .lw-klient-grid > .lw-klient-card:nth-child(3) { animation-delay: 220ms; }
@@ -318,8 +394,8 @@
 .lw-klient-main > .lw-dnes-panel { --lw-i: 4; }
 
 /* Priečinok klienta ako jeden riadok pod prehľadom. */
-.lw-klient-folder-line { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
-.lw-klient-folder-line > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-klient-folder-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
+.lw-klient-folder-line > span { flex: 1 1 16rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Prázdny spis na stránke prípadu: výzva so zlatou akciou. */
 .lw-matter-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; border-radius: var(--lw-radius-panel);
@@ -331,7 +407,11 @@
 
 /* Bez pohybu: posledné v súbore, aby prebili pravidlá vynorenia vyššie. */
 @media (prefers-reduced-motion: reduce) {
-  .lw-klient-id, .lw-klient-grid > .lw-klient-card { animation: none; }
+  .lw-klient-grid > .lw-klient-card, .lw-klient-ring-seg { animation: none; }
   .lw-klient a.lw-dnes-card:hover, .lw-klient a.lw-dnes-tile:hover, .lw-klient button.lw-dnes-tile:hover { transform: none; }
   .lw-klient-card.lw-dnes-card::before, .lw-klient-setup-go { transition: none; }
 }
+
+/* Prehľad klienta využije šírku okna (MČ 16. 12. 2026: „too much empty space“). Pôvodný stĺpec 72rem ostal
+   aj na veľkom monitore úzky; od 88rem sa obsah ďalej neroztiahne, aby riadky ostali čitateľné. */
+.lw-project-page-content:has(.lw-klient) { max-width: 88rem; padding-inline: clamp(16px, 2.5vw, 40px); }

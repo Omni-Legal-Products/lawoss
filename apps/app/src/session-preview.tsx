@@ -1,3 +1,4 @@
+import "./lawoss/i18n/all-languages";
 import { providerListQueryKey } from "@/react-app/infra/provider-list-query";
 import { ProjectFileImportContext } from "./react-app/domains/workspace/use-project-file-import";
 import { WorkspaceWindowButton } from "./react-app/domains/session/panel/workspace-window-button";

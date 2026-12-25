@@ -1,14 +1,13 @@
 /** @jsxImportSource react */
 /**
- * Krok 5 „Ako agent pracuje“ (C1): diagram Prečíta → Navrhne zmenu → Vy schválite → Vykoná, ukážka karty
- * schválenia a voľba režimu. Predvolené je schvaľovanie; YOLO je samostatná karta s existujúcim potvrdením
+ * Časť „Ako agent pracuje“ kroku AI asistent (do 22. 12. 2026 samostatný krok 5): voľba režimu je vždy viditeľná,
+ * diagram Prečíta → Navrhne zmenu → Vy schválite → Vykoná a ukážka karty sú v Podrobnostiach. Predvolené je schvaľovanie; YOLO je samostatná karta s existujúcim potvrdením
  * (texty `lawoss.yolo.confirm_*`) a rešpektuje zámok firmy. Zapisuje sa cez existujúce API (agent-mode.ts).
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { BookOpen, Check, CircleAlert, FilePen, Hand, ShieldCheck, TriangleAlert, UserCheck } from "lucide-react";
 import { t, type Language } from "@/i18n";
 import { FlowDiagram } from "./illustrations";
-import { StepScreen } from "./wizard-frame";
 import type { WizardText } from "./wizard-text";
 import type { AgentState, FirmControl } from "./agent-mode";
 
@@ -33,7 +32,7 @@ export function ApprovalCardPreview({ text }: { text: WizardText }) {
   );
 }
 
-export type ApprovalsViewProps = {
+export type AgentModeSectionProps = {
   text: WizardText;
   locale: Language;
   state: AgentState;
@@ -43,16 +42,18 @@ export type ApprovalsViewProps = {
   /** Kto smie meniť pravidlá zmien: advokát, advokát po uvoľnení firemného pravidla, alebo nikto (zámok firmy). */
   control: FirmControl;
   busy: boolean;
-  nav?: ReactNode;
+  /** Advokát prišiel zmeniť režim zo súhrnu: časť sa posunie do okna. */
+  reveal?: boolean;
   onYolo: (enabled: boolean) => void;
   onAsk: () => void;
-  onContinue: () => void;
 };
 
-export function ApprovalsStepView({ text, locale, state, canWrite, saving, failed, control, busy, nav, onYolo, onAsk, onContinue }: ApprovalsViewProps) {
+export function AgentModeSection({ text, locale, state, canWrite, saving, failed, control, busy, reveal = false, onYolo, onAsk }: AgentModeSectionProps) {
   const [confirming, setConfirming] = useState(false);
   const group = useId(), confirmTitle = useId();
   const confirmButton = useRef<HTMLButtonElement | null>(null);
+  const section = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (reveal) section.current?.scrollIntoView?.({ block: "center" }); }, [reveal]);
   const yolo = state.yolo;
   const yoloOn = Boolean(yolo?.enabled);
   const locked = Boolean(yolo?.locked);
@@ -66,17 +67,11 @@ export function ApprovalsStepView({ text, locale, state, canWrite, saving, faile
   // Potvrdenie YOLO dostane fokus hneď po otvorení (na bezpečné Zrušiť, nie na zapnutie); Escape ho zruší.
   useEffect(() => { if (confirming) confirmButton.current?.focus(); }, [confirming]);
   return (
-    <StepScreen step="approvals" title={text("approvalsTitle")} lead={<p>{lead}</p>} nav={nav}
-      details={<p>{text("approvalsDetails")}</p>} detailsLabel={text("details")}>
-      <FlowDiagram label={text("flowLabel")} nodes={[
-        { key: "read", icon: <BookOpen className="size-5" />, label: text("flowRead") },
-        { key: "propose", icon: <FilePen className="size-5" />, label: text("flowPropose") },
-        { key: "approve", icon: <UserCheck className="size-5" />, label: text("flowApprove"), emphasis: true },
-        { key: "do", icon: <Check className="size-5" />, label: text("flowDo") },
-      ]} />
-      <ApprovalCardPreview text={text} />
+    <section ref={section} className="grid gap-2" aria-label={text("approvalsTitle")} data-lawoss-agent-mode={selected ?? "allow"}>
+      <h3 className="lw-wiz-label">{text("approvalsTitle")}</h3>
+      <p className="text-sm text-muted-foreground">{lead}</p>
       <fieldset className="lw-wiz-field" aria-busy={state.loading || saving}>
-        <legend className="lw-wiz-label">{text("modeLabel")}</legend>
+        <legend className="sr-only">{text("modeLabel")}</legend>
         <div className="lw-wiz-cards">
           <label className="lw-wiz-card-option" data-selected={selected === "ask" ? "true" : undefined}>
             <input type="radio" name={`${group}-mode`} checked={selected === "ask"} disabled={busy || saving || (yoloOn && yoloDisabled) || (allow && !canAsk)}
@@ -114,15 +109,24 @@ export function ApprovalsStepView({ text, locale, state, canWrite, saving, faile
         <div className="lw-wiz-note" data-tone="warn">
           <CircleAlert className="size-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{text(control === "own" ? "permAllow" : "permFirm")}</span>
+          {canAsk ? <button type="button" className="lw-btn" disabled={busy || saving || confirming} onClick={onAsk}>{text("permAsk")}</button> : null}
         </div>
       ) : null}
       {saving ? <p role="status" className="text-sm text-muted-foreground">{text("modeSaving")}</p> : null}
       {failed ? <p role="alert" className="lw-status err">{text("modeFailed")}</p> : null}
-      {/* Hlavná akcia vedie vždy k bezpečnému stavu: pri zmenách bez pýtania najprv zapnúť schvaľovanie. */}
-      <div className="lw-wiz-actions">
-        {canAsk ? <button type="button" className="lw-btn gold" disabled={busy || saving || confirming} onClick={onAsk}>{text("permAsk")}</button> : null}
-        <button type="button" className={canAsk ? "lw-btn" : "lw-btn gold"} disabled={busy || saving || confirming} onClick={onContinue}>{text("continue")}</button>
-      </div>
-    </StepScreen>
+      <details className="lw-wiz-details">
+        <summary>{text("details")}</summary>
+        <div className="lw-wiz-details-body grid gap-3">
+          <FlowDiagram label={text("flowLabel")} nodes={[
+            { key: "read", icon: <BookOpen className="size-5" />, label: text("flowRead") },
+            { key: "propose", icon: <FilePen className="size-5" />, label: text("flowPropose") },
+            { key: "approve", icon: <UserCheck className="size-5" />, label: text("flowApprove"), emphasis: true },
+            { key: "do", icon: <Check className="size-5" />, label: text("flowDo") },
+          ]} />
+          <ApprovalCardPreview text={text} />
+          <p>{text("approvalsDetails")}</p>
+        </div>
+      </details>
+    </section>
   );
 }

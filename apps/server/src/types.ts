@@ -218,6 +218,11 @@ export interface ServerConfig {
   retryManagedEngineRecovery?: () => Promise<void>;
   /** 🟡 LAWOSS #477: immediate restart attempt of a stopped managed engine; false when the engine runs or an attempt is under way. */
   retryManagedEngineRestart?: () => boolean;
+  /** 🟡 LAWOSS #530: roots the running engine was started with, and a request to replace it when idle once they no longer cover every client. */
+  managedEngineProjectStops?: string[];
+  refreshManagedEngineProjectStops?: () => void;
+  /** 🟡 LAWOSS: a declined approval must not leave the chat waiting to resume after a restart (lawoss/declined-chat.ts). */
+  releaseDeclinedChat?: (sessionID: string) => void;
   /** Host-owned catalog lifecycle. False defers while work or sign-in is active. */
   reloadManagedEngineCatalog?: () => Promise<boolean>;
   withManagedEngineAdmission?: (sessionID: string, action: () => Promise<Response>) => Promise<Response>;

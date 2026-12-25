@@ -1,4 +1,5 @@
 /** Development fixture: the real workflow library and editor, with in-memory files. */
+import "./lawoss/i18n/all-languages";
 import { useMemo, useState } from "react";
 import type { SkillCard, SkillResourceCard } from "@/app/types";
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";

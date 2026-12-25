@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 /**
- * Krok 6 „Pripravené“ (C1): súhrn so stavmi (ikona aj slovo), oprava pri chýbajúcej časti a jedna prvá úloha.
+ * Krok 5 „Pripravené“ (C1): súhrn so stavmi (ikona aj slovo), oprava pri chýbajúcej časti a jedna prvá úloha.
  * Chat s klientom ide cez existujúci `createClientChatFlow` (pripravená správa sa neodošle sama) s náhradnými
  * obrazovkami bez modelu a pri AI hraniciach; usporiadanie podľa tabuľky cez `createReorganizeFlow`.
  */
@@ -59,7 +59,7 @@ export type ReadyStepProps = {
   onOpenChat?: (request: ClientChatRequest) => Promise<ClientChatOutcome>;
   onFinish: (result?: OnboardingApplyResult, completion?: OnboardingCompletion) => Promise<void>;
   onGo: (target: "folder" | "ai" | "approvals") => void;
-  /** Ponuka LAWOSS Marketplace pod prvou úlohou (MČ 2. 11. 2026); bez nej sa súhrn ukáže ako predtým. */
+  /** Ponuka LAWOSS Marketplace (MČ 2. 11. 2026) nad prvou úlohou, aby ju prvý klik nepreskočil; bez nej sa súhrn ukáže ako predtým. */
   offer?: ReactNode;
   /** Krok práve pracuje (chat, usporiadanie): stránka vypne ukazovateľ priebehu a Späť. */
   onBusy?: (busy: boolean) => void;
@@ -91,6 +91,7 @@ export function ReadySummaryView({ text, found, connected, model, agent, busy, n
           </li>
         ))}
       </ul>
+      {offer}
       <section className="lw-wiz-first" aria-label={text("readyFirst")} data-lawoss-ready-primary={plan.primary}>
         <h3 className="lw-wiz-label">{text("readyFirst")}</h3>
         {plan.chatWith && connected?.kind === "clients" && connected.clients.length === 1 ? (
@@ -117,7 +118,6 @@ export function ReadySummaryView({ text, found, connected, model, agent, busy, n
         )}
         {busy ? <p role="status" className="text-sm text-muted-foreground">{text("readyWorking")}</p> : null}
       </section>
-      {offer}
       {plan.offerTable && onTable ? (
         <details className="lw-wiz-details">
           <summary>{found("advanced")}</summary>

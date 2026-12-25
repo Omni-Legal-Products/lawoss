@@ -53,6 +53,7 @@ import { eigenweltPlanWithoutModels, eigenweltTrialState } from "@/app/lib/eigen
 import { openDesktopUrl } from "@/app/lib/desktop";
 import { createClient, unwrap } from "@/app/lib/opencode";
 import { abortSessionSafe } from "@/app/lib/opencode-session";
+import { RETRY_TURN_PROMPT } from "../sync/chat-error"; // 🟡 LAWOSS
 import { isOfficeAddinRuntime } from "@/app/lib/runtime-env";
 import { t } from "@/i18n";
 import { AI_BOUNDARIES_STORED_MESSAGE, aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
@@ -100,6 +101,8 @@ import { useEngineStarting } from "@/react-app/shell/engine-readiness";
 import { buildComposerDraft } from "./composer/composer-draft";
 import { TodoPanel } from "./todo-panel";
 import { planBarVisible } from "@/lawoss/chat/plan-bar";
+import { clickedChatTarget, resolveChatTargets } from "@/lawoss/chat/case-targets";
+import { newFileSteps } from "@/lawoss/chat/file-changes";
 import { ClientSettingsWarning } from "@/lawoss/lite/client-settings-warning"; // 🟡 LAWOSS #554
 import {
   VoicePanel,
@@ -201,6 +204,7 @@ export type SessionSurfaceProps = {
   environmentClient?: LegalworkServerClient | null;
   workspaceId: string;
   workspaceRoot: string;
+  clientRoot?: string; // 🟡 LAWOSS: chat prípadu beží v podpriečinku klienta
   sessionId: string;
   opencodeBaseUrl: string;
   legalworkToken: string;
@@ -1083,6 +1087,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     () => openTargets.map((target) => `${target.kind}:${target.value}:${target.confidence}`).join("|"),
     [openTargets],
   );
+  // 🟡 LAWOSS: chat hľadá súbor už pri začatí zápisu, preto sa po dokončení zápisu overí znova.
+  const savedFiles = useMemo(() => newFileSteps(history.messages).reduce((count, message) => count + message.parts.length, 0), [history.messages]);
   const autoOpenTarget = selectAutoOpenTarget(verifiedOpenTargets);
   const pendingSessionLoad = !snapshot && snapshotQuery.isLoading && displayedMessages.length === 0;
   const assistantOutputAfterAwaitStart = useMemo(() => {
@@ -1134,9 +1140,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
         return;
       }
       try {
-        const response = await props.client.resolveArtifacts(props.workspaceId, openTargets);
+        const nextTargets = await resolveChatTargets(props, openTargets); // 🟡 LAWOSS
         if (!cancelled) {
-          const nextTargets = response.items as OpenTarget[];
           initializeAutoOpenState(nextTargets);
           setVerifiedOpenTargets(nextTargets);
         }
@@ -1150,7 +1155,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
     }
     void verifyTargets();
     return () => { cancelled = true; };
-  }, [openTargetsFingerprint, props.client, props.sessionId, props.workspaceId]);
+  }, [openTargetsFingerprint, savedFiles, props.client, props.sessionId, props.workspaceId, props.workspaceRoot, props.clientRoot]);
+  const openChatTarget = useCallback((target: OpenTarget, options?: OpenTargetOptions) => {
+    void clickedChatTarget({ client: props.client, workspaceId: props.workspaceId, workspaceRoot: props.workspaceRoot, clientRoot: props.clientRoot }, verifiedOpenTargets, target)
+      .then((file) => props.onOpenTarget?.(file, options));
+  }, [props.client, props.workspaceId, props.workspaceRoot, props.clientRoot, props.onOpenTarget, verifiedOpenTargets]);
 
   useEffect(() => {
     usePanelTabStore.getState().syncTranscriptArtifacts(props.sessionId, verifiedOpenTargets);
@@ -1317,6 +1326,18 @@ export function SessionSurface(props: SessionSurfaceProps) {
   const cancelQueuedEdit = () => { void sharedQueue.cancelEdit().then(clearComposer).catch(queueFailure); };
   const reorderQueuedDrafts = async (ids: string[]) => { await sharedQueue.reorder(ids).catch(queueFailure); };
   const resumeQueue = () => { void sharedQueue.pause(false).then(() => useSessionActivityStore.getState().clearError(props.workspaceId, props.sessionId)).catch(queueFailure); };
+
+  // 🟡 LAWOSS: model stíchol uprostred kroku. Zastaví beh a nadviaže naň tou istou skrytou správou ako
+  // „Skúsiť znova“ pri chybe; fronta počká, aby sa medzi zastavenie a pokračovanie nevložila ďalšia správa.
+  const restartSilentRun = async () => {
+    const queuePaused = sharedQueue.state?.paused === true;
+    try {
+      if (!queuePaused) await sharedQueue.pause(true, "stop");
+      if (!await abortSessionSafe(opencodeClient, props.sessionId, props.workspaceRoot.trim() || undefined)) throw new Error(t("session.stop_failed"));
+      await props.client.dispatchSession(props.workspaceId, props.sessionId, { kind: "synthetic", text: RETRY_TURN_PROMPT, metadata: { legalworkRetry: true } });
+      if (!queuePaused) await sharedQueue.pause(false);
+    } catch (error) { failureToast(error, t("chat.error_retry_failed")); }
+  };
 
   const handleAbort = useCallback(async () => {
     if (!chatStreaming) return;
@@ -2194,7 +2215,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
               <DevProfiler id="MessageList">
                 <OpenTargetProvider
                   openTargets={verifiedOpenTargets}
-                  onOpenTarget={props.onOpenTarget}
+                  onOpenTarget={props.onOpenTarget && openChatTarget}
                 >
                   <EnvironmentVariableProvider
                     client={props.isRemoteWorkspace ? null : props.environmentClient ?? props.client}
@@ -2247,6 +2268,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
                           />;
                         }}
                         messages={currentDisplayedMessages}
+                        onRestartSilentRun={restartSilentRun}
                         scrollRef={props.assistantDate ? undefined : scrollRef}
                         assistantTyping={Boolean(props.assistantDate) && assistantIsWriting(renderedMessages, snapshot, chatStreaming)}
                         status={props.assistantDate && (props.activePermission || props.activeQuestion) ? "ready" : status}
@@ -2434,6 +2456,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
                     respondPermission={props.respondPermission}
                     safeStringify={props.safeStringify}
                     chatDirectory={props.workspaceRoot}
+                    onEditProposal={handleMessageListSetPrompt}
                   />
                 ) : null}
               </div>

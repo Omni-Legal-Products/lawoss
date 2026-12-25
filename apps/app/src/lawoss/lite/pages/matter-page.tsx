@@ -1,7 +1,9 @@
 /** @jsxImportSource react */
+import { MatterDataBoxPanel } from "../../domains/integrations/matter-data-box-panel";
 import { MatterTitleEditor } from "../matter-title-editor";
 import { MatterSlovenskoSk } from "../../domains/integrations/matter-slovensko-sk"; // LAWOSS #722
 import { writeMatterTitle } from "../matter-title";
+import { RECORD_KIND_KEY } from "../record-kind";
 import { saveCaseStage, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { revalidateScopeTarget } from "../../okf/scope-target";
@@ -11,7 +13,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { missingScopeLevels, scopeLevels, type MatterOverview } from "../../../../../../lawoss/okf/read";
-import { buildCockpit, type Cockpit, type CockpitDeadline, type CockpitFact } from "../../../../../../lawoss/okf/cockpit";
+import { buildCockpit, recordDocuments, type Cockpit, type CockpitDeadline, type CockpitFact } from "../../../../../../lawoss/okf/cockpit";
 import { OkfPage, type OkfPageMeta } from "../../domains/okf-page";
 import { deadlineAnchor, hotDeadlineCount, LiveStamp, useHotTitle, useMinuteTick } from "../live";
 import { litePageProps } from "../state-text";
@@ -19,7 +21,6 @@ import { openMatterSession } from "../../okf/matter-session";
 import { DISPLAY_CARD, canActOnSource, localMatter, formatDay, today, useOkfConnection, type OkfReadResult, type OkfScope } from "../../okf/read-model";
 import { deadlineKey, deadlineText, inHorizon, taskDueView, urgencyOf } from "../../okf/view-rules";
 import { freeTextPrompt, quickActionPrompt } from "../quick-actions";
-import { POSTPROCESS_RESOURCE_NAME, postprocessSource, VYSTUP_SKILL_NAME, vystupSkillBody } from "../../okf/skill-bundle";
 import { clientOf } from "../today-model";
 import { LITE_CLIENTS_PATH } from "../links";
 import { MissingMatterView, missingMatter } from "../missing-matter";
@@ -30,11 +31,12 @@ import { AI_SETTINGS_PATH, useMatterModelGap, type MatterModelGap } from "../mat
 import { buildMatterViews, type MatterViews, type ViewFamily } from "../../../../../../lawoss/okf/views";
 import { MatterViewsPanel, tagText, type SourceAccess, type ViewsEdit } from "../matter-views";
 import { openScopeFile } from "../source-open";
+import { CaseContentsPanel } from "../case-contents";
 import { loadCaseCard, locateCaseFile, saveCaseViewTags } from "../case-files";
 import { usePageNavigation } from "../../shell/use-page-navigation";
 import { workspaceViewRoute } from "@/react-app/shell/workspace-routes";
 import { buildTimeline, counterparty, headerKind } from "../matter-dashboard-model";
-import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId, type SaveStage } from "../matter-dashboard";
+import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, factSourceLabel, openableFactSource, type DashboardActionId, type SaveStage } from "../matter-dashboard";
 import { liteText } from "./today-page";
 import "./lite.css";
 import "./okf-glass.css";
@@ -198,7 +200,12 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   }
   const views = input ? buildMatterViews(input, today()) : undefined;
   // Zdroj sa otvorí len v priečinku klienta prípadu; kancelária a iní klienti ostanú len textom.
-  const access: SourceAccess | undefined = ownerId ? { canOpen: (file) => locateCaseFile(scope, file, ownerId) !== null, open: (file) => { openScopeFile(scope, file, ownerId, navigate); } } : undefined;
+  const access: SourceAccess | undefined = ownerId ? { canOpen: (file) => locateCaseFile(scope, file, ownerId) !== null, open: (file, page) => { openScopeFile(scope, file, ownerId, navigate, page); } } : undefined;
+  // Obsah spisu číta miestny server z priečinka klienta; cesty dokumentov zo záznamov prevedie do toho istého priečinka.
+  const contents = connection?.client && target && ownerId && (target.workspace.workspaceType ?? "local") === "local" ? <CaseContentsPanel key={target.workspace.path} client={connection.client}
+    workspaceId={ownerId} root={target.workspace.path} folder={target.selected.path} revision={saved} locale={locale}
+    records={input ? recordDocuments(input).flatMap((record) => { const at = locateCaseFile(scope, record.document, ownerId); return at ? [{ ...record, document: at.path }] : []; }) : []}
+    onOpen={(path, page) => { if (scope) openScopeFile(scope, [scope.members.find((member) => member.workspace.id === ownerId)?.prefix, path].filter(Boolean).join("/"), ownerId, navigate, page); }} /> : null;
   const viewsEdit: ViewsEdit | undefined = matter.cardPath && ownerId && connection?.client ? {
     cardFile: matter.cardPath, disabled: !sourceReady,
     load: () => connection.client ? loadCaseCard(scope, ownerId, matter.cardPath ?? "", connection.client) : Promise.reject(new Error("source_not_ready")),
@@ -207,12 +214,13 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
 
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
   return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
+    dataBoxAction={sourceReady && connection && scope && target ? <MatterDataBoxPanel connection={connection} scope={scope} target={target} /> : null}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
     slovenskoSkAction={sourceReady && connection && scope && target ? <MatterSlovenskoSk connection={connection} scope={scope} target={target} /> : null}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
     onFiles={(files) => void onFiles(files)} saved={saved} modelGap={modelGap} sourceReady={sourceReady}
-    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
+    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} contents={contents} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
     scopePaths={input?.scopePaths}
     existingMemorySources={input?.existingMemorySources}
     truths={Object.fromEntries((input?.records ?? []).map((record) => [record.id, record.truth]))}
@@ -220,9 +228,12 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, slovenskoSkAction }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref, slovenskoSkAction, dataBoxAction, contents }: {
+  /** Obsah spisu podľa dátumu listiny; len pri miestnom priečinku klienta. */
+  contents?: ReactNode;
   /** LAWOSS #722: schránka slovensko.sk pri spise. */
   slovenskoSkAction?: ReactNode;
+  dataBoxAction?: ReactNode;
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -382,7 +393,11 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
           {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
-        {slovenskoSkAction}
+        {/* Schránky vedľa seba; otvorený panel ide na celú šírku. */}
+        <div className="flex flex-wrap items-start gap-2 empty:hidden [&>section]:w-full">
+          {slovenskoSkAction}
+          {dataBoxAction}
+        </div>
       </header>
 
       {/* Stavy ostávajú viditeľné aj v úzkej karte vedľa chatu, kde sa pole chatu neukazuje. */}
@@ -409,6 +424,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
       <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onSaveStage={onSaveStage} />
       <MatterAxis timeline={timeline} eventCount={cockpit?.events?.length ?? 0} locale={locale} text={text} />
       <MatterColumns matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onKnown={showKnown} documentsHref={documentsHref} access={access} />
+      {contents}
       <MatterChats conversations={conversations} complete={conversationsComplete} disabled={!sourceReady || busy !== null} onContinue={onContinue} locale={locale} text={text} />
 
       <div className="lw-matter-tabs" role="tablist" style={reveal(3)} onKeyDown={onTabKey}>
@@ -519,9 +535,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
               <h2 className="lw-matter-section">{group.label || text("kind_other")}<span className="lw-matter-count">{group.facts.length}</span></h2>
               <ul className="lw-matter-facts">
                 {group.facts.map((fact) => {
-                  const openTarget = access && fact.source && !fact.source.endsWith("/") && access.canOpen(fact.source) ? fact.source
-                    : access && fact.file && !fact.file.endsWith("/") && access.canOpen(fact.file) ? fact.file : undefined;
-                  const metaLine = [fact.date ? formatDay(fact.date.slice(0, 10), locale) : null, fact.source ? `${fact.source}${fact.locator ? ` · ${fact.locator}` : ""}` : null].filter(Boolean).join(" · ");
+                  const openTarget = openableFactSource(fact, access);
+                  const metaLine = [fact.date ? formatDay(fact.date.slice(0, 10), locale) : null, factSourceLabel(fact, locale)].filter(Boolean).join(" · ");
                   return (
                     <li key={`${fact.file}/${fact.id}`} className="lw-matter-fact">
                       <span className="lw-matter-fact-head">
@@ -531,7 +546,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
                       {truths[fact.id] ? <p className="lw-matter-truth">{truths[fact.id]}</p> : null}
                       {openTarget ? (
                         <small>
-                          <button type="button" className="lw-views-source" data-lawoss-source={openTarget} onClick={() => access?.open(openTarget)}>
+                          <button type="button" className="lw-views-source" data-lawoss-source={openTarget} onClick={() => access?.open(openTarget, openTarget === fact.document ? fact.page : undefined)}>
                             {metaLine || t("lawoss.lite.ov_source_short", locale)}
                           </button>
                         </small>
@@ -584,26 +599,6 @@ const dayOfMonth = (iso: string) => parseDay(iso).getUTCDate();
 const reveal = (index: number): CSSProperties & Record<"--lw-i", number> => ({ "--lw-i": index });
 const initials = (name: string) => name.split(/\s+/).filter((part) => /\p{L}/u.test(part[0] ?? "")).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "·";
 
-const FACT_KIND_KEY: Record<string, string> = {
-  matter: "lawoss.matters.kind.matter", spis: "lawoss.matters.kind.matter",
-  decision: "lawoss.matters.kind.decision", rozhodnutie: "lawoss.matters.kind.decision",
-  subject: "lawoss.matters.kind.subject", subjekt: "lawoss.matters.kind.subject",
-  question: "lawoss.matters.kind.question", otázka: "lawoss.matters.kind.question",
-  screening: "lawoss.matters.kind.screening", preverenie: "lawoss.matters.kind.screening",
-  claim: "lawoss.matters.kind.claim", tvrdenie: "lawoss.matters.kind.claim",
-  evidence: "lawoss.matters.kind.evidence", dôkaz: "lawoss.matters.kind.evidence",
-  task: "lawoss.matters.kind.task", úloha: "lawoss.matters.kind.task",
-  rule: "lawoss.matters.kind.rule", pravidlo: "lawoss.matters.kind.rule",
-  lesson: "lawoss.matters.kind.lesson", poučenie: "lawoss.matters.kind.lesson",
-  authority: "lawoss.matters.kind.authority", prameň: "lawoss.matters.kind.authority",
-  deadline: "lawoss.matters.kind.deadline", lehota: "lawoss.matters.kind.deadline",
-  finding: "lawoss.matters.kind.finding", nález: "lawoss.matters.kind.finding",
-  record: "lawoss.matters.kind.record", záznam: "lawoss.matters.kind.record",
-  requirement: "lawoss.lite.ov_type_requirement", požiadavka: "lawoss.lite.ov_type_requirement",
-  relation: "lawoss.lite.ov_type_relation", vzťah: "lawoss.lite.ov_type_relation",
-  ip_right: "lawoss.lite.ov_type_ip_right",
-};
-
 /** Skupiny „Čo vieme" podľa typu záznamu, v poradí prvého výskytu - aj vlastné typy agenta. */
 export function groupFacts(facts: readonly CockpitFact[], locale?: Language): { kind: string; label: string; facts: CockpitFact[] }[] {
   const groups = new Map<string, CockpitFact[]>();
@@ -613,7 +608,7 @@ export function groupFacts(facts: readonly CockpitFact[], locale?: Language): { 
 
 /** „hearing_note" → „Hearing note"; známa popiska preložená podľa jazyka s veľkým začiatočným písmenom; prázdny typ = „ostatné". */
 function kindTitle(kind: string, locale?: Language): string | undefined {
-  const key = locale ? FACT_KIND_KEY[kind.trim().toLowerCase()] : undefined;
+  const key = locale ? RECORD_KIND_KEY[kind.trim().toLowerCase()] : undefined;
   const translated = key && locale ? t(key, locale) : kind;
   const spaced = translated.replace(/[_-]+/g, " ").trim();
   return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : undefined;
@@ -623,9 +618,10 @@ function kindTitle(kind: string, locale?: Language): string | undefined {
 
 /** Skill vyhotovení dokumentu do složky věci - konverzace nad věcí běží v ní. */
 async function installVystupSkill(client: Parameters<NonNullable<Parameters<typeof openMatterSession>[5]>>[0], workspaceId: string): Promise<void> {
-  const body = vystupSkillBody();
-  await client.upsertSkill(workspaceId, { name: VYSTUP_SKILL_NAME, content: body.content, description: body.description });
-  await client.upsertSkillResource(workspaceId, VYSTUP_SKILL_NAME, { name: POSTPROCESS_RESOURCE_NAME, content: postprocessSource() });
+  const bundle = await import("../../okf/skill-bundle");
+  const body = bundle.vystupSkillBody();
+  await client.upsertSkill(workspaceId, { name: bundle.VYSTUP_SKILL_NAME, content: body.content, description: body.description });
+  await client.upsertSkillResource(workspaceId, bundle.VYSTUP_SKILL_NAME, { name: bundle.POSTPROCESS_RESOURCE_NAME, content: bundle.postprocessSource() });
 }
 
 /** Drobček: meno klienta z tej istej funkcie ako stránka Klienti; vec bez klienta nemá drobček s menom. */

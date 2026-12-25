@@ -1,3 +1,4 @@
+import "../src/lawoss/i18n/all-languages";
 import { lazy, Suspense, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArtifactFrame } from "../src/react-app/domains/session/artifacts/artifact-frame";

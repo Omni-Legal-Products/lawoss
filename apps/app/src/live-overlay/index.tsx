@@ -5,6 +5,7 @@
  * questions, and a type-to-ask box answered by the main window's session AI.
  * Loaded by apps/desktop/electron/audio/call-overlay.mjs.
  */
+import "../lawoss/i18n/all-languages";
 import * as React from "react";
 import ReactDOM from "react-dom/client";
 import { EyeOff, Loader2, Radio, SendHorizontal, Sparkles, X } from "lucide-react";

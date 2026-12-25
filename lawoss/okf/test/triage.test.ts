@@ -8,7 +8,7 @@ import { applyOnboarding, parseOnboardingRequest, planOnboarding } from "../src/
 import { resolveCloneRoot, runTriage } from "../src/triage/cli.ts";
 import { parseOfficeWorkingProfile } from "../src/profile.ts";
 import {
-  applyTriagePlan, buildTriagePlan, ClassificationError, classifyByRules, CLASSIFICATION_SCHEMA, findCaseNumber, listTriageRuns,
+  applyTriagePlan, buildTriagePlan, ClassificationError, defaultLeaveInPlace, classifyByRules, CLASSIFICATION_SCHEMA, findCaseNumber, listTriageRuns,
   parseClassification, parseTriagePlan, prepareTriage, scanTriage, TrialCloneError, undoTriage, verifyTrialClone, type TriagePlan,
 } from "../src/triage/index.ts";
 import { TRIAGE_FIXTURE, writeTriageFixture } from "./fixtures/triage-client.ts";
@@ -462,4 +462,36 @@ describe("po teste so skutočným modelom (5. 10. 2026)", () => {
     try { expect(await runTriage(["status"], line => lines.push(line))).toBe(0); } finally { process.chdir(cwd); }
     expect(JSON.parse(lines[0]!)).toMatchObject({ trial: true, root: clone.root });
   });
+});
+
+test("tematické a číslované priečinky klienta sa predvolene nenavrhnú ako prípady (MČ 15. 12. 2026)", () => {
+  const folder = (path: string, caseNumber?: string) => ({ id: `existing-${path}`, path, title: path, roles: {}, implicit: caseNumber ? { caseNumber } : {} });
+  const matters = [
+    folder("1 - Zmluva s klientom a splnomocnenia"), folder("2 - Corporate"), folder("Pracovné právo"), folder("Obchodné zmluvy"),
+    folder("Archív 2019"), folder("M004 Vyúčtovanie"), folder("2026 Predaj domu"), folder("Kupa haly Senec"), folder("Spor s dodávateľom 8C 123_2023", "8C 123/2023"),
+    { id: "existing-karta", path: "Spisy/M001", roles: {} },
+  ];
+  expect(defaultLeaveInPlace({ matters })).toEqual([
+    "existing-1 - Zmluva s klientom a splnomocnenia", "existing-2 - Corporate", "existing-Pracovné právo", "existing-Obchodné zmluvy", "existing-Archív 2019",
+  ]);
+});
+
+test("model rozhodne o existujúcich priečinkoch: verdikt má prednosť pred menom, odkaz len na id z inventára (MČ 15. 12. 2026)", () => {
+  const folder = (path: string) => ({ id: `existing-${path}`, path, title: path, roles: {}, implicit: {} });
+  const inventory = { treeDigest: "d".repeat(64), documents: [], matters: [folder("2 - Corporate"), folder("Kupa haly Senec"), folder("4 - Litigácie"), { id: "existing-karta", path: "Spisy/M001", roles: {} }] };
+  const classification = parseClassification({
+    schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters: [], documents: [],
+    folders: [
+      { id: "existing-2 - Corporate", decision: "matter", reason: "Zmluvy a uznesenia jednej transakcie." },
+      { id: "existing-Kupa haly Senec", decision: "keep", reason: "Len vzory zmlúv." },
+    ],
+  }, inventory as never);
+  expect(classification.folders).toHaveLength(2);
+  expect(defaultLeaveInPlace(inventory as never, classification)).toEqual(["existing-Kupa haly Senec", "existing-4 - Litigácie"]);
+  const bad = (folders: unknown) => () => parseClassification({ schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters: [], documents: [], folders }, inventory as never);
+  expect(bad([{ id: "existing-karta", decision: "matter", reason: "x" }])).toThrow(ClassificationError);
+  expect(bad([{ id: "../mimo", decision: "matter", reason: "x" }])).toThrow(ClassificationError);
+  expect(bad([{ id: "existing-2 - Corporate", decision: "delete", reason: "x" }])).toThrow(ClassificationError);
+  expect(bad([{ id: "existing-2 - Corporate", decision: "keep", reason: "x", path: "2 - Corporate" }])).toThrow(ClassificationError);
+  expect(bad([{ id: "existing-2 - Corporate", decision: "keep", reason: "x" }, { id: "existing-2 - Corporate", decision: "matter", reason: "y" }])).toThrow(ClassificationError);
 });

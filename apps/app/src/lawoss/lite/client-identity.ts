@@ -6,8 +6,12 @@
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { parseFrontmatter } from "../../../../../lawoss/okf/src/frontmatter";
 
-/** Polia, ktoré advokát vidí a môže doplniť ručne. `ico` je pri právnickej osobe IČO, inak iný identifikátor. */
-export const IDENTITY_FIELDS = ["ico", "address", "acts_by", "contact"] as const;
+/**
+ * Polia, ktoré advokát vidí a môže doplniť ručne. `legal_name` je obchodné meno alebo meno podľa registra (test 16. 12. 2026:
+ * vizitka ukazovala len IČO a meno priečinka); `title` karty ostáva menom priečinka. `ico` je pri právnickej osobe IČO,
+ * inak iný identifikátor.
+ */
+export const IDENTITY_FIELDS = ["legal_name", "ico", "address", "acts_by", "contact"] as const;
 export type IdentityField = (typeof IDENTITY_FIELDS)[number];
 export const CLIENT_TYPES = ["po", "fo", "fo-podnikatel", "iny"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
@@ -33,7 +37,7 @@ export function clientIdentity(fields: Readonly<Record<string, string>>): Client
   // Starší tvar karty: IČO v `ico`, iný identifikátor (rodné číslo sa sem nepíše) v `identifier`.
   const ico = clean(fields.ico) ?? clean(fields.identifier);
   if (ico) values.ico = ico;
-  for (const field of ["address", "acts_by", "contact"] as const) {
+  for (const field of ["legal_name", "address", "acts_by", "contact"] as const) {
     const value = clean(fields[field]);
     if (value) values[field] = value;
   }
@@ -90,7 +94,7 @@ export async function writeClientIdentity(client: Client, workspace: string, pat
     const stored = before[key]?.trim() ?? "";
     if (stored === value.trim()) continue;
     set(key, value);
-    if (field === "ico" || field === "address" || field === "acts_by" || field === "client_type" || field === "country") identifying = true;
+    if (field === "legal_name" || field === "ico" || field === "address" || field === "acts_by" || field === "client_type" || field === "country") identifying = true;
   }
   if (identifying && before.registry_status?.trim() === "verified") set("registry_status", "unverified");
   const next = lines.join("");
@@ -103,4 +107,46 @@ export function registryHint(identity: ClientIdentity): "sk" | "cz" | "other" | 
   if (identity.country === "SK") return "sk";
   if (identity.country === "CZ") return "cz";
   return identity.country ? "other" : "unknown";
+}
+
+/** Odkaz na register v zdroji overenia (`registry_source`), napr. „ORSR: https://…“. */
+export type RegistryLink = { name: string; url: string };
+
+const URL_RE = /https?:\/\/[^\s;,()<>"']+/gu;
+
+/**
+ * Zdroj overenia ako krátky štítok (test 15. 12. 2026: „Overené: ORSR; RPO (ORSR: https://…; RPO: https://…)“ bol
+ * stena textu): mená registrov bez adries a odkazy zvlášť, aby ich prehľad schoval do malých štítkov.
+ */
+export function registrySummary(source: string | undefined): { names: string[]; links: RegistryLink[] } {
+  if (!source?.trim()) return { names: [], links: [] };
+  const links: RegistryLink[] = [];
+  for (const match of source.matchAll(URL_RE)) {
+    const url = match[0].replace(/[.)]+$/u, "");
+    const before = source.slice(0, match.index).match(/([\p{L}\p{N}][\p{L}\p{N} .-]{0,40}?)\s*:\s*$/u)?.[1]?.trim();
+    let host = url;
+    try { host = new URL(url).hostname.replace(/^www\./u, ""); } catch { /* ponechá adresu */ }
+    if (!links.some((link) => link.url === url)) links.push({ name: before || host, url });
+  }
+  const bare = source.replace(/\([^)]*\)/gu, " ").replace(URL_RE, " ").replace(/[\p{L}\p{N} .-]{1,40}:\s*(?=[;,]|$)/gu, " ");
+  const names = bare.split(/[;,/&+]|\s+(?:a|and|und)\s+/u).map((name) => name.trim().replace(/[.:]+$/u, "")).filter((name) => name && name.length <= 40);
+  const unique = [...new Set(names.length ? names : links.map((link) => link.name))];
+  return { names: unique, links };
+}
+
+/** Adresa: obec ako hlavný riadok (za PSČ), celá adresa pod ňou; bez PSČ celá adresa. */
+export function addressParts(address: string): { primary: string; secondary?: string } {
+  const city = address.match(/\b\d{3}\s?\d{2}\s+([^,–\-\d][^,–]*?)(?:\s+[–-]\s+|,|$)/u)?.[1]?.trim();
+  return city ? { primary: city, secondary: address } : { primary: address };
+}
+
+/** Kto koná: meno ako hlavný riadok, funkcia a spôsob konania pod ním; iniciály bez titulov. */
+export function personParts(actsBy: string): { name: string; role?: string; initials: string; more: number } {
+  const [first = "", ...others] = actsBy.split(";").map((part) => part.trim()).filter(Boolean);
+  const split = first.match(/^(.+?)\s+[–-]\s+(.+)$/u) ?? first.match(/^([^,]+),\s*(.+)$/u);
+  const name = (split?.[1] ?? first).trim();
+  const role = split?.[2]?.trim();
+  const words = name.split(/\s+/u).filter((word) => !/\.$/u.test(word) && /^\p{Lu}/u.test(word));
+  const initials = (words.length > 1 ? words[0]![0]! + words.at(-1)![0]! : (words[0] ?? name).slice(0, 2)).toUpperCase();
+  return { name, ...(role ? { role } : {}), initials, more: others.length };
 }

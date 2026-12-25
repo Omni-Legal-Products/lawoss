@@ -191,11 +191,22 @@ test("súhlas na mieste prestane platiť po odpojení klienta aj pri súboroch a
   expect((await f.call("triage/plan", { root: f.client })).status).toBe(403);
 }, transactionTimeout);
 
-test("usporiadanie na mieste nepoužije návrh modelu", async () => {
+test("usporiadanie na mieste použije návrh modelu z priečinka klienta (MČ 16. 12. 2026)", async () => {
   const f = await convertedFixture();
+  await mkdir(join(f.client, "2 - Corporate Alfa"), { recursive: true });
+  await writeFile(join(f.client, "2 - Corporate Alfa", "Zmluva o prevode.txt"), "Zmluva o prevode obchodného podielu.");
   await f.success("triage/grant", { root: f.client, confirm: true });
-  const refused = await f.call("triage/plan", { root: f.client, useModel: true });
-  expect({ status: refused.status, code: (await refused.json()).code }).toEqual({ status: 400, code: "triage_model_in_place" });
+  const missing = await f.call("triage/plan", { root: f.client, useModel: true });
+  expect({ status: missing.status, code: (await missing.json()).code }).toEqual({ status: 409, code: "triage_no_model_proposal" });
+  const { inventory } = await prepareTriage(f.client, { allowInPlace: true });
+  const folder = (inventory.matters as { id: string; implicit?: unknown }[]).find(matter => matter.implicit);
+  const dir = join(f.client, ".lawoss/triage/classifications");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "20261216-120000.json"), JSON.stringify({ schema: "lawoss.triage.classification/v1", treeDigest: inventory.treeDigest, matters: [], documents: [], ...(folder ? { folders: [{ id: folder.id, decision: "keep", reason: "Tematický priečinok." }] } : {}) }));
+  const preview = await f.success("triage/plan", { root: f.client, useModel: true });
+  expect(preview.proposal).toMatchObject({ state: "ready" });
+  expect(folder).toBeDefined();
+  if (folder) expect(preview.matters.find((matter: { key: string }) => matter.key === folder.id)).toMatchObject({ left: true, reason: "Tematický priečinok." });
 });
 
 // NTFS riedky súbor cez truncate nevytvorí (4 GB by sa naozaj alokovali), preto len macOS a Linux.

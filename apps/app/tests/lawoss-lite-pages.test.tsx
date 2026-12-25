@@ -79,7 +79,7 @@ describe("stránky LAWOSS-lite", () => {
         const out = due(locale, days);
         expect(out).toContain(`, ${lead[i]}.</p>`);
         expect(out).toContain(`<b>${days}</b><span>${unit[i]}</span>`);
-        expect(out).toContain(`${days}<small>${unit[i]}</small>`);
+        expect(out).toContain(`>${days}</span><small>${unit[i]}</small>`);
       });
     }
   });

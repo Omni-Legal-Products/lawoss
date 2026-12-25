@@ -8,7 +8,8 @@ import { workspaceCreate, workspaceSetRuntimeActive, workspaceSetSelected } from
 import { canonicalDirectoryPath, pickDirectory } from "@/app/lib/desktop";
 import { isDesktopRuntime } from "@/app/utils";
 import { resolveLegalworkConnection } from "./legalwork-connection";
-import { installMissingOnboardingSkills, installOnboardingSkillsQuietly } from "@/lawoss/domains/onboarding/install-pack";
+import { installOnboardingSkillsQuietly } from "@/lawoss/domains/onboarding/install-pack";
+import { installSkillsInBackground } from "@/lawoss/domains/onboarding/background-skills";
 import { ensureDesktopLocalLegalworkConnection } from "./desktop-local-legalwork";
 import { onboardingLanding } from "@/lawoss/domains/onboarding/landing";
 import { writeActiveWorkspaceId } from "./session-memory";
@@ -55,8 +56,8 @@ export function WelcomeRoute() {
     onUnavailable: setError,
   }), []);
 
-  if (error) return <main className="mx-auto max-w-xl p-10"><p role="alert">{error}</p><Button className="mt-4" onClick={() => navigate("/settings/advanced")}>Open Settings</Button></main>;
-  if (!client) return <main className="mx-auto max-w-xl p-10" role="status">Connecting LAWOSS…</main>;
+  if (error) return <main className="mx-auto max-w-xl p-10"><p role="alert">{error}</p><Button className="mt-4" onClick={() => navigate("/settings/advanced")}>{t("lawoss.setup.welcome.openSettings")}</Button></main>;
+  if (!client) return <main className="mx-auto max-w-xl p-10" role="status">{t("lawoss.setup.welcome.connecting")}</main>;
   // 🟡 LAWOSS: registrácia, výber a aktivácia pripojeného priečinka (register-clients.ts); volá sa už pred
   // usporiadaním (onRegister), aby prerušené usporiadanie priečinok nestratilo, a znova pri dokončení.
   const register = async (result?: OnboardingApplyResult, completion?: OnboardingCompletion) => {
@@ -96,8 +97,8 @@ export function WelcomeRoute() {
     if (registered && okf) {
       // 🟡 LAWOSS: zlyhanie skillov nezhodí dokončenie (skilly sú pomôcka, N-A2-4).
       await installOnboardingSkillsQuietly(registered.client, registered.id, status.profile?.language ?? "sk");
-      // Skilly ostatným klientom dávky; zlyhanie neprekazí dokončenie, pri otvorení klienta sa doplnia.
-      for (const other of completion?.clients ?? []) if (other.workspace && other.workspace.id !== registered.id) await installMissingOnboardingSkills(registered.client, other.workspace.id, status.profile?.language ?? "sk", "background").catch((reason: unknown) => console.warn("[lawoss] OKF skills for another practice client", reason));
+      // Skilly ostatným klientom dávky na pozadí (background-skills.ts); dokončenie na ne nečaká.
+      void installSkillsInBackground(registered.client, (completion?.clients ?? []).flatMap((other) => other.workspace && other.workspace.id !== registered.id ? [other.workspace.id] : []), status.profile?.language ?? "sk");
     }
     local.setPrefs((previous) => ({ ...previous, documentAuthor: authorAfterOnboarding(previous.documentAuthor, status.profile?.lawyerName), hasCompletedOnboarding: true }));
     // 🟡 LAWOSS: „Začať nanovo“ pristane na Klienti a prípady (`completion.landing`, test 19. 10. 2026).

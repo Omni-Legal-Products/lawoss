@@ -3,7 +3,7 @@ import { ApiError } from "./errors.js";
 
 export type BrowserExtensionRoute = "batch" | "downloads" | "upload" | "capture" | "download";
 type Command = { requestID: string; route: BrowserExtensionRoute; body?: unknown } | { cancel: string };
-type Result = { status: number; payload: unknown };
+type Result = { status: number; payload?: unknown };
 type Pending = { command: Command; delivered: boolean; resolve: (result: Result) => void; reject: (error: unknown) => void };
 export interface BrowserExtensionBinding { actor: string; workspaceID: string; sessionID: string; tabID: string }
 /** Ephemeral reverse requests only. Delivered mutations are never replayed after transport loss. */

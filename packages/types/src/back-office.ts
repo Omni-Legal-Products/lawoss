@@ -228,7 +228,7 @@ export const BackOfficeChangeSchema = z.object({
   changedFields: z.array(identifier).max(100).optional(),
   changedMetadata: z.array(z.enum(["sourceId", "sharing", "archive"])).max(3).optional(),
   authorKey: z.string().min(1).max(300).optional(),
-  data: z.unknown(),
+  data: z.unknown().optional(),
 });
 export const BackOfficeBucketHashes = z.array(z.string().regex(/^[a-f0-9]{64}$/)).length(16);
 

@@ -57,7 +57,7 @@ import { createAlphaReportHandlers, requestAlphaReport } from "./lawoss-alpha-re
 import { pinWindowsProcessQoS } from "./windows-qos.mjs";
 import { loadWindowsNative } from "./windows-native.mjs";
 import { registerMigrationIpc } from "./migration.mjs";
-import { createRuntimeManager, externalWorkspaceAppFilesRoot, resolveLegalworkServerConfigPath } from "./runtime.mjs";
+import { bundledNodeDirectory, createRuntimeManager, externalWorkspaceAppFilesRoot, resolveLegalworkServerConfigPath } from "./runtime.mjs";
 import { createServerProcessHost, serverProcessMode } from "./server-process-host.mjs";
 import { NetworkWatch } from "./network-watch.mjs";
 import { architectureInfo, findArchitectureDownload, normalizeRuntimeArch, resolveSystemArch as nativeSystemArch } from "./architecture.mjs";
@@ -85,6 +85,9 @@ import { requireBrowserNetwork } from "./browser-network-policy.mjs";
 import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app-url.mjs";
 import { createSafeOpen } from "./safe-open.mjs";
 import { createChevron7Signing, signingWorkspaceRoot } from "./lawoss-chevron7-signing.mjs";
+import { createChevron7Cli } from "./lawoss-chevron7-cli.mjs"; // 🟡 LAWOSS #89
+import { createChevron7Watch } from "./lawoss-chevron7-watch.mjs";
+import { createChromeExtension } from "./lawoss-chrome-extension.mjs"; // 🟡 LAWOSS #727
 import { createAutogramSigning } from "./lawoss-autogram-signing.mjs";
 import { getApplicationsForFile } from "./file-applications.mjs";
 import { composeAppleMailDraft, composeOutlookDraft } from "./mail-draft.mjs";
@@ -182,7 +185,53 @@ const autogramSigning = createAutogramSigning({ platform: process.platform }, {
   launch: url => shell.openExternal(url),
 });
 const fileCopyCapabilities = createFileCopyCapabilities();
-app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); });
+// 🟡 LAWOSS #89: podpis, o ktorý požiadal asistent; hostiteľ sleduje podpísanú kópiu v priečinku klienta a overí ju.
+const chevron7Cli = createChevron7Cli({ platform: process.platform, roots: ["/Applications", path.join(os.homedir(), "Applications")] });
+const notifyChevron7Signed = result => {
+  if (!Notification.isSupported()) return;
+  const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+  const name = path.basename(result.output);
+  const body = result.validation?.status !== "validated" ? copy.chevron7SignedUnchecked
+    : result.validation.fullyValid ? copy.chevron7SignedValid : copy.chevron7SignedInvalid;
+  void showNativeNotification(new Notification({ title: copy.chevron7SignedTitle, body: body.replace("{name}", name) }));
+};
+const chevron7Watch = createChevron7Watch({ validate: (file, root) => chevron7Cli.validate(file, root), notify: notifyChevron7Signed });
+app.on("will-quit", () => { chevron7Signing.dispose(); autogramSigning.dispose(); chevron7Watch.dispose(); chevron7Cli.dispose(); });
+// 🟡 LAWOSS #727: rozšírenie Chrome pre slovensko.sk (natívny hostiteľ len po zapnutí v Nastaveniach).
+const chromeExtension = createChromeExtension({
+  app, dialog, shell, getMainWindow: () => mainWindow, readWorkspaceState: () => workspaceStore.readWorkspaceState(),
+  serverInfo: () => runtimeManager.legalworkServerInfo(), locale: () => uiLocales.forWindow(mainWindow),
+  focusMainWindow: async () => { const win = await createMainWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); app.focus({ steal: true }); },
+  // Podpis PDF pri podaní: Chevron7 na Macu, Autogram na Windows; každý so svojím natívnym potvrdením.
+  signer: process.platform === "win32" ? {
+    available: async () => Boolean((await autogramSigning.status()).installed),
+    sign: ({ root, relativePath }) => autogramSigning.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Autogram", message: copy.autogramConfirm, detail: `${file}\n\n${copy.autogramDetail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : process.platform === "darwin" ? {
+    available: async () => Boolean((await chevron7Signing.status()).signingAvailable),
+    sign: ({ root, relativePath }) => chevron7Signing.sign({
+      relativePath, resolveWorkspace: async () => root,
+      confirmFile: async file => {
+        const copy = nativeCopy(uiLocales.forWindow(mainWindow));
+        /** @type {Electron.MessageBoxOptions} */
+        const options = { type: "question", title: "Chevron7", message: copy.chevron7Confirm, detail: `${file}\n\n${copy.chevron7Detail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true };
+        return (await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options))).response === 1;
+      },
+    }),
+  } : null,
+  nodeExecutable: () => app.isPackaged
+    ? { node: path.join(bundledNodeDirectory(process.resourcesPath), process.platform === "win32" ? "node.exe" : "node") }
+    : { node: process.execPath, runAsNode: true },
+});
+app.on("will-quit", () => { void chromeExtension.dispose(); });
+const trustedAppSender = event => Boolean(event?.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url));
 
 // Browser preload events are validated by the owning panel; other desktop
 // bridge channels remain restricted to LegalWork's own pages.
@@ -2221,6 +2270,11 @@ const desktopCommandHandlers = {
   "officeAddinOpenApp": async (event, ...args) => {
       return runtimeManager.officeAddinOpenApp(args[0]);
   },
+  // LAWOSS: fixed macOS settings panel; the renderer never supplies the address.
+  "officeAddinOpenAccessSettings": async () => {
+      if (process.platform !== "darwin") return false;
+      return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders").then(() => true, () => false);
+  },
   "pickDirectory": async (event, ...args) => {
       const options = args[0] ?? {};
       /** @type {import("electron").OpenDialogOptions["properties"]} */
@@ -3051,22 +3105,35 @@ const desktopCommandHandlers = {
       const trustedWindow = () => window && !window.isDestroyed() && (window === mainWindow || secondaryWindows.has(window)) &&
         frame && frame === window.webContents.mainFrame && isAppUrl(frame.url);
       if (!trustedWindow()) return { status: "unavailable" };
-      const copy = nativeCopy(uiLocales.forWindow(window));
-      return chevron7Signing.sign({
+      let clientRoot = null;
+      const result = await chevron7Signing.sign({
         relativePath: request?.relativePath,
         resolveWorkspace: async () => {
           const [state, server] = await Promise.all([workspaceStore.readWorkspaceState(), runtimeManager.legalworkServerInfo()]);
           const url = trustedWindow() ? frame.url : null;
           const root = await signingWorkspaceRoot(request, url, state, server);
-          return trustedWindow() && frame.url === url ? root : null;
+          clientRoot = trustedWindow() && frame.url === url ? root : null;
+          return clientRoot;
         },
-        confirmFile: async (file) => {
-          if (!trustedWindow()) return false;
-          const result = await dialog.showMessageBox(window, { type: "question", title: "Chevron7", message: copy.chevron7Confirm,
-            detail: `${file}\n\n${copy.chevron7Detail}`, buttons: [copy.close, copy.chevron7Continue], defaultId: 0, cancelId: 0, noLink: true });
-          return result.response === 1 && Boolean(trustedWindow());
-        },
+        // 🟡 LAWOSS #89: no extra LAWOSS dialog; Chevron7's own window shows the document and takes the certificate and PIN.
+        confirmFile: async () => Boolean(trustedWindow()),
       });
+      if (result.status !== "signed" || !clientRoot) return result;
+      // The signed copy is validated by the Chevron7 CLI and announced natively, like a request from the assistant.
+      const validation = await chevron7Cli.validate(path.join(clientRoot, result.output), clientRoot).catch(() => ({ status: "failed" }));
+      const signed = { ...result, validation };
+      notifyChevron7Signed(signed);
+      return signed;
+  },
+  "chevron7WatchSigned": async (event, request) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const frame = event.senderFrame;
+      const trusted = window && !window.isDestroyed() && (window === mainWindow || secondaryWindows.has(window)) &&
+        frame && frame === window.webContents.mainFrame && isAppUrl(frame.url);
+      if (!trusted || process.platform !== "darwin") return { status: "unavailable" };
+      const [state, server] = await Promise.all([workspaceStore.readWorkspaceState(), runtimeManager.legalworkServerInfo()]);
+      const root = await signingWorkspaceRoot(request, frame.url, state, server);
+      return root ? chevron7Watch.watch(request?.file, root) : { status: "invalid-file" };
   },
   "autogramSigningStatus": async () => autogramSigning.status(),
   "autogramSignPdf": async (event, request) => {
@@ -3092,6 +3159,10 @@ const desktopCommandHandlers = {
         },
       });
   },
+  // 🟡 LAWOSS #727: nastavenie rozšírenia Chrome pre slovensko.sk, len z okna appky.
+  "lawossChromeExtensionStatus": async (event) => trustedAppSender(event) ? chromeExtension.status() : null,
+  "lawossChromeExtensionSetEnabled": async (event, enabled) => trustedAppSender(event) ? chromeExtension.setEnabled(enabled === true) : null,
+  "lawossChromeExtensionReveal": async (event) => trustedAppSender(event) ? chromeExtension.reveal() : false,
   // LAWOSS: Autogram (github.com/originalmagneto/autogram-macOS) is a separate
   // native signing app by the same author, installed and run independently of
   // LAWOSS. This only detects the .app bundle and can open it — no process
@@ -3506,7 +3577,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     // Lets the window 'close' handler distinguish quit from close-to-hide.
     appIsQuitting = true;
-    chevron7Signing.dispose();
+    chevron7Signing.dispose(); chevron7Watch.dispose(); chevron7Cli.dispose();
     autogramSigning.dispose();
     if (runtimeDisposedForQuit) return;
     event.preventDefault();
@@ -3548,6 +3619,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     startupMark("app-ready");
+    void chromeExtension.start(); // 🟡 LAWOSS #727
     // 🟡 LAWOSS nápad 86: agent ovláda zdieľaný prehliadač, slovensko.sk (ÚPVS) v ňom zostáva zablokované.
     installUpvsGuard(session.fromPartition(BROWSER_SESSION_PARTITION), { notify: () => {
       const copy = nativeCopy(uiLocales.forWindow(mainWindow));

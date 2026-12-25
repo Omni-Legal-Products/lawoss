@@ -120,13 +120,13 @@ describe("obrazovka", () => {
   test("načítanie: kostra namiesto čísla 0 v dlaždiciach aj v „po termíne“", () => {
     const out = html(<TodayView model={model} locale="sk" now={now} pending />);
     expect(out.match(/data-lawoss-skeleton=""/g)).toHaveLength(3);
-    expect(out).not.toMatch(/data-lawoss-tile="week".*?<span class="lw-dnes-num">0/);
+    expect(out).not.toMatch(/data-lawoss-tile="week".*?<span class="lw-dnes-num">(<span class="lw-count-up">)?0/);
   });
 
   test("Registre: rovnaký stav a cieľ ako pätka bočného panela; neznámy stav dlaždicu neukáže", () => {
     const ready = html(<TodayView model={model} locale="sk" now={now} registers={registersSummary(statuses({ status: "connected" }))} activeId="ws1" />);
     expect(ready).toMatch(/<a class="lw-dnes-tile" data-lawoss-tile="registers" data-state="ready" href="\/workspace\/ws1\/settings\/extensions\/mcp"/);
-    expect(ready).toContain("2<small>/2</small>");
+    expect(ready).toContain(">2</span><small>/2</small>");
     expect(ready).toContain("pripravené");
     const failing = html(<TodayView model={model} locale="sk" now={now} registers={registersSummary(statuses({ status: "failed", error: "x" }))} />);
     expect(failing).toContain('data-state="failing"');

@@ -29,7 +29,9 @@ export type TriageMoveView = {
   /** Patrí k odškrtnutému priečinku, preto ide na zatriedenie (fix round 3). */
   leftFolder?: string;
 };
-export type TriageMatterView = { key: string; title: string; folder: string; date: string; dateSource: "model" | "today"; kind: string; caseNumber?: string; counterparty?: string; court?: string; source: "rules" | "model" | "folder"; documents: number; left?: boolean };
+export type TriageMatterView = { key: string; title: string; folder: string; date: string; dateSource: "model" | "today"; kind: string; caseNumber?: string; counterparty?: string; court?: string; source: "rules" | "model" | "folder"; documents: number; left?: boolean;
+  /** Zdôvodnenie modelu, prečo existujúci priečinok je (alebo nie je) prípad. */
+  reason?: string };
 export type TriageProposal = { state: "none" } | { state: "ready"; file: string; documents: number; matters: number } | { state: "stale"; file: string } | { state: "invalid"; file: string; message: string };
 export type TriagePreview = {
   id: string; fingerprint: string; runId: string; root: string; language: "sk" | "cs" | "en";
@@ -37,6 +39,8 @@ export type TriagePreview = {
   documents: number; keepInInbox: string[]; leaveInPlace?: string[]; classification: { used: boolean; documents: number };
   matters: TriageMatterView[]; moves: TriageMoveView[]; stays: { id: string; path: string; why: "already_in_place" | "unclear" | "no_inbox" }[];
   newFolders: number; proposal?: TriageProposal;
+  /** Priečinky a súbory OKF, ktoré usporiadanie založí (najviac 400), a ich celkový počet. */
+  layout?: { path: string; kind: "file" | "directory" }[]; layoutTotal?: number;
 };
 export type TriageApplyResult = { status: "applied" | "already_applied"; runId: string; moved: number; created: number };
 export type TriageUndoResult = { status: "undone" | "already_undone"; runId: string; restored: number; removed: number; kept: string[] };

@@ -1,8 +1,7 @@
-// LAWOSS: presence check for Chevron7 (github.com/originalmagneto/chevron7),
-// a separate native macOS signing app by the same author. The Integrations
-// card only shows "installed" from this. Nothing here launches, opens, signs
-// with or otherwise calls Chevron7: it reads `Contents/Info.plist` of the app
-// bundles in the given folders and compares the bundle identifier.
+// LAWOSS: Chevron7 (github.com/originalmagneto/chevron7), a separate native
+// macOS signing app by the same author. Detection only: it reads
+// `Contents/Info.plist` and never launches the app. The helper runner lives in
+// `lawoss-chevron7-helper.mjs`.
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 

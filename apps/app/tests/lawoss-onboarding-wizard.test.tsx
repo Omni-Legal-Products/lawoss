@@ -11,7 +11,7 @@ import {
 } from "../src/lawoss/domains/onboarding/onboarding-state";
 import { resumeFound } from "../src/lawoss/domains/onboarding/resume";
 import { agentSummary, askPatch, editsMode } from "../src/lawoss/domains/onboarding/wizard/agent-mode";
-import { ApprovalsStepView } from "../src/lawoss/domains/onboarding/wizard/approvals-step";
+import { AgentModeSection } from "../src/lawoss/domains/onboarding/wizard/agent-mode-section";
 import { AssistantStepView } from "../src/lawoss/domains/onboarding/wizard/assistant-step";
 import { DocumentsChoiceView } from "../src/lawoss/domains/onboarding/wizard/documents-step";
 import { ConnectedTree, WizardFoundView } from "../src/lawoss/domains/onboarding/wizard/found-step";
@@ -49,8 +49,8 @@ const client: OnboardingSuggestion = {
 const result = (id: string, path: string) => ({ result: "applied" as const, clientRoot: path, workspace: { id, path } });
 
 describe("sprievodca C1: stavový automat a perzistencia", () => {
-  test("poradie krokov: Kancelária → Dokumenty → Toto sme našli → AI → Ako agent pracuje → Pripravené", () => {
-    expect(MAIN_ONBOARDING_PATH).toEqual(["identity", "folder", "found", "ai", "approvals", "ready"]);
+  test("poradie krokov: Kancelária → Dokumenty → Toto sme našli → AI → Pripravené", () => {
+    expect(MAIN_ONBOARDING_PATH).toEqual(["identity", "folder", "found", "ai", "ready"]);
   });
 
   test("Späť nestratí údaje: zmena kroku ponechá voľby praxe aj pripojenie", () => {
@@ -104,7 +104,7 @@ describe("sprievodca C1: obrazovky", () => {
   test("ukazovateľ priebehu: hotový krok je tlačidlo s ikonou a slovom, aktuálny má aria-current", () => {
     const html = renderToStaticMarkup(<WizardProgress text={sk} steps={MAIN_ONBOARDING_PATH} current={2} onGo={noop} />);
     expect(html).toContain('aria-label="Postup nastavenia"');
-    expect(html).toContain("Krok 3 z 6");
+    expect(html).toContain("Krok 3 z 5");
     expect(html).toMatch(/<li data-state="done"><button type="button" class="lw-onb-step-link">/);
     expect(html).toContain("(hotový)");
     expect(html).toMatch(/<li data-state="current" aria-current="step"><span class="lw-onb-step-bar"><\/span><span class="lw-onb-step-label">3\. Toto sme našli/);
@@ -182,32 +182,41 @@ describe("sprievodca C1: obrazovky", () => {
 
   test("Ako agent pracuje: diagram, ukážka karty, predvolené schvaľovanie a YOLO ako samostatná karta so zámkom firmy", () => {
     const state = { yolo: { enabled: false, locked: false, source: "default" as const }, edits: "ask" as const, loading: false };
-    const html = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={state} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const html = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={state} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} />);
     expect(html).toMatch(/aria-label="Postup agenta"/);
     for (const label of ["Prečíta", "Navrhne zmenu", "Vy schválite", "Vykoná"]) expect(html).toContain(label);
     expect(html).toContain("Ukážka karty schválenia");
     expect(html).toMatch(/<input type="radio"[^>]*checked=""[^>]*\/?>\s*<span><strong>[^<]*<svg[\s\S]*?Pýtať sa pred každou zmenou/);
     expect(html).toContain("YOLO: bez pýtania");
     expect(html).not.toContain('role="alertdialog"');
-    const locked = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={{ ...state, yolo: { enabled: false, locked: true, source: "organization" } }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const locked = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={{ ...state, yolo: { enabled: false, locked: true, source: "organization" } }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} />);
     expect(locked).toContain("Nastavuje vaša kancelária.");
     expect(locked.match(/<input type="radio"[^>]*disabled=""/g)?.length).toBe(1);
-    const allow = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={{ ...state, edits: "allow" }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const allow = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={{ ...state, edits: "allow" }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} />);
     expect(allow).toContain("Zmeny súborov sa teraz robia bez pýtania");
-    // Pri zmenách bez pýtania nie je vybraná žiadna karta a hlavná akcia zapína schvaľovanie.
+    // Pri zmenách bez pýtania nie je vybraná žiadna karta a upozornenie ponúka zapnúť schvaľovanie.
     expect(allow).not.toMatch(/<input type="radio"[^>]*checked=""/);
     expect(allow).toContain("Teraz vypnuté");
-    expect(allow).toMatch(/<button type="button" class="lw-btn gold">Pýtať sa pred zmenou<\/button><button type="button" class="lw-btn">Pokračovať<\/button>/);
+    expect(allow).toContain(">Pýtať sa pred zmenou</button>");
     expect(allow).toContain("Zmeny súborov sa teraz robia bez pýtania. Zapnite schvaľovanie.");
     // Firemný zámok pravidiel zmien: len informácia, žiadny zápis.
-    const firmLocked = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={{ ...state, edits: "allow" }} canWrite saving={false} failed={false} control="locked" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const firmLocked = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={{ ...state, edits: "allow" }} canWrite saving={false} failed={false} control="locked" busy={false} onYolo={noop} onAsk={noop} />);
     expect(firmLocked).toContain("Pravidlá zmien nastavuje vaša kancelária.");
     expect(firmLocked).not.toContain(">Pýtať sa pred zmenou</button>");
     // YOLO sa nepodarilo načítať: karta je vypnutá a povie prečo.
-    const unknown = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={{ ...state, yolo: null }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const unknown = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={{ ...state, yolo: null }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} />);
     expect(unknown).toContain("Stav YOLO sa nepodarilo načítať.");
-    const yoloOn = renderToStaticMarkup(<ApprovalsStepView text={sk} locale="sk" state={{ ...state, yolo: { enabled: true, locked: false, source: "user" } }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} onContinue={noop} />);
+    const yoloOn = renderToStaticMarkup(<AgentModeSection text={sk} locale="sk" state={{ ...state, yolo: { enabled: true, locked: false, source: "user" } }} canWrite saving={false} failed={false} control="own" busy={false} onYolo={noop} onAsk={noop} />);
     expect(yoloOn).toContain("YOLO je zapnuté: agent mení súbory bez pýtania.");
+  });
+
+  test("krok AI ukáže voľbu schvaľovania nad hlavným tlačidlom, Pripravené ponuku registrov nad prvou úlohou", () => {
+    const ai = renderToStaticMarkup(<AssistantStepView text={sk} locale="sk" model={{ state: "ready" }} boundariesOn={null} busy={false} onOpenAiSettings={noop} onContinue={noop} agentMode={<p>REZIM</p>} />);
+    expect(ai.indexOf("REZIM")).toBeGreaterThan(0);
+    expect(ai.indexOf("REZIM")).toBeLessThan(ai.indexOf(">Pokračovať</button>"));
+    const ready = renderToStaticMarkup(<ReadySummaryView text={sk} found={found} model={{ state: "ready" }} agent="ask" busy={false} onGo={noop} onOverview={noop} offer={<p>PONUKA</p>} />);
+    expect(ready.indexOf("PONUKA")).toBeGreaterThan(0);
+    expect(ready.indexOf("PONUKA")).toBeLessThan(ready.indexOf("data-lawoss-ready-primary"));
   });
 
   test("Pripravené: súhrn so stavmi slovom a jedna prvá úloha", () => {

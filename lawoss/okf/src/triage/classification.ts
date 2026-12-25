@@ -5,7 +5,7 @@
  */
 import { safeSegment } from "../onboarding/entities.ts";
 import { TRIAGE_ROLES, type TriageRole } from "./rules.ts";
-import { CLASSIFICATION_SCHEMA, type ModelDecision, type ModelMatter, type TriageClassification, type TriageInventory } from "./types.ts";
+import { CLASSIFICATION_SCHEMA, type ModelDecision, type ModelFolder, type ModelMatter, type TriageClassification, type TriageInventory } from "./types.ts";
 
 export class ClassificationError extends Error {}
 const fail = (message: string): never => { throw new ClassificationError(`Neplatná klasifikácia: ${message}`); };
@@ -70,10 +70,19 @@ function parseDecision(value: unknown, index: number, ids: ReadonlySet<string>, 
   };
 }
 
+function parseFolder(value: unknown, index: number, implicit: ReadonlySet<string>): ModelFolder {
+  const where = `folders[${index}]`;
+  if (!record(value)) return fail(`${where} musí byť objekt`);
+  strict(value, ["id", "decision", "reason"], where);
+  if (typeof value.id !== "string" || !implicit.has(value.id)) fail(`${where}.id nie je existujúci priečinok bez karty z inventára`);
+  if (value.decision !== "matter" && value.decision !== "keep") fail(`${where}.decision musí byť matter | keep`);
+  return { id: value.id as string, decision: value.decision as ModelFolder["decision"], reason: cleanLine(value.reason, `${where}.reason`, MAX_REASON) ?? "" };
+}
+
 /** Overí klasifikáciu proti presnému inventáru. Iný strom klona = stará klasifikácia. */
 export function parseClassification(value: unknown, inventory: Pick<TriageInventory, "treeDigest" | "documents" | "matters">): TriageClassification {
   if (!record(value)) return fail("koreň musí byť objekt");
-  strict(value, ["schema", "treeDigest", "matters", "documents"], "koreň");
+  strict(value, ["schema", "treeDigest", "matters", "documents", "folders"], "koreň");
   if (value.schema !== CLASSIFICATION_SCHEMA) fail(`schema musí byť ${CLASSIFICATION_SCHEMA}`);
   if (value.treeDigest !== inventory.treeDigest) fail("treeDigest nezodpovedá aktuálnemu stavu klona; spusti scan znova");
   const rawMatters = value.matters ?? [];
@@ -89,5 +98,11 @@ export function parseClassification(value: unknown, inventory: Pick<TriageInvent
   const documents = (value.documents as unknown[]).map((item, index) => parseDecision(item, index, ids, matterKeys));
   const seen = new Set<string>();
   for (const decision of documents) { if (seen.has(decision.id)) fail(`dokument ${decision.id} je uvedený dvakrát`); seen.add(decision.id); }
-  return { schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters, documents };
+  const implicit = new Set(inventory.matters.filter(matter => matter.implicit).map(matter => matter.id));
+  const rawFolders = value.folders ?? [];
+  if (!Array.isArray(rawFolders) || rawFolders.length > implicit.size) fail("folders musí byť zoznam existujúcich priečinkov z inventára");
+  const folderVerdicts = (rawFolders as unknown[]).map((item, index) => parseFolder(item, index, implicit));
+  const judged = new Set<string>();
+  for (const verdict of folderVerdicts) { if (judged.has(verdict.id)) fail(`priečinok ${verdict.id} je uvedený dvakrát`); judged.add(verdict.id); }
+  return { schema: CLASSIFICATION_SCHEMA, treeDigest: inventory.treeDigest, matters, documents, ...(folderVerdicts.length ? { folders: folderVerdicts } : {}) };
 }

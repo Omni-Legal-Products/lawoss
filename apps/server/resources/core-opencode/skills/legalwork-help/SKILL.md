@@ -46,3 +46,34 @@ A how-to question does not require checking the user's account, installed integr
 For an exact translated control that you cannot establish from the page, use the localization page and the read-only label helper. The [label table](references/i18n.json) contains all existing locale tables; avoid reading that entire file. Run the helper through `legalwork_shell` with this loaded skill's returned mount path and `skills` argument, following the shell tool contract. For example, pass the helper path followed by `cs settings.tab_ai`. A label in the table does not prove that the control is visible in LAWOSS, and the app shows LAWOSS where the table says LegalWork.
 
 This skill is app help, not legal advice or a source of matter facts.
+
+# App setup
+
+The manual pages above take precedence when they cover the question.
+
+## Adding AI Providers
+- Go to Settings > AI Providers to add Anthropic, OpenAI, Google, OpenRouter, Ollama, or another OpenAI-compatible provider.
+- For local models, have the user install Ollama, pull a model with `ollama pull <model>`, then select it in LAWOSS.
+- On an Apple Silicon Mac, oMLX is a faster alternative: the user installs and starts oMLX and downloads a model there; LAWOSS then lists its models automatically, like Ollama.
+- Keep provider keys on the user's machine. Do not ask users to paste secrets into chat if the app has a settings or environment-variable surface for them.
+
+## Personalisation
+- Open a project and choose Project prompt to set its writing style, tone, language, or formatting. Settings > Personalisation and the project's sidebar menu also open the prompt editor.
+- Project prompts apply from the next message in existing and new chats. They override conflicting global writing preferences. Clearing the project prompt restores global defaults.
+
+## Enabling Computer Use
+- Go to Settings > Integrations and enable Computer Use.
+- On macOS this requires accessibility permissions. The app will prompt for them.
+- Once enabled, the agent can inspect screenshots and control the user's desktop when the task calls for it.
+
+## Connecting MCP Extensions
+- Go to Settings > Integrations to add MCP servers.
+- Users can add local MCP commands or remote MCP URLs.
+- Prefer MCP integrations for external systems such as Google Workspace, GitHub, databases, file systems, and legal research tools.
+- For paywalled legal research, first suggest checking for an MCP integration. Only if none exists should you offer a browser-based skill using user-provided credentials stored in Settings > Environment.
+
+## PDF Actions
+- Open a PDF from Files to inspect embedded electronic signatures and document timestamps. The read-only preview reports available metadata and empty fields. Certificate trust, integrity and signature validity require a separate signature validator. Use the viewer's incomplete or unavailable status when the file cannot be inspected.
+- On supported Apple Silicon Macs the user can choose Sign with Chevron7 on a local PDF, confirm the file in LAWOSS, then select a certificate and enter the PIN in Chevron7. After it closes, the user should open the output PDF to inspect it. Closing Chevron7 alone does not establish that signing completed.
+- On Windows the user can choose Sign with Autogram on a local PDF instead: after confirming the file in LAWOSS, the official Autogram app shows the document, the user selects the certificate (for example the Slovak eID card) and enters the PIN there, and LAWOSS saves a separate copy named <name>_signed.pdf beside the unchanged original. LAWOSS does not verify the signature.
+- Use the bundled `pdf-tools` skill to annotate PDFs, inspect or fill form fields and add a visible text or image stamp. Editing creates a new copy next to the source (`.annotated.pdf`, `.filled.pdf`, `.signed.pdf`). A visible stamp alone provides no cryptographic evidence of signing. Give the path to the resulting file. For tabular reviews load `start-tabular-review`. The review runner reads PDFs and handles OCR.

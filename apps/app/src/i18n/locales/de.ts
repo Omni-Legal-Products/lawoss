@@ -1,6 +1,7 @@
 import { diagnosticsDe } from "../../lawoss/i18n/diagnostics";
 import { filePreviewDe } from "../../lawoss/i18n/file-preview";
 import { fileSaveDe } from "../../lawoss/i18n/file-save";
+import { officeAccessDe } from "../../lawoss/i18n/office-access";
 import { serverConfigDe } from "../../lawoss/i18n/server-config";
 import { deadlinesDe } from "../../lawoss/i18n/deadlines";
 import { setupDe } from "../../lawoss/i18n/setup";
@@ -8,10 +9,14 @@ import { initialDe } from "../../lawoss/i18n/initial";
 import { mattersDe } from "../../lawoss/i18n/matters";
 import { integrationsDe } from "../../lawoss/i18n/integrations";
 import { slovenskoSkDe } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
+import { datoveSchrankyDe } from "../../lawoss/i18n/datove-schranky";
+import { settingsOverviewDe } from "../../lawoss/i18n/settings-overview";
 import { shellDe } from "../../lawoss/i18n/shell";
 import { alphaReportDe } from "../../lawoss/i18n/alpha-report";
 import { ocrDe } from "../../lawoss/i18n/ocr";
 import { csvEditorDe } from "../../lawoss/i18n/csv-editor";
+import { commentaryDe } from "../../lawoss/i18n/commentary";
+import { chatCardsDe } from "../../lawoss/i18n/chat-cards";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
  * German translations (Deutsch)
@@ -32,16 +37,21 @@ const de = {
   ...diagnosticsDe,
   ...filePreviewDe,
   ...fileSaveDe,
+  ...officeAccessDe,
   ...serverConfigDe,
   ...setupDe,
   ...initialDe,
   ...mattersDe,
   ...integrationsDe,
   ...slovenskoSkDe,
+  ...datoveSchrankyDe,
+  ...settingsOverviewDe,
   ...shellDe,
   ...alphaReportDe,
   ...ocrDe,
   ...csvEditorDe,
+  ...commentaryDe,
+  ...chatCardsDe,
   "timesheets.allocation_upgrade": "Für getrennte Minuten oder individuelle Teilnehmerzeiten muss der Kanzleiserver die Zeitaufteilung unterstützen.",
   "timesheets.columns": "Spalten",
   "timesheets.reset_columns": "Standardansicht",
@@ -6992,7 +7002,7 @@ const de = {
   "providers.aki_desc":
     "Verbinden Sie Aki Cloud: in der EU gehostete, DSGVO-konforme Inferenz für Open-Source-Modelle. Hinterlegen Sie Ihren API-Schlüssel und verbinden Sie sich.",
   "providers.local_model_name": "Lokales Modell",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Eigener Provider (OpenAI-kompatibel)",
   "providers.oauth_start_failed": "OAuth konnte nicht gestartet werden",
   "providers.eigenwelt_signin_failed": "Die Eigenwelt-Anmeldung konnte nicht abgeschlossen werden.",

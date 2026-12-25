@@ -38,6 +38,7 @@ import { directTool } from "./lawoss-direct-tool.js";
 import { registerPrimaryContext } from "./native-review-worker.js";
 import { askOrDeclined } from "./lawoss-declined-card.js";
 import { NEW_CLIENT_SYSTEM, newClientTool } from "./lawoss-new-client.js";
+import { CLIENT_CARD_SYSTEM, clientCardTool } from "./lawoss-client-card.js";
 import { annotateExtensionListing, EXTENSION_LISTING_TOOL, INTEGRATIONS_SYSTEM, integrationsTool } from "./lawoss-integrations.js";
 import { OFFICE_MEMORY_PERMISSION } from "../lawoss/tool-permission-defaults.js";
 
@@ -54,6 +55,18 @@ const writeArgs = z.object({
   matter: z.string().min(1).max(4096).optional().describe("The case folder: relative to this chat's folder or absolute inside this client's folder or its linked folders. Omit for this chat's folder."),
   scope: z.enum(["case", "client"]).optional().describe("client: a record for the whole client (a client_note such as how the client wants to be contacted, a subject or a screening), kept in the client's own memory and read with every case of this client. Omit or case: a record of one case."),
   instruction: z.string().min(1).max(1000).regex(/\S/).optional().describe("Only for a new task the lawyer asked for in this chat: the lawyer's sentence that asks for it, quoted as written. It is registered as the lawyer's instruction in the case's input register. Omit it for a task you derived from a document; that record cites the document in its sources instead."),
+});
+
+/** Setting a case up: all its new records on one card (MČ 21. 12. 2026), 2 to 20 as on the server (`MEMORY_BATCH_LIMIT`). */
+const manyArgs = z.object({
+  records: z.array(z.string().min(1).max(64 * 1024)).min(2).max(20).describe("The whole new OKF records in Markdown, each exactly as for lawoss_memory_write. They may refer to each other by ID. A change of an existing record does not belong here."),
+  reason: z.string().min(1).max(1000).describe("Why the records are added, in the user's language."),
+  matter: writeArgs.shape.matter,
+});
+
+const manyPreview = z.object({
+  status: z.literal("preview"), case: z.string(), reason: z.string(), approved: z.string(), projections: z.array(z.string()),
+  records: z.array(z.object({ target: z.string(), title: z.string(), type: z.string(), truth: z.string(), history: z.array(z.string()), fields: z.array(z.string()) })),
 });
 
 /** Koord. #115 (B): an office record (L1 rule or lesson, L3 legal source) proposed from one of this client's cases. */
@@ -104,13 +117,13 @@ const PERMISSION = "lawoss_file_change";
 
 const SYSTEM = [
   "Case memory: read it with lawoss_memory (action preamble before your first answer about a case, then action read) instead of running okf-memory preamble or read in the shell. It reads the same memory without an approval card.",
-  "To write a case memory record, call lawoss_memory_write with the whole record and the reason instead of okf-memory write, node or draft files in the shell: the user sees one card with the text and the target file, and nothing is written if they decline. Never create draft files in the client's folder. If the user declines, do not retry now.",
+  "To write a case memory record, call lawoss_memory_write with the whole record and the reason instead of okf-memory write, node or draft files in the shell: the user sees one card with the text and the target file, and nothing is written if they decline. Several new records of one case at once go in one lawoss_memory_write_many call with one card. Never create draft files in the client's folder. If the user declines, do not retry now.",
   // Skúška 30. 11. 2026: agent zapísal celý spis do jedného záznamu `matter` a stránka prípadu ostala prázdna,
   // lebo číta typované záznamy. Typy, povinné polia a to, čo ktorý blok stránky zobrazuje, musí mať agent vždy po ruke.
   "Every memory record is Markdown with a YAML header and the sections ## Truth and ## History. The header always has these ten fields: okf: 1, id (prefix by type and a three-digit number: M-001 matter, S-001 subject, C-001 claim, E-001 evidence, T-001 task, D-001 decision, Q-001 question), type, title, description (one sentence, no sensitive data), layer: L2, jurisdiction (the value lawoss_memory read reports for the case, never a guess), status: active, created, updated (ISO dates).",
-  "When the lawyer asks you to go through a case's documents and set the case up, summarise it into memory or make its overview show the real state, one long matter record is not enough: the case page shows only what typed records carry. After reading the documents, tell the lawyer in one sentence how many records you will propose (each record is one approval card; aim for at most twelve and say what you left out), then write in this order. (1) One subject record per party: title is the party's name, role is client, counterparty, representative or ubo, person_type is natural_person, legal_person or sole_trader; registry_id only when a document states it. The page lists these as the parties. (2) One matter record: title, a short Truth with what the case is about, the amounts and the current state, parties as the list of the subject ids, area, and matter_ref and court only when a document states them. (3) A claim record for each main disputed assertion: claimed_by (a subject id), claimed_at, proof_status disputed or unproven (never proven on your own), and sources. (4) An evidence record for each key document: evidence_kind document, proves (claim ids), origin_date, procedural_status proposed, and sources with the file's title and its path relative to the case folder as resource. (5) A task record for each open step the documents require: state pending, due only when a document or the lawyer gives a date. Records of types other than matter and task are what the page lists under what is known; claims, evidence and decisions need sources.",
+  "When the lawyer asks you to go through a case's documents and set the case up, summarise it into memory or make its overview show the real state, one long matter record is not enough: the case page shows only what typed records carry. After reading the documents, tell the lawyer in one sentence how many records you will propose (aim for at most twelve and say what you left out) and send them all in one lawoss_memory_write_many call, so that the lawyer approves the whole case on one card. Do not write them one by one. Prepare them in this order. (1) One subject record per party: title is the party's name, role is client, counterparty, representative or ubo, person_type is natural_person, legal_person or sole_trader; registry_id only when a document states it. The page lists these as the parties. (2) One matter record: title, a short Truth with what the case is about, the amounts and the current state, parties as the list of the subject ids, area, and matter_ref and court only when a document states them. (3) A claim record for each main disputed assertion: claimed_by (a subject id), claimed_at, proof_status disputed or unproven (never proven on your own), and sources. (4) An evidence record for each key document: evidence_kind document, proves (claim ids), origin_date, procedural_status proposed, and sources with the file's title and its path relative to the case folder as resource. (5) A task record for each open step the documents require: state pending, due only when a document or the lawyer gives a date. Records of types other than matter and task are what the page lists under what is known; claims, evidence and decisions need sources.",
   "The course of the case on the page is built from ## History lines of the form - YYYY-MM-DD [kind] - text, with kind one of delivery, filing, hearing, decision, request, call, email. Put each dated event from the documents on its own line under its real date in the record it belongs to, not only today's note that you created the record.",
-  "The phase and next step shown on the case page are two hand-written lines at the top of the case's _STATUS.md, above the generated blocks: > **Fáza:** … and > **Ďalší krok:** … (Czech cases: > **Fáze:** … and > **Další krok:** …). The app has no form for them. After setting a case up, propose one sentence for each in your answer and offer to write the two lines; write them only after the lawyer agrees, with your file edit tool so that the lawyer sees the change on an approval card, and never touch the generated blocks between the okf:render markers.",
+  "The phase and next step shown on the case page are two hand-written lines at the top of the case's _STATUS.md, above the generated blocks: > **Fáza:** … and > **Ďalší krok:** … (Czech cases: > **Fáze:** … and > **Další krok:** …). The lawyer can also fill them in on the case page. After setting a case up, propose one sentence for each in your answer and offer to write the two lines; write them only after the lawyer agrees, with your file edit tool so that the lawyer sees the change on an approval card, and never touch the generated blocks between the okf:render markers.",
   "A note that applies to the whole client, not to one case (for example how the client wants to be contacted): call lawoss_memory_write with scope client and a record of type client_note, layer L2, with the id CN-001 or the next free CN number among the client's records (lawoss_memory read shows them). A note on a new topic is a new record with the next free CN number; change an existing note only when it is about the same topic. The card tells the user that the note applies to the whole client. Do not refuse such a note because it belongs to no case.",
   "A deadline the lawyer states with a date (for example: we must answer by 25 November, note that deadline): call lawoss_memory_deadline once with that date as YYYY-MM-DD, what it is for, the lawyer's sentence and the case folder. It registers the lawyer's instruction among the case's inputs and writes the deadline in one approval card, marked as given by the lawyer's instruction and not verified from a document, so do not register the instruction yourself first and do not explain the rules instead of writing. Use a year only when the lawyer's words or today's date make it certain. Never derive or compute a deadline: when the lawyer gave no explicit date, or it is unclear which case it belongs to, ask one short question.",
   "A reminder or a task with a date (for example: remind me by 25 November to ask the client for the delivery notes, write it down as a task) is the lawyer's work task, not a procedural deadline: call lawoss_memory_write with a new record of type task (the next free T id, state pending, due as YYYY-MM-DD from the lawyer's words, no deadlines field), the title saying what to do and the lawyer's sentence in Truth, with that sentence, quoted as written, in instruction. A task you derive from a document (a step the document requires) is not the lawyer's instruction: omit instruction and cite the document in the record's sources, as for other records from a document. Use lawoss_memory_deadline only when the lawyer speaks of a deadline (a time limit to respond, appeal or pay, or asks to note a deadline). When it is unclear which of the two is meant, ask one short question.",
@@ -125,6 +138,8 @@ const SYSTEM = [
   "glob and grep return files only, so an empty folder never appears in their results. To see everything inside a folder, including empty subfolders, call read on the folder's path: it lists the entries one per line, subfolders with a trailing /, and an empty folder shows (0 entries). Never conclude that a folder is missing from glob or grep alone.",
   // #423: nový klient vetou v každom chate klienta (lawoss-new-client.ts).
   NEW_CLIENT_SYSTEM,
+  // Test 19. 12. 2026: zmena karty klienta kartou schválenia, nie napísaným „áno“ (lawoss-client-card.ts).
+  CLIENT_CARD_SYSTEM,
   // #434: integrácie advokáta sú registre a doplnky (MCP), nie cloudové konektory (lawoss-integrations.ts).
   INTEGRATIONS_SYSTEM,
 ].join("\n");
@@ -182,6 +197,23 @@ async function previewThenWrite(context: OpenCodeContext, workspace: string, bod
   if (declined) return declined;
   const written: unknown = JSON.parse(await post(context, workspace, "write", { ...body, apply: true, approved }));
   return JSON.stringify({ written: true, target: plan.target, result: written });
+}
+
+async function writeMany(input: z.output<typeof manyArgs>, context: OpenCodeContext): Promise<string> {
+  if (!context.sessionID || !context.directory) throw new Error("Writing case memory requires a chat in a client's folder.");
+  const ask = context.ask;
+  if (!ask) throw new Error("Writing case memory needs the user's approval, but approval requests are unavailable.");
+  const directory = context.directory;
+  const own = chatWorkspace(await listWorkspaces(context), directory);
+  if (!own) throw new Error("This chat is not in a registered client's folder.");
+  const body = { kind: "batch", matter: chatFilePath(input.matter ?? ".", directory, own.path), records: input.records, reason: input.reason, sessionID: context.sessionID };
+  const { approved, status: _status, ...card } = manyPreview.parse(JSON.parse(await post(context, own.id, "write", body)));
+  const targets = card.records.map((record) => record.target);
+  // `lawossMemory` as for one record: "allow for this chat" never covers it (session-approvals.ts).
+  const declined = await askOrDeclined(() => ask({ permission: PERMISSION, patterns: [...targets, ...card.projections], always: [], metadata: { lawossMemory: card } }), targets.join(", "));
+  if (declined) return declined;
+  const written: unknown = JSON.parse(await post(context, own.id, "write", { ...body, apply: true, approved }));
+  return JSON.stringify({ written: true, targets, result: written });
 }
 
 async function writeOfficeMemory(input: z.output<typeof officeArgs>, context: OpenCodeContext): Promise<string> {
@@ -253,6 +285,13 @@ export default Plugin.define({
         execute: writeMemory,
       })));
       editor.add(directTool(nativeTool(ctx, {
+        name: "lawoss_memory_write_many",
+        description: "Write 2 to 20 new case memory (OKF) records of one case together, for example when setting a case up from its documents. Shows the user one approval card with every record and its file (no card when YOLO Mode is on); after approval all records are written, or none. The records may refer to each other; a broken link, a repeated ID or a missing field is refused before the card with the reason. Only new layer L2 records of a case in this client's own folder: change an existing record with lawoss_memory_write, and record a deadline the lawyer stated with lawoss_memory_deadline.",
+        schema: manyArgs,
+        permission: "domain",
+        execute: writeMany,
+      })));
+      editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_office_memory_write",
         description: "Write one office memory record proposed from a case of this client: a rule or lesson for the whole office (layer L1) or a legal source (layer L3), new or changed (with if_revision from lawoss_memory read). Shows the lawyer one approval card with the record, its file in the practice's office and the lawyer's name that signs the approval; the card always appears, also in YOLO Mode, and a declined card writes nothing. The name comes from the LAWOSS profile, never from the arguments. Other layers, deletions and an office other than the practice's own are refused.",
         schema: officeArgs,
@@ -269,6 +308,7 @@ export default Plugin.define({
         execute: writeDeadline,
       })));
       editor.add(directTool(newClientTool(ctx)));
+      editor.add(directTool(clientCardTool(ctx)));
       editor.add(directTool(integrationsTool(ctx)));
     });
     const listing = await ctx.tool.hook("execute.after", (event) => {

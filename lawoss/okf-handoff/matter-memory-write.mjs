@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { writeRecord } from "../okf-pamat/src/cli.ts";
 import { canonicalValue, parseRecord, serializeRecord } from "../okf-pamat/src/record.ts";
-import { findClientDir, findOfficeDir, hasMatterCard, jurisdictionFromCard, readScope } from "../okf-pamat/src/store.ts";
+import { findClientDir, findOfficeDir, hasMatterCard, jurisdictionFromCard, readScope, withRecordWriteLock } from "../okf-pamat/src/store.ts";
+import { validateStore } from "../okf-pamat/src/validate.ts";
 import { workspaceProfilePresent } from "./workspace-checkpoint.mjs";
 
 /** Polia, ktoré karta ukazuje inak (text, história) alebo ktoré sa odvodzujú pri zápise. */
@@ -31,6 +32,59 @@ export function writeMatterMemory(directory, text, { reason, expectedRevision, a
     return { code: 1, out: "ODMIETNUTÉ: write uses typed OKF memory, but .lawoss/memory-profile.json is present." };
   }
   return described(writeRecord(directory, text, { reason, expectedRevision, apply, refresh: true }));
+}
+
+/**
+ * LAWOSS (MČ 21. 12. 2026): viac nových záznamov jedného prípadu naraz, pod jednou kartou. Založenie spisu do pamäte
+ * predtým ukázalo kartu na každý záznam (až dvanásť). Každý záznam prejde tými istými bránami ako `writeMatterMemory`;
+ * navyše sa dávka overí ako celok (jedinečné ID, odkazy medzi záznamami), aby advokát neschvaľoval pamäť s chybami.
+ * Len nové záznamy vrstvy L2: zmena existujúceho potrebuje revíziu a vlastnú kartu. Zapíše sa všetko, alebo nič:
+ * keď zápis uprostred zlyhá, súbory založené touto dávkou sa odstránia. Prehľady sa obnovia raz, po poslednom zázname.
+ */
+export function writeMatterMemoryBatch(directory, texts, { reason, apply = false }) {
+  const plans = [], records = [], refuse = (out) => ({ code: 1, out: `ODMIETNUTÉ: ${out}` });
+  for (const [index, text] of texts.entries()) {
+    const preview = writeMatterMemory(directory, text, { reason, apply: false });
+    if (preview.code !== 0 || !preview.plan) return { code: preview.code || 1, out: `Record ${index + 1} of ${texts.length}: ${preview.out}` };
+    const { plan } = preview;
+    if (plan.kind !== "create") return refuse(`record ${plan.id} already exists; change it on its own with lawoss_memory_write and its revision.`);
+    if (plan.layer !== "L2" || plan.requiresApproval) return refuse(`record ${plan.id} is layer ${plan.layer}; only new L2 records of the case can be written together.`);
+    plans.push({ ...plan, preview: preview.out });
+    records.push(parseRecord(text));
+  }
+  const ids = plans.map((plan) => plan.id.toLowerCase());
+  const twice = ids.findIndex((id, index) => ids.indexOf(id) !== index);
+  if (twice >= 0) return refuse(`the ID ${plans[twice].id} is used by two records; every record needs its own ID.`);
+  const scope = readScope(directory);
+  if (scope.problems.length) return refuse(`the case memory could not be read completely (${scope.problems.map((problem) => problem.message).join("; ")}); no new records are added.`);
+  const own = new Set(plans.map((plan) => plan.id));
+  const errors = validateStore([...scope.records, ...records]).filter((finding) => finding.severity === "error" && own.has(finding.recordId));
+  if (errors.length) return refuse(errors.map((finding) => finding.message).join("; "));
+  if (!apply) return { code: 0, out: "", plans };
+
+  const written = [];
+  let failure, out = "";
+  for (const [index, text] of texts.entries()) {
+    const { file } = plans[index];
+    try {
+      const result = writeRecord(directory, text, { reason, apply: true, refresh: index === texts.length - 1 });
+      if (result.code !== 0) { failure = result.out; break; }
+      written.push({ file, bytes: readFileSync(file) });
+      out = result.out;
+    } catch (error) { failure = error instanceof Error ? error.message : String(error); break; }
+  }
+  if (failure === undefined) return { code: 0, out, plans };
+  // Späť len to, čo založila táto dávka a nikto medzitým nezmenil.
+  const left = [];
+  for (const { file, bytes } of written.reverse()) {
+    try {
+      withRecordWriteLock(directory, () => {
+        if (!readFileSync(file).equals(bytes)) throw new Error("changed");
+        rmSync(file);
+      });
+    } catch { left.push(file); }
+  }
+  return { code: 1, out: failure, ...(left.length ? { left } : {}) };
 }
 
 /**

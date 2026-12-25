@@ -4,6 +4,7 @@ import { findApiError } from "./errors.js";
 import type { NativeConfig } from "./native-opencode-config.js";
 import type { ConfigEntry } from "@opencode/client";
 import type { EngineProjectStatus } from "@legalwork/types/engine-project";
+import { legalworkRuntimeConfigFilePath } from "./engine-storage.js";
 import { orgChatEngineIds } from "./org-policy-ai.js";
 import { resolveWorkspaceOpencodeConnection } from "./opencode-connection.js";
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
@@ -36,7 +37,9 @@ export async function nativeProviderDisplay(config: ServerConfig, workspace: Wor
     for (const [id, provider] of Object.entries(entry.info.providers ?? {})) display[id] = {
       hasCustomEndpoint: provider.settings?.baseURL === undefined ? display[id]?.hasCustomEndpoint === true : hasEndpoint(provider.settings.baseURL),
       ...((provider.settings?.baseURL === undefined ? display[id]?.chatCompletionsOnly === true : isLocalRuntimeEndpoint(provider.settings.baseURL)) ? { chatCompletionsOnly: true } : {}),
-      editable: !firm.has(id) && Object.hasOwn(definitions.owned ?? {}, id) && entry.path !== undefined && entry.path === project.projection.path,
+      editable: !firm.has(id) && Object.hasOwn(definitions.owned ?? {}, id) && entry.path !== undefined
+        // LAWOSS: providers shared by all clients are published in the app's common document, not in the client's projection (as in mcp.ts).
+        && (entry.path === project.projection.path || entry.path === legalworkRuntimeConfigFilePath(config)),
     };
   }
   return display;

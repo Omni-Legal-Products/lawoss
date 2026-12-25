@@ -1,4 +1,5 @@
 // Manual review fixture. Start the matching real server script first.
+import "../src/lawoss/i18n/all-languages";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";

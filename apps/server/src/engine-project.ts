@@ -12,6 +12,7 @@ import { runtimeStorageDir } from "./runtime-opencode-config-store.js";
 import { nativeEngineProjectRegistrySchema } from "./native-engine-project-registry.js";
 import { engineStorageDir } from "./engine-storage.js";
 import { isGeneratedProjectionText } from "./lawoss/outside-stale-projection.js";
+import { renameWithRetry } from "./lawoss/windows-rename-retry.js"; // 🟡 LAWOSS: register číta bežiaci engine, na Windows ho krátko drží
 import { archiveForeignProjection, isForeignProjectionText } from "./lawoss/foreign-projection.js"; // 🟡 LAWOSS #509
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 
@@ -187,7 +188,7 @@ async function publishProjectionTransition(config: ServerConfig, path: string, n
       project.generated.documents = documents;
     }
     const temporary = `${registryPath}.${randomUUID()}.tmp`;
-    try { await writeFile(temporary, JSON.stringify(registry), { mode: 0o600 }); await rename(temporary, registryPath); }
+    try { await writeFile(temporary, JSON.stringify(registry), { mode: 0o600 }); await renameWithRetry(temporary, registryPath); }
     finally { await rm(temporary, { force: true }); }
   });
 }
@@ -209,7 +210,7 @@ export async function writeNativeEngineProjectRegistry(config: ServerConfig, wor
     }
     const temporary = `${path}.${randomUUID()}.tmp`;
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    try { await writeFile(temporary, JSON.stringify({ version: 1, projects }), { mode: 0o600 }); await rename(temporary, path); }
+    try { await writeFile(temporary, JSON.stringify({ version: 1, projects }), { mode: 0o600 }); await renameWithRetry(temporary, path); }
     finally { await rm(temporary, { force: true }); }
   });
 }
@@ -264,11 +265,14 @@ export async function archiveNativeProjectProjection(config: ServerConfig, works
 
 /** A native document contains only selection structure and private string
  * references. Definitions and secrets remain in the single private library. */
-export async function writeNativeProjectProjection(config: ServerConfig, workspace: WorkspaceInfo, configuration: NativeConfig): Promise<string> {
+/** LAWOSS: content-addressed values already checked in this publication; clients share most of them. */
+export type PublishedConfigValues = Map<string, Promise<void>>;
+
+export async function writeNativeProjectProjection(config: ServerConfig, workspace: WorkspaceInfo, configuration: NativeConfig, published: PublishedConfigValues = new Map()): Promise<string> {
   const requested = resolve(workspace.directory?.trim() || workspace.path);
   const directory = await rootFor(workspace).catch(error => { if (projectFileFailure(error, requested)) return requested; throw error; });
   try {
-    const path = await writeProjectProjection(config, workspace, configuration);
+    const path = await writeProjectProjection(config, workspace, configuration, published);
     projectionFailures.get(config)?.delete(workspace.id);
     return path;
   } catch (error) {
@@ -283,7 +287,7 @@ export async function writeNativeProjectProjection(config: ServerConfig, workspa
   }
 }
 
-async function writeProjectProjection(config: ServerConfig, workspace: WorkspaceInfo, configuration: NativeConfig): Promise<string> {
+async function writeProjectProjection(config: ServerConfig, workspace: WorkspaceInfo, configuration: NativeConfig, published: PublishedConfigValues): Promise<string> {
   const directory = await rootFor(workspace);
   try { if (!(await lstat(directory)).isDirectory()) throw new Error("not_directory"); }
   catch { throw new ApiError(409, "project_engine_configuration_conflict", "This project folder is unavailable. Reconnect its existing folder before starting OpenCode automation."); }
@@ -299,7 +303,6 @@ async function writeProjectProjection(config: ServerConfig, workspace: Workspace
   const privateDirectory = join(runtimeStorageDir(config), "native-config-strings");
   if (privateDirectory.includes("}")) throw new ApiError(409, "native_config_reference_path", "The private LegalWork configuration path contains a closing brace, which OpenCode file references cannot represent. Choose another LegalWork data folder.");
   await mkdir(privateDirectory, { recursive: true, mode: 0o700 });
-  const published = new Map<string, Promise<void>>();
   const reference = async (value: unknown): Promise<unknown> => {
     if (typeof value === "string") {
       const variables = [...value.matchAll(/\{(?:env|file):[^}]+\}/g)];

@@ -105,6 +105,23 @@
 .lw-triage-leave input { accent-color: var(--td-gold); width: 16px; height: 16px; }
 
 .lw-triage-table-wrap { padding: 4px 0; overflow-x: auto; }
+/* Dva kroky náhľadu (MČ 15. 12. 2026): prípady, potom priečinky a súbory. */
+.lw-triage-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--lw-text-tertiary); }
+.lw-triage-steps li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--td-line); }
+.lw-triage-steps li span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--lw-text-primary) 8%, transparent); }
+.lw-triage-steps li[aria-current="step"] { color: var(--lw-text-primary); border-color: color-mix(in srgb, var(--td-gold) 45%, var(--td-line)); }
+.lw-triage-steps li[aria-current="step"] span { color: var(--td-gold-hi); background: color-mix(in srgb, var(--td-gold) 16%, transparent); }
+.lw-triage-matters > p { margin: 0 0 12px; font-size: 13px; }
+.lw-triage-matter[data-left] { opacity: 0.72; }
+.lw-triage-matter-reason { display: flex; gap: 6px; align-items: flex-start; line-height: 1.45; }
+.lw-triage-matter-reason svg { flex: none; margin-top: 2px; color: var(--td-gold); }
+.lw-triage-layout header { display: flex; align-items: center; gap: 8px; }
+.lw-triage-layout h2 { margin: 0; font-size: 15px; }
+.lw-triage-layout > p { margin: 6px 0 10px; font-size: 13px; }
+.lw-triage-layout ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.lw-triage-layout li { display: grid; gap: 2px; }
+.lw-triage-layout li strong { font-size: 13px; }
+.lw-triage-layout li small { font-size: 12px; line-height: 1.45; color: var(--lw-text-secondary); overflow-wrap: anywhere; }
 .lw-triage-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .lw-triage-table th { padding: 10px 12px; text-align: left; font-size: 11px; font-weight: 500; color: var(--lw-text-tertiary); border-bottom: 1px solid var(--td-line); white-space: nowrap; }
 .lw-triage-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--td-line) 70%, transparent); }

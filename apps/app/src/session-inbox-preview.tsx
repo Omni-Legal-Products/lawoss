@@ -1,5 +1,6 @@
 // Development-only integration fixture using the production sidebar, inbox reconciliation,
 // SSE, read tracking, HTTP routes, persisted scheduler and an isolated simulated engine.
+import "./lawoss/i18n/all-languages";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";

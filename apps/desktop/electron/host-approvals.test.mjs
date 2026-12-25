@@ -167,3 +167,56 @@ test("#552: verejná požiadavka AI je v okne hostiteľa v jazyku rozhrania, bez
     if (locale !== "en") assert.ok(!detail.includes(publicRequest.summary), locale);
   }
 });
+
+// 🟡 LAWOSS: datové schránky. Odoslanie má vlastný nadpis, otázku a tlačidlo; predvolená a zrušená voľba je zamietnutie.
+test("sending a data message is asked in the interface language with its own title, question and Send button", async () => {
+  const send = {
+    workspaceId: "workspace", action: "isds.send", actor: { type: "host" },
+    summary: "Odeslat datovou zprávu ze schránky „Kancelář“ (adv0001) do schránky soud001 – Okresní soud Syntetický",
+    description: "Věc: Žaloba o zaplacení\nPřílohy (1, celkem 12 kB): zaloba.pdf\nOdeslání nelze vzít zpět.",
+    paths: ["/klient/Spisy/2026-001/04_Vystupy/zaloba.pdf"],
+  };
+  const seen = [];
+  for (const { locale, response } of [
+    { locale: "cs", response: 1 }, { locale: "sk", response: 0 }, { locale: "en", response: 1 },
+  ]) {
+    const window = hostWindow();
+    const handler = createHostApprovalHandler({
+      getWindow: () => window, getLocale: () => locale,
+      showMessageBox: async (_parent, options) => { seen.push(options); return { response }; },
+    });
+    assert.equal(await handler(send, new AbortController().signal), response === 1 ? "allow" : "deny");
+  }
+  assert.deepEqual(seen.map(options => [options.title, options.message, options.buttons, options.defaultId, options.cancelId, options.presentationKind]), [
+    ["Odeslání datové zprávy", "Odeslat tuto datovou zprávu? Odeslání nelze vzít zpět.", ["Odmítnout", "Odeslat"], 0, 0, "dataBox"],
+    ["Odoslanie dátovej správy", "Odoslať túto dátovú správu? Odoslanie sa nedá vziať späť.", ["Odmietnuť", "Odoslať"], 0, 0, "dataBox"],
+    ["Send a data message", "Send this data message? It cannot be taken back.", ["Deny", "Send"], 0, 0, "dataBox"],
+  ]);
+  for (const text of ["soud001 – Okresní soud Syntetický", "Věc: Žaloba o zaplacení", "zaloba.pdf", "/klient/Spisy/2026-001/04_Vystupy/zaloba.pdf"]) assert.ok(seen[0].detail.includes(text), text);
+});
+
+test("data box sign-in warns before access in each host language and defaults to denial", async () => {
+  for (const [locale, button, deadline] of [
+    ["cs", "Přihlásit se", "lhůty"], ["sk", "Prihlásiť sa", "lehoty"], ["en", "Sign in", "deadlines"], ["de", "Anmelden", "Fristen"],
+  ]) {
+    let shown = false;
+    const handler = createHostApprovalHandler({
+      getWindow: hostWindow, getLocale: () => locale,
+      showMessageBox: async (_window, options) => {
+        assert.equal(options.presentationKind, "dataBoxSignIn");
+        assert.ok(options.message.includes(deadline));
+        assert.ok(options.detail.includes("adv0001"));
+        assert.ok(options.detail.includes("9001"));
+        assert.equal(options.buttons[1], button);
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.cancelId, 0);
+        shown = true;
+        return { response: 0 };
+      },
+    });
+    assert.equal(await handler({ workspaceId: "workspace", action: "isds.signIn", actor: { type: "host" },
+      summary: "Schránka: Kancelář (adv0001)", description: "Importovat přijatou zprávu 9001.", paths: [],
+    }, new AbortController().signal), "deny");
+    assert.ok(shown);
+  }
+});

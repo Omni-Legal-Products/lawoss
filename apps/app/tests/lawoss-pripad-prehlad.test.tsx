@@ -8,6 +8,7 @@ import { LiteMatterView, type LiteCockpit } from "../src/lawoss/lite/pages/matte
 import { addDays, today } from "../src/lawoss/okf/read-model";
 import { deadlineAnchor } from "../src/lawoss/lite/live";
 import { matterTerm } from "../src/lawoss/lite/client-cards";
+import { factSourceLabel } from "../src/lawoss/lite/matter-dashboard";
 import { buildTimeline, candidateKeys, counterparty, deadlineOrigin, deadlinesEmpty, dockActions, factRows, headerKind, matterAxis, matterNearest, matterRows, matterStage, matterWaiting, partyRows } from "../src/lawoss/lite/matter-dashboard-model";
 import { freeTextPrompt } from "../src/lawoss/lite/quick-actions";
 import type { MatterOverview } from "../../../lawoss/okf/read";
@@ -156,7 +157,10 @@ describe("priebeh, lehoty a úlohy, čo vieme, strany", () => {
     const fact = (id: string, provenance: CockpitFact["provenance"], extra: Partial<CockpitFact> = {}): CockpitFact => ({ id, kind: "dôkaz", title: id, provenance, file: "f", ...extra });
     const { rows, total } = factRows([fact("A", "overené", { source: "Žaloba.pdf", locator: "s. 2" }), fact("B", "zapísané"), fact("C", "AI návrh"), fact("D", "strojovo overené"), fact("E", "overené")], 4);
     expect(total).toBe(5);
-    expect(rows.map((r) => [r.fact.id, r.verified, r.source])).toEqual([["A", true, "Žaloba.pdf · s. 2"], ["B", false, undefined], ["C", false, undefined], ["D", false, undefined]]);
+    expect(rows.map((r) => [r.fact.id, r.verified])).toEqual([["A", true], ["B", false], ["C", false], ["D", false]]);
+    expect(factSourceLabel({ source: "Žaloba.pdf", locator: "s. 2" }, "sk")).toBe("Žaloba.pdf · s. 2");
+    // Vyriešený dokument ukáže stranu, nie surový odkaz.
+    expect(factSourceLabel({ source: "Žaloba", locator: "../01_Podklady/x.pdf#page=4", document: "01_Podklady/x.pdf", page: 4 }, "sk")).toBe("Žaloba · s. 4");
     const party = (name: string, role: string, recordId: string) => ({ name, role, recordId, file: "f" });
     expect(partyRows([party("Klient", "klient", "S-1"), party("Klient", "klient", "M-1"), party("Partner", "protistrana", "M-1")], 1)).toEqual({ rows: [party("Klient", "klient", "S-1")], more: 1 });
   });
@@ -307,7 +311,9 @@ describe("stránka prípadu: prehľad hore, zachované pravidlá", () => {
     expect(page({ cockpit: { ...cockpit, events: [] } })).not.toContain('aria-labelledby="lw-pripad-axis"');
     expect(out).toMatch(/data-lawoss-matter-parties[^]*?href="\/workspace\/c1\/files"/);
     expect(page({ cockpit: { ...cockpit, parties: [] } })).toContain('class="lw-pripad-cols" data-cols="2"');
-    const withSource = page({ access: { canOpen: (file) => file === "Žaloba.pdf", open: () => {} } });
-    expect(withSource).toContain('data-kind="fact" data-lawoss-source="Žaloba.pdf"');
+    // Názov prameňa nie je cesta: otvára sa len dokument vyriešený zo záznamu.
+    const withSource = page({ cockpit: { ...cockpit, facts: cockpit.facts.map((fact) => ({ ...fact, document: "01/Žaloba.pdf", page: 4 })) }, access: { canOpen: (file) => file === "01/Žaloba.pdf", open: () => {} } });
+    expect(withSource).toContain('data-kind="fact" data-lawoss-source="01/Žaloba.pdf"');
+    expect(page({ access: { canOpen: (file) => file === "Žaloba.pdf", open: () => {} } })).not.toContain('data-lawoss-source="Žaloba.pdf"');
   });
 });

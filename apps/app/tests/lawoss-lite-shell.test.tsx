@@ -108,6 +108,16 @@ describe("boční panel LAWOSS-lite", () => {
     expect(sidebar).toContain("<LawossNav activePane={Boolean(props.activeNav)} newChat={newChatSection} onOpenSearch={props.onOpenSearch} />");
     expect(sidebar).toContain("chatSections.shown(key, shellConfig[key])");
   });
+  test("pošta datových schránok je v bežnom režime hneď pod Lehotami, nad Pamäťou (MČ 15. 12. 2026)", () => {
+    const nav = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/dnes"]}><SidebarProvider>
+        <LiteNavView mode="lite" deadlines={null} dataBoxMail />
+      </SidebarProvider></MemoryRouter>,
+    );
+    const order = ["today", "deadlines", "data_box_mail", "memory", "commentary"].map((item) => nav.indexOf(`data-lawoss-lite-nav="${item}"`));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
   test("alfa 14, bežný režim: Dnes · Lehoty a úlohy (počet) · Hľadať; bez Nového chatu a Pridať klienta", () => {
     const at = (entry: string, deadlines: number | null, onOpenSearch?: () => void) => renderToStaticMarkup(
       <MemoryRouter initialEntries={[entry]}><SidebarProvider>

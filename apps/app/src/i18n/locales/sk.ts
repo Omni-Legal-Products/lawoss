@@ -2,6 +2,7 @@ import { projectTemplateStrings } from "@legalwork/types/workspace";
 import { diagnosticsSk } from "../../lawoss/i18n/diagnostics";
 import { filePreviewSk } from "../../lawoss/i18n/file-preview";
 import { fileSaveSk } from "../../lawoss/i18n/file-save";
+import { officeAccessSk } from "../../lawoss/i18n/office-access";
 import { serverConfigSk } from "../../lawoss/i18n/server-config";
 import { deadlinesSk } from "../../lawoss/i18n/deadlines";
 import { setupSk } from "../../lawoss/i18n/setup";
@@ -9,10 +10,14 @@ import { initialSk } from "../../lawoss/i18n/initial";
 import { mattersSk } from "../../lawoss/i18n/matters";
 import { integrationsSk } from "../../lawoss/i18n/integrations";
 import { slovenskoSkSk } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
+import { datoveSchrankySk } from "../../lawoss/i18n/datove-schranky";
+import { settingsOverviewSk } from "../../lawoss/i18n/settings-overview";
 import { shellSk } from "../../lawoss/i18n/shell";
 import { alphaReportSk } from "../../lawoss/i18n/alpha-report";
 import { ocrSk } from "../../lawoss/i18n/ocr";
 import { csvEditorSk } from "../../lawoss/i18n/csv-editor";
+import { commentarySk } from "../../lawoss/i18n/commentary";
+import { chatCardsSk } from "../../lawoss/i18n/chat-cards";
 /**
  * LAWOSS slovenská lokalizácia — celé rozhranie. Právne názvoslovie podľa slovenského práva (SAK, CSP, ZKR);
  * nikdy neprekladať české pojmy do slovenčiny zámenou písmen (AGENTS.md). Chýbajúce kľúče padajú v t() na angličtinu.
@@ -23,16 +28,21 @@ export default {
   ...diagnosticsSk,
   ...filePreviewSk,
   ...fileSaveSk,
+  ...officeAccessSk,
   ...serverConfigSk,
   ...setupSk,
   ...initialSk,
   ...mattersSk,
   ...integrationsSk,
   ...slovenskoSkSk,
+  ...datoveSchrankySk,
+  ...settingsOverviewSk,
   ...shellSk,
   ...alphaReportSk,
   ...ocrSk,
   ...csvEditorSk,
+  ...commentarySk,
+  ...chatCardsSk,
   "office_addins.tab_label": "Doplnky Office",
   "office_addins.tab_description": "LegalWork v aplikáciách Word, Excel a PowerPoint",
   "office_addins.about_title": "LegalWork v Microsoft Office",
@@ -1340,7 +1350,7 @@ export default {
   "settings.tab_description_cloud_providers": "Importujte a spravujte kľúče poskytovateľov LLM z vašej organizácie.",
   "settings.tab_description_cloud_workers": "Zobrazte cloudové inštancie workerov a pripojte sa k nim.",
   "settings.tab_description_debug": "Pozrite si diagnostiku behového prostredia, logy a nízkoúrovňové ladiace nástroje.",
-  "settings.tab_description_extensions": "Spravujte aplikácie MCP a pluginy OpenCode pre tento pracovný priestor.",
+  "settings.tab_description_extensions": "Registre, schránky a ďalšie nástroje, ktoré asistent používa",
   "settings.tab_description_general": "Pripojte poskytovateľov, zvoľte predvolený model, autorizujte priečinky a spravujte vybraný pracovný priestor LegalWork vrátane jeho pripojenia k behovému prostrediu.",
   "settings.environment.add_button": "Pridať tajný údaj",
   "settings.environment.add_title": "Pridať tajný údaj",
@@ -2248,7 +2258,7 @@ export default {
   "providers.apertus_desc": "Pripojte svoju spravovanú bránu Apertus. Európske open-source modely, vlastný endpoint a kľúč.",
   "providers.aki_desc": "Pripojte Aki Cloud, inferenciu open-source modelov hostovanú v EÚ v súlade s GDPR. Pridajte svoj API kľúč a pripojte sa.",
   "providers.local_model_name": "Lokálny model",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Vlastný (kompatibilný s OpenAI)",
   "providers.oauth_start_failed": "OAuth sa nepodarilo spustiť",
   "providers.eigenwelt_signin_failed": "Prihlásenie do Eigenwelt sa nepodarilo dokončiť.",
@@ -2703,17 +2713,17 @@ export default {
   "sidebar.mobile_description": "Zobrazí mobilný bočný panel.",
   "sidebar.toggle": "Prepnúť bočný panel",
   "settings.tab_ai": "Poskytovatelia AI",
-  "settings.tab_description_ai": "Pripojte služby poskytujúce AI modely",
-  "settings.tab_personalisation": "Personalizácia",
-  "settings.tab_description_personalisation": "Doplnky systémového promptu, lokálna pamäť a osobnosť odpovedí",
+  "settings.tab_description_ai": "Modely, s ktorými asistent pracuje, a čítanie skenov",
+  "settings.tab_personalisation": "Kancelária a štýl",
+  "settings.tab_description_personalisation": "Meno advokáta, profil kancelárie, pokyny, pamäť a tón odpovedí",
   "settings.tab_preferences": "Súkromie",
-  "settings.tab_description_preferences": "Analytika používania a zdieľanie údajov",
-  "settings.tab_shell": "Prispôsobenie",
-  "settings.tab_description_shell": "Branding a návrhy úloh",
-  "settings.tab_permissions": "Oprávnenia",
-  "settings.tab_description_permissions": "Autorizované priečinky a prístup k súborom",
+  "settings.tab_description_preferences": "Skrytie appky pri zdieľaní alebo nahrávaní obrazovky",
+  "settings.tab_shell": "Zobrazenie",
+  "settings.tab_description_shell": "Návrhy úloh, náklady a uvažovanie modelu v chate",
+  "settings.tab_permissions": "Prístup k priečinkom",
+  "settings.tab_description_permissions": "Do ktorých priečinkov smie asistent nazrieť",
   "settings.tab_safety": "Oprávnenia nástrojov",
-  "settings.tab_description_safety": "Čo smie LegalWork robiť samostatne naprieč všetkými pracovnými priestormi",
+  "settings.tab_description_safety": "Čo smie agent robiť sám a kedy sa opýta",
   "settings.tab_settings": "Nastavenia",
   "settings.tab_description_overview": "Prehľad všetkých nastavení",
   "providers.saving_api_key": "Ukladá sa API kľúč...",
@@ -2763,7 +2773,7 @@ export default {
   "legalmemory_activity.consulting_ontology": "Nahliadanie do ontológie kancelárie",
   "legalmemory_activity.compiling_scope": "Zostavovanie rozsahu vašich oprávnení",
   "legalmemory_activity.querying_graph": "Dopytovanie znalostného grafu LegalMemory",
-  "settings.tab_description_updates_short": "Verzia aplikácie a kanál aktualizácií",
+  "settings.tab_description_updates_short": "Verzia aplikácie a novinky",
   "session_welcome.greeting": "Dobrý deň.",
   "session_welcome.headline": "Pustime sa do práce.",
   "sidebar.new_task": "Nová úloha",
@@ -5877,7 +5887,7 @@ export default {
   "sandbox.preparing": "Kontroluje sa chránené prostredie...",
   "sandbox.protected": "Izolované prostredie",
   "sandbox.ready": "Chránené prostredie je pripravené.",
-  "sandbox.session_scope": "Platí pre túto konverzáciu a jej podriadených agentov. Ostatné konverzácie používajú predvolené nastavenie aplikácie v časti Nastavenia > Oprávnenia. Zmena zastaví príkazy, ktoré v tejto konverzácii práve bežia.",
+  "sandbox.session_scope": "Platí pre túto konverzáciu a jej podriadených agentov. Ostatné konverzácie používajú predvolené nastavenie aplikácie v časti Nastavenia > Oprávnenia nástrojov. Zmena zastaví príkazy, ktoré v tejto konverzácii práve bežia.",
   "sandbox.session_title": "Sandbox pre túto konverzáciu",
   "sandbox.setup": "Chránené prostredie nie je dostupné. Opravte alebo preinštalujte LegalWork. Príkazy zostanú zablokované, kým sa ochrana neobnoví.",
   "sandbox.status_unavailable": "Ochranu príkazov sa nepodarilo overiť. Skúste to znova, keď bude worker pripojený.",
@@ -7737,6 +7747,7 @@ export default {
   "projects.templates.short_label": "Šablóna",
   "projects.templates.starting_hint": "Šablóna nastaví polia a rýchle akcie klienta. Pri zmene šablóny ostanú zadané hodnoty zachované.",
   "projects.customize_connections": "Prispôsobiť polia",
+  "back_office.billing.settings": "Nastavenia fakturácie",
   "projects.customize_connections_hint": "Vyberte názvy polí, typy a pravidlá výberu.",
   "projects.templates.apply_title": "Použiť šablónu",
   "projects.templates.choose": "Vyberte šablónu…",

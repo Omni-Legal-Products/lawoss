@@ -7,12 +7,12 @@ const LegalWorkDraftTools = (context = {}) => nativePluginTools(pluginDefinition
 test("meeting requests use the editable card without a connected calendar or background save", async () => {
   const plugin = await LegalWorkDraftTools(), output = { system: [{type:"text",text:"Existing instructions"}] };
   await plugin.runtime.hook("session", "context", output);
-  expect(output.system[0].text).toBe("Existing instructions");
-  expect(output.system[1].text).toContain("legalwork_calendar_event_draft");
-  expect(output.system[1].text).toContain("without connecting Google or Outlook");
-  expect(output.system[1].text).toContain("do not save the event in the background");
-  expect(output.system[1].text).toContain("guest emails in attendees");
-  expect(plugin.tool.legalwork_calendar_event_draft.description).toContain("Add to LegalWork calendar");
+  // The card rules travel with the tools; the base prompt routes meetings and emails to them.
+  expect(output.system).toEqual([{ type: "text", text: "Existing instructions" }]);
+  const calendar = plugin.tool.legalwork_calendar_event_draft.description;
+  for (const rule of ["No Google or Outlook connection is needed", "do not save the event in the background", "guest emails in attendees", "Add to LegalWork calendar"])
+    expect(calendar).toContain(rule);
+  expect(plugin.tool.legalwork_email_draft.description).toContain("never saves to the mailbox or sends email");
 });
 
 test("a refused update hands the assistant the user's latest draft to build on", async () => {

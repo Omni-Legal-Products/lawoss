@@ -12,11 +12,13 @@
  * Korene sú všetky miestne pracovné priestory (klienti, domovský priestor appky, wiki), koreň praxe
  * a pracovný priečinok enginu. Prípad vo vnútri klienta tak stále dostane `.opencode` klienta a nový
  * klient založený v praxi po štarte enginu skončí najneskôr na koreni praxe. Korene sa počítajú pri
- * každom (re)štarte enginu (`createConfiguredManagedEngine`). Prechod je lexikálny, preto každý koreň
+ * každom (re)štarte enginu (`createConfiguredManagedEngine`). Prax alebo klient mimo koreňov, s ktorými engine
+ * beží (typicky prvé nastavenie), vyžiada jeho výmenu v nečinnosti (`createEngineProjectStopRefresh`); inak by
+ * chat prípadu nevidel `.opencode` klienta (skilly, nastavenia), kým sa appka nereštartuje. Prechod je lexikálny, preto každý koreň
  * ide v pôvodnom zápise aj ako skutočná cesta.
  */
 import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import type { ServerConfig } from "../types.js";
 import { canonicalPath } from "./linked-folders-rules.js";
 import { officeRoot } from "./linked-folders.js";
@@ -42,7 +44,67 @@ export async function engineProjectStopRoots(config: ServerConfig, engineCwd?: s
   return [...new Set((await Promise.all(roots.map(spellings))).flat())];
 }
 
-/** Premenná pre engine; ide do `env` každého spusteného enginu. */
+/** Premenná pre engine; ide do `env` každého spusteného enginu. Zapíše aj korene, s ktorými engine beží. */
 export async function engineProjectStopEnv(config: ServerConfig, engineCwd?: string): Promise<Record<string, string>> {
-  return { [ENGINE_PROJECT_STOP_ENV]: JSON.stringify(await engineProjectStopRoots(config, engineCwd)) };
+  const roots = await engineProjectStopRoots(config, engineCwd);
+  config.managedEngineProjectStops = roots;
+  return { [ENGINE_PROJECT_STOP_ENV]: JSON.stringify(roots) };
+}
+
+const contains = (root: string, path: string) => {
+  const suffix = relative(root, path);
+  return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`));
+};
+
+/** Má niektorý dnešný koreň cestu, ktorú korene bežiaceho enginu nepokrývajú? Odobratý klient engine nemení. */
+export async function engineProjectStopsStale(config: ServerConfig): Promise<boolean> {
+  const applied = config.managedEngineProjectStops;
+  if (!applied) return false;
+  return (await engineProjectStopRoots(config)).some((path) => !applied.some((root) => contains(root, path)));
+}
+
+export const PROJECT_STOP_SETTLE_MS = 300;
+export const PROJECT_STOP_RETRY_MS = 1_000;
+
+/**
+ * Po zmene klientov vymení engine za nový s aktuálnymi koreňmi. `replace` vráti false, kým engine pracuje
+ * (chat, prihlásenie, štart); pokus sa zopakuje. Jeden časovač, len kým sú korene neaktuálne (RAM 2 GB, #367).
+ */
+export function createEngineProjectStopRefresh(options: {
+  stale: () => Promise<boolean>;
+  replace: () => Promise<boolean>;
+  settleMs?: number;
+  retryMs?: number;
+}) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: Promise<void> | undefined;
+  let again = false, closed = false;
+  const schedule = (ms: number) => {
+    if (closed) return;
+    if (running) { again = true; return; }
+    if (timer) return;
+    timer = setTimeout(() => { timer = undefined; run(); }, ms);
+    timer.unref?.();
+  };
+  const run = () => {
+    let retry = false;
+    running = (async () => { if (await options.stale() && !closed) retry = !await options.replace(); })()
+      .catch((error) => {
+        retry = true;
+        console.warn(`[managed-engine] project roots refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .finally(() => {
+        running = undefined;
+        if (retry || again) { again = false; schedule(options.retryMs ?? PROJECT_STOP_RETRY_MS); }
+      });
+  };
+  return {
+    request: () => schedule(options.settleMs ?? PROJECT_STOP_SETTLE_MS),
+    async close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      await running;
+    },
+  };
 }

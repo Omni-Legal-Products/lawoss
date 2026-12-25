@@ -1,3 +1,4 @@
+import "../src/lawoss/i18n/all-languages";
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DocxReviewer } from "@eigenpal/docx-editor-agents";

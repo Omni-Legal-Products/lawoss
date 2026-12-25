@@ -4,12 +4,12 @@ import { z } from "zod";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
-const entry = z.object({ directory: z.string(), contentPath: z.string().optional(), previousPath: z.string().optional(), configuration: z.unknown(),
+const entry = z.object({ directory: z.string(), contentPath: z.string().optional(), previousPath: z.string().optional(), configuration: z.unknown().optional(),
   providerActivation: z.record(z.string(), z.enum(["allow", "deny"])),
   providerModelSelection: z.record(z.string(), z.array(z.string())).optional(),
   projectPermissionApprovals: z.array(z.object({ id: z.string(), action: z.string(), resources: z.array(z.string()), createdAt: z.number(), updatedAt: z.number().optional() }).strict()),
 });
-export const managedSettingsFileSchema = z.object({ version: z.literal(2), workspaces: z.record(z.string(), entry), sharedConfiguration: z.unknown() });
+export const managedSettingsFileSchema = z.object({ version: z.literal(2), workspaces: z.record(z.string(), entry), sharedConfiguration: z.unknown().optional() });
 export type ManagedSettingsFile = z.infer<typeof managedSettingsFileSchema>;
 export class ManagedSettingsWorkspaceMissingError extends Error {}
 export const managedSettingsRpc = {

@@ -25,6 +25,11 @@ class ServeAlphaTest(unittest.TestCase):
         self.assertIsNone(alpha.next_job(self.run, jobs, SHA, {1, 2}))
         self.assertIsNone(alpha.next_job({**self.run, "run_attempt": 2}, jobs, SHA, set()))
 
+    def test_serves_the_signed_engine_first(self):
+        jobs = [self.job(1, "alpharuntime"), self.job(3, "alphaengine")]
+        self.assertEqual(alpha.next_job(self.run, jobs, SHA, set())["id"], 3)
+        self.assertEqual(alpha.next_job(self.run, jobs, SHA, {3})["id"], 1)
+
     def test_only_the_operators_dev_dispatch_at_the_reviewed_tip(self):
         refs = {"user": {"id": 7}, f"repos/{alpha.REPO}/actions/runs/10": self.run,
                 f"repos/{alpha.REPO}/git/ref/heads/dev": {"object": {"type": "commit", "sha": SHA}}}
@@ -39,7 +44,8 @@ class ServeAlphaTest(unittest.TestCase):
         with patch.object(alpha.worker, "api", side_effect=moved.__getitem__), self.assertRaises(RuntimeError):
             alpha.check_run(10, SHA)
 
-    def test_group_entries_are_the_two_dev_definitions(self):
+    def test_group_entries_are_the_dev_definitions(self):
         self.assertEqual(sorted(alpha.ENTRIES), sorted([
             f"{alpha.REPO}/.github/workflows/alpha-macos-aarch64.yml@refs/heads/dev",
+            f"{alpha.REPO}/.github/workflows/ci-opencode-derivative.yml@refs/heads/dev",
             f"{alpha.REPO}/.github/workflows/sandbox-runtime.yml@refs/heads/dev"]))

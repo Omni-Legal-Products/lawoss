@@ -70,7 +70,10 @@
 .lw-onb-choice { display: grid; gap: 10px; align-content: start; padding: 20px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--lw-gold) 28%, transparent); background: color-mix(in srgb, var(--lw-surface, #11161c) 86%, transparent); }
 .lw-onb-choice h3 { font-size: 1.05rem; font-weight: 600; }
 .lw-onb-choice p { color: var(--muted-foreground, #9aa4ae); font-size: 0.92rem; }
-.lw-onb-choice .lw-btn { justify-self: start; }
+.lw-onb-choice { min-width: 0; }
+.lw-onb-choice h3, .lw-onb-choice p { overflow-wrap: anywhere; }
+/* Dlhé meno priečinka v tlačidle: zalomiť, nie pretiecť cez okraj karty (MČ 16. 12. 2026). */
+.lw-onb-choice .lw-btn { justify-self: start; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; height: auto; }
 
 /* ── Sprievodca po krokoch (C1, alfa 2) ──────────────────────────────────────────────────────────────
    Ilustrácie v štýle TaskIllustration: vlastný akcent (premenná `--lw-illustration-accent` je inak len
@@ -96,7 +99,9 @@
   .lw-wiz-progress .lw-onb-step-link { padding-block: 10px; margin-block: -10px; }
 }
 
-.lw-wiz-screen { display: grid; gap: 20px; min-width: 0; }
+/* Stĺpec flex, nie mriežka: `sticky` v mriežke drží len vo vlastnom riadku. */
+.lw-wiz-screen { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.lw-wiz-screen > * { min-width: 0; }
 .lw-wiz-screen h2:focus { outline: none; }
 .lw-wiz-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .lw-wiz-nav { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -127,6 +132,11 @@
 .lw-wiz-chip input:focus-visible + span { outline: 2px solid var(--lw-wiz-accent); outline-offset: 2px; }
 .lw-wiz-chip input:disabled + span { opacity: 0.6; }
 .lw-wiz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* Hlavná akcia kroku je vidno aj pod dlhým zoznamom klientov; vo veľmi nízkom okne ostáva na svojom mieste. */
+@media (min-height: 520px) {
+  .lw-wiz-screen > .lw-wiz-actions { position: sticky; bottom: 0; z-index: 1; margin: -12px -24px; padding: 12px 24px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--lw-surface) 97.5%, var(--lw-text-primary)) 10px); }
+  .lw-onb:has(.lw-wiz-screen > .lw-wiz-actions) { scroll-padding-bottom: 96px; }
+}
 
 .lw-wiz-resume { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--lw-gold) 35%, transparent); border-radius: var(--lw-radius-lg); background: color-mix(in srgb, var(--lw-gold) 6%, transparent); font-size: 14px; }
 .lw-wiz-choice h3 { display: flex; align-items: center; gap: 8px; }
@@ -230,6 +240,11 @@
 .lw-wiz-summary-value { flex: 1 1 160px; min-width: 0; font-size: 14px; color: var(--lw-text-secondary); overflow-wrap: anywhere; }
 .lw-wiz-first { display: grid; gap: 10px; padding: 16px; border: 1px solid color-mix(in srgb, var(--lw-gold) 35%, transparent); border-radius: var(--lw-radius-lg); background: color-mix(in srgb, var(--lw-gold) 5%, transparent); }
 .lw-wiz-first .lw-btn svg { width: 16px; height: 16px; }
+/* Prvá úloha je vidno aj pod dlhou ponukou Marketplace; v nízkom okne ostáva na svojom mieste. */
+@media (min-height: 700px) {
+  .lw-wiz-first { position: sticky; bottom: 0; z-index: 1; background: color-mix(in srgb, var(--lw-gold) 5%, var(--lw-surface)); box-shadow: 0 -12px 24px color-mix(in srgb, var(--lw-surface) 85%, transparent); }
+  .lw-onb:has(.lw-wiz-first) { scroll-padding-bottom: 180px; }
+}
 /* Ponuka LAWOSS Marketplace v kroku Pripravené (MČ 2. 11. 2026): vedľajšia karta pod prvou úlohou. */
 .lw-wiz-offer { display: grid; gap: 10px; padding: 16px; border: 1px solid color-mix(in srgb, var(--lw-gold) 22%, transparent); border-radius: var(--lw-radius-lg); }
 .lw-wiz-offer-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }

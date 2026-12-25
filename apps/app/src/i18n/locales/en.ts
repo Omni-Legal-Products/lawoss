@@ -1,6 +1,7 @@
 import { diagnosticsEn } from "../../lawoss/i18n/diagnostics";
 import { filePreviewEn } from "../../lawoss/i18n/file-preview";
 import { fileSaveEn } from "../../lawoss/i18n/file-save";
+import { officeAccessEn } from "../../lawoss/i18n/office-access";
 import { serverConfigEn } from "../../lawoss/i18n/server-config";
 import { deadlinesEn } from "../../lawoss/i18n/deadlines";
 import { setupEn } from "../../lawoss/i18n/setup";
@@ -8,10 +9,14 @@ import { initialEn } from "../../lawoss/i18n/initial";
 import { mattersEn } from "../../lawoss/i18n/matters";
 import { integrationsEn } from "../../lawoss/i18n/integrations";
 import { slovenskoSkEn } from "../../lawoss/i18n/slovensko-sk"; // 🟡 LAWOSS #722
+import { datoveSchrankyEn } from "../../lawoss/i18n/datove-schranky";
+import { settingsOverviewEn } from "../../lawoss/i18n/settings-overview";
 import { shellEn } from "../../lawoss/i18n/shell";
 import { alphaReportEn } from "../../lawoss/i18n/alpha-report";
 import { ocrEn } from "../../lawoss/i18n/ocr";
 import { csvEditorEn } from "../../lawoss/i18n/csv-editor";
+import { commentaryEn } from "../../lawoss/i18n/commentary";
+import { chatCardsEn } from "../../lawoss/i18n/chat-cards";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
  * English translations
@@ -22,16 +27,21 @@ export default {
   ...diagnosticsEn,
   ...filePreviewEn,
   ...fileSaveEn,
+  ...officeAccessEn,
   ...serverConfigEn,
   ...setupEn,
   ...initialEn,
   ...mattersEn,
   ...integrationsEn,
   ...slovenskoSkEn,
+  ...datoveSchrankyEn,
+  ...settingsOverviewEn,
   ...shellEn,
   ...alphaReportEn,
   ...ocrEn,
   ...csvEditorEn,
+  ...commentaryEn,
+  ...chatCardsEn,
   "timesheets.allocation_upgrade": "Split minutes and individual participant times require a firm server with time allocation support.",
   "timesheets.columns": "Columns",
   "timesheets.reset_columns": "Default view",
@@ -6727,7 +6737,7 @@ export default {
   "providers.aki_desc":
     "Connect Aki Cloud, EU-hosted, GDPR-compliant inference for open-source models. Add your API key and connect.",
   "providers.local_model_name": "Local model",
-  "providers.local_model_label": "Ollama · LM Studio · llama.cpp · vLLM",
+  "providers.local_model_label": "Ollama · oMLX · LM Studio · llama.cpp · vLLM",
   "providers.custom_openai_compatible": "Custom (OpenAI-compatible)",
   "providers.oauth_start_failed": "Failed to start OAuth",
   "providers.eigenwelt_signin_failed": "Failed to complete the Eigenwelt sign-in.",
