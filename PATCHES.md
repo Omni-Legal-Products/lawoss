@@ -1,12 +1,5 @@
 # LAWOSS downstream patches
 
-## Obnova zoznamu súborov (2026-12-25)
-
-| Súbor | Zmena |
-|---|---|
-| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
-| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
-
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
@@ -29,6 +22,13 @@ Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_
 | `apps/app/src/lawoss/chat/{case-targets.ts,new-file-cards.tsx,file-changes.ts}` (LAWOSS, prvé dva nové) | Relatívna cesta sa najprv hľadá v priečinku prípadu, potom u klienta. Chat klienta posiela ten istý jeden dopyt ako predtým. Kartu má len súbor, ktorý odpoveď zapísala (`write`, `lawoss_files` `create_file`). |
 
 Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-create-file-card.test.tsx`.
+
+## Obnova zoznamu súborov (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
+| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
 
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
