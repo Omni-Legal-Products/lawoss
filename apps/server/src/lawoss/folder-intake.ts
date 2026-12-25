@@ -7,6 +7,7 @@ import type { DocumentPreparation } from "../document-preparation/service.js";
 import { ApiError } from "../errors.js";
 import type { ServerConfig, WorkspaceInfo } from "../types.js";
 import { mailDay, writtenDay } from "./document-day.js";
+import type { LawossDocuments } from "./documents/service.js";
 import { applyFileOperations, MAX_FILE_OPERATIONS, planFileOperations } from "./file-operations.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "./filesystem-boundary.js";
 import { identifiedCases, intakeCaseKey, referencedCase, representativePassage, topicSource, topicSuggestions } from "./intake-cases.js";
@@ -51,7 +52,7 @@ async function mailHead(path: string) {
 /** Only the local host may start an intake or inspect its source inventory. */
 export class FolderIntakes {
   private jobs = new Map<string, Job>();
-  constructor(private config: ServerConfig, private preparation: DocumentPreparation) {}
+  constructor(private config: ServerConfig, private preparation: DocumentPreparation, private documents: LawossDocuments) {}
   close() { for (const job of this.jobs.values()) job.controller.abort(); }
   private scope(workspace: WorkspaceInfo) {
     // Len to, čo mení výsledok čítania: tento priečinok a pracovné priestory vnorené v ňom. Cudzí pracovný
@@ -142,6 +143,7 @@ export class FolderIntakes {
     const existing = new Set<string>();
     const topics: NonNullable<ReturnType<typeof topicSource>>[] = [];
     const used = new Set<string>();
+    let reviewedText: Awaited<ReturnType<LawossDocuments["reviewedPdfTexts"]>> | undefined;
     const note = (path: string) => { if (snapshot.issues.length < 50) snapshot.issues.push(path); };
     const pending = [""];
     const prepared = await preparedStamp(root);
@@ -191,9 +193,15 @@ export class FolderIntakes {
             const name = digest(path) + ".json";
             let entry: Entry | undefined;
             try { entry = JSON.parse(await readFile(join(cache, name), "utf8")) as Entry; } catch { /* Missing or interrupted cache is rebuilt. */ }
-            // PDF sa pri tomto čítaní nikdy neoznačí za úplné (obrázky sa nekontrolujú): bez zmeny súboru ani OCR sa použije uložený text.
-            if (entry?.stamp !== stamp || (entry.file.state !== "indexed" && entry.prepared !== prepared)) {
-              const result = await extractCorpusText(root, path, this.preparation, signal, { scans: "native-only" });
+            // A review can change without changing the PDF or the OCR cache. Always recheck an indexed PDF.
+            const pdf = extname(e.name).toLowerCase() === ".pdf";
+            if (pdf) reviewedText ??= await this.documents.reviewedPdfTexts(workspace).catch(() => {
+              note(path);
+              return async () => undefined;
+            });
+            const reviewed = pdf ? await reviewedText?.(path) : undefined;
+            if (reviewed || entry?.stamp !== stamp || (entry.file.state === "indexed" ? pdf : entry.prepared !== prepared)) {
+              const result = reviewed ?? await extractCorpusText(root, path, this.preparation, signal, { scans: "native-only" });
               const file: IntakeFile = { path, state: result.complete ? "indexed" : result.text ? "partial" : "unreadable", hash: result.hash, excerpt: representativePassage(result.text) };
               entry = { stamp, prepared, file, text: result.text };
               await atomicText(join(cache, name), JSON.stringify(entry));

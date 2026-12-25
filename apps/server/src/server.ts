@@ -1081,10 +1081,10 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   cleanups.push(() => preparation.stop());
   // LAWOSS: príprava dokumentov číta aj z pripojených priečinkov klienta, overených pri každom čítaní (alfa2 A3);
   // klient zaregistrovaný vnútri tohto klienta je cudzí (N-A3-1).
-  const folderIntakes = new FolderIntakes(config, preparation);
-  cleanups.push(() => folderIntakes.close());
   const documents = new LawossDocuments(config, preparation, (workspace) => documentLinkedFolders(config, workspace), (workspace) => nestedClientRoots(config, workspace));
   cleanups.push(() => documents.stop());
+  const folderIntakes = new FolderIntakes(config, preparation, documents);
+  cleanups.push(() => folderIntakes.close());
   const protectedDocuments = new ProtectedDocumentRuntime({config, approvals, documents, getGuestBundle: protectedGuestBundleFactory(config)});
   await protectedDocuments.initialize().catch(() => {
     // Keep local Files/manual work available. This runtime retains its failed
