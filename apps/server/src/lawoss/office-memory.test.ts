@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { truncateSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,13 +65,55 @@ describe("readOfficeMemory (N1, prehľad praxe)", () => {
 });
 
 
+test("small office files allocate their byte length plus one growth probe", async () => {
+  const root = await practice(), memory = join(root, "Office", "memory");
+  await mkdir(memory, { recursive: true });
+  const contents = ["", "a", "príliš žltý"];
+  for (const [i, text] of contents.entries()) await writeFile(join(memory, `T-${i}.md`), text);
+  const alloc = spyOn(Buffer, "alloc");
+  try {
+    const result = await readOfficeMemory(root);
+    expect(result.files.map(file => file.content)).toEqual(contents);
+    expect(alloc.mock.calls.map(([size]) => size)).toEqual(contents.map(text => Buffer.byteLength(text) + 1));
+  } finally { alloc.mockRestore(); }
+});
+
+test("a size change after opening a small office file never publishes a partial read", async () => {
+  const root = await practice(), memory = join(root, "Office", "memory");
+  await mkdir(memory, { recursive: true });
+  const path = join(memory, "T-1.md");
+  for (const changedSize of [5, 80, OFFICE_MEMORY_MAX_BYTES + 1]) {
+    await writeFile(path, "x".repeat(32));
+    const allocate = Buffer.alloc;
+    let changed = false;
+    const alloc = spyOn(Buffer, "alloc").mockImplementation((...args) => {
+      const buffer = allocate(...args);
+      // Deterministically resize the real file between handle.stat() and its first read.
+      if (!changed) { changed = true; truncateSync(path, changedSize); }
+      return buffer;
+    });
+    try {
+      const result = await readOfficeMemory(root);
+      expect(changed).toBe(true);
+      expect(result.files).toEqual([]);
+      expect(result.problems.map(problem => problem.path)).toEqual(["Office/memory/T-1.md"]);
+      expect(result.truncated).toBe(changedSize > OFFICE_MEMORY_MAX_BYTES);
+    } finally { alloc.mockRestore(); }
+  }
+});
+
 test("aggregate office budget is bounded and reported", async () => {
   const root = await practice();
   await mkdir(join(root, "Office", "memory"), { recursive: true });
   for (let i = 0; i < 9; i++) await writeFile(join(root, "Office", "memory", `T-${i}.md`), "x".repeat(OFFICE_MEMORY_MAX_BYTES));
-  const result = await readOfficeMemory(root);
-  expect(result.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0)).toBeLessThanOrEqual(8 * 1024 * 1024);
-  expect(result.truncated).toBe(true);
+  const alloc = spyOn(Buffer, "alloc");
+  try {
+    const result = await readOfficeMemory(root);
+    expect(result.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0)).toBe(8 * 1024 * 1024);
+    expect(result.truncated).toBe(true);
+    // At the aggregate boundary the final stat checks growth without an extra byte.
+    expect(alloc.mock.calls.at(-1)?.[0]).toBe(OFFICE_MEMORY_MAX_BYTES);
+  } finally { alloc.mockRestore(); }
 });
 
 
