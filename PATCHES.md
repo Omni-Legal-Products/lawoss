@@ -2043,6 +2043,12 @@ Final review I1/I2: the unsupported-link guard decodes percent-byte runs indepen
 
 Samotný builder, dialóg a testy sú v zelených `apps/app/src/lawoss/**` a `apps/app/tests/lawoss-mcp-config-export.test.tsx`. Export vyžaduje výslovný výber a potvrdenie, vytvorí iba lokálny Blob download a nikdy nečíta OAuth credential store. Runtime zdroj sa v UI neprezentuje ako dôkaz globálneho alebo klientského rozsahu.
 
+## Čítanie registra bez kontroly každého priečinka (2026-12-25)
+
+V `apps/desktop/electron/workspace-store.mjs` sa pri zosúladení existujúceho registra číta čerstvý `server.json`. Ak žiadny lokálny záznam nemá `contentPath`, nie je čo preniesť a netreba otvárať priečinky klientov. Prvotná obnova aj zmiešané registre naďalej overujú cesty v pôvodnom poradí. Pri ďalšej synchronizácii s upstreamom zachovať podmienku len pre zosúladenie.
+
+Regresný test v `apps/desktop/electron/workspace-store.test.mjs` počíta volania `realpath` a `stat` a overuje aj prechod na zmiešaný register, zhodné ID, výber druhého projektu a nedostupný priečinok.
+
 ## Internal candidate: persistent native matter registration (Task 6)
 
 [Authorizing spec/plan](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/83).
