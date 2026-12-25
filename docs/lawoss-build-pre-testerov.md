@@ -16,7 +16,21 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `016f2cb86` má na Macu verziu `0.2.1-alpha.46.g016f2cb` a na Windowse `0.2.1-alpha.48.g016f2cb`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `530ad41ff` (Mac `0.2.1-alpha.43`, Windows `0.2.1-alpha.45`) sa zmenilo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `04ced261f` má na Macu verziu `0.2.1-alpha.48.g04ced26` a na Windowse `0.2.1-alpha.50.g04ced26`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `016f2cb86` (Mac `0.2.1-alpha.46`, Windows `0.2.1-alpha.48`) sa zmenilo:
+
+- **Aktualizácia priamo v appke na Macu.** Od verzie `0.2.1-alpha.46` stiahnete a nainštalujete ďalšie verzie na karte **Aktualizácie**. Podrobnosti sú v časti 6.
+- **Keď sa model odmlčí.** Ak model alebo spojenie uprostred odpovede minútu nič nepošle, chat to povie a ponúkne **Nadviazať znova**. Pri písaní dlhšieho dokumentu čaká päť minút. Beh sa sám nezastaví, rozhodujete vy. Hláška sa môže ukázať aj pri modeli, ktorý dlho premýšľa.
+- **Dva prípady jedného klienta naraz.** Správy odoslané krátko po sebe do dvoch prípadov toho istého klienta na seba už nečakajú.
+- **Rýchlejší začiatok chatu.** Model dostane na začiatku o 39 % kratšie pokyny. Podrobné postupy si načíta, až keď ich potrebuje.
+- **Ľahšia appka pri viacerých klientoch.** Časť LAWOSS, ktorá beží na pozadí, potrebuje pri 47 skúšobných klientoch asi polovicu pamäte (230 namiesto 435 MB). Po bežnej odpovedi v chate appka znova nečíta celú prax. Zmenu súborov spravenú mimo appky preto počas odpovede ukáže až po návrate do okna alebo do 5 minút.
+- **Rýchlejšie pridanie klientov v sprievodcovi.** 24 skúšobných klientov trvalo 4 sekundy namiesto 13.
+- **Prehľadnejší výber poskytovateľa AI.** Navrchu sú bežní poskytovatelia, ostatných ukáže **Zobraziť všetkých poskytovateľov**. Poskytovateľa, ktorého ste pridali sami, znova upravíte aj odpojíte.
+- **Oprava úpravy Wordu.** Úprava dokumentu Word už neskončí chybou pri klientovi, ktorého ste založili z panela LAWOSS vo Worde. V chate prípadu asistent hľadá dokument najprv v priečinku prípadu.
+- **Obsah spisu a PDF.** Obsah spisu sa po práci asistenta obnoví sám. Odkaz na stranu, napríklad „s. 4“, prepne aj už otvorené PDF.
+- **Prípady v ľavom paneli.** Položka už nezmizne, keď sa zoznam klientov chvíľu nenačíta.
+- **Sťahovať automaticky.** Voľba na karte Aktualizácie od tejto verzie stiahne aj novú verziu, ktorú appka nájde na pozadí. Predvolene je vypnutá.
+
+Z alfy `016f2cb86` ostáva:
 
 - **Kratšie prvé nastavenie.** Sprievodca má päť krokov: Kancelária, Dokumenty, Toto sme našli, AI asistent a Pripravené. Režim agenta je súčasťou kroku AI asistent. Na overenie modelu nečakáte a dá sa pokračovať aj bez AI.
 - **Cesta nového klienta a mapa priečinka.** Prehľad klienta začína krokmi Priečinok, Prípady a Spracovanie. Pod nimi mapa ukazuje podpriečinky, druhy dokumentov, pribúdanie po mesiacoch a posledné dokumenty. Kliknutie na podpriečinok ju zúži. Druh dokumentu sa určuje podľa názvu súboru, nie z obsahu.
@@ -159,7 +173,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `016f2cb86` aj predchádzajúce `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `04ced261f` aj predchádzajúce `016f2cb86`, `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -197,7 +211,11 @@ uv --no-config run --no-project lawoss/testing/tester/signature_samples.py --out
 
 ## 6. Aktualizácie
 
-Appka sa zatiaľ neaktualizuje sama. O novej alfe vám pošleme e-mail. Potom otvorte znova svoj osobný odkaz z pozvánky a pred stiahnutím skontrolujte, že ponúka oznámenú verziu pre váš systém. Ak by appka predsa ponúkla aktualizáciu na karte **Aktualizácie**, nepotvrdzujte ju. Aktualizácie priamo v appke pripravujeme, zapneme ich v niektorej z ďalších verzií.
+O novej alfe vám pošleme e-mail.
+
+- **Mac s verziou `0.2.1-alpha.46` alebo novšou:** otvorte **Nastavenia → Aktualizácie**, zvoľte **Skontrolovať teraz**, potom **Stiahnuť** (asi 700 MB) a po stiahnutí **Nainštalovať a reštartovať**. Predtým dokončite rozrobené úlohy, reštart ich preruší. Klienti, prípady, nastavenia aj prihlásenie k AI majú ostať.
+- **Mac so staršou alfou:** novú verziu nainštalujte ručne z osobného odkazu v pozvánke. Appka ju môže ponúknuť tiež, ale inštalácia z nej neprejde, lebo staršie alfy majú iný podpis.
+- **Windows:** otvorte znova svoj osobný odkaz z pozvánky, skontrolujte, že ponúka oznámenú verziu pre váš systém, a spustite nový inštalátor cez starú verziu. Ponuku aktualizácie priamo v appke na Windowse zatiaľ nepoužívajte.
 
 ## 7. Kam hlásiť chyby
 
@@ -239,13 +257,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `016f2cb86` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `04ced261f` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.46.g016f2cb.dmg` | 720977865 | `8a29d5023b67daad8881d697d96a2bfedb921ca5603fb5224922ecf4cbe0f978` |
-| `lawoss-win-x64-0.2.1-alpha.48.g016f2cb.exe` | 671412357 | `e1e3658d894baa8c7daf518ac4c97c490724e7546441661479e49e1ad4bf57fa` |
-| `lawoss-win-arm64-0.2.1-alpha.48.g016f2cb.exe` | 639661563 | `7cb30997f6365c50c509eb7e6ef98480fbd76705f81c2c1cc864928dad065db2` |
+| `lawoss-mac-arm64-0.2.1-alpha.48.g04ced26.dmg` | 720958372 | `386a73dc97a0c5df433e1c551536ef0c08b4a1544df112a329e4d3fdfc68c1e6` |
+| `lawoss-win-x64-0.2.1-alpha.50.g04ced26.exe` | 671450702 | `d76422af5c485109ab81222462b2aaeb5378cbd5d804af79e1dc71c3a828d173` |
+| `lawoss-win-arm64-0.2.1-alpha.50.g04ced26.exe` | 639757273 | `18a30028af35de9e31289527052c67cd41247c8bf2da3f24371437196e8dc425` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -317,7 +335,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 016f2cb86](https://github.com/Omni-Legal-Products/lawoss/tree/016f2cb86ab0c6dedb75bfb654f17aebf07ef8b0).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 04ced261f](https://github.com/Omni-Legal-Products/lawoss/tree/04ced261fabd61190a9b3ef27241e33af286c55f).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -326,7 +344,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach 016f2cb86ab0c6dedb75bfb654f17aebf07ef8b0
+git switch --detach 04ced261fabd61190a9b3ef27241e33af286c55f
 pnpm install --frozen-lockfile
 ```
 
