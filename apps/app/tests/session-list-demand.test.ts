@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionInboxEntry } from "@legalwork/types/scheduled-tasks";
-import { RECENT_CHATS_WITH_LISTS, wantedSessionListIds } from "../src/react-app/shell/session-list-demand";
+import { RECENT_CHATS_WITH_LISTS, retryingSessionListIds, wantedSessionListIds } from "../src/react-app/shell/session-list-demand";
 import { projectChatsUnread } from "../src/react-app/domains/session/sidebar/session-inbox-store";
 
 const entry = (workspaceId: string, sessionId: string, updatedAt: number, assistantAt = updatedAt): SessionInboxEntry => ({ workspaceId, sessionId, updatedAt, assistantAt });
@@ -29,4 +29,34 @@ test("a project whose list was not loaded still shows unread chats from the inbo
   // A loaded list decides by its own visible chats.
   expect(projectChatsUnread(state, [{ id: "b" }], "ws_7")).toBe(false);
   expect(projectChatsUnread(state, [{ id: "a" }], "ws_7")).toBe(true);
+});
+
+test("one inbox read covers all uncached chat lists and the next refresh reads fresh demand", () => {
+  const cached = workspaces.map(({ id }, index) => ({ workspaceId: id, sessions: index === 4 ? ["chat"] : [] }));
+  const loaded = new Set(["local-0", "local-3"]);
+  let calls = 0;
+  let shown = "local-7";
+  const wanted = (id: string) => {
+    calls++;
+    return wantedSessionListIds({
+      workspaces, serverId, selectedWorkspaceId: id, shown: { [shown]: true, "local-3": true, "local-4": true },
+      entries: { recent: entry("ws_6", "recent", 1) }, pinnedSessionIds: [],
+    });
+  };
+  expect(retryingSessionListIds(cached, "local-0", loaded, wanted)).toEqual(["local-0", "local-6", "local-7"]);
+  expect(calls).toBe(1);
+  shown = "local-5";
+  expect(retryingSessionListIds(cached, "local-0", loaded, wanted)).toEqual(["local-0", "local-5", "local-6"]);
+  expect(calls).toBe(2);
+});
+
+test("selected and already settled chat lists need no inbox lookup", () => {
+  const cached = [
+    { workspaceId: "selected", sessions: [] },
+    { workspaceId: "settled", sessions: [] },
+    { workspaceId: "populated", sessions: ["chat"] },
+  ];
+  const unexpected = () => { throw new Error("unexpected inbox lookup"); };
+  expect(retryingSessionListIds(cached, "selected", new Set(["settled"]), unexpected)).toEqual(["selected"]);
+  expect(retryingSessionListIds([], "", new Set(), unexpected)).toEqual([]);
 });

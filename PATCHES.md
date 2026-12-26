@@ -96,6 +96,13 @@ Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „Th
 
 Testy: `cd apps/app && bun test tests/document-project-manual.test.ts tests/lawoss-document-project.test.js`.
 
+## Obnova zoznamov chatov pri otvorení aplikácie (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/shell/use-workspace-route-state.ts`, `apps/app/src/react-app/shell/session-list-demand.ts` | Pri označovaní čakajúcich zoznamov sa doručené chaty zoradia najviac raz. Výsledok platí iba počas jedného synchrónneho výberu. Po aktivácii klienta sa potreba načítania zisťuje znova. |
+| `apps/app/tests/session-list-demand.test.ts` | Kontrola počtu čítaní, zachovania poradia aj nového výberu po rozbalení iného klienta. |
+
 ## Kratšie stále pokyny modelu, postupy v návodoch (2026-12-24)
 
 Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc znakov pokynov a nástrojov skôr, než advokát niečo napísal, a opisovala aj nástroje, ktoré LAWOSS zamieta. Podrobné postupy sú teraz v skills, popisoch nástrojov a pripomienkach, ktoré model dostane, až keď ich potrebuje. Podľa upstreamu legalwork #626 (v0.3.38), výberovo a s textami LAWOSS. Neprevzaté: zhustený katalóg skills a nástrojov (`legalwork_skill_describe`), pripojené účty, `view=proposed` vo Worde, zmeny chatu, skill na plánovanie. Pokyny LAWOSS (klient, pamäť, karty, ďalšie kroky) sú bez zmeny.

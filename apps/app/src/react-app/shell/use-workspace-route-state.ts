@@ -66,7 +66,7 @@ import {
 import { isSessionIndexRoute, legacySessionRoute, wikiWorkspaceRoute, workspaceSessionRoute } from "./workspace-routes";
 import { announceServerConfigWarnings } from "@/lawoss/domains/workspaces/server-config-warning"; // 🟡 LAWOSS #553
 import { loadFirstThenFew } from "./load-first-then-few";
-import { useSessionListDemand, wantedSessionListIds } from "./session-list-demand";
+import { retryingSessionListIds, useSessionListDemand, wantedSessionListIds } from "./session-list-demand";
 import { useSessionInboxStore } from "../domains/session/sidebar/session-inbox-store";
 import { workspaceServerId } from "@/app/lib/workspace-endpoint";
 
@@ -540,14 +540,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         return next;
       });
       remountRetryingRef.current = [];
-      setRetryingWorkspaceIds(
-        cachedEntries.flatMap((entry) =>
-          entry.sessions.length === 0 &&
-          (entry.workspaceId === nextWorkspaceId || (!alreadyLoadedWorkspaceIds.has(entry.workspaceId) && wantedSessionLists(nextWorkspaceId).has(entry.workspaceId)))
-            ? [entry.workspaceId]
-            : [],
-        ),
-      );
+      setRetryingWorkspaceIds(retryingSessionListIds(cachedEntries, nextWorkspaceId, alreadyLoadedWorkspaceIds, wantedSessionLists));
       setLegacySelectedWorkspaceId(nextWorkspaceId);
       writeActiveWorkspaceId(nextWorkspaceId || null);
       // Record the chosen workspace on the server without restarting its
