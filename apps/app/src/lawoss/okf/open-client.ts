@@ -15,6 +15,7 @@ export type OpenClient = { workspaceId: string; root: string; title: string };
 
 const CLIENT_CARDS = ["client.md", "klient.md"];
 const ENTITY_CARDS = ["matter.md", "spis.md", "project.md", "projekt.md", "subject.md"];
+const ROOT_CARDS = [...CLIENT_CARDS, ...ENTITY_CARDS];
 
 const slashed = (path: string): string => path.replaceAll("\\", "/").replace(/\/+$/, "");
 const baseName = (path: string): string => slashed(path).split("/").pop() ?? path;
@@ -23,7 +24,7 @@ const fallbackTitle = (workspace: OpenClientWorkspace): string =>
   workspace.displayName?.trim() || workspace.name?.trim() || baseName(workspace.path);
 
 async function rootFiles(reader: OpenClientReader, workspace: OpenClientWorkspace): Promise<string[]> {
-  const listing = await reader.listWorkspaceDirectory(workspace.id, "");
+  const listing = await reader.listWorkspaceDirectory(workspace.id, "", { rootNameHints: ROOT_CARDS });
   return listing.entries.filter((entry) => entry.kind === "file").map((entry) => entry.name);
 }
 

@@ -38,7 +38,7 @@ export async function readRootCards(client: CardClient, workspaces: readonly Pic
     while (next < workspaces.length) {
       const { id } = workspaces[next++];
       try {
-        const listing = await client.listWorkspaceDirectory(id, "", { signal });
+        const listing = await client.listWorkspaceDirectory(id, "", { signal, rootNameHints: CLIENT_CARDS });
         const card = listing.entries.find((e) => e.kind === "file" && CLIENT_CARDS.includes(e.name));
         if (!card) { out.set(id, { card: false }); continue; }
         if (card.size !== undefined && card.size > MAX_CARD_BYTES) { out.set(id, { card: true }); continue; }

@@ -3,7 +3,7 @@
 // odmietnu 403 `nested_client_folder`. Vnorený priečinok bez karty pod kartou P je spis toho istého klienta a ostáva
 // prístupný. Klient N vlastný priečinok číta ďalej. Údaje sú syntetické.
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,10 +46,45 @@ async function serve(nestedCard: boolean) {
   const at = (workspace: string, path: string, query: Record<string, string> = {}) => `http://127.0.0.1:${server.port}${workspace ? `/workspace/${workspace}` : ""}${path}?${new URLSearchParams(query)}`;
   const get = (workspace: string, path: string, query: Record<string, string> = {}) => fetch(at(workspace, path, query), { headers: auth });
   const post = (workspace: string, path: string, body: unknown) => fetch(at(workspace, path), { method: "POST", headers: auth, body: JSON.stringify(body) });
-  return { parent, nested, get, post };
+  return { parent, nested, get, post, at };
 }
 
 const status = async (response: Response) => [response.status, (await response.json()).code];
+
+test("root name hints keep exact visible names, metadata and boundaries", async () => {
+  const { parent, nested, get, at } = await serve(true);
+  await writeFile(join(parent, "klient.md"), "Title");
+  await writeFile(join(parent, "Matter.md"), "Different case");
+  if (process.platform !== "win32") {
+    await symlink(join(nested, "client.md"), join(parent, "project.md"));
+    await symlink(join(parent, ".."), join(parent, "subject.md"));
+    await symlink(join(parent, "client.md"), join(parent, "spis.md"));
+  }
+  const url = new URL(at("p", "/files/list", { within: "" }));
+  for (const name of ["klient.md", "client.md", "client.md", "matter.md", "spis.md", "subject.md", "project.md", NESTED, "../client.md"]) {
+    url.searchParams.append("rootNameHint", name);
+  }
+  const full = await (await get("p", "/files/list", { within: "" })).json();
+  const hinted = await (await fetch(url, { headers: auth })).json();
+  const wanted = ["client.md", "klient.md", "spis.md"];
+  expect(hinted).toEqual({ ...full, entries: full.entries.filter((entry: { name: string }) => wanted.includes(entry.name)) });
+  expect(hinted.entries.map((entry: { name: string }) => entry.name).sort()).toEqual(process.platform === "win32" ? wanted.slice(0, 2) : wanted);
+  const sub = await (await get("p", "/files/list", { path: "Spisy", rootNameHint: "client.md" })).json();
+  expect(sub.entries.map((entry: { name: string }) => entry.name)).toContain("podanie.md");
+  expect(await status(await get("p", "/files/list", { path: NESTED, rootNameHint: "client.md" }))).toEqual([403, "nested_client_folder"]);
+});
+
+test("root hints cannot reveal a card beyond the listing limit", async () => {
+  const { parent, get } = await serve(false);
+  for (let i = 0; i < 2000; i += 50) {
+    await Promise.all(Array.from({ length: 50 }, (_, j) => writeFile(join(parent, `A${i + j}.md`), "")));
+  }
+  const full = await (await get("p", "/files/list")).json();
+  expect(full.truncated).toBe(true);
+  expect(full.entries).toHaveLength(2000);
+  expect(full.entries.some((entry: { name: string }) => entry.name === "client.md")).toBe(false);
+  expect(await (await get("p", "/files/list", { rootNameHint: "client.md" })).json()).toEqual(full);
+}, 30_000);
 
 test("klient P: priečinok vnoreného iného klienta N vypadne zo zoznamu a katalógu, čítanie a zápis odmietnu", async () => {
   const { parent, nested, get, post } = await serve(true);

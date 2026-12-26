@@ -3648,12 +3648,15 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
       } while (cursor && paths.length < 50);
       return paths.slice(0, 50);
     },
-    listWorkspaceDirectory: (workspaceId: string, path: string, options?: { within?: string; signal?: AbortSignal }) =>
-      requestJson<LegalworkWorkspaceDirectoryList>(
+    // LAWOSS: a root listing may still be complete on older servers or when the directory is large.
+    listWorkspaceDirectory: (workspaceId: string, path: string, options?: { within?: string; signal?: AbortSignal; rootNameHints?: readonly string[] }) => {
+      const hints = options?.rootNameHints?.map(name => `&rootNameHint=${encodeURIComponent(name)}`).join("") ?? "";
+      return requestJson<LegalworkWorkspaceDirectoryList>(
         baseUrl,
-        `/workspace/${encodeURIComponent(workspaceId)}/files/list?path=${encodeURIComponent(path)}${options?.within === undefined ? "" : `&within=${encodeURIComponent(options.within)}`}`,
+        `/workspace/${encodeURIComponent(workspaceId)}/files/list?path=${encodeURIComponent(path)}${options?.within === undefined ? "" : `&within=${encodeURIComponent(options.within)}`}${hints}`,
         { token, hostToken, signal: options?.signal },
-      ),
+      );
+    },
 
     statWorkspaceFile: (workspaceId: string, path: string) =>
       requestJson<LegalworkWorkspaceFileStat>(
