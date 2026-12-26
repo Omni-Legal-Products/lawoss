@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
+import { Document } from "@xmldom/xmldom";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
 import { openWorkbook } from "../src/react-app/domains/session/artifacts/office-workbook";
@@ -54,6 +55,43 @@ test("array formula result cells cannot be overwritten", async () => {
   const book = structuredClone(adapter.book);
   book.sheets["sheet-0"]!.cellData![4]![3] = { v: 42, t: 2 };
   await expect(adapter.save(book)).rejects.toThrow("Array formula range");
+});
+
+test("a bulk save scans for array formulas once on the edited worksheet only", async () => {
+  const adapter = await openWorkbook(await fixture(), "paste.xlsx");
+  const book = structuredClone(adapter.book);
+  for (const row of [3, 4, 5]) book.sheets["sheet-0"]!.cellData![row]![1]!.v = 42;
+  const documentPrototype: Document = Document.prototype;
+  const scans = spyOn(documentPrototype, "getElementsByTagNameNS");
+  try {
+    await adapter.save(book, true);
+    expect(scans.mock.calls.filter(([, name]) => name === "f")).toHaveLength(1);
+  } finally {
+    scans.mockRestore();
+  }
+});
+
+test("array protection stays on its own sheet across mixed edits and retries", async () => {
+  const workbook = XLSX.utils.book_new();
+  const rows = Array.from({ length: 32 }, (_, i) => [i, i + 1, { t: "n", f: `A${i + 1}+B${i + 1}`, v: 2 * i + 1 }, 0]);
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Ordinary");
+  const protectedSheet = XLSX.utils.aoa_to_sheet(rows);
+  XLSX.utils.sheet_set_array_formula(protectedSheet, "D30:D32", "A30:A32+B30:B32");
+  XLSX.utils.book_append_sheet(workbook, protectedSheet, "Protected");
+  const adapter = await openWorkbook(XLSX.write(workbook, { type: "array", bookType: "xlsx" }), "mixed.xlsx");
+  const book = structuredClone(adapter.book);
+  book.sheets["sheet-0"]!.cellData![30]![3]!.v = 42;
+  const cells = book.sheets["sheet-1"]!.cellData!;
+  for (const row of Object.values(cells)) row[0]!.v = 12;
+  cells[29]![3]!.s = { bl: 1 };
+  cells[30]![3] = { v: 42, t: 2 };
+  await expect(adapter.save(book, true)).rejects.toThrow("Array formula range D30:D32");
+  delete cells[30]![3];
+  const saved = XLSX.read(await adapter.save(book, true), { type: "array", cellFormula: true });
+  expect(saved.Sheets.Ordinary?.D31.v).toBe(42);
+  expect(saved.Sheets.Protected?.A32.v).toBe(12);
+  expect(saved.Sheets.Protected?.C32.f).toBe("A32+B32");
+  expect(saved.Sheets.Protected?.D30.F).toBe("D30:D32");
 });
 
 test("calculated formula values and existing chart caches are updated together", async () => {

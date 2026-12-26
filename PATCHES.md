@@ -442,6 +442,12 @@ Krok `Verify native server SQLite under Node` bežal na Linuxe vždy, keď job `
 | `.github/workflows/ci-tests.yml` | `if` kroku SQLite: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. |
 | `scripts/ci/workflow-selection.test.mjs` | Assert rovnakého `if`. |
 
+## Hromadné úpravy buniek v XLSX (2026-12-26)
+
+V `apps/app/src/react-app/domains/session/artifacts/office-workbook.ts` sa pri ukladaní zošita vyhľadajú maticové vzorce v pôvodnom XML až pri prvej úprave bunky na danom hárku. Každá zmena hodnoty naďalej podlieha kontrole chráneného rozsahu. Po prevzatí rovnakej úpravy z upstreamu možno lokálnu zmenu odstrániť.
+
+V `apps/app/scripts/office-workbook.test.ts` sa overuje počet prechodov cez XML, oddelenie hárkov a opakované uloženie po odmietnutí zmeny vnútri chráneného rozsahu. Testy spustí `cd apps/app && bun test scripts/office-workbook.test.ts tests/office-workbook-worker.test.ts tests/office-agent-tools.test.ts`.
+
 ## Hárok XLSX s prefixom menného priestoru (2026-11-30)
 
 Živý test 30. 11. 2026: `Tabulka vypocet.xlsx` zo syntetickej sady (zapísaná cez openpyxl/lxml ako `<ns0:row>`, `<ns0:c>`, `<ns0:v>`) sa prečítala bez buniek, lebo výťah hľadal len `<row>`, `<c>`, `<v>` a `<si>` bez prefixu.
