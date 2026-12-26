@@ -77,6 +77,35 @@ export function ownerOfFolder(visible: readonly Workspace[], folder: string): st
   return best?.id ?? null;
 }
 
+// Comparable paths have no trailing slash except for the filesystem root.
+// Walk whole path segments only, exactly as within() does.
+function parentFolder(path: string): string {
+  const slash = path.lastIndexOf("/");
+  if (slash < 0 || path === "/") return "";
+  return path.slice(0, slash || 1);
+}
+
+function closestFolder(roots: ReadonlySet<string> | ReadonlyMap<string, string>, path: string): string | null {
+  for (let dir = path; dir; dir = parentFolder(dir)) {
+    if (roots.has(dir)) return dir;
+  }
+  return null;
+}
+
+type ProjectPath = { id: string; dir: string };
+
+function indexedOwners(projects: readonly ProjectPath[]) {
+  const owners = new Map<string, string>();
+  for (const { id, dir } of projects) {
+    // As in ownerOfFolder, the first registered spelling wins a tie.
+    if (!owners.has(dir)) owners.set(dir, id);
+  }
+  return (dir: string) => {
+    const closest = closestFolder(owners, dir);
+    return closest === null ? null : owners.get(closest) ?? null;
+  };
+}
+
 /**
  * Čo sekcia klientov ukáže a kto koho vlastní (oprava po review 19. 10. 2026):
  * - bez praxe sa neskrýva nič;
@@ -89,62 +118,60 @@ export function ownerOfFolder(visible: readonly Workspace[], folder: string): st
  *   klientov; inak ostane a jeho Prípady ukážu len klientov, ktorých nevlastní nikto iný.
  */
 export function clientNavModel(workspaces: readonly Workspace[], practiceRoot: string | null | undefined, overview: ClientOverviewState): ClientNavModel {
-  const local = workspaces.filter(isLocal);
+  const local = workspaces.filter(isLocal).map((w) => ({ workspace: w, id: w.id, dir: comparable(w.path) }));
   const ready = overview.status === "ready" ? overview : null;
-  const groupDir = (group: Group): string | null => {
+  const groups = ready?.groups.map((group) => {
     const folder = groupFolder(group);
-    return ready && folder !== null ? overviewFolder(ready.scope, folder) : null;
-  };
+    return { key: group.key, dir: folder === null ? null : overviewFolder(ready.scope, folder) };
+  }) ?? [];
   const hidden = new Set<string>();
-  const practiceRootId = practiceRoot ? local.find((w) => comparable(w.path) === comparable(practiceRoot))?.id ?? null : null;
-  const holdCandidates = (among: readonly Workspace[]) => {
-    for (const w of among) {
-      const dir = comparable(w.path);
-      if (among.some((o) => o.id !== w.id && (strictlyWithin(comparable(o.path), dir) || strictlyWithin(dir, comparable(o.path))))) hidden.add(w.id);
+  const root = practiceRoot ? comparable(practiceRoot) : null;
+  const practiceRootId = root === null ? null : local.find((w) => w.dir === root)?.id ?? null;
+  const holdCandidates = (paths: readonly ProjectPath[]) => {
+    for (const { id, dir } of paths) {
+      if (paths.some((o) => o.id !== id && (strictlyWithin(o.dir, dir) || strictlyWithin(dir, o.dir)))) hidden.add(id);
     }
   };
   if (practiceRoot === undefined) {
     // Prax ešte nie je známa (len kým sa číta profil): ktorýkoľvek z vnorených by mohol byť koreň praxe alebo jeho vec.
     holdCandidates(local);
-  } else if (practiceRoot && overview.status === "pending") {
+  } else if (root && overview.status === "pending") {
     // Prax je známa, prehľad sa číta: len kandidáti pod koreňom praxe; nesúvisiace vnorené projekty ostanú.
-    holdCandidates(local.filter((w) => within(comparable(practiceRoot), comparable(w.path))));
-  } else if (practiceRoot) {
-    const root = comparable(practiceRoot);
-    const inside = local.filter((w) => within(root, comparable(w.path)));
-    const roots = inside.filter((w) => comparable(w.path) === root);
-    const others = inside.filter((w) => comparable(w.path) !== root);
-    const matterDirs = ready ? ready.matters.flatMap((m) => overviewFolder(ready.scope, m.path) ?? []) : [];
-    const isMatter = (w: Workspace) => matterDirs.some((dir) => within(dir, comparable(w.path)));
+    holdCandidates(local.filter((w) => within(root, w.dir)));
+  } else if (root) {
+    const inside = local.filter((w) => within(root, w.dir));
+    const roots = inside.filter((w) => w.dir === root);
+    const others = inside.filter((w) => w.dir !== root);
+    const matterDirs = new Set(ready?.matters.flatMap((m) => overviewFolder(ready.scope, m.path) ?? []));
+    const isMatter = (w: ProjectPath) => closestFolder(matterDirs, w.dir) !== null;
     const clients = others.filter((w) => !isMatter(w));
+    const clientDirs = new Set(clients.map((w) => w.dir));
     for (const w of clients) {
-      if (clients.some((o) => strictlyWithin(comparable(o.path), comparable(w.path)))) hidden.add(w.id);
+      if (closestFolder(clientDirs, parentFolder(w.dir)) !== null) hidden.add(w.id);
     }
     const visibleClients = clients.filter((w) => !hidden.has(w.id));
     if (visibleClients.length > 0) {
       // Prázdny prehľad (žiadny klient) koreň neskryje: nie je čím doložiť, že ho nikto nepotrebuje.
-      const allOwned = ready !== null && ready.groups.length > 0 && ready.groups.every((g) => {
-        const dir = groupDir(g);
-        return dir !== null && ownerOfFolder(visibleClients, dir) !== null;
-      });
+      const owner = indexedOwners(visibleClients);
+      const allOwned = groups.length > 0 && groups.every(({ dir }) => dir !== null && owner(dir) !== null);
       // Prehľad sa nedá prečítať: koreň ostane, nikto nezmizne.
       if (allOwned) for (const w of roots) hidden.add(w.id);
     }
-    const containers = [...visibleClients, ...roots.filter((w) => !hidden.has(w.id))];
+    const containers = new Set([...visibleClients, ...roots.filter((w) => !hidden.has(w.id))].map((w) => w.dir));
     for (const w of others.filter(isMatter)) {
-      if (containers.some((c) => strictlyWithin(comparable(c.path), comparable(w.path)))) hidden.add(w.id);
+      if (closestFolder(containers, parentFolder(w.dir)) !== null) hidden.add(w.id);
     }
   }
   const visible = local.filter((w) => !hidden.has(w.id));
   const ownerOf = new Map<string, string>();
-  for (const group of ready?.groups ?? []) {
-    const dir = groupDir(group);
-    const owner = dir === null ? null : ownerOfFolder(visible, dir);
-    if (owner) ownerOf.set(group.key, owner);
+  const owner = indexedOwners(visible);
+  for (const { key, dir } of groups) {
+    const id = dir === null ? null : owner(dir);
+    if (id) ownerOf.set(key, id);
   }
   const clients = new Set(ownerOf.values());
   for (const m of ready?.scope.members ?? []) if (!hidden.has(m.workspace.id)) clients.add(m.workspace.id);
-  return { hidden, ownerOf, clients, practiceRootId, visible };
+  return { hidden, ownerOf, clients, practiceRootId, visible: visible.map((w) => w.workspace) };
 }
 
 /**
