@@ -63,3 +63,17 @@ test('early MCP pressure cannot displace later disposal receipts or concurrent c
   for(const pending of records.filter(r=>r.state==='pending'))
     assert.ok(records.some(r=>r.request===pending.request&&r.state==='headers'),'Every admitted request keeps its completion pair');
 });
+
+test('engine lifecycle counts separate repeated process exits from ordinary fetch errors without disclosing output', async () => {
+  const {nativeEngineLifecycle}=await import('./engine-fetch.mjs');
+  const log=[
+    '[managed-opencode] engine exited after startup (code 3, signal null): private stderr',
+    '[managed-opencode] restarting the engine (attempt 1/5)',
+    '[managed-opencode] engine exited after startup (code null, signal SIGKILL)',
+    '[managed-opencode] engine restart failed 5 times; retrying every 300 s',
+    'arbitrary text [managed-opencode] engine exited after startup (code 3, signal null)',
+    'TypeError: private failed URL',
+  ].join('\r\n');
+  assert.deepEqual(nativeEngineLifecycle(log),{exits:2,code3Exits:1,restarts:1,slowRetries:1});
+  assert.deepEqual(nativeEngineLifecycle(''),{exits:0,code3Exits:0,restarts:0,slowRetries:0});
+});

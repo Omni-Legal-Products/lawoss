@@ -15,7 +15,7 @@ import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/pro
 import { stopForRelaunch } from "../lawoss/testing/isir/native/relaunch-stop.mjs";
 import { readNativeQuitAcceptance } from "../lawoss/testing/isir/native/quit-acceptance.mjs";
 import { stopNativeChild } from "../lawoss/testing/isir/native/owned-process.mjs";
-import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, observeGenerationPanel } from "../lawoss/testing/isir/native/diagnostics.mjs";
+import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, observeGenerationPanel, classifyRecoverySnapshotRefusal } from "../lawoss/testing/isir/native/diagnostics.mjs";
 import { configureNativeProvider } from "../lawoss/testing/isir/native/bootstrap.mjs";
 import { syntheticNativeEngineConfig } from "../lawoss/testing/isir/native/engine-config.mjs";
 import { openNativeProjectFiles } from "../lawoss/testing/isir/native/project-files-navigation.mjs";
@@ -27,7 +27,7 @@ import { createNativeEngineClient } from "../lawoss/testing/isir/native/engine-c
 // 🟡 LAWOSS #384: pozorovanie POST prípravy po vypršaní orákula a uzavretá klasifikácia odmietnutia.
 import { awaitProvisioningResponse, classifyProvisioningRefusal } from "../lawoss/testing/isir/native/provisioning.mjs";
 import { nativeRendererLaunch } from "../lawoss/testing/isir/native/renderer.mjs";
-import { nativeEngineFetchRecords } from "../lawoss/testing/isir/native/engine-fetch.mjs";
+import { nativeEngineFetchRecords, nativeEngineLifecycle } from "../lawoss/testing/isir/native/engine-fetch.mjs";
 import { startNativeEngineTraceReceiver } from "../lawoss/testing/isir/native/engine-traces.mjs";
 
 const debugPair=process.argv.includes('--debug-case-pair');
@@ -739,6 +739,10 @@ try {
   diagnostics.recoveryStage('snapshot-save');
   await writeFile(path.join(root,'recovered-snapshot.json'),JSON.stringify(recovered.body,null,2),{mode:0o600});
   diagnostics.recoveryStage('snapshot-check');
+  if(recovered.response.status!==200 && corpus.mode==='synthetic'){
+    try { console.error('Native recovery snapshot refusal',JSON.stringify(classifyRecoverySnapshotRefusal(recovered.body))); }
+    catch { /* Preserve the original HTTP assertion even if diagnostics fail. */ }
+  }
   assert.equal(recovered.response.status,200);assert.equal(recovered.body.item.session.id,evidence[0].sessionId);
   assert.equal(recovered.body.item.session.location.directory,moved);
   assert.ok(recovered.body.item.messages.some(m=>m.type==='user'&&m.id===evidence[0].messageId),'Original engine message ID/history survives native reconnect');
@@ -863,6 +867,9 @@ try {
     finally {clearTimeout(timer);}
   }
   await diagnostics.captureEngineLog({error,selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs}).catch(()=>undefined);
+  if(corpus.mode==='synthetic')for(const owner of children)if(['electron','electron-relaunch'].includes(owner.label)){
+    console.error('Owned engine lifecycle',JSON.stringify({process:owner.label,...nativeEngineLifecycle(owner.output())}));
+  }
   const fetchPhases=children.filter(owner=>['electron','electron-relaunch'].includes(owner.label)).flatMap(owner=>nativeEngineFetchRecords(owner.output()).map(record=>({process:owner.label,...record}))).slice(-64);
   console.error('Owned engine fetch boundaries',JSON.stringify(fetchPhases));
   if(corpus.mode==='synthetic'&&cdp&&recoveryVerificationStart!==undefined) {

@@ -59,6 +59,32 @@ export function recoveryRendererIdentity(snapshot, expected = {}) {
   const identity={present:Boolean(snapshot&&typeof snapshot==='object'&&!Array.isArray(snapshot)),selectedWorkspace:Boolean(valid&&snapshot?.selectedWorkspaceId===expected.workspaceId),workspaceRoot:Boolean(valid&&matches.length===1&&matches[0].path===expected.root),serverOrigin:Boolean(expectedOrigin&&origin(snapshot?.baseUrl)===expectedOrigin),connected:snapshot?.connected===true,idle:snapshot?.loading===false,workspaceSettled:Boolean(valid&&Array.isArray(snapshot?.retryingWorkspaceIds)&&snapshot.retryingWorkspaceIds.every(id=>typeof id==='string')&&!snapshot.retryingWorkspaceIds.includes(expected.workspaceId))};
   return {...identity,ready:Object.values(identity).every(value=>value===true)};
 }
+// A snapshot can fail in the host read model or wrap a failed engine call.
+// Classify only the already received envelope. Never log messages, issue paths or nested details.
+export function classifyRecoverySnapshotRefusal(body) {
+  const known = ['opencode_invalid_response', 'opencode_invalid_cursor', 'opencode_request_failed',
+    'opencode_unavailable', 'project_engine_setup_failed', 'session_not_found', 'protected_session_missing',
+    'protected_history_invalid', 'protected_source_stale', 'protected_source_scope', 'document_stale', 'internal_error'];
+  const received = body?.code;
+  const code = known.includes(received) ? received : 'unclassified';
+  if (code === 'opencode_request_failed') {
+    const status = body.details?.status, detail = body.details?.detail;
+    const invalidStatuses = status === 502 && detail?.code === 'opencode_invalid_response'
+      && detail.message === 'The ordinary engine returned invalid session statuses.';
+    return {code, ...(Number.isInteger(status) && status >= 400 && status <= 599 ? {upstreamStatus: status} : {}),
+      ...(invalidStatuses ? {validation: 'ordinary-statuses'} : {})};
+  }
+  const validation = code === 'opencode_invalid_response' ? new Map([
+    ['OpenCode returned invalid session', 'session'],
+    ['OpenCode returned invalid session messages', 'messages'],
+    ['OpenCode returned invalid session todos', 'todos'],
+  ]).get(body.message) : code === 'opencode_invalid_cursor' ? new Map([
+    ['The engine repeated a todo history cursor.', 'todo-cursor'],
+    ['The engine repeated a message page cursor.', 'message-cursor'],
+  ]).get(body.message) : undefined;
+  return validation ? {code, validation} : {code};
+}
+
 export function summarizeRecoveryVerification(snapshot = {}, events = []) {
   const count=value=>Number.isInteger(value)&&value>=0&&value<=10_000?value:0;
   const boolean=value=>typeof value==='boolean'?value:null;
