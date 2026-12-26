@@ -6608,6 +6608,8 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
   engineMcpBudgets.set(config, budget);
   const previousAdmission = config.lawossEngineMcpAdmission;
   config.lawossEngineMcpAdmission = async ({ method, path, directory, sessionID, duringActivation }) => {
+    // Inbox polling asks each project for active sessions. A location-free request needs no workspace scan.
+    if (!initializesEngineMcp(method, path)) return () => undefined;
     const workspace = config.workspaces.find(candidate => {
       const own = workspaceEngineScope(config, candidate);
       return !!own && (resolve(own.directory) === resolve(directory) || isPathWithin(own.directory, directory));
