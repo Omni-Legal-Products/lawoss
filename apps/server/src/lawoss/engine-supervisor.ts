@@ -76,16 +76,20 @@ export function createEngineSupervisor<Engine extends object>(options: EngineSup
     if (!closed && (failed || again || currentDead())) schedule();
   };
 
+  const retryStopped = (engine: Engine) => {
+    dead.add(engine);
+    if (closed || engine !== options.current()) return;
+    if (now() - startedAt >= stableMs) attempts = 0;
+    log(`[managed-opencode] restarting the engine (attempt ${attempts + 1}/${delays.length})`);
+    schedule();
+  };
+
   return {
+    /** A deliberate stop normally needs no retry, unless both replacements failed. */
+    retryStopped,
     /** Sleduje engine; vráti ho, aby sa dal zapojiť do reťazca vytvorenia. */
     watch<Watched extends Engine & Watchable>(engine: Watched): Watched {
-      engine.onUnexpectedExit?.(() => {
-        dead.add(engine);
-        if (closed || engine !== options.current()) return;
-        if (now() - startedAt >= stableMs) attempts = 0;
-        log(`[managed-opencode] restarting the engine (attempt ${attempts + 1}/${delays.length})`);
-        schedule();
-      });
+      engine.onUnexpectedExit?.(() => retryStopped(engine));
       return engine;
     },
     /**

@@ -111,10 +111,14 @@ export async function startManagedEngineLifecycle(options: {
       await attempt;
     },
   });
-  const createStopped = (target: "service" | "recovery", check?: () => Promise<void>) => options.create(target, async () => {
-    await prepareStoppedApprovals();
-    await check?.();
-  }).then(supervisor.watch);
+  const createStopped = async (target: "service" | "recovery", check?: () => Promise<void>) => {
+    if (closed) throw new Error("Managed engine lifecycle closed before startup.");
+    return options.create(target, async () => {
+      await prepareStoppedApprovals();
+      await check?.();
+      if (closed) throw new Error("Managed engine lifecycle closed before spawn.");
+    });
+  };
   await stopManagedOpencodeService(options.service);
   await prepareStoppedApprovals();
   const held = (await inspectNativeEngineRecovery(options.database)).sessions;
@@ -143,6 +147,9 @@ export async function startManagedEngineLifecycle(options: {
   const publish = async () => {
     try {
       if (closed) throw new Error("Managed engine lifecycle closed during image history binding.");
+      // The handle can replay an exit immediately. Assign the current engine
+      // before subscribing so the supervisor recognizes that exit as current.
+      supervisor.watch(engine);
       await imageAffinity.connect(engine);
       if (mcpImportPending && legacyMcpSource) {
         await migrateLegacyMcpCredentials(client(), legacyMcpSource, mcpReceipt);
@@ -245,7 +252,13 @@ export async function startManagedEngineLifecycle(options: {
       catch (error) {
         remember(error); serviceStartupFailed = true;
         if (closed) return;
-        engine = await createStopped("recovery"); await publish(); mode = "recovery"; monitor();
+        try { engine = await createStopped("recovery"); await publish(); mode = "recovery"; monitor(); }
+        catch (retry) {
+          // A deliberate close emits no crash notification. Keep admission
+          // closed until the existing supervisor publishes a recovery engine.
+          remember(retry);
+          supervisor.retryStopped(engine);
+        }
       }
     })().catch(error => { remember(error); }).finally(() => { checking = undefined; });
     return checking;
