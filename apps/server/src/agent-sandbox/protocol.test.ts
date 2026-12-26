@@ -113,3 +113,30 @@ test("guest socket EOF with a partial request publishes only complete frames and
     expect(await read(complete)).toEqual([ready, request]);
   } finally { server.close(); }
 });
+
+test("a receiver pushing more input cannot overtake earlier wire bytes", () => {
+  const messages = [{ index: 1 }, { index: 2 }, { index: 3 }, { index: 4 }];
+  const [first, second, third, fourth] = messages.map(encodeFrame);
+  for (const cut of [3, second.length - 1, second.length]) {
+    const decoder = new FrameDecoder(), received: unknown[] = [];
+    const receive = (event: unknown) => {
+      received.push(event);
+      if (received.length === 1) decoder.push(Buffer.concat([second.subarray(cut), third]), receive);
+      else if (received.length === 2) decoder.push(fourth, receive);
+    };
+    decoder.push(Buffer.concat([first, second.subarray(0, cut)]), receive);
+    expect(received).toEqual(messages);
+  }
+});
+
+test("resuming after a receiver exception preserves the next frame exactly once", () => {
+  const [first, second, third] = [1, 2, 3].map(index => encodeFrame({ index }));
+  const decoder = new FrameDecoder(), received: unknown[] = [];
+  decoder.push(first.subarray(0, 3), event => received.push(event));
+  expect(() => decoder.push(Buffer.concat([first.subarray(3), second]), event => {
+    received.push(event);
+    throw new Error("Receiver stopped");
+  })).toThrow("Receiver stopped");
+  decoder.push(third, event => received.push(event));
+  expect(received).toEqual([{ index: 1 }, { index: 2 }, { index: 3 }]);
+});

@@ -46,22 +46,21 @@ export function encodeFrame(input: unknown): Buffer {
 
 const HEADER_BYTES = 8;
 
-function frameLength(bytes: Buffer, offset: number): number {
-  const jsonLength = bytes.readUInt32BE(offset), binaryLength = bytes.readUInt32BE(offset + 4);
+function frameLength(bytes: Buffer): number {
+  const jsonLength = bytes.readUInt32BE(0), binaryLength = bytes.readUInt32BE(4);
   if (!jsonLength || jsonLength > JSON_LIMIT || binaryLength > BINARY_LIMIT) throw new Error("Sandbox protocol frame exceeded its limit.");
   return HEADER_BYTES + jsonLength + binaryLength;
 }
 
-function decodeFrame(bytes: Buffer, offset: number, length: number): Record<string, unknown> {
-  const jsonStart = offset + HEADER_BYTES;
-  const jsonEnd = jsonStart + bytes.readUInt32BE(offset);
-  const frame = object(JSON.parse(bytes.toString("utf8", jsonStart, jsonEnd)));
+function decodeFrame(bytes: Buffer, length: number): Record<string, unknown> {
+  const jsonEnd = HEADER_BYTES + bytes.readUInt32BE(0);
+  const frame = object(JSON.parse(bytes.toString("utf8", HEADER_BYTES, jsonEnd)));
   const message = object(frame.message);
   if (frame.binary !== undefined) {
     const { parent, key } = slot(message, frame.binary);
     if (parent[key] !== null) throw new Error("Ambiguous sandbox binary attachment.");
-    parent[key] = Buffer.from(bytes.subarray(jsonEnd, offset + length));
-  } else if (jsonEnd !== offset + length) throw new Error("Unexpected sandbox binary attachment.");
+    parent[key] = Buffer.from(bytes.subarray(jsonEnd, length));
+  } else if (jsonEnd !== length) throw new Error("Unexpected sandbox binary attachment.");
   return message;
 }
 
@@ -69,6 +68,7 @@ export class FrameDecoder {
   private readonly header = Buffer.alloc(HEADER_BYTES);
   private pending: Buffer = this.header;
   private used = 0;
+  private unread?: Buffer;
 
   // Grow only as data arrives. A header alone must never reserve its declared payload.
   private append(chunk: Buffer, offset: number, limit: number): number {
@@ -86,27 +86,29 @@ export class FrameDecoder {
   }
 
   push(chunk: Buffer, receive: (message: unknown) => void): void {
-    let offset = 0;
-    while (offset < chunk.length) {
-      // Complete frames, including multiple frames in one pipe read, need no staging buffer.
-      if (!this.used && chunk.length - offset >= HEADER_BYTES) {
-        const length = frameLength(chunk, offset);
-        if (chunk.length - offset >= length) {
-          receive(decodeFrame(chunk, offset, length));
-          offset += length;
-          continue;
+    // When receive pushes again or throws, wire bytes following its frame still come first.
+    if (chunk.length) this.unread = this.unread ? Buffer.concat([this.unread, chunk]) : chunk;
+    while (this.unread) {
+      const input: Buffer = this.unread;
+      this.unread = undefined;
+      let length = !this.used && input.length >= HEADER_BYTES ? frameLength(input) : 0;
+      let consumed = length;
+      let bytes = input;
+      if (!length || input.length < length) {
+        let offset = 0;
+        if (this.used < HEADER_BYTES) {
+          offset = this.append(input, 0, HEADER_BYTES);
+          if (this.used < HEADER_BYTES) return;
         }
+        length = frameLength(this.pending);
+        consumed = this.append(input, offset, length);
+        if (this.used < length) return;
+        bytes = this.pending;
       }
-      if (this.used < HEADER_BYTES) {
-        offset = this.append(chunk, offset, HEADER_BYTES);
-        if (this.used < HEADER_BYTES) return;
-      }
-      const length = frameLength(this.pending, 0);
-      offset = this.append(chunk, offset, length);
-      if (this.used < length) return;
-      const message = decodeFrame(this.pending, 0, length);
+      const message = decodeFrame(bytes, length);
       this.pending = this.header;
       this.used = 0;
+      this.unread = consumed < input.length ? input.subarray(consumed) : undefined;
       receive(message);
     }
   }
