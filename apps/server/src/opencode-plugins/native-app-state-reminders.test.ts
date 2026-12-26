@@ -132,3 +132,68 @@ test("imported legacy reminders deduplicate through synthetic text without migra
   await prompt(runtime);
   expect(runtime.prompts[1]?.text).toContain("Budget.xlsx is open");
 });
+
+test("topics share one scan per event and reload the same history array on the next prompt", async () => {
+  const runtime = nativePluginTestRuntime();
+  let inspections = 0;
+  let output = "ordinary output";
+  const history = [{ type: "assistant", content: [{ type: "tool", state: { status: "completed", content: [
+    { type: "text", get text() { inspections++; return output; } },
+  ] } }] }];
+  runtime.histories.set("ses_1", history);
+  for (const topic of ["sidebar", "project"]) {
+    stops.push(await registerAppStateReminders(runtime.ctx, { topic, cleared: "none", read: async () => topic }));
+  }
+  await prompt(runtime);
+  expect(inspections).toBe(1);
+  expect(runtime.prompts[0]?.metadata).toMatchObject({ legalworkSystemReminders: { sidebar: "sidebar", project: "project" } });
+
+  history.length = 1;
+  output = '<system-reminder topic="sidebar">\nsidebar\n</system-reminder>';
+  await prompt(runtime);
+  expect(inspections).toBe(2);
+  expect(runtime.prompts[1]?.text).toBe('Review the current document\n\n<system-reminder topic="project">\nproject\n</system-reminder>');
+});
+
+test("keeps literal topics and text/metadata order after the last completed compaction", async () => {
+  const runtime = nativePluginTestRuntime();
+  const text = (topic: string, value: string) => `<system-reminder topic="${topic}">\n${value}\n</system-reminder>`;
+  const topic = "pane.[a]+";
+  runtime.histories.set("ses_1", [
+    { type: "user", text: text("sidebar", "before") },
+    { type: "compaction", status: "completed", metadata: { legalworkSystemReminders: { sidebar: "before" } } },
+    { type: "system", text: text("clock", "old") + text("clock", "now") },
+    { type: "synthetic", text: text("project", "old"), metadata: { legalworkSystemReminders: { project: "" } } },
+    { type: "assistant", metadata: { legalworkSystemReminders: { [topic]: "old" } }, content: [
+      { type: "tool", state: { status: "completed", content: [
+        { type: "text", text: text(topic, "older") }, { type: "text", text: text("folder", "tool") },
+      ], metadata: { legalworkSystemReminders: { [topic]: "latest" } } } },
+      { type: "tool", state: { status: "error", metadata: { legalworkSystemReminders: { clock: "failed" } } } },
+    ] },
+    { type: "compaction", status: "pending" },
+    { type: "user", text: text("paneXaa", "wrong") },
+  ]);
+  for (const [name, value] of [[topic, "latest"], ["clock", "now"], ["project", ""], ["folder", "tool"], ["sidebar", "before"]]) {
+    stops.push(await registerAppStateReminders(runtime.ctx, { topic: name, cleared: "none", read: async () => value }));
+  }
+  await prompt(runtime);
+  expect(runtime.prompts[0]?.text).toBe(`Review the current document\n\n${text("sidebar", "before")}`);
+});
+
+test("a failed history read is retried by the next topic of the same event", async () => {
+  const runtime = nativePluginTestRuntime();
+  runtime.histories.set("ses_1", [{ type: "user", text: "previous", metadata: {
+    legalworkSystemReminders: { sidebar: "open", project: "open" },
+  } }]);
+  const get = runtime.histories.get.bind(runtime.histories);
+  let failed = false;
+  runtime.histories.get = (key) => {
+    if (!failed) { failed = true; throw new Error("history disconnected"); }
+    return get(key);
+  };
+  for (const topic of ["sidebar", "project"]) {
+    stops.push(await registerAppStateReminders(runtime.ctx, { topic, cleared: "none", read: async () => "open" }));
+  }
+  await prompt(runtime);
+  expect(runtime.prompts[0]?.text).toBe('Review the current document\n\n<system-reminder topic="sidebar">\nopen\n</system-reminder>');
+});

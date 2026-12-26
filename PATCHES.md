@@ -115,6 +115,13 @@ Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečin
 
 Testy: `cd apps/server && bun test src/legalwork-runtime-config.test.ts src/legalwork-help.test.ts src/opencode-plugins src/lawoss/plugin-text-direct-tools.test.ts src/lawoss/user-guide.test.ts`.
 
+## Pripomienky aplikácie pri odoslaní správy (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/opencode-plugins/native-app-state-reminders.ts` | Pre jednu správu alebo výsledok nástroja vyberie z histórie texty a metadáta s možnými pripomienkami len raz pre všetky témy. Zachovať poradie údajov a hranicu dokončenej kompakcie. Pri ďalšej správe načíta históriu znova. |
+| `apps/server/src/opencode-plugins/native-app-state-reminders.test.ts` | Jedno prehľadanie, zmena v rovnakej histórii, poradie textov a metadát, doslovné názvy tém a opakovanie čítania po výpadku. |
+
 ## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
 
 Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.
