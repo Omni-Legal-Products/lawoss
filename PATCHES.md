@@ -760,6 +760,18 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 
 Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` overujú obe poradia pripojenia klientov, doručenie stavov iba vlastníkovi a jedinú požiadavku na prúd bežného enginu. Overenie spustí `pnpm --filter legalwork-server exec bun test src/lawoss/protected-ai src/opencode-proxy-cancellation.e2e.test.ts src/native-proxy-events.test.ts src/engine-events.test.ts`.
 
+## Import do otvoreného priečinka a obnovenie účtu ISIR (#384, #454, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/workspace-files-panel.tsx`, `apps/app/src/react-app/domains/workspace/{use-project-file-import,workspace-folder-reads}.ts` | Po úspešnej kópii cez IPC sa najprv zruší staré čítanie a až potom obnoví zoznam súborov daného pracoviska. Lokálne čítanie dostáva signál z Query, vzdialené si zachováva most desktopu. Spoločný kľúč priečinka pochádza z #803. |
+| `apps/server/src/engine-events.ts` | Okná s vlastnou kópiou záznamu pracoviska zdieľajú odber podľa pôvodnej registrácie. Globálne oznámenia sledujú iba bežný engine, aby neprenášali identifikátory chránených chatov. |
+| `apps/server/src/managed-engine-lifecycle.ts`, `apps/server/src/lawoss/engine-supervisor.ts` | Dohľad pripája poslucháča po priradení enginu. Zachytí aj skoré ukončenie a obnoví službu po zlyhaní prechodu aj náhradného štartu. Úmyselné vypnutie aplikácie opakovanie ruší. |
+| `apps/server/src/lawoss/protected-ai/transport.ts` | Počas reštartu sa čítanie účtu zmestí do pôvodného limitu 5 s vrátane čakania na pripravenosť. Odpoveď nahradeného enginu sa odmietne. Čítanie neopakuje schválenie ani odoslanie. |
+| `lawoss/testing/isir/native/diagnostics.mjs` | Pri chýbajúcom POST zachytí test počty a stavy čítaní profilov na presnej adrese pracoviska, povolený kód chyby a príznaky obnovy. Bez obsahu dokumentov, adries a prihlasovacích údajov. |
+
+Regresie overujú `apps/app/tests/lawoss-import-folder-refresh.test.ts`, `apps/server/src/lawoss/engine-supervisor.test.ts`, `apps/server/src/lawoss/protected-ai/{transport,dispatch,app-flow.e2e}.test.ts` a `lawoss/testing/isir/native/diagnostics.test.mjs`.
+
 ## Natívny ISIR a nahrávanie prílohy do chatu (#384, 2026-12-25)
 
 | Súbor | Zmena |
