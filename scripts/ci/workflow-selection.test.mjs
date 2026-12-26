@@ -79,8 +79,19 @@ test('Linux runs both server shards in parallel with the other units and macOS r
   }
 });
 
-test('documentation and focused manual acceptance do not accidentally launch full unit suites', () => {
-  assert.equal(condition(main.jobs['unit-tests'].if, changeScope(['docs/user-guide/chat.md'])), false);
+test('a docs-only PR runs the required Linux checks without an engine build', () => {
+  for (const path of ['docs/lawoss-build-pre-testerov.md', 'docs/user-guide/chat.md', 'README.md']) {
+    const scope = changeScope([path], { pullRequest: true });
+    assert.equal(condition(main.jobs['unit-tests'].if, scope), true);
+    assert.equal(condition(main.jobs['legalwork-tests'].if, scope), true);
+    assert.equal(condition(main.jobs['opencode-derivative'].if, scope), false);
+    assert.equal(condition(main.jobs['server-units'].if, scope), false);
+    assert.equal(scope.macos, false);
+  }
+});
+
+test('documentation pushes and focused manual acceptance avoid full unit suites', () => {
+  assert.equal(condition(main.jobs['unit-tests'].if, changeScope(['docs/user-guide/chat.md']), { event: 'push' }), false);
   for (const key of ['mac_signing_acceptance', 'windows_archive_acceptance', 'native_source_acceptance']) {
     assert.equal(condition(main.jobs['unit-tests'].if, changeScope(null), { engine: 'success', event: 'workflow_dispatch', inputs: { [key]: true } }), false);
   }
