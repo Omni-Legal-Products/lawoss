@@ -6,6 +6,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { ApiError } from "./errors.js";
+import { isTransientSqliteError } from "./lawoss/engine-db-read-retry.js";
 import { PROJECT_SYNC_SCHEMA } from "./project-sync-store.js";
 import { initializeSqlite, runtimeDbPath, type Row, type SqliteHandle, type SqlValue } from "./runtime-db.js";
 import type { ServerConfig } from "./types.js";
@@ -1473,6 +1474,23 @@ export class TaskStore {
   private acknowledgeDue(taskId: string, task: Pick<Task, "status" | "dueDate" | "deletedAt">, now: number): void {
     const due = dueOccasion(task, now);
     if (due) this.recordNotification(taskId, due.kind, due.occasion, now, { delivered: true });
+  }
+
+  /** Comparable only on this connection. Other connections advance data_version,
+   * while writes here (even rolled-back ones) advance total_changes. */
+  reminderRevision(now: number): string | null {
+    try {
+      const row = this.db.get("SELECT data_version, total_changes() AS writes FROM pragma_data_version");
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const offset = new Date(now).getTimezoneOffset();
+      if (!row || !Number.isSafeInteger(row.data_version) || !Number.isSafeInteger(row.writes) || !zone || !Number.isFinite(offset)) return null;
+      return `${row.data_version}:${row.writes}:${zone}:${offset}`;
+    } catch (error) {
+      // A locked database already consumed the busy timeout. Retry on the next tick.
+      if (isTransientSqliteError(error)) throw error;
+      // Missing revision support still allows a regular scan.
+      return null;
+    }
   }
 
   /**

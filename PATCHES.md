@@ -54,6 +54,13 @@ Bez zmeny upstreamu: `lawoss/chat/{run-progress.ts,stalled-run.tsx}` rozlišuje 
 
 Testy: `cd apps/server && bun test src/opencode-plugins/lawoss-case-paths.test.ts src/opencode-plugins/legalwork-sandbox.test.ts src/lawoss-global-providers.e2e.test.ts src/lawoss/session-list-isolation.e2e.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-case-contents-refresh.test.tsx tests/lawoss-okf-obnova-460.test.ts tests/document-runtime.test.js`.
 
+## Minútová kontrola termínov úloh (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/{task-notifications,task-store}.ts` | Po kontrole bez nových upozornení môže server preskočiť ďalšie čítanie úloh iba v ten istý miestny deň a časovom pásme, s rovnakým úložiskom a bez zápisu do SQLite. Úplnú kontrolu zopakuje najneskôr po 15 minútach alebo 15 volaniach časovača. Pri zámku databázy nečaká druhýkrát v tom istom kole. |
+| `apps/server/src/task-notifications.test.ts` | Overuje prebudenie, polnoc, zastavenie a posun hodín, nezmenené počítadlo po zápise, zápisy z oboch pripojení, návrat transakcie, zámok databázy, chybu kontroly a opätovné otvorenie úložiska. |
+
 ## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
 
 Zadanie MČ 24. 12. 2026 („ďalší efektivity pass“). Server pri 47 klientoch zaberal 435 MB, z toho väčšina vznikla už pri štarte: tisíce schém zod 4.3 (každá drží vlastné funkcie) a príručka aplikácie, ktorú konfigurácia enginu načítala kvôli pár agentom a príkazom. Po zmene 230 MB (Linux PSS). Druhý nález zo skúšok: model uprostred kroku stíchol a chat 3 minúty ukazoval prácu. Tretí nález: po každej správe, aj po „Ahoj“, appka čítala celú prax (24 klientov: asi 170 požiadaviek a 2 s práce servera). Teraz 37 požiadaviek a 0,6 s; prax sa číta len po ťahu, ktorý použil nástroj, a raz, karty klientov len po zmene mena.
