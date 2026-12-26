@@ -50,8 +50,48 @@ test('unit jobs start independently while integration jobs require the verified 
   assert.ok(integration.needs.includes('opencode-derivative'));
 });
 
-test('documentation and focused manual acceptance do not accidentally launch full unit suites', () => {
-  assert.equal(condition(main.jobs['unit-tests'].if, changeScope(['docs/user-guide/chat.md'])), false);
+test('Linux runs both server shards in parallel with the other units and macOS retains the full suite', () => {
+  const shards = main.jobs['server-units'], units = main.jobs['unit-tests'];
+  assert.equal(shards.needs, 'changes');
+  assert.equal(shards['runs-on'], 'ubuntu-latest');
+  assert.equal(shards.strategy['fail-fast'], false);
+  assert.deepEqual(shards.strategy.matrix, { shard: ['1/2', '2/2'] });
+  assert.deepEqual(shards.env, units.env);
+  assert.deepEqual(shards.steps.slice(0, -1), units.steps.filter(step =>
+    ['Checkout', 'Setup Node', 'Setup pnpm', 'Setup Bun', 'Install dependencies',
+      'Prepare checksum-pinned Node for worker tests', 'Build server and native plugins'].includes(step.name)));
+  const shard = shards.steps.at(-1), full = units.steps.find(step => step.name === 'Run server unit tests');
+  assert.equal(shard.env.SERVER_TEST_SHARD, '${{ matrix.shard }}');
+  assert.match(shard.run, /process\.exitCode = runTests\('server', \[\], process\.env\.SERVER_TEST_SHARD\)/);
+  assert.equal(full.run, 'pnpm --filter legalwork-server test');
+  assert.ok(main.jobs['legalwork-tests'].needs.includes('server-units'));
+  for (const paths of [['apps/server/src/server.ts'], ['apps/desktop/electron/main.ts'], ['docs/user-guide/chat.md'], null]) {
+    const scope = changeScope(paths);
+    for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+      assert.equal(condition(shards.if, scope, { event }), scope.server);
+    }
+    assert.equal(condition(full.if, scope, { os: 'Linux' }), false);
+    assert.equal(condition(full.if, scope, { os: 'macOS' }), scope.server);
+    if (scope.server) for (const step of shards.steps) assert.ok(condition(step.if ?? 'true', scope), step.name);
+  }
+  for (const key of ['mac_signing_acceptance', 'windows_archive_acceptance', 'native_source_acceptance']) {
+    assert.equal(condition(shards.if, changeScope(null), { event: 'workflow_dispatch', inputs: { [key]: true } }), false);
+  }
+});
+
+test('a docs-only PR runs the required Linux checks without an engine build', () => {
+  for (const path of ['docs/lawoss-build-pre-testerov.md', 'docs/user-guide/chat.md', 'README.md']) {
+    const scope = changeScope([path], { pullRequest: true });
+    assert.equal(condition(main.jobs['unit-tests'].if, scope), true);
+    assert.equal(condition(main.jobs['legalwork-tests'].if, scope), true);
+    assert.equal(condition(main.jobs['opencode-derivative'].if, scope), false);
+    assert.equal(condition(main.jobs['server-units'].if, scope), false);
+    assert.equal(scope.macos, false);
+  }
+});
+
+test('documentation pushes and focused manual acceptance avoid full unit suites', () => {
+  assert.equal(condition(main.jobs['unit-tests'].if, changeScope(['docs/user-guide/chat.md']), { event: 'push' }), false);
   for (const key of ['mac_signing_acceptance', 'windows_archive_acceptance', 'native_source_acceptance']) {
     assert.equal(condition(main.jobs['unit-tests'].if, changeScope(null), { engine: 'success', event: 'workflow_dispatch', inputs: { [key]: true } }), false);
   }
@@ -103,6 +143,41 @@ test('unit steps that read apps/server/dist run only after a server build', () =
   assert.equal(condition(step(readers[0]).if, changeScope(['.github/workflows/alpha-windows-x64.yml'])), false);
 });
 
+test('PRs only skip extra ZIP compression for the two gzipped payloads', () => {
+  for (const [file, job, name] of [
+    ['ci-opencode-derivative', 'build', 'opencode-derivative-ci'],
+    ['sandbox-runtime', 'runtime', 'sandbox-runtime-${{ matrix.platform }}-${{ matrix.arch }}'],
+  ]) {
+    const uploads = workflow(file).jobs[job].steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
+    const custom = uploads.filter(step => step.with?.['compression-level'] !== undefined);
+    assert.deepEqual(custom.map(step => step.with.name), [name]);
+    assert.equal(custom[0].with['compression-level'], "${{ github.event_name == 'pull_request' && '0' || '6' }}");
+  }
+});
+
+test('only direct Windows PR smoke builds use fast NSIS compression', () => {
+  const { jobs } = workflow('ci-desktop-packaging');
+  const { steps } = jobs['package-smoke'];
+  const variable = 'ELECTRON_BUILDER_COMPRESSION_LEVEL';
+  const config = steps.find(step => step.run?.includes(variable));
+  assert.ok(config);
+  assert.equal(config.run, `echo '${variable}=1' >> "$GITHUB_ENV"`);
+  assert.equal(JSON.stringify(jobs).split(variable).length, 2);
+  const installer = steps.findIndex(step => step.run?.includes('electron-builder.yml --win '));
+  const build = steps.findIndex(step => step.run?.endsWith('build:electron'));
+  assert.ok(build >= 0 && build < steps.indexOf(config) && steps.indexOf(config) < installer);
+  assert.match(steps[installer].run, /--publish never$/);
+
+  const enabled = Function('github', 'runner', 'startsWith', 'format', `return (${config.if});`);
+  const evaluate = (event, os, file = 'ci-desktop-packaging') => enabled({
+    event_name: event, repository: 'owner/repo', workflow_ref: `owner/repo/.github/workflows/${file}.yml@refs/pull/42/merge`,
+  }, { os }, (value, prefix) => value.startsWith(prefix), (template, repo) => template.replace('{0}', repo));
+  assert.equal(evaluate('pull_request', 'Windows'), true);
+  for (const os of ['Linux', 'macOS']) assert.equal(evaluate('pull_request', os), false);
+  for (const event of ['push', 'workflow_dispatch']) assert.equal(evaluate(event, 'Windows'), false);
+  assert.equal(evaluate('pull_request', 'Windows', 'ci-tests'), false);
+});
+
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
   const desktop = workflow('ci-desktop-packaging').jobs;
   const alphaWindows = workflow('alpha-windows-x64').jobs['publish-alpha-windows'];
@@ -112,6 +187,27 @@ test('Windows ARM64 runtime and packaging install Bun without restoring a drive-
   }
   const releaseSetup = workflow('release-macos-aarch64').jobs['publish-electron'].steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
   assert.equal(releaseSetup.with['no-cache'], "${{ matrix.platform == 'windows-11-arm' }}");
+});
+
+test('only PR runtime builds without tests omit workspace setup and use four Linux build workers', () => {
+  const { steps } = workflow('sandbox-runtime').jobs.runtime;
+  const setup = steps.filter(step => step.uses?.startsWith('oven-sh/setup-bun@') ||
+    step.uses?.startsWith('pnpm/action-setup@') || step.run === 'pnpm install --frozen-lockfile');
+  assert.equal(setup.length, 3);
+  const linux = steps.find(step => step.name === 'Build QEMU (Linux)');
+  assert.match(linux.run, /make -j"\$QEMU_JOBS"/);
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+    for (const run_tests of [true, false]) {
+      const evaluate = expr => Function('github', 'inputs', `return (${expr});`)({ event_name: event }, { run_tests });
+      const buildOnly = event === 'pull_request' && !run_tests;
+      for (const step of setup) assert.equal(evaluate(step.if), !buildOnly);
+      assert.equal(evaluate(linux.env.QEMU_JOBS.slice(3, -2)), buildOnly ? '4' : '2');
+    }
+  }
+  assert.equal(steps.find(step => step.uses?.startsWith('actions/setup-node@')).if, undefined);
+  const verify = steps.findIndex(step => step.run === 'node scripts/sandbox/verify-runtime.mjs');
+  assert.ok(verify > 0 && verify < steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@')));
+  assert.equal(steps[verify].if, undefined);
 });
 
 test('Windows archive acceptance consumes its existing runtime and selects only Windows desktop jobs', () => {
@@ -153,6 +249,30 @@ test('all LAWOSS package jobs retain storage checks without a duplicate six-host
   const commands = packaging.steps.map(step => step.run ?? '').join('\n');
   for (const file of ['native-config-state.test.ts', 'connectors/storage-transition.test.ts', 'agent-sandbox/project-approvals.test.ts']) assert.ok(commands.includes(file));
   assert.equal(main.jobs['native-storage-acceptance'], undefined);
+});
+
+test('each package smoke lane checks the unpacked app from a single native build', () => {
+  const job = workflow('ci-desktop-packaging').jobs['package-smoke'];
+  const targets = {
+    win: ['Windows', '--win --${{ matrix.arch }}'],
+    linux: ['Linux', '--linux AppImage --x64'],
+    mac: ['macOS', '--mac --${{ matrix.arch }} -c.mac.identity=- --dir'],
+  };
+  for (const { platform, os } of desktopMatrix(job, {}).include) {
+    const [runner, flags] = targets[platform];
+    const steps = job.steps.filter(step => !step.if?.startsWith('runner.os') ||
+      Function('runner', `return (${step.if});`)({ os: runner }));
+    const builds = steps.filter(step => step.run?.includes('exec electron-builder '));
+    assert.deepEqual(builds.map(step => step.run), [
+      `pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml ${flags} --publish never`,
+    ], os);
+    const checks = steps.slice(steps.indexOf(builds[0]) + 1).map(step => step.run).join('\n');
+    for (const command of ['check-packaged-server-imports.mjs', 'check:packaged-security', 'probe-packaged.mjs',
+      'test:preview-security', 'packaged-startup-regression.mjs', platform === 'linux' ? 'native-modules-regression.mjs' : 'test:native']) {
+      assert.ok(checks.includes(command), `${os}: ${command}`);
+    }
+    if (platform === 'win') assert.ok(checks.includes('ls apps/desktop/dist-electron/lawoss-win-${{ matrix.arch }}-*.exe'));
+  }
 });
 
 // LAWOSS (#384): nepovinný Native ISIR nesmie zčervenať celý Desktop Package Smoke, keď Package and launch prešlo.
@@ -197,6 +317,33 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
       for (const dependency of [job.needs ?? []].flat()) assert.ok(config.jobs[dependency], `${file}: unknown dependency ${dependency}`);
     }
   }
+});
+
+test('only newer PR events compete for the same desktop or Windows source runners', () => {
+  const groups = new Set();
+  for (const name of ['ci-desktop-packaging', 'ci-windows-portable']) {
+    const policy = workflow(name).concurrency;
+    function evaluate(expression, id, event = 'pull_request', pr = 42, attempt = 1) {
+      const github = { event_name: event, run_id: id, run_attempt: attempt,
+        event: event === 'pull_request' ? { pull_request: { number: pr } } : {} };
+      const [prefix, js] = expression.slice(0, -2).split('${{');
+      return prefix + Function('github', 'format', `return (${js});`)(github, (s, n) => s.replace('{0}', n));
+    }
+    const group = (...args) => evaluate(policy.group, ...args);
+    const cancel = (...args) => evaluate(policy['cancel-in-progress'], ...args);
+    assert.equal(group(1), group(2));
+    assert.equal(cancel(2), 'true');
+    assert.notEqual(group(1), group(3, 'pull_request', 43));
+    assert.notEqual(group(1), group(1, 'pull_request', 42, 2));
+    assert.equal(cancel(1, 'pull_request', 42, 2), 'false');
+    for (const event of ['push', 'workflow_dispatch']) {
+      assert.notEqual(group(1), group(42, event));
+      assert.notEqual(group(1, event), group(2, event));
+      assert.equal(cancel(1, event), 'false');
+    }
+    groups.add(group(1));
+  }
+  assert.equal(groups.size, 2);
 });
 
 test('every PR runs its hosted checks and only explains where macOS comes from', () => {
@@ -287,6 +434,42 @@ test('only dev pushes compare paths and omit expensive packaging on docs-only ch
     assert.equal(scope(base, moved), 'build=true');
     assert.throws(() => scope('a'.repeat(40), moved));
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('PR smoke and native diagnostics consume one sealed UI while other events build locally', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const producer = jobs['portable-ui'];
+  assert.equal(producer.needs, 'pr-verification');
+  assert.equal(producer.if, "${{ !github.event.deleted && github.event_name == 'pull_request' && needs.pr-verification.result == 'success' }}");
+  const upload = producer.steps.at(-1);
+  assert.equal(upload.uses, 'actions/upload-artifact@v4');
+  assert.equal(upload.with['if-no-files-found'], 'error');
+  assert.deepEqual(upload.with.path.trim().split('\n'), [
+    'apps/app/dist/', 'apps/app/dist-word-addin/', 'apps/app/portable-ui-receipt.json',
+  ]);
+  assert.deepEqual(producer.steps.at(-2).run.trim().split('\n'), [
+    'LEGALWORK_ELECTRON_BUILD=1 pnpm --filter @legalwork/app build',
+    'pnpm --filter @legalwork/app build:word-addin',
+    'node scripts/ci/portable-assets.mjs seal',
+  ]);
+  for (const name of ['package-smoke', 'isir-native']) {
+    const { needs, steps, if: guard } = jobs[name];
+    assert.ok(needs.includes('portable-ui'));
+    // Keep required checks visible on a failed producer instead of skipping the job.
+    assert.match(guard, /!cancelled\(\)/);
+    assert.doesNotMatch(guard, /portable-ui/);
+    const check = steps.find(step => step.if?.includes('needs.portable-ui.result'));
+    assert.equal(check.if, "github.event_name == 'pull_request' && needs.portable-ui.result != 'success'");
+    assert.equal(check.run, 'exit 1');
+    const build = steps.findIndex(step => step.run === 'pnpm --filter @legalwork/desktop build:electron');
+    assert.ok(steps.indexOf(check) < build - 1);
+    const download = steps[build - 1];
+    assert.equal(download.uses, 'actions/download-artifact@v4');
+    assert.equal(download.if, "github.event_name == 'pull_request'");
+    assert.deepEqual(download.with, { name: upload.with.name, path: 'apps/app' });
+    assert.equal(steps[build].env.LEGALWORK_PREBUILT_UI, "${{ github.event_name == 'pull_request' && '1' || '0' }}");
+  }
+  assert.ok(!jobs['memory-budget'].needs.includes('portable-ui'));
 });
 
 test('packaging requires its selected producers and a failed planner fails the actual package check', () => {

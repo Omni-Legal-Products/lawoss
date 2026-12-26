@@ -415,6 +415,18 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis 
 
 LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
 
+## Rýchlejšie kontroly PR (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-desktop-packaging.yml` | Nový beh PR nahradí starší. Linux raz zostaví rozhranie a panel Wordu pre balenie a ISIR v tom istom behu. Pred použitím sa overí pôvod aj obsah. Linux a Windows skontrolujú rozbalenú aplikáciu priamo zo zostavenia AppImage a NSIS. Pri priamej kontrole PR sa zrýchli kompresia dočasného inštalátora Windows. |
+| `.github/workflows/ci-windows-portable.yml` | Nový beh PR nahradí starší. Testy aplikácie, tri skupiny testov servera a kontroly zostaveného servera s ISIR bežia súbežne. |
+| `.github/workflows/ci-tests.yml` | Dve skupiny serverových testov na Linuxe bežia súbežne s ostatnými testami. Integrácia a výsledok CI vyžadujú úspech oboch skupín, ak boli vybrané. |
+| `.github/workflows/ci-tests.yml`, `.github/workflows/ci-docx.yml`, `.github/workflows/ci-i18n.yml`, `.github/workflows/ci-legalwork-ui-mcp.yml` | Výber kontrol načíta potrebné súbory a porovná zmeny v celom repozitári s plnou históriou. |
+| `.github/workflows/sandbox-runtime.yml` | PR pri samotnom zostavení runtime vynechá inštaláciu balíkov aplikácie a na Linuxe použije štyri procesy pre QEMU. Overenie runtime a dôkazu enginu ostáva povinné. |
+| `.github/workflows/sandbox-runtime.yml`, `.github/workflows/ci-opencode-derivative.yml` | Archívy runtime a enginu komprimované cez gzip sa pri nahrávaní v PR druhýkrát nekomprimujú. |
+| `scripts/ci/change-scope.test.mjs`, `scripts/ci/engine-reuse-workflow.test.mjs`, `scripts/ci/windows-portable.test.mjs`, `scripts/ci/workflow-selection.test.mjs` | Kontroly pokrytia, výberu úloh, závislostí, overenia artefaktov a správania pri chybe. |
+
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
 Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.
@@ -1633,7 +1645,7 @@ Serverové pravidlá (bez upstream zásahu, `apps/server/src/lawoss/linked-folde
 | `apps/server/src/agent-sandbox/runtime.ts`, `apps/server/src/agent-sandbox/vm.ts` | `stop()` zruší časovač štartu. `VmSandbox.shutdown()` najprv zatvorí už skonštruované VM a až potom čaká na prísľub bootu. Dôvod: PR #171, beh 39250283520 (2026-10-19), Windows sandbox po poslednom pomenovanom teste čakal v `afterAll` na studený štart a po 175 s spadol na `Protected runtime startup timed out.` |
 | `apps/desktop/electron/main.mjs`, `apps/app/src/react-app/shell/loading-overlay.tsx`, `apps/app/src/i18n/locales/{en,sk,cs,de}.ts` | Zlyhaný `runtimeBootstrap` (`{ ok: false }` aj odmietnutý promise) sa v hlavnom procese nezapamätá. Ďalšie volanie, vrátane reloadu z tlačidla „Skúsiť znova“ na boot overlay, spustí štart znova. Úspešný a práve bežiaci pokus ostáva jeden. Dôvod: lawoss#185, po „Timeout waiting for OpenCode server after 15000ms“ overlay nemal opakovanie a cache v `main.mjs` by reloadu vrátila tú istú chybu. Nový modul `apps/desktop/electron/runtime-bootstrap-gate.mjs` nie je upstream. Dlhší limit štartu je samostatný PR #186 a v tomto patchi nie je. |
 | `apps/server/src/project-sync.test.ts` | Test nahrávok má limit 20 s. Dôvod: PR #168, `portable-windows` job 118309230267 (2026-10-19), kolo so vypnutými nahrávkami trvalo 3767 ms a predvolených 5000 ms vypršalo pri ďalšom uložení nastavení. Asercia nespadla. |
-| `scripts/sandbox/build-macos.sh` | Sťahovanie pripraveného archívu sa zopakuje trikrát a neúplný súbor sa zmaže. `curl --retry` HTTP 504 neopakuje. Keď primárny GitLab spadne, libslirp ide zo zrkadla `gitlab.com/qemu-project`. Dôvod: job `118335843500` (2026-10-19T22:18:40Z), HTTP 504 po inštalácii glib. sha256 zrkadla `f43e68b6…` sedí s pinom, overené stiahnutím 2026-10-19. Hash sa kontroluje aj v skripte. |
+| `scripts/sandbox/build-macos.sh` | Tri pokusy o prenos, odstránenie neúplného súboru a náhradný zdroj po chybe prenosu (job `118335843500`). Pri libslirp 4.9.5 má od 25. 12. 2026 prednosť existujúce zrkadlo QEMU. Pôvodný zdroj vrátil HTTP 200 s inými dátami, zostavenie `160260710937` ich odmietlo. Obe adresy musia pred rozbalením splniť pôvodný SHA-256 `f43e68b6…`. |
 | `.github/workflows/ci-windows-portable.yml` | Krok serverových testov na Windows má `bun test --timeout 20000`. Dôvod: job `118335222340` (2026-10-19) prerušil 14 testov na predvolených 5000 ms. Onboarding `apply` vrátil 200 až po prerušení a susedné testy synchronizácie prešli za 3873 ms a 4638 ms. |
 | `apps/desktop/package.json`, `apps/server/src/agent-sandbox/runtime.test.ts` | Skript `test` desktopu spúšťa aj `electron/runtime-bootstrap-gate.test.mjs` a `scripts/windows-arm64-speech-compile.test.mjs`; serverový test sandboxu overí, že `shutdown()` nečaká na zrušený boot. Dôvod: pokrytie opráv vyššie v CI. |
 
@@ -3277,6 +3289,7 @@ Priečinok s dátami (`APP_IDENTIFIER`), schéma `legalwork://` a vývojové ID 
 |---|---|
 | `.github/workflows/ci-tests.yml` | Nový job `macos-gate` (povinná kontrola `macOS gate`) a výstup `macos` jobu `changes`. Meno `macOS gate` nesie job len na PR z LAWOSS s `macos=false` alebo na pushi zamknutej vetvy `ci/local-macos/pr-N/SHA`, kde vyžaduje úspech `legalwork-tests (macos-15)`. `ci-result` ho má v `needs`. Overiť `node --test scripts/ci/workflow-selection.test.mjs scripts/ci/change-scope.test.mjs`. |
 | `.github/actions/ci-scope/action.yml` | Výstup `macos` z `scripts/ci/change-scope.mjs` (`needsMacos`). |
+| `scripts/ci/change-scope.mjs`, `scripts/ci/change-scope.test.mjs`, `scripts/ci/workflow-selection.test.mjs` | Pri PR vždy vybrať jednotkové testy, aby vznikla povinná kontrola `legalwork-tests (ubuntu-latest)` aj pri zmene návodu (#670). Výber enginu, Macu a bežných pushov sa nemení. Overiť oboma uvedenými testami. |
 | `.github/workflows/ci-pr-verification.yml` | Súhrn PR spomína `macOS gate` a `serve-pr.py --fast`. |
 
 Nočný beh (rovnaký deň): `scripts/ci/local-mac/{one-job.py,serve-pr.py,nightly.sh}`. Vetva `ci/local-macos/pr-0/<SHA>` je nočná kontrola commitu, ktorý už je v `dev` (`check_on_dev`); workflowy sa nemenia, ich vzor `pr-[0-9]+` ju už pokrýva. Testy: `python3 -m unittest scripts/ci/local-mac/test_one_job.py scripts/ci/local-mac/test_serve_alpha.py scripts/ci/local-mac/test_serve_pr.py`.

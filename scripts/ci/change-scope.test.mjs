@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +81,11 @@ test('selection covers the whole PR/push and includes deleted and renamed depend
     git('mv', 'apps/server/src/approvals.ts', 'README.txt'); git('commit', '-m', 'remove runtime input');
     writeFileSync(path.join(cwd, 'README.md'), 'later docs'); git('add', 'README.md'); git('commit', '-m', 'docs');
     const head = git('rev-parse', 'HEAD');
+    // A docs-only PR still needs the required Ubuntu matrix check. A plain push stays filtered.
+    const docsBase = git('rev-parse', 'HEAD^');
+    const docsPr = inspect(docsBase, head);
+    assert.deepEqual(Object.keys(docsPr).filter(key => docsPr[key] === 'true'), ['units']);
+    assert.ok(Object.values(inspect(docsBase, head, 'push')).every(value => value === 'false'));
     // A one-shot PR acceptance branch must exercise the complete candidate, even with a docs-only last commit.
     const alias = `refs/heads/ci/local-macos/pr-636/${head}`;
     assert.ok(Object.values(inspect(git('rev-parse', 'HEAD^'), head, 'push', alias)).every(value => value === 'true'));
@@ -89,6 +94,12 @@ test('selection covers the whole PR/push and includes deleted and renamed depend
     git('add', 'apps'); git('commit', '-m', 'base advance');
     assert.equal(inspect(git('rev-parse', 'HEAD'), head).sandbox, 'true');
     assert.deepEqual(Object.keys(inspect(base, head)).sort(), [...scopeNames].sort());
+    // Sparse checkout limits the files on disk, never the history or changed paths.
+    const tip = git('rev-parse', 'HEAD');
+    const before = [inspect(tip, head), inspect(base, head, 'push')];
+    git('sparse-checkout', 'set', '.github/actions/ci-scope', 'scripts/ci');
+    assert.equal(existsSync(path.join(cwd, 'apps/server/src/approvals.ts')), false);
+    assert.deepEqual([inspect(tip, head), inspect(base, head, 'push')], before);
     assert.ok(Object.values(inspect('a'.repeat(40), head)).every(value => value === 'true'));
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
