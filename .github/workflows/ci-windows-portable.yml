@@ -203,8 +203,19 @@ on:
 permissions:
   contents: read
 
+# Only a fresh PR event supersedes an earlier build of the same PR.
+# Give explicit reruns, pushes and manual diagnostics their own groups.
+concurrency:
+  group: windows-source-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
 jobs:
   portable-windows:
+    strategy:
+      # Preserve diagnostics and security checks even when another lane fails.
+      fail-fast: false
+      matrix:
+        suite: [app, documents, workspaces, runtime, native]
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -230,28 +241,36 @@ jobs:
       - name: Generate core skills and help translations
         run: pnpm docs:generate
       - name: OKF typecheck
+        if: matrix.suite == 'app'
         run: pnpm --filter @lawoss/okf typecheck
       - name: OKF and naming
+        if: matrix.suite == 'app'
         run: bun test lawoss/okf/test/
       - name: Memory typecheck
+        if: matrix.suite == 'app'
         run: pnpm --filter @lawoss/okf-pamat typecheck
       - name: Memory tests
+        if: matrix.suite == 'app'
         run: pnpm --filter @lawoss/okf-pamat test
       - name: Native handoff source tests
+        if: matrix.suite == 'app'
         run: bun test lawoss/okf-handoff/
       # Strom procesov: taskkill /T musí zhodiť aj vnúča nástroja agenta (python,
       # soffice, node), inak drží zámky v priečinku klienta. Bundle OKF bežia
       # s Node runnera v ceste s medzerou a diakritikou, len s ním v PATH.
       - name: Updater, persistent native registration, picked folders, process tree and OKF CLI
+        if: matrix.suite == 'app'
         run: node --test apps/desktop/electron/update-feed.test.mjs apps/desktop/electron/updater.test.mjs apps/desktop/electron/workspace-store.test.mjs apps/desktop/electron/lawoss-picked-path.test.mjs apps/desktop/electron/lawoss-process-tree.test.mjs apps/desktop/electron/lawoss-okf-cli-smoke.test.mjs
       # Pohľady z OKF (Dnes, Klienti, detail veci), onboarding a Lite dostávajú na
       # Windows cesty v tvare C:\...; bez tohto kroku tu nebežal žiadny ich test.
       # Filtre bez lomky, aby sedeli aj na cestách so spätnou lomkou.
       - name: LAWOSS app logic (OKF views, onboarding, Lite)
+        if: matrix.suite == 'app'
         working-directory: apps/app
         run: bun test lawoss- okf- document-processing native-document-generation project-folder-recovery workspace-attachment home-submission fusion-routing session-sync-permissions session-sync-tool-parts message-queue-runner session-sync-retention session-render-boundary
       # 🟡 LAWOSS (engine v2): runtime konfigurácia odkazuje na zostavené balíky pluginov (dist/opencode-plugins).
       - name: Build native engine plugins for server tests
+        if: matrix.suite != 'app'
         run: pnpm --filter legalwork-server build:plugins
       # Server s onboardingom, registráciou existujúceho priečinka, roztriedením,
       # pamäťou a kanonickými cestami. Explicitné ./src cesty fungujú aj
@@ -260,8 +279,11 @@ jobs:
       # Job 118335222340 (2026-10-19) killed 14 tests at the 5000ms default while
       # work was still finishing: onboarding apply returned 200 after the abort,
       # and project-sync siblings passed in 3873ms and 4638ms.
-      - name: LAWOSS server (onboarding, register existing, triage, memory, paths, containment, reload watcher, process tree)
-        id: windows_server_source
+      # Contiguous groups balanced by file timings from run 51853413321.
+      # Keep each group serial, with the server preloads and explicit Windows paths.
+      - name: LAWOSS server documents and onboarding
+        id: windows_server_documents
+        if: matrix.suite == 'documents'
         working-directory: apps/server
         env:
           LAWOSS_PROJECT_SYNC_TEST_DIAGNOSTICS: '1'
@@ -283,6 +305,15 @@ jobs:
           ./src/lawoss-global-providers.e2e.test.ts
           ./src/lawoss-okf-config-encoding.e2e.test.ts
           ./src/lawoss-onboarding.e2e.test.ts
+
+      - name: LAWOSS server workspaces and project sync
+        id: windows_server_workspaces
+        if: matrix.suite == 'workspaces'
+        working-directory: apps/server
+        env:
+          LAWOSS_PROJECT_SYNC_TEST_DIAGNOSTICS: '1'
+        run: >-
+          bun test --timeout 20000
           ./src/lawoss-path-containment.e2e.test.ts
           ./src/lawoss-register-existing.e2e.test.ts
           ./src/lawoss-triage.e2e.test.ts
@@ -307,6 +338,15 @@ jobs:
           ./src/opencode-proxy-cancellation.e2e.test.ts
           ./src/project-contents.test.ts
           ./src/project-sync.test.ts
+
+      - name: LAWOSS server runtime and lifecycle
+        id: windows_server_runtime
+        if: matrix.suite == 'runtime'
+        working-directory: apps/server
+        env:
+          LAWOSS_PROJECT_SYNC_TEST_DIAGNOSTICS: '1'
+        run: >-
+          bun test --timeout 20000
           ./src/reload-watcher.test.ts
           ./src/runtime-config-migrate.e2e.test.ts
           ./src/runtime-db-lifecycle.e2e.test.ts
@@ -323,7 +363,10 @@ jobs:
           ./src/test-support/onboarding-first-failure-timing.test.ts
 
       - name: Diagnose pending task handoff in a fresh Bun process
-        if: ${{ failure() && steps.windows_server_source.outcome == 'failure' }}
+        if: >-
+          failure() && (steps.windows_server_documents.outcome == 'failure' ||
+          steps.windows_server_workspaces.outcome == 'failure' ||
+          steps.windows_server_runtime.outcome == 'failure')
         working-directory: apps/server
         run: >-
           bun test ./src/runtime-db-lifecycle.e2e.test.ts
@@ -332,24 +375,30 @@ jobs:
       # Node 24 používa node:sqlite bez postinstall/native addon rebuildu. Proces
       # ostáva živý počas kontroly handle aj skutočného odstránenia databázy.
       - name: Build server for the Windows Node SQLite lifecycle gate
+        if: matrix.suite == 'native'
         run: pnpm --filter legalwork-server build
       - name: Node SQLite final release, overlapping owners and restart
+        if: matrix.suite == 'native'
         run: node --test apps/server/scripts/runtime-db-lifecycle.node.test.mjs
       - name: Node production engine proxy and idle response cancellation
+        if: matrix.suite == 'native'
         run: node --test apps/server/scripts/opencode-proxy-cancellation.node.test.mjs
 
       - name: Private desktop engine authentication after server build
+        if: matrix.suite == 'native'
         run: node --test apps/desktop/electron/runtime-embedded-auth.node.test.mjs
 
       - name: Verify native ISIR bootstrap, diagnostics and owned resources
+        if: matrix.suite == 'native'
         run: node --test lawoss/testing/isir/native/*.test.mjs
 
       - name: ISIR attachments in ten case folders (synthetic offline corpus)
+        if: matrix.suite == 'native'
         run: pnpm test:isir
 
       - name: Security boundaries and Windows archive destinations
         # Beží aj po páde predchádzajúceho kroku, aby sa bezpečnostné regresie na Windows vždy overili.
-        if: ${{ !cancelled() }}
+        if: "!cancelled() && matrix.suite == 'native'"
         working-directory: apps/server
         run: bun test src/frontmatter.test.ts src/frontmatter-security.e2e.test.ts src/security-auth-boundaries.e2e.test.ts src/security-file-boundary.e2e.test.ts src/word-addin.e2e.test.ts src/word-addin-shell.test.ts src/benchmarks/document-path.test.ts src/benchmarks/task-zip.test.ts src/benchmarks/harvey-catalog.test.ts src/benchmarks/store.test.ts
 

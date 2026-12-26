@@ -1,5 +1,17 @@
 # LAWOSS downstream patches
 
+## Rýchlejšie kontroly PR (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-desktop-packaging.yml` | Nový beh PR nahradí starší. Linux raz zostaví rozhranie a panel Wordu pre balenie a ISIR v tom istom behu. Pred použitím sa overí pôvod aj obsah. Linux a Windows skontrolujú rozbalenú aplikáciu priamo zo zostavenia AppImage a NSIS. Pri priamej kontrole PR sa zrýchli kompresia dočasného inštalátora Windows. |
+| `.github/workflows/ci-windows-portable.yml` | Nový beh PR nahradí starší. Testy aplikácie, tri skupiny testov servera a kontroly zostaveného servera s ISIR bežia súbežne. |
+| `.github/workflows/ci-tests.yml` | Dve skupiny serverových testov na Linuxe bežia súbežne s ostatnými testami. Integrácia a výsledok CI vyžadujú úspech oboch skupín, ak boli vybrané. |
+| `.github/workflows/ci-tests.yml`, `.github/workflows/ci-docx.yml`, `.github/workflows/ci-i18n.yml`, `.github/workflows/ci-legalwork-ui-mcp.yml` | Výber kontrol načíta potrebné súbory a porovná zmeny v celom repozitári s plnou históriou. |
+| `.github/workflows/sandbox-runtime.yml` | PR pri samotnom zostavení runtime vynechá inštaláciu balíkov aplikácie a na Linuxe použije štyri procesy pre QEMU. Overenie runtime a dôkazu enginu ostáva povinné. |
+| `.github/workflows/sandbox-runtime.yml`, `.github/workflows/ci-opencode-derivative.yml` | Archívy runtime a enginu komprimované cez gzip sa pri nahrávaní v PR druhýkrát nekomprimujú. |
+| `scripts/ci/change-scope.test.mjs`, `scripts/ci/engine-reuse-workflow.test.mjs`, `scripts/ci/windows-portable.test.mjs`, `scripts/ci/workflow-selection.test.mjs` | Kontroly pokrytia, výberu úloh, závislostí, overenia artefaktov a správania pri chybe. |
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.

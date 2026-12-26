@@ -269,5 +269,7 @@ jobs:
         with:
           name: opencode-derivative-ci
           path: ${{ runner.temp }}/opencode-derivative/distribution/
+          # PR payloads are already gzipped. Avoid recompressing the enclosing ZIP.
+          compression-level: ${{ github.event_name == 'pull_request' && '0' || '6' }}
           if-no-files-found: error
           retention-days: 7

@@ -23,7 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          # Keep the merge base and all trees for git diff --name-only --no-renames.
           fetch-depth: 0
+          sparse-checkout: |
+            .github/actions/ci-scope
+            scripts/ci
       - uses: ./.github/actions/ci-scope
         id: scope
   check:
