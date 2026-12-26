@@ -134,7 +134,7 @@ import { PermissionApprovalPanel } from "@/react-app/domains/session/chat/permis
 import { QuestionPanel } from "@/react-app/domains/session/modals/question-modal";
 import { useSessionMessageQueue } from "./use-session-message-queue";
 import { QueuedMessagesPanel } from "@/react-app/domains/session/modals/queued-messages-panel";
-import { deriveOpenTargets, resolvePathOpenTarget, selectAutoOpenTarget, type OpenTarget } from "@/react-app/domains/session/artifacts/open-target";
+import { createTranscriptTargetReader, resolvePathOpenTarget, selectAutoOpenTarget, type OpenTarget } from "@/react-app/domains/session/artifacts/open-target";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
 import {
   keepLiveRetry,
@@ -1082,7 +1082,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     subscribed: props.active !== false && !onboardingNeeded,
     gcTime: Infinity,
   });
-  const openTargets = useMemo(() => deriveOpenTargets(history.messages), [history.messages]);
+  const readTargets = useMemo(createTranscriptTargetReader, [props.workspaceId, props.sessionId]);
+  const openTargets = useMemo(() => readTargets(history.messages), [history.messages, readTargets]);
   const openTargetsFingerprint = useMemo(
     () => openTargets.map((target) => `${target.kind}:${target.value}:${target.confidence}`).join("|"),
     [openTargets],
