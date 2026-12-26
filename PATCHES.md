@@ -11,6 +11,10 @@ Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou
 
 Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
 
+## Zoznam výsledkov hľadania (2026-12-26)
+
+V `apps/app/src/react-app/shell/command-palette.tsx` zostavuje viditeľné výsledky nový pomocník `apps/app/src/lawoss/shell/visible-search-results.ts`. Počíta ich jedným prechodom v poradí podľa relevancie. Všetko ukáže prvých 20 výsledkov každého druhu, samostatná karta prvých 60. Test pokrýva aj neskorý výsledok po 6 000 súboroch v `apps/app/tests/lawoss-visible-search-results.test.ts`.
+
 ## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
 
 Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
