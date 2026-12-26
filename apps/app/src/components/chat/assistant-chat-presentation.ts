@@ -19,7 +19,8 @@ export function linkedAssistantFiles(messages: UIMessage[], openTargets: OpenTar
   for (const message of messages) {
     if (message.role !== "assistant") continue;
     for (const part of message.parts) {
-      if (part.type !== "text") continue;
+      // Local Markdown links and references need "[". Autolinks have a scheme and are ignored below.
+      if (part.type !== "text" || !part.text.includes("[")) continue;
       fileLinks.walkTokens(fileLinks.lexer(part.text), token => {
         if (token.type !== "link" || /^(?:[a-z][a-z\d+.-]*:|#|\/\/)/i.test(token.href)) return;
         let path: string;
