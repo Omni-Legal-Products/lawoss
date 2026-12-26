@@ -160,6 +160,17 @@ Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kance
 
 Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
 
+## Čítanie kariet v koreňoch priečinkov (2026-12-26)
+
+Pri obnove názvov klientov a otvorení spisu stačí overiť súbory s názvami kariet. Pri 47 syntetických priečinkoch s 1 000 ďalšími súbormi v každom klesol počet položiek vo výpisoch zo 47 032 na 32. Počet požiadaviek ostal 79.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/app/lib/legalwork-server.ts` | `listWorkspaceDirectory` môže poslať presné názvy cez opakovaný parameter `rootNameHint`. Čítačky v `apps/app/src/lawoss/lite/client-row-data.ts` a `apps/app/src/lawoss/okf/open-client.ts` prijmú aj celý výpis zo staršieho servera. |
+| `apps/server/src/routes/files.ts` | Pri výpise koreňa do 2 000 položiek vrátane vyberie server názvy pred zisťovaním metadát. Prístupové kontroly, sledovanie priečinka a zoradenie ostávajú. Nad limitom sa použije pôvodný výpis, aby sa neobjavila karta mimo prvej strany. |
+
+Testy v `apps/app/tests/lawoss-root-card-hints.test.ts` a `apps/server/src/lawoss/nested-client-files.e2e.test.ts` pokrývajú starší server, odkazy, vnoreného klienta a limit výpisu.
+
 ## Prehľad jednou požiadavkou na klienta a založenie prípadu do pamäte jednou kartou (2026-12-21)
 
 **Výkon.** Prehľad kancelárie čítal každý priečinok a súbor pamäte osobitnou požiadavkou. Nová trasa `POST /workspace/:id/lawoss/memory/snapshot` (`apps/server/src/lawoss/memory-snapshot.ts`) vráti výpisy a zmenené súbory pamäte klienta naraz; čo v nej chýba (odkaz v priečinku, strop, starší server), prečíta appka doterajšími trasami. Stropy: 400 priečinkov, 20 000 položiek, 1 MiB na súbor, 4 MiB na odpoveď, 8 čítaní naraz; nič nesleduje, takže obnova prehľadu už nevytláča sledovanie priečinka otvoreného v Súboroch (`folder-change-watch.ts`, 8 miest). Syntetická kancelária (24 klientov, 72 prípadov, 1 254 záznamov), Linux kontajner, rovnaký odtlačok výsledku: prvé čítanie 2 018 požiadaviek a 1,67 s → 24 a 0,59 s; obnova 432 a 0,65 s → 24 a 0,27 s (CPU 1,1 s → 0,45 s).
