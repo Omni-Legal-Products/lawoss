@@ -114,6 +114,27 @@ test('Windows ARM64 runtime and packaging install Bun without restoring a drive-
   assert.equal(releaseSetup.with['no-cache'], "${{ matrix.platform == 'windows-11-arm' }}");
 });
 
+test('only PR runtime builds without tests omit workspace setup and use four Linux build workers', () => {
+  const { steps } = workflow('sandbox-runtime').jobs.runtime;
+  const setup = steps.filter(step => step.uses?.startsWith('oven-sh/setup-bun@') ||
+    step.uses?.startsWith('pnpm/action-setup@') || step.run === 'pnpm install --frozen-lockfile');
+  assert.equal(setup.length, 3);
+  const linux = steps.find(step => step.name === 'Build QEMU (Linux)');
+  assert.match(linux.run, /make -j"\$QEMU_JOBS"/);
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+    for (const run_tests of [true, false]) {
+      const evaluate = expr => Function('github', 'inputs', `return (${expr});`)({ event_name: event }, { run_tests });
+      const buildOnly = event === 'pull_request' && !run_tests;
+      for (const step of setup) assert.equal(evaluate(step.if), !buildOnly);
+      assert.equal(evaluate(linux.env.QEMU_JOBS.slice(3, -2)), buildOnly ? '4' : '2');
+    }
+  }
+  assert.equal(steps.find(step => step.uses?.startsWith('actions/setup-node@')).if, undefined);
+  const verify = steps.findIndex(step => step.run === 'node scripts/sandbox/verify-runtime.mjs');
+  assert.ok(verify > 0 && verify < steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@')));
+  assert.equal(steps[verify].if, undefined);
+});
+
 test('Windows archive acceptance consumes its existing runtime and selects only Windows desktop jobs', () => {
   const { jobs } = workflow('ci-desktop-packaging');
   const acceptance = main.jobs['windows-desktop-acceptance'];
