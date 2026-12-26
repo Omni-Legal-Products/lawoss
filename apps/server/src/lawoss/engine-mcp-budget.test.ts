@@ -324,3 +324,18 @@ test("#367: bežiaci chat sa nečaká a neuvoľní; príliš dlhá požiadavka p
   expect(budget.activeDirectories().sort()).toEqual(["/b", "/c"]);
   readB();
 });
+
+test("late cleanup after a restart cannot forget a replacement on the same port", async () => {
+  const { budget, disposed, initialized } = fixture({ limit: 1 });
+  const first = { ...scope("/a"), authHeader: "first" };
+  const next = { ...first, authHeader: "next" };
+  const release = await budget.admit(first);
+  budget.forget(first);
+  (await budget.admit(next))();
+  budget.forget(first);
+  release();
+  expect(budget.isActive(next)).toBe(true);
+  (await budget.admit(next))();
+  expect(initialized).toEqual(["/a", "/a"]);
+  expect(disposed).toEqual([]);
+});

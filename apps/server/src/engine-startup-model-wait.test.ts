@@ -1,18 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { proxyOpencodeRequest, startServer } from "./server.js";
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-async function fixture(engineProjectsOnDemand = false) {
+async function fixture(engineProjectsOnDemand = false, handle?: (request: Request) => Response) {
   const root = await mkdtemp(join(tmpdir(), "legalwork-engine-startup-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   let infoCalls = 0;
   const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    if (handle) return handle(request);
     const path = new URL(request.url).pathname;
     if (path === "/api/info") {
       infoCalls++;
@@ -139,4 +140,121 @@ test("the model list fails when the engine does not start", async () => {
   const models = f.get("model");
   f.startup.reject(new Error("engine_start_failed"));
   expect((await models).status).toBe(503);
+});
+
+async function restartFixture() {
+  const calls: string[] = [];
+  let activate: (engine: string) => void = () => {};
+  let status = 200;
+  function model(engine: string, request: Request): Response {
+    const url = new URL(request.url);
+    if (url.pathname !== "/api/model") {
+      calls.push(`${engine} ${url.pathname}`);
+      return new Response(null, { status: 404 });
+    }
+    const forwarded = url.searchParams.has("caller");
+    const authorized = request.headers.get("authorization") === `Basic ${Buffer.from(`fixture:${engine}`).toString("base64")}`;
+    calls.push(`${engine} ${forwarded ? "forward" : "activate"} ${authorized ? "authorized" : "wrong credentials"}`);
+    // Rotate inside the loopback activation, before the proxy can finish admission.
+    if (!forwarded) activate(engine);
+    return Response.json({ location: { directory: f.workspace.path }, data: [] }, { status: forwarded ? status : 200 });
+  }
+  const f = await fixture(false, request => model("first", request));
+  const replacement = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: request => model("second", request) });
+  cleanups.push(() => { replacement.stop(true); });
+  function publish(baseUrl: string, password: string) {
+    Object.assign(f.config, { opencodeBaseUrl: baseUrl, opencodeUsername: "fixture", opencodePassword: password });
+    Object.assign(f.workspace, { baseUrl, opencodeUsername: "fixture", opencodePassword: password });
+  }
+  f.config.managedEngineAvailable = () => true;
+  f.config.managedEngineStatus = "ready";
+  publish(f.engineUrl, "first");
+  f.startup.resolve();
+  return { ...f, replacement: replacement.url.origin, publish, async read(onActivation: typeof activate, upstreamStatus = 200) {
+    activate = onActivation;
+    status = upstreamStatus;
+    const response = await f.get("model?caller=1");
+    await response.arrayBuffer();
+    return { status: response.status, calls };
+  } };
+}
+
+for (const status of [200, 502]) test(`a managed restart admits and forwards once with fresh credentials, including HTTP ${status}`, async () => {
+  const f = await restartFixture();
+  expect(await f.read(() => f.publish(f.replacement, "second"), status)).toEqual({
+    status, calls: ["first activate authorized", "second activate authorized", "second forward authorized"],
+  });
+});
+
+for (const change of ["removed", "moved"]) test(`a ${change} workspace cannot follow a managed restart during activation`, async () => {
+  const f = await restartFixture();
+  expect(await f.read(() => {
+    f.publish(f.replacement, "second");
+    if (change === "removed") f.config.workspaces = [];
+    else f.workspace.path = join(f.workspace.path, "moved");
+  })).toEqual({ status: 404, calls: ["first activate authorized"] });
+});
+
+test("a second rotation during re-admission fails closed even when only the password changes", async () => {
+  const f = await restartFixture();
+  expect(await f.read(engine => f.publish(f.replacement, engine === "first" ? "second" : "third"))).toEqual({
+    status: 503, calls: ["first activate authorized", "second activate authorized"],
+  });
+});
+
+test("a host rotation preserves an independent workspace and equivalent directory spelling", async () => {
+  const f = await restartFixture();
+  f.config.opencodeBaseUrl = f.replacement;
+  f.config.opencodePassword = "host";
+  f.workspace.baseUrl = `${f.engineUrl}/`;
+  f.workspace.directory = `${f.workspace.path}${sep}.${sep}`;
+  expect(await f.read(() => {
+    f.config.opencodePassword = "rotated";
+    f.workspace.baseUrl = f.engineUrl;
+    f.workspace.directory = f.workspace.path;
+  })).toEqual({ status: 200, calls: ["first activate authorized", "first forward authorized"] });
+});
+
+test("a formerly external read cannot borrow the managed replacement", async () => {
+  const f = await restartFixture();
+  f.config.opencodeBaseUrl = f.replacement;
+  f.config.opencodePassword = "host";
+  expect(await f.read(() => f.publish(f.replacement, "second"))).toEqual({ status: 503, calls: ["first activate authorized"] });
+});
+
+test("a managed read cannot switch to an independent endpoint during admission", async () => {
+  const f = await restartFixture();
+  expect(await f.read(() => { f.workspace.baseUrl = f.replacement; })).toEqual({ status: 503, calls: ["first activate authorized"] });
+});
+
+test("aborting a prompt during activation releases the MCP slot for the next directory", async () => {
+  const limit = process.env.LAWOSS_ENGINE_MCP_INSTANCES;
+  process.env.LAWOSS_ENGINE_MCP_INSTANCES = "1";
+  cleanups.push(() => {
+    if (limit === undefined) delete process.env.LAWOSS_ENGINE_MCP_INSTANCES;
+    else process.env.LAWOSS_ENGINE_MCP_INSTANCES = limit;
+  });
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const f = await fixture(false, (request): Response => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/session/chat") return Response.json({ data: {
+      id: "chat", projectID: "fixture", location: { directory: f.workspace.path }, time: { created: 1, updated: 1 },
+    } });
+    if (path === "/api/session/active") return Response.json({ data: {} });
+    calls.push(path);
+    if (path === "/api/model") controller.abort();
+    return new Response(null, { status: 204 });
+  });
+  f.publish();
+  const url = new URL(`${f.url}/api/session/chat/prompt`);
+  const request = new Request(url, { method: "POST", body: JSON.stringify({ text: "Test" }), signal: controller.signal });
+  const result = await proxyOpencodeRequest({ config: f.config, workspace: f.workspace, url, request, proxyPath: "/session/chat/prompt",
+    actor: { type: "remote", scope: "collaborator" } }).catch((error: unknown) => error);
+  expect(result).toBe(request.signal.reason);
+  const admit = f.config.lawossEngineMcpAdmission;
+  if (!admit) throw new Error("Missing MCP admission");
+  const release = await admit({ method: "GET", path: "/model", directory: join(f.workspace.path, "next") });
+  release();
+  expect(calls).toEqual(["/api/model", "/api/debug/location", "/api/model"]);
 });
