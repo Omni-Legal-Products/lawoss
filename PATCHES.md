@@ -85,6 +85,13 @@ Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dv
 
 Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
 
+## Obnova zoznamu súborov (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
+| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
+
 ## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.
