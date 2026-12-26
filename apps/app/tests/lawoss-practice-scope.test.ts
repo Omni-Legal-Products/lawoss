@@ -99,6 +99,45 @@ describe("okfScope: koho pohľady čítajú", () => {
     expect(okfScope([root, alfa], alfa, ROOT)).toEqual({ anchor: alfa, members: [{ workspace: root, prefix: "", nested: ["ALFA STAV s.r.o."] }] });
   });
 
+  test("samostatní klienti čítajú cesty úmerne počtu priečinkov aj pri opakovanom overení", () => {
+    let reads = 0;
+    const clients = Array.from({ length: 128 }, (_, i) => ({
+      ...ws(String(i), ""),
+      get path() { reads++; return `${ROOT}/Klient ${i}`; },
+    }));
+    const scope = okfScope(clients, clients[0], ROOT);
+    expect(scope?.members).toHaveLength(clients.length);
+    expect(excludedWorkspaceIds(clients, scope)).toEqual([]);
+    // Count input access instead of timing a shared CI host.
+    expect(reads).toBeLessThan(20 * clients.length);
+    const before = scope && okfScopeKey(scope);
+    clients[1] = ws("1", `${ROOT}/Klient 0/Vec`);
+    const changed = okfScope(clients, clients[0], ROOT);
+    expect(changed?.members).toHaveLength(clients.length - 1);
+    expect(changed?.members.find(m => m.workspace.id === "0")?.nested).toEqual(["Vec"]);
+    expect(changed && okfScopeKey(changed)).not.toBe(before);
+  });
+
+  test("vylúčené priečinky rešpektujú hranice názvov, NFC, typ a totožnosť priečinka", () => {
+    const client = ws("a", `${ROOT}/Čaj`);
+    const scope = okfScope([client], client, ROOT);
+    const inScope = [ws("alias", client.path.normalize("NFD")), ws("vec", `${client.path}/Vec`), ws("a", "/presun", "remote")];
+    const out = [ws("r", `${client.path}/Vec`, "remote"), ws("b", `${client.path}ka`), ws("c", `${ROOT}/čaj`)];
+    expect(excludedWorkspaceIds([...inScope, ...out], scope)).toEqual(["b", "c", "r"]);
+    expect(excludedWorkspaceIds(out, null)).toEqual(["b", "c", "r"]);
+    expect(okfScope([client, inScope[0]], client, ROOT)).toBeNull();
+    expect(okfScope([client, ws("escape", `${client.path}/../Vec`)], client, ROOT)).toBeNull();
+  });
+
+  test("vnorené cesty UNC zachovajú pôvodný zápis a odmietnu podobný koreň", () => {
+    const client = ws("c", "//SERVER/Share/Právo");
+    const matter = ws("m", "//server/SHARE/právo/Vec Á".normalize("NFD"));
+    const other = ws("x", "//server/Share2/Právo");
+    const scope = okfScope([matter, other, client], matter, "//Server/Share/");
+    expect(scope?.members).toEqual([{ workspace: client, prefix: "Právo", nested: ["Vec Á"] }]);
+    expect(excludedWorkspaceIds([matter, other, client], scope)).toEqual(["x"]);
+  });
+
   test("koreň s lomkou na konci a spätné lomky z Windows dajú tú istú predponu", () => {
     const winRoot = "C:\\AK\\Klienti\\";
     const client = ws("c", "C:\\AK\\Klienti\\Novák Peter");
