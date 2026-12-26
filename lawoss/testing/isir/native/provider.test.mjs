@@ -1,6 +1,47 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { startProvider, decodeNativeToolOutput } from "./provider.mjs";
+import { startProvider, decodeNativeToolOutput, nativeProviderFailureProgress } from "./provider.mjs";
+
+test('only synthetic source requests reveal bounded relative timing and fixed planned tool categories', () => {
+  const start = 1_800_000_000_000;
+  const privateValue = 'private-path-or-credential';
+  const receipt = (offset, name, kind) => ({
+    receivedAtMs: start + offset, sources: [{ id: privateValue }], path: privateValue, toolResults: [{ content: privateValue }],
+    call: name ? { name, args: { kind, path: privateValue } } : undefined,
+  });
+  const input = [
+    receipt(100, 'lawoss_documents_list'),
+    receipt(200, 'lawoss_documents_read'),
+    receipt(300, 'lawoss_documents_export', 'registry'),
+    receipt(400, 'lawoss_documents_export', 'summary'),
+    receipt(500, 'lawoss_documents_validate'),
+    { ...receipt(600, privateValue), sources: [] },
+  ];
+  assert.equal(nativeProviderFailureProgress('live-snapshot', input, start, start + 90000), undefined);
+  assert.equal(nativeProviderFailureProgress(undefined, input, start, start + 90000), undefined);
+  const result = nativeProviderFailureProgress('synthetic', input, start, start + 90000);
+  assert.deepEqual(result, {
+    requests: ['list', 'read', 'export-registry', 'export-summary', 'validate'].map((plannedTool, i) =>
+      ({ plannedTool, receivedElapsedMs: 100 * (i + 1) })),
+    sinceLastRequestMs: 89500,
+  });
+  const malformed = [receipt(0, privateValue), receipt(1, 'lawoss_documents_export', privateValue), receipt(2)];
+  const safe = nativeProviderFailureProgress('synthetic', malformed, start, start + 10);
+  assert.deepEqual(safe.requests.map(entry => entry.plannedTool), ['unknown', 'unknown', 'no-tool']);
+  assert.doesNotMatch(JSON.stringify([result, safe]), /private-|1800000000|credential|toolResults|sources/);
+});
+
+test('provider failure progress bounds the history and leaves missing or invalid clocks unknown', () => {
+  const project = requests => nativeProviderFailureProgress('synthetic', requests, 1000, 91000);
+  assert.deepEqual(project([]), { requests: [], sinceLastRequestMs: null });
+  const sample = receivedAtMs => ({ sources: [{}], receivedAtMs, call: { name: 'lawoss_documents_read' } });
+  const many = Array.from({ length: 60 }, (_, i) => sample(1000 + i));
+  assert.deepEqual(project(many).requests.map(entry => entry.receivedElapsedMs), [52, 53, 54, 55, 56, 57, 58, 59]);
+  for (const time of [undefined, 'private', NaN, Infinity, 999, 91001, 1024.5, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(project([sample(time)]), { requests: [{ plannedTool: 'read', receivedElapsedMs: null }], sinceLastRequestMs: null });
+  }
+  assert.equal(nativeProviderFailureProgress('synthetic', many, 1000, 3_601_001).sinceLastRequestMs, null);
+});
 
 const source={id:"00000000-0000-4000-8000-000000000001",hash:"a".repeat(64),path:"Dokumenty/Synthetic source.pdf",parentId:null};
 const prompt=`outputLanguage="cs".\nSelected sources (JSON): ${JSON.stringify([source])}`;
@@ -71,6 +112,9 @@ test('independent source reads batch every selected ID and follow each real curs
   const reads=provider.receipts.at(-1).toolResults.map(r=>decodeNativeToolOutput(r.content)).filter(r=>r.text);
   assert.equal(reads.length,7);assert.deepEqual(new Set(reads.map(r=>r.id)),new Set(selected.map(s=>s.id)));assert.ok(reads.every(r=>r.hash===selected.find(s=>s.id===r.id).hash&&r.text===`ACTUAL-PROTOCOL-CONTENT:${r.id}:${r.offset}`));
   assert.equal(provider.receipts.find(r=>r.calls?.length===4)?.calls.every(c=>c.name==='lawoss_documents_read'),true);
+  const progress = nativeProviderFailureProgress('synthetic', provider.receipts, provider.receipts[0].receivedAtMs, Date.now());
+  assert.deepEqual(progress.requests.map(entry => entry.plannedTool),
+    ['list', 'read', 'read', 'read', 'export-registry', 'export-summary', 'validate', 'no-tool']);
   assert.deepEqual(provider.errors,[]);
  }finally{await provider.close();}
 });

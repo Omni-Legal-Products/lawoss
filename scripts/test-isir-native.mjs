@@ -8,7 +8,7 @@ import path from "node:path";
 import net from "node:net";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadNativeCorpus } from "../lawoss/testing/isir/native/corpus.mjs";
-import { startProvider, decodeNativeToolOutput } from "../lawoss/testing/isir/native/provider.mjs";
+import { startProvider, decodeNativeToolOutput, nativeProviderFailureProgress } from "../lawoss/testing/isir/native/provider.mjs";
 import { partialPdf } from "../lawoss/testing/isir/native/partial-pdf.mjs";
 import { connectRenderer, nativeAttachmentUploadResponse, nativePostResponse, until as nativeUntil } from "../lawoss/testing/isir/native/cdp.mjs";
 import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/protected-approvals.mjs";
@@ -490,7 +490,18 @@ try {
       const result=last?.toolResults.map(r=>{try{return decodeNativeToolOutput(r.content)}catch{return null}}).find(r=>r&&typeof r.valid==='boolean');
       return result?{result,receipts}:false;
     },'actual engine tool validation result',90000).catch(async error => {
-      console.log('Native generation incomplete',JSON.stringify({elapsedMs:Date.now()-inferenceStartedAtMs,providerReceiptCount:provider.receipts.length-receiptStart,sourceRequestCount:provider.receipts.slice(receiptStart).filter(receipt=>receipt.sources.length).length,latestOrdinal:Math.max(0,...provider.receipts.slice(receiptStart).map(receipt=>receipt.ordinal??0)),nativeReviewCount:(protectedApprovals?.receipts.length??0)-nativeReviewStart,initialReviewCount:protectedApprovals?.receipts.slice(nativeReviewStart).filter(receipt=>receipt.action==='ai.documents.synthetic').length??0,wireReviewCount:protectedApprovals?.receipts.slice(nativeReviewStart).filter(receipt=>receipt.action==='ai.protected.synthetic').length??0}));
+      const observedAtMs = Date.now();
+      const receipts = provider.receipts.slice(receiptStart);
+      console.log('Native generation incomplete', JSON.stringify({
+        elapsedMs: observedAtMs - inferenceStartedAtMs,
+        providerReceiptCount: receipts.length,
+        sourceRequestCount: receipts.filter(receipt => receipt.sources.length).length,
+        latestOrdinal: Math.max(0, ...receipts.map(receipt => receipt.ordinal ?? 0)),
+        nativeReviewCount: (protectedApprovals?.receipts.length ?? 0) - nativeReviewStart,
+        initialReviewCount: protectedApprovals?.receipts.slice(nativeReviewStart).filter(receipt => receipt.action === 'ai.documents.synthetic').length ?? 0,
+        wireReviewCount: protectedApprovals?.receipts.slice(nativeReviewStart).filter(receipt => receipt.action === 'ai.protected.synthetic').length ?? 0,
+        providerProgress: nativeProviderFailureProgress(corpus.mode, receipts, inferenceStartedAtMs, observedAtMs),
+      }));
       // Private, wholly synthetic failure evidence only. Preserve the original
       // oracle and error; a diagnostic read never counts as tool completion.
       if (corpus.mode === 'synthetic') {
