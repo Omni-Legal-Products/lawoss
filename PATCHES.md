@@ -772,6 +772,17 @@ Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` ov
 
 Regresie overujú `apps/app/tests/lawoss-import-folder-refresh.test.ts`, `apps/server/src/lawoss/engine-supervisor.test.ts`, `apps/server/src/lawoss/protected-ai/{transport,dispatch,app-flow.e2e}.test.ts` a `lawoss/testing/isir/native/diagnostics.test.mjs`.
 
+## Obnova chráneného chatu a výmena enginu (#801, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/{engine-client,routes/sessions}.ts`, `apps/server/src/lawoss/protected-ai/runtime.ts` | Vlastníka určí register hostiteľa. Čítanie konkrétneho chatu, správ a stavu ide priamo cez jeho chránené rozhranie aj pred zverejnením bežného enginu. Overenie pracoviska, adresára, podkladov, stránkovania a oprávnení ostáva zachované. Prepis a stav snímky zdieľajú jediný údaj o aktivite. |
+| `apps/server/src/server.ts`, `apps/server/src/lawoss/engine-mcp-budget.ts` | Pred odoslaním čítania katalógu alebo zoznamu relácií sa po čakaní na MCP znova overí pracovisko a pripojenie. Pri výmene spravovaného enginu je povolené jedno nové prijatie, kým neodišla požiadavka. Zrušený prompt uvoľní miesto. Oneskorené čistenie nemôže odstrániť nový proces na rovnakom porte. |
+| `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{diagnostics,engine-fetch}.mjs` | Pri chybe syntetického behu klasifikujeme odpoveď obnovy a počítame ukončenia procesu a pokusy o reštart. Do verejného výpisu sa nedostávajú telá odpovedí, stderr, cesty ani údaje o účte. |
+| `docs/patches/opencode-2.1.4-lawoss-project-stop.patch`, `docs/patches/opencode-2.1.4-lawoss-windows-watch.receipt.json`, `.gitattributes`, `packages/opencode-release/build/{recipe.json,README.md}` | Iba Windows x64 vrátane baseline sleduje adresáre rekurzívne cez `node:fs.watch`. Pri zrušení odberu ignoruje oneskorené udalosti, zachováva filtre aj obnovu pri neznámom názve. Predchádzajúca záplata je nezmenený prefix. Nové súčty vynútia novú zostavu pri rovnakej verzii SDK a bez zmeny Linuxového hosťa. |
+
+Testy sú v `apps/server/src/engine-startup-model-wait.test.ts`, `apps/server/src/lawoss/engine-mcp-budget.test.ts`, `apps/server/src/lawoss/protected-ai/{app-flow,server}.e2e.test.ts`, `lawoss/testing/isir/native/{engine-fetch,recovery-snapshot}.test.mjs` a priamo v záplate enginu. Limit jedného aktívneho pracoviska, časové limity ISIR a schvaľovanie chránených úloh ostávajú nezmenené.
+
 ## Súbežné obsadenie portov v serverovom teste (#801, 2026-12-26)
 
 | Súbor | Zmena |

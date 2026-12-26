@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "status": "windows-directory-source-validated",
+  "sourceValidationPassed": true,
+  "candidateBuildReady": true,
+  "buildReadyScope": "Focused source checks on darwin-arm64. Windows x64 process stability and native application acceptance require separate native jobs.",
+  "proposedCandidateVersion": "2.1.4-legalwork.lawoss-project-stop.1",
+  "versionNote": "The SDK, guest contract and derivative version stay fixed. The changed source patch, test receipt, build policy and distribution manifest identify these bytes.",
+  "verifiedAt": "2026-12-26T11:09:12Z",
+  "upstream": {
+    "repository": "https://github.com/anomalyco/opencode.git",
+    "tag": "v2.1.4",
+    "commit": "68bc26b7da1990ce10ffecfbc1e09eb13aa5d824"
+  },
+  "runtime": {
+    "bun": "1.4.4",
+    "sha256": "0a2237cdcfa0d16ef501d9acca9f0026309ef348bea7393a64e8d1e3609565cc"
+  },
+  "dependencies": {
+    "lockfileSha256": "47359ba0731b02d14b9a93a6b71b2db104cf9b9716ab0b6371fe96f02c6d71b2",
+    "rootPackageSha256": "1767628e91b25f3b730c39edf67069a4575ff2d5509b0e494fa95ec6b693e246"
+  },
+  "patch": {
+    "path": "docs/patches/opencode-2.1.4-lawoss-project-stop.patch",
+    "sha256": "91c3cc4ef2b939220fc533e3bb00dd2210c8fcc73525e339ea9c0f442756f6b5"
+  },
+  "priorPatch": {
+    "sha256": "a394496277c837357f04b1b6bc61171ac79953c4a50c3a63d3d9d0a273daf2ef",
+    "unchangedPrefixBytes": 75639
+  },
+  "priorReceipt": {
+    "path": "docs/patches/opencode-2.1.4-lawoss-project-stop.receipt.json",
+    "sha256": "bd4c4ef0f16148fb0545d46b47d765b6a5d9553d0396ed39525d8638a79749a3"
+  },
+  "patchApplyCheck": {
+    "gitApplyCheckIndex": true,
+    "gitTreeAfterReplay": "b0198845dd17ae3c40aa93e6f29caaa89ab13887",
+    "matchesTestedTree": true
+  },
+  "tests": [
+    {
+      "cwd": "packages/core",
+      "command": "bun run script/test.ts test/config/config.test.ts test/config/agent.test.ts test/config/command.test.ts test/config/skill.test.ts test/filesystem/watcher.test.ts test/filesystem/windows-directory.test.ts test/skill-discovery.test.ts test/instruction-discovery.test.ts test/plugin.test.ts test/plugin/",
+      "passed": 590,
+      "skipped": 1,
+      "failed": 0,
+      "control": {
+        "patchSha256": "a394496277c837357f04b1b6bc61171ac79953c4a50c3a63d3d9d0a273daf2ef",
+        "omit": "test/filesystem/windows-directory.test.ts",
+        "passed": 587,
+        "skipped": 1,
+        "failed": 0
+      }
+    },
+    {
+      "cwd": "packages/core",
+      "command": "bun run script/test.ts test/config/config.test.ts",
+      "passed": 51,
+      "failed": 0
+    },
+    {
+      "cwd": "packages/core",
+      "command": "bun run script/test.ts test/filesystem/windows-directory.test.ts",
+      "passed": 3,
+      "failed": 0,
+      "coverage": "Ignore rules, containment, repeated disposal, late callbacks, unnamed events, real nested writes and host-specific selection. 64 acquire/release cycles before the live write."
+    },
+    {
+      "cwd": "packages/core",
+      "command": "bun run typecheck",
+      "passed": true
+    },
+    {
+      "cwd": "packages/server",
+      "command": "bun run typecheck",
+      "passed": true
+    },
+    {
+      "cwd": "packages/cli",
+      "command": "bun run typecheck",
+      "passed": true
+    }
+  ]
+}
