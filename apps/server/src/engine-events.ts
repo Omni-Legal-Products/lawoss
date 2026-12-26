@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { OpenCodeClient } from "@opencode/client";
 import type { SyncScope } from "@legalwork/types/sync-events";
 
@@ -19,12 +20,35 @@ import type { ServerConfig, WorkspaceInfo } from "./types.js";
 const sharedClients = new Map<string, OpenCodeClient>();
 const MAX_SHARED_CLIENTS = 4;
 
+// LAWOSS: only the ordinary engine is common to all projects. Join the private
+// stream once per workspace and let the SDK share it with that workspace's windows.
+type WorkspaceEvents = { id: string; path: string; source: OpenCodeClient; client: OpenCodeClient };
+const workspaceClients = new WeakMap<ServerConfig, WeakMap<WorkspaceInfo, WorkspaceEvents>>();
+
 export function sharedEngineEvents(config: ServerConfig, workspace: WorkspaceInfo): OpenCodeClient {
+  const source = sharedOrdinaryEvents(config, workspace);
+  // resolveWorkspace returns a fresh copy for each authorized request. Retain
+  // the cache only for the lifetime of the matching host and registration.
+  const path = resolve(workspace.path);
+  const owner = config.workspaces.find(item => item.id === workspace.id && resolve(item.path) === path) ?? workspace;
+  let clients = workspaceClients.get(config);
+  if (!clients) {
+    clients = new WeakMap();
+    workspaceClients.set(config, clients);
+  }
+  const cached = clients.get(owner);
+  if (cached?.id === workspace.id && cached.path === path && cached.source === source) return cached.client;
+  const client = createEngineClient(config, workspace, { eventSource: source });
+  clients.set(owner, { id: workspace.id, path, source, client });
+  return client;
+}
+
+function sharedOrdinaryEvents(config: ServerConfig, workspace: WorkspaceInfo): OpenCodeClient {
   const { baseUrl, authHeader } = resolveWorkspaceOpencodeConnection(config, workspace);
   const key = JSON.stringify([baseUrl ?? "", authHeader ?? ""]);
   const existing = sharedClients.get(key);
   if (existing) return existing;
-  const client = createEngineClient(config, workspace);
+  const client = createEngineClient(config, workspace, { eventSource: "ordinary" });
   sharedClients.set(key, client);
   // A restarted engine gets a new address or password; forget the oldest.
   for (const old of sharedClients.keys()) {
@@ -139,7 +163,9 @@ export function watchEngineSessions(config: ServerConfig, workspace: WorkspaceIn
       const started = Date.now();
       if (project && resolveWorkspaceOpencodeConnection(config, project).baseUrl) {
         try {
-          for await (const event of sharedEngineEvents(config, project).event.subscribe({ signal: controller.signal })) {
+          // /sync/events broadcasts to all windows. A private session ID must
+          // only reach its own workspace via that workspace's event stream.
+          for await (const event of sharedOrdinaryEvents(config, project).event.subscribe({ signal: controller.signal })) {
             await handle(event).catch(() => undefined);
           }
         } catch { /* The engine stopped or restarts: try again below. */ }

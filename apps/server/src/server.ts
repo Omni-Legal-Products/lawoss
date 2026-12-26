@@ -1705,14 +1705,33 @@ function timekeepingStartupWait(config: ServerConfig): Promise<void> | undefined
   }
   return list.promise;
 }
-function waitAtMost(promise: Promise<void>, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([promise, new Promise<void>(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+async function waitForEngineStartup(startup: Promise<void>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const wake = Promise.withResolvers<boolean>();
+  const stopWaiting = () => wake.resolve(false);
+  const timer = setTimeout(stopWaiting, ENGINE_STARTUP_WAIT_MS);
+  signal.addEventListener("abort", stopWaiting, { once: true });
+  try {
+    // The engine may have set a provisional URL before the rest of startup failed.
+    const published = await Promise.race([startup.then(() => true, () => false), wake.promise]);
+    signal.throwIfAborted();
+    return published;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stopWaiting);
+  }
 }
 
-async function forwardOpencodeRequest(input: NativeProxyInput) {
-  const workspace = input.workspace;
-  if (!workspace) throw new ApiError(404, "workspace_not_found", "Project not found.");
+// A workspace may use a separate engine even when the host manages one.
+function usesPublishedEngine(config: ServerConfig, workspace: WorkspaceInfo) {
+  const inherits = (value?: string, host?: string) => !!host?.trim() && (!value?.trim() || value.trim() === host.trim());
+  return inherits(workspace.baseUrl?.trim().replace(/\/+$/, ""), config.opencodeBaseUrl?.trim().replace(/\/+$/, "")) &&
+    inherits(workspace.opencodeUsername, config.opencodeUsername) && inherits(workspace.opencodePassword, config.opencodePassword);
+}
+
+async function forwardOpencodeRequest(input: NativeProxyInput, republished = false): Promise<Response> {
+  if (!input.workspace) throw new ApiError(404, "workspace_not_found", "Project not found.");
+  let workspace = input.workspace;
   // LAWOSS: a protected document chat is answered by its own runtime (lawoss/protected-ai/dispatch.ts).
   {
     const url = new URL(input.request.url);
@@ -1730,14 +1749,21 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   if (path === "/experimental/session") throw new ApiError(403, "workspace_history_internal", "Global session history is host-internal");
   if (!["GET", "HEAD"].includes(method)) ensureWritable(input.config);
   let connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
-  // The model list is what the app waits for before a message can be sent:
-  // while the engine starts, answer it once the engine is up instead of with
-  // a 503 the app would retry only later. Other reads still fail fast.
-  if (!connection.baseUrl && method === "GET" && path === "/model" && input.config.managedEngineStartup) {
-    await waitAtMost(input.config.managedEngineStartup, ENGINE_STARTUP_WAIT_MS).catch(() => undefined);
-    connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+  // The desktop listener can serve workspaces before the managed engine publishes its
+  // private connection. Only the identity probe and first model list wait for it.
+  if (!connection.baseUrl && method === "GET" && (path === "/info" || path === "/model") && input.config.managedEngineStartup) {
+    if (await waitForEngineStartup(input.config.managedEngineStartup, input.request.signal)) {
+      const current = resolveWorkspaceMetadata(input.config, workspace.id);
+      if (current.id !== workspace.id || current.path !== resolve(workspace.path)) {
+        throw new ApiError(404, "workspace_not_found", "Project changed during engine startup.");
+      }
+      workspace = current;
+      connection = resolveWorkspaceOpencodeConnection(input.config, workspace);
+    }
   }
   if (!connection.baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available.");
+  const preflight = method === "GET" && input.config.managedEngineAvailable && /^\/(?:model(?:\/default)?|provider|integration|mcp|session)$/.test(path)
+    ? { id: workspace.id, path: resolve(workspace.path), managed: usesPublishedEngine(input.config, workspace) } : undefined;
   const client = createEngineClient(input.config, workspace);
   const wikis = await new WikiStore(input.config).list();
   const root = workspaceEngineLocation(workspace).directory;
@@ -1909,15 +1935,35 @@ async function forwardOpencodeRequest(input: NativeProxyInput) {
   // LAWOSS (RAM 2 GB, #367, ADR 0017): a forward that builds a location (plugins and every MCP) is admitted
   // into the MCP budget of that location first; the chat's own folder for session actions.
   const engineScope = workspaceEngineScope(input.config, workspace);
-  const releaseEngineMcp = await admitEngineMcp(input.config, method, path, engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionDirectory || directory) } : null);
-  const admissionSessionID = sessionID && method === "POST" && /\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/.test(path) ? sessionID : "";
-  if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
-    input.request.signal.throwIfAborted();
-    // Keep connector recovery out of the message acknowledgement path.
-    void recoverWorkspaceMcp(input.config, workspace, sessionDirectory).catch(() => undefined);
-  }
+  const admissionScope = engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionDirectory || directory) } : null;
+  const releaseEngineMcp = await admitEngineMcp(input.config, method, path, admissionScope);
   let response: Response;
   try {
+    const admissionSessionID = sessionID && method === "POST" && /\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/.test(path) ? sessionID : "";
+    if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
+      input.request.signal.throwIfAborted();
+      // Keep connector recovery out of the message acknowledgement path.
+      void recoverWorkspaceMcp(input.config, workspace, sessionDirectory).catch(() => undefined);
+    }
+    // LAWOSS: a cold location can outlive its managed engine. Before the first
+    // proxy fetch, admit the same project's read once on the published replacement.
+    if (preflight) {
+      input.request.signal.throwIfAborted();
+      const current = resolveWorkspaceMetadata(input.config, preflight.id);
+      if (current.id !== preflight.id || current.path !== preflight.path || resolve(workspaceEngineLocation(current).directory) !== resolve(root)) {
+        throw new ApiError(404, "workspace_not_found", "Project changed during engine admission.");
+      }
+      const next = resolveWorkspaceOpencodeConnection(input.config, current);
+      if (next.baseUrl?.replace(/\/+$/, "") !== connection.baseUrl.replace(/\/+$/, "") || next.authHeader !== connection.authHeader) {
+        if (republished || !preflight.managed || !usesPublishedEngine(input.config, current) ||
+            !input.config.managedEngineAvailable?.() || input.config.managedEngineStatus !== "ready") {
+          throw new ApiError(503, "opencode_unavailable", "The agent engine changed during admission.");
+        }
+        if (admissionScope && admissionScope.baseUrl === connection.baseUrl && admissionScope.authHeader === connection.authHeader &&
+            initializesEngineMcp(method, path)) engineMcpBudgetFor(input.config)?.forget(admissionScope);
+        return forwardOpencodeRequest({ ...input, workspace: current }, true);
+      }
+    }
     response = input.config.withManagedEngineAdmission && !["GET", "HEAD"].includes(method)
       ? await input.config.withManagedEngineAdmission(admissionSessionID, perform) : await perform();
   } finally { releaseEngineMcp(); }

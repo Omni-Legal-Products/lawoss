@@ -73,7 +73,7 @@
   "inputs": {
     "patch": {
       "path": "docs/patches/opencode-2.1.4-lawoss-project-stop.patch",
-      "sha256": "a394496277c837357f04b1b6bc61171ac79953c4a50c3a63d3d9d0a273daf2ef"
+      "sha256": "91c3cc4ef2b939220fc533e3bb00dd2210c8fcc73525e339ea9c0f442756f6b5"
     },
     "lockfile": {
       "upstreamPath": "bun.lock",
@@ -84,22 +84,25 @@
       "sha256": "1767628e91b25f3b730c39edf67069a4575ff2d5509b0e494fa95ec6b693e246"
     },
     "testReceipt": {
-      "path": "docs/patches/opencode-2.1.4-lawoss-project-stop.receipt.json",
-      "sha256": "bd4c4ef0f16148fb0545d46b47d765b6a5d9553d0396ed39525d8638a79749a3"
+      "path": "docs/patches/opencode-2.1.4-lawoss-windows-watch.receipt.json",
+      "sha256": "48906ac99f90d8ed75a7d117ece50634c05b258cf3fdf85a1cc028a1f75d8ff4"
     }
   },
   "buildStatus": "tested-source-lock",
   "testEvidence": {
-    "receiptSha256": "bd4c4ef0f16148fb0545d46b47d765b6a5d9553d0396ed39525d8638a79749a3",
+    "receiptSha256": "48906ac99f90d8ed75a7d117ece50634c05b258cf3fdf85a1cc028a1f75d8ff4",
     "lockfileSha256": "47359ba0731b02d14b9a93a6b71b2db104cf9b9716ab0b6371fe96f02c6d71b2",
-    "patchSha256": "a394496277c837357f04b1b6bc61171ac79953c4a50c3a63d3d9d0a273daf2ef",
+    "patchSha256": "91c3cc4ef2b939220fc533e3bb00dd2210c8fcc73525e339ea9c0f442756f6b5",
     "bun": "1.4.4",
     "projectStopTestsPassed": 51,
     "projectStopTestsFailed": 0,
-    "coreFullFailuresMatchBaseline": true,
     "coreTypecheckPassed": true,
     "serverTypecheckPassed": true,
     "cliTypecheckPassed": true,
-    "priorPatchSectionsUnchanged": true
+    "priorPatchSectionsUnchanged": true,
+    "windowsDirectoryTestsPassed": 3,
+    "focusedCoreTestsPassed": 590,
+    "focusedCoreTestsSkipped": 1,
+    "focusedCoreTestsFailed": 0
   }
 }

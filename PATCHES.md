@@ -11,6 +11,16 @@ Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou
 
 Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
 
+## Stránkovanie histórie chatu bez opakovaného čítania úloh (2026-12-26)
+
+Otvorenie chatu naďalej načíta aktuálne úlohy. Pri listovaní históriou, čítaní predošlých dní asistenta, hľadaní správy a určení miesta vetvenia ich aplikácia nepoužíva. Na týchto štyroch miestach preto výslovne požiada server, aby pri čítaní stránky úlohy nehľadal v celej konverzácii.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/app/lib/legalwork-server.ts`, `apps/app/src/react-app/domains/session/surface/use-session-history.ts` | Iba stránkované požiadavky histórie s voľbou `omitTodos` posielajú `todos=omit`. Starší server parameter ignoruje. |
+| `apps/server/src/routes/sessions.ts` | Pri `page=true&todos=omit` vráti `todos: []` bez čítania úloh. Predvolená odpoveď ostáva rovnaká aj pri požiadavke s kurzorom. |
+| `apps/server/src/session-read-model.e2e.test.ts`, `apps/app/tests/history-file-references.test.ts`, `apps/app/tests/send-scrolled-up.test.tsx` | Testy kontrolujú počet čítaní, zhodu správ vrátane kroku späť, prístup bez tokenu a voľbu v klientovi pri listovaní. |
+
 ## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
 
 Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.
@@ -85,6 +95,13 @@ Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dv
 
 Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
 
+## Obnova zoznamu súborov (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
+| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
+
 ## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: úprava Wordu skončila 500 „The task's project is unavailable“. Záložné hľadanie projektu chatu čítalo v desktopovej appke len jej vlastný zoznam klientov. Klient zaregistrovaný iba na serveri (napr. z panela vo Worde) v ňom chýba, hoci ho bočný panel ukazuje.
@@ -131,6 +148,16 @@ Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia en
 | `apps/app/src/react-app/domains/settings/pages/ai-view.tsx` | `AiGuidance` s `liteDisclosure` ako v Integráciách: v bežnom režime zbalené, v pokročilom bez zmeny. |
 
 Testy: `cd apps/server && bun test src/project-engine-registration.test.ts src/native-provider-display.test.ts src/legalwork-runtime-config.test.ts src/skills.test.ts src/engine-project.test.ts`, `cd apps/app && bun test tests/lawoss-onboarding-found-flow.test.ts tests/lawoss-vyber-poskytovatela.test.ts tests/lawoss-marketplace-updates.test.tsx tests/lawoss-base-pack.test.tsx`, `bun scripts/i18n-check.ts`.
+
+## Prvý dotaz na identitu spravovaného enginu (2026-12-22)
+
+Pri štarte môže desktop sprístupniť zoznam klientov skôr, ako pripraví pripojenie enginu. Súvisí s [regresiou po synchronizácii v0.3.26, bod 7](docs/upstream-sync-v0.3.26.md).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Ak pri štarte chýba adresa enginu, `GET /info` aj `GET /model` počkajú najviac 60 sekúnd na zverejnenie pripojenia. Počas čakania sa dá požiadavka zrušiť. Pred odoslaním server znova overí registráciu a cestu klienta. |
+| `apps/server/src/engine-startup-model-wait.test.ts` | Regresia pre prvý autentifikovaný dotaz, zrušenie požiadavky, zlyhanie štartu a odstránenie klienta počas čakania. |
+| `scripts/test-isir-native.mjs` | Natívny test najprv počká na studený štart a následne overí cestu k binárnemu súboru a verziu enginu. |
 
 ## Zamietnutá karta sa po reštarte sama nerozbehne (2026-12-22)
 
@@ -733,6 +760,53 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 | Súbor | Zmena |
 |---|---|
 | `apps/server/src/lawoss/protected-ai/transport.ts` (LAWOSS, + testy `lawoss/protected-ai/transport.test.ts`, `lawoss/protected-ai/server.e2e.test.ts`) | #534: `targetCredential` bral kľúč poskytovateľa len zo `settings.apiKey` definície. Engine v2 (2.1.4) ho tam nemá, appka aj natívny ISIR (`bootstrap.mjs`) ho ukladajú cez `integration/:id/connect/key` do úložiska prihlásení enginu. Odtlačok `wire-scope` (`account: sha256(kľúč)`) sa preto počítal z prázdneho kľúča a chránený kanál by poskytovateľovi kľúč neposlal; natívny ISIR padal na `wire-scope-account-model-and-body-hash`. Nové `providerAccountKey`: uložený `settings.apiKey` má prednosť (spätná kompatibilita, kľúč firmy v nastaveniach), inak aktívny kľúč integrácie z `credential.list()` hostiteľského enginu (rovnako ako hlas v `server.ts`, nie cez klienta projektu a jeho brány); platí pre vlastného poskytovateľa aj pre poskytovateľa organizácie s kľúčom člena (vetva organizácie bez vlastného testu). Formát úložiska sa nemení, kľúč nejde do recenzie, odtlačku (len hash), chýb ani hosťa (ide len v hlavičke `Authorization` k poskytovateľovi ako doteraz). Nečitateľné úložisko (engine nedostupný, chyba, bez odpovede do 5 s) skončí `503 protected_ai_account_unavailable`, nikdy požiadavkou bez kľúča; bez adresy enginu ostáva prázdny kľúč ako doteraz. Každá kontrola (aj 50 ms dozor počas odpovede) číta úložisko nanovo, takže výmena alebo odpojenie kľúča počas recenzie dá `host_decision_stale` (cena: jedno volanie enginu na kontrolu). Chránené otvorenie, obnova a každá kontrola teda potrebujú dostupný hostiteľský engine (reštart enginu počas odpovede ju preruší). Poskytovateľ s kľúčom v enginu má nový odtlačok cieľa, profil schválený proti starému (prázdny kľúč) treba schváliť znova. E2E fixtúry s nedosiahnuteľným enginom (port 1) dostali uložený syntetický kľúč. Overí až CI: natívny ISIR prípad 1 (skutočný engine 2.1.4: `connect/key` vytvorí aktívny záznam `type: "key"` pod id integrácie, a natívne okno recenzie). |
+
+## Chránené udalosti druhého klienta pri spoločnom engine (#384, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/engine-events.ts` | Jeden spoločný odber bežného enginu. Až nad ním sa pripája súkromný prúd konkrétneho klienta. Okná toho istého klienta ho zdieľajú, pri zmene servera alebo enginu sa odber vytvorí znova. |
+| `apps/server/src/engine-client.ts` | Voliteľný zdroj pre GET udalostí v adaptéri `lawoss/protected-ai/dispatch.ts`. Ostatné operácie a kontrola vlastníctva relácie zostávajú rovnaké. |
+
+Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` overujú obe poradia pripojenia klientov, doručenie stavov iba vlastníkovi a jedinú požiadavku na prúd bežného enginu. Overenie spustí `pnpm --filter legalwork-server exec bun test src/lawoss/protected-ai src/opencode-proxy-cancellation.e2e.test.ts src/native-proxy-events.test.ts src/engine-events.test.ts`.
+
+## Import do otvoreného priečinka a obnovenie účtu ISIR (#384, #454, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/workspace-files-panel.tsx`, `apps/app/src/react-app/domains/workspace/{use-project-file-import,workspace-folder-reads}.ts` | Po úspešnej kópii cez IPC sa najprv zruší staré čítanie a až potom obnoví zoznam súborov daného pracoviska. Lokálne čítanie dostáva signál z Query, vzdialené si zachováva most desktopu. Spoločný kľúč priečinka pochádza z #803. |
+| `apps/server/src/engine-events.ts` | Okná s vlastnou kópiou záznamu pracoviska zdieľajú odber podľa pôvodnej registrácie. Globálne oznámenia sledujú iba bežný engine, aby neprenášali identifikátory chránených chatov. |
+| `apps/server/src/{managed-engine-lifecycle,types}.ts`, `apps/server/src/lawoss/engine-supervisor.ts` | Dohľad pripája poslucháča až po úspešnej väzbe a importe. Hostiteľ kontroluje aj životnosť aktuálneho procesu, kým Windows ukončuje jeho potomkov. Zachytí aj skoré ukončenie a obnoví službu po zlyhaní prechodu aj náhradného štartu. Úmyselné vypnutie aplikácie opakovanie ruší. |
+| `apps/server/src/lawoss/protected-ai/transport.ts` | Počas reštartu sa čítanie účtu zmestí do pôvodného limitu 5 s vrátane čakania na pripravenosť. Odpoveď nahradeného enginu sa odmietne. Čítanie neopakuje schválenie ani odoslanie. |
+| `lawoss/testing/isir/native/diagnostics.mjs` | Pri chýbajúcom POST zachytí test počty a stavy čítaní profilov na presnej adrese pracoviska, povolený kód chyby a príznaky obnovy. Bez obsahu dokumentov, adries a prihlasovacích údajov. |
+
+Regresie overujú `apps/app/tests/lawoss-import-folder-refresh.test.ts`, `apps/server/src/lawoss/engine-supervisor.test.ts`, `apps/server/src/lawoss/protected-ai/{transport,dispatch,app-flow.e2e}.test.ts` a `lawoss/testing/isir/native/diagnostics.test.mjs`.
+
+## Obnova chráneného chatu a výmena enginu (#801, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/{engine-client,routes/sessions}.ts`, `apps/server/src/lawoss/protected-ai/runtime.ts` | Vlastníka určí register hostiteľa. Čítanie konkrétneho chatu, správ a stavu ide priamo cez jeho chránené rozhranie aj pred zverejnením bežného enginu. Overenie pracoviska, adresára, podkladov, stránkovania a oprávnení ostáva zachované. Prepis a stav snímky zdieľajú jediný údaj o aktivite. |
+| `apps/server/src/server.ts`, `apps/server/src/lawoss/engine-mcp-budget.ts` | Pred odoslaním čítania katalógu alebo zoznamu relácií sa po čakaní na MCP znova overí pracovisko a pripojenie. Pri výmene spravovaného enginu je povolené jedno nové prijatie, kým neodišla požiadavka. Zrušený prompt uvoľní miesto. Oneskorené čistenie nemôže odstrániť nový proces na rovnakom porte. |
+| `apps/server/src/lawoss/protected-ai/runtime.ts` a `runtime-capacity.test.ts` | Pred otvorením iného klienta môže hostiteľ uvoľniť aj jediného nečinného pracovníka, ak jeho vlastná úloha skončila a má uloženú aktuálnu históriu. Najprv znova overí skutočný stav a pred ukončením uloží nový kontrolný bod. Pri neistej sonde ostáva miesto pre druhého pracovníka. |
+| `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{diagnostics,engine-fetch,provider}.mjs` a `provider.test.mjs` | Pri chybe syntetického behu klasifikujeme odpoveď obnovy, posledných osem plánovaných krokov a relatívne časy. Počítame ukončenia procesu a pokusy o reštart. Do verejného výpisu sa nedostávajú telá odpovedí, stderr, cesty ani údaje o účte. |
+| `docs/patches/opencode-2.1.4-lawoss-project-stop.patch`, `docs/patches/opencode-2.1.4-lawoss-windows-watch.receipt.json`, `.gitattributes`, `packages/opencode-release/build/{recipe.json,README.md}` | Iba Windows x64 vrátane baseline sleduje adresáre rekurzívne cez `node:fs.watch`. Pri zrušení odberu ignoruje oneskorené udalosti, zachováva filtre aj obnovu pri neznámom názve. Predchádzajúca záplata je nezmenený prefix. Nové súčty vynútia novú zostavu pri rovnakej verzii SDK a bez zmeny Linuxového hosťa. |
+
+Testy sú v `apps/server/src/engine-startup-model-wait.test.ts`, `apps/server/src/lawoss/engine-mcp-budget.test.ts`, `apps/server/src/lawoss/protected-ai/{app-flow,server}.e2e.test.ts`, `lawoss/testing/isir/native/{engine-fetch,recovery-snapshot}.test.mjs` a priamo v záplate enginu. Limit jedného aktívneho pracoviska, časové limity ISIR a schvaľovanie chránených úloh ostávajú nezmenené.
+
+## Súbežné obsadenie portov v serverovom teste (#801, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/file-storage/oauth/session.test.ts` | Dva skutočné lokálne sockety pridelené systémom namiesto predpokladu, že druhý registrovaný port je voľný. Test overuje poradie pôvodných kandidátov, chybu obsadenia a presnú adresu presmerovania. Produkčný výber portov sa nemení. Overenie cez `pnpm --filter legalwork-server exec bun test src/file-storage/oauth/session.test.ts src/loopback-ports.test.ts`. |
+
+## Natívny ISIR a nahrávanie prílohy do chatu (#384, 2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/cdp.mjs` | Klient posiela súbor cez `/files/raw?path=...`. Pred odoslaním správy musí test zachytiť binárny POST na server daného pracoviska s presnou cestou uloženej prílohy a odpoveď 200 s rovnakým CDP `requestId`. |
+
+Kontrolu prenosu aj jej zapojenie do natívneho testu overí `node --test lawoss/testing/isir/native/{cdp,native-harness-guards}.test.mjs`.
 
 ## Natívny ISIR: stav prípravy pri vypršaní orákula a voľba „High“ (#384, #220) (2026-11-17)
 
@@ -1633,7 +1707,7 @@ Serverové pravidlá (bez upstream zásahu, `apps/server/src/lawoss/linked-folde
 | `apps/server/src/agent-sandbox/runtime.ts`, `apps/server/src/agent-sandbox/vm.ts` | `stop()` zruší časovač štartu. `VmSandbox.shutdown()` najprv zatvorí už skonštruované VM a až potom čaká na prísľub bootu. Dôvod: PR #171, beh 39250283520 (2026-10-19), Windows sandbox po poslednom pomenovanom teste čakal v `afterAll` na studený štart a po 175 s spadol na `Protected runtime startup timed out.` |
 | `apps/desktop/electron/main.mjs`, `apps/app/src/react-app/shell/loading-overlay.tsx`, `apps/app/src/i18n/locales/{en,sk,cs,de}.ts` | Zlyhaný `runtimeBootstrap` (`{ ok: false }` aj odmietnutý promise) sa v hlavnom procese nezapamätá. Ďalšie volanie, vrátane reloadu z tlačidla „Skúsiť znova“ na boot overlay, spustí štart znova. Úspešný a práve bežiaci pokus ostáva jeden. Dôvod: lawoss#185, po „Timeout waiting for OpenCode server after 15000ms“ overlay nemal opakovanie a cache v `main.mjs` by reloadu vrátila tú istú chybu. Nový modul `apps/desktop/electron/runtime-bootstrap-gate.mjs` nie je upstream. Dlhší limit štartu je samostatný PR #186 a v tomto patchi nie je. |
 | `apps/server/src/project-sync.test.ts` | Test nahrávok má limit 20 s. Dôvod: PR #168, `portable-windows` job 118309230267 (2026-10-19), kolo so vypnutými nahrávkami trvalo 3767 ms a predvolených 5000 ms vypršalo pri ďalšom uložení nastavení. Asercia nespadla. |
-| `scripts/sandbox/build-macos.sh` | Sťahovanie pripraveného archívu sa zopakuje trikrát a neúplný súbor sa zmaže. `curl --retry` HTTP 504 neopakuje. Keď primárny GitLab spadne, libslirp ide zo zrkadla `gitlab.com/qemu-project`. Dôvod: job `118335843500` (2026-10-19T22:18:40Z), HTTP 504 po inštalácii glib. sha256 zrkadla `f43e68b6…` sedí s pinom, overené stiahnutím 2026-10-19. Hash sa kontroluje aj v skripte. |
+| `scripts/sandbox/build-macos.sh` | Tri pokusy o prenos, odstránenie neúplného súboru a náhradný zdroj po chybe prenosu (job `118335843500`). Pri libslirp 4.9.5 má od 25. 12. 2026 prednosť existujúce zrkadlo QEMU. Pôvodný zdroj vrátil HTTP 200 s inými dátami, zostavenie `160260710937` ich odmietlo. Obe adresy musia pred rozbalením splniť pôvodný SHA-256 `f43e68b6…`. |
 | `.github/workflows/ci-windows-portable.yml` | Krok serverových testov na Windows má `bun test --timeout 20000`. Dôvod: job `118335222340` (2026-10-19) prerušil 14 testov na predvolených 5000 ms. Onboarding `apply` vrátil 200 až po prerušení a susedné testy synchronizácie prešli za 3873 ms a 4638 ms. |
 | `apps/desktop/package.json`, `apps/server/src/agent-sandbox/runtime.test.ts` | Skript `test` desktopu spúšťa aj `electron/runtime-bootstrap-gate.test.mjs` a `scripts/windows-arm64-speech-compile.test.mjs`; serverový test sandboxu overí, že `shutdown()` nečaká na zrušený boot. Dôvod: pokrytie opráv vyššie v CI. |
 

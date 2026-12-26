@@ -1747,3 +1747,258 @@ index 70dfe24..a2ac133 100644
          file: options.config?.file,
          content: options.config?.content,
        }),
+diff --git a/packages/core/src/config/plugin/agent.ts b/packages/core/src/config/plugin/agent.ts
+index 6da6381..73c462a 100644
+--- a/packages/core/src/config/plugin/agent.ts
++++ b/packages/core/src/config/plugin/agent.ts
+@@ -65,7 +65,9 @@ export const Plugin = define({
+     const changes = yield* PubSub.sliding<void>(1)
+     const notify = () => PubSub.publish(changes, undefined)
+     yield* config.changes().pipe(
+-      Stream.filterEffect((update) => Effect.map(config.entries(), (entries) => isAgentSource(entries, update.path))),
++      Stream.filterEffect((update) =>
++        Effect.map(config.entries(), (entries) => update.rescan || isAgentSource(entries, update.path)),
++      ),
+       Stream.runForEach(notify),
+       Effect.forkScoped({ startImmediately: true }),
+     )
+diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
+index 5dc6c14..c2a8d33 100644
+--- a/packages/core/src/config/plugin/command.ts
++++ b/packages/core/src/config/plugin/command.ts
+@@ -51,7 +51,9 @@ export const Plugin = define({
+     const changes = yield* PubSub.sliding<void>(1)
+     const notify = () => PubSub.publish(changes, undefined)
+     yield* config.changes().pipe(
+-      Stream.filterEffect((update) => Effect.map(config.entries(), (entries) => isCommandSource(entries, update.path))),
++      Stream.filterEffect((update) =>
++        Effect.map(config.entries(), (entries) => update.rescan || isCommandSource(entries, update.path)),
++      ),
+       Stream.runForEach(notify),
+       Effect.forkScoped({ startImmediately: true }),
+     )
+diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
+index ef1057a..32866d9 100644
+--- a/packages/core/src/config/plugin/source.ts
++++ b/packages/core/src/config/plugin/source.ts
+@@ -82,7 +82,7 @@ export const layer = Layer.effect(
+         Stream.merge(
+           config.changes().pipe(
+             Stream.filterEffect((update) =>
+-              Effect.map(config.entries(), (entries) => isPluginSource(entries, update.path)),
++              Effect.map(config.entries(), (entries) => update.rescan || isPluginSource(entries, update.path)),
+             ),
+             Stream.map(() => undefined),
+           ),
+diff --git a/packages/core/src/filesystem/watcher.ts b/packages/core/src/filesystem/watcher.ts
+index f33413b..8e650e6 100644
+--- a/packages/core/src/filesystem/watcher.ts
++++ b/packages/core/src/filesystem/watcher.ts
+@@ -10,6 +10,7 @@ import { lazy } from "../util/lazy.js"
+ import { watch } from "node:fs"
+ import path from "path"
+ import loadBinding from "./watcher-binding.js"
++import { watchWindowsDirectory } from "./windows-directory.js"
+
+ const SUBSCRIBE_TIMEOUT_MS = 10_000
+
+@@ -28,7 +29,8 @@ function getBackend() {
+ }
+
+ export const hasNativeBinding = () => !!watcher()
+-export type Update = ParcelWatcher.Event
++// A recursive watch can invalidate its root without reporting a child name.
++export type Update = ParcelWatcher.Event & { readonly rescan?: true }
+
+ export type WatchInput =
+   | { readonly path: string; readonly type: "file" }
+@@ -55,7 +57,7 @@ export interface NativeInterface {
+   ) => Effect.Effect<Subscription | undefined>
+ }
+
+-/** Uses fs.watch for immediate entries and Parcel for recursive directories. */
++/** Uses fs.watch for immediate entries and Windows x64, otherwise Parcel for recursive directories. */
+ export class Native extends Context.Service<Native, NativeInterface>()("@opencode/Watcher/Native") {}
+
+ export interface Interface {
+@@ -218,6 +220,25 @@ export const nativeLayer = Layer.succeed(
+           return { unsubscribe: () => Promise.resolve(subscription.close()), backend: "node" }
+         })
+       }
++      if (process.platform === "win32" && process.arch === "x64") {
++        return Effect.try(() =>
++          watchWindowsDirectory(
++            input.target,
++            input.ignore,
++            (file) =>
++              input.publish(
++                file === input.target ? { path: file, type: "update", rescan: true } : { path: file, type: "update" },
++              ),
++            (error) => Effect.runFork(Effect.logError("watcher callback failed", { path: input.target, error })),
++          ),
++        ).pipe(
++          Effect.catchCause((cause) =>
++            Effect.logError("failed to subscribe", { directory: input.target, cause: Cause.pretty(cause) }).pipe(
++              Effect.as(undefined),
++            ),
++          ),
++        )
++      }
+       return subscribeDirectory(watcher(), getBackend(), input.target, input.ignore, input.publish)
+     },
+   }),
+diff --git a/packages/core/src/filesystem/windows-directory.ts b/packages/core/src/filesystem/windows-directory.ts
+new file mode 100644
+index 0000000..9bbe57b
+--- /dev/null
++++ b/packages/core/src/filesystem/windows-directory.ts
+@@ -0,0 +1,45 @@
++import { FSUtil } from "@opencode/util/fs-util"
++import { Glob } from "@opencode/util/glob"
++import { watch } from "node:fs"
++import path from "node:path"
++
++type Open = (
++  root: string,
++  receive: (file: string | null) => void,
++) => {
++  on(event: "error", report: (error: unknown) => void): void
++  close(): void
++}
++
++// Avoid tearing down Parcel's Windows backend while its native callbacks
++// are pending. Like entry watches, these are invalidations, not a change log.
++export function watchWindowsDirectory(
++  root: string,
++  ignore: readonly string[],
++  publish: (file: string) => void,
++  report: (error: unknown) => void,
++  open: Open = (dir, receive) => watch(dir, { recursive: true }, (_, name) => receive(name)),
++) {
++  const skips = ignore.map((entry) => entry.replaceAll("\\", "/"))
++  let closed = false
++  const channel = open(root, (name) => {
++    if (closed) return
++    if (!name) return publish(root)
++    const file = path.resolve(root, name.replaceAll("\\", "/"))
++    if (!FSUtil.contains(root, file)) return
++    const relative = path.relative(root, file).split(path.sep).join("/")
++    if (skips.some((entry) => FSUtil.contains(path.resolve(root, entry), file) || Glob.match(entry, relative))) return
++    publish(file)
++  })
++  channel.on("error", (error) => {
++    if (!closed) report(error)
++  })
++  return {
++    backend: "node-recursive",
++    unsubscribe: async () => {
++      if (closed) return
++      closed = true
++      channel.close()
++    },
++  }
++}
+diff --git a/packages/core/test/filesystem/windows-directory.test.ts b/packages/core/test/filesystem/windows-directory.test.ts
+new file mode 100644
+index 0000000..938b173
+--- /dev/null
++++ b/packages/core/test/filesystem/windows-directory.test.ts
+@@ -0,0 +1,98 @@
++import { expect, test } from "bun:test"
++import { EventEmitter } from "node:events"
++import fs from "node:fs/promises"
++import path from "node:path"
++import { Effect } from "effect"
++import { Watcher } from "@opencode/core/filesystem/watcher"
++import { FSUtil } from "@opencode/util/fs-util"
++import { watchWindowsDirectory } from "../../src/filesystem/windows-directory"
++import { tmpdir } from "../fixture/tmpdir"
++
++test("filtered invalidations, missing name, queued callbacks and repeated close", async () => {
++  const root = path.resolve("config")
++  const events: string[] = []
++  const errors: unknown[] = []
++  let change!: (file: string | null) => void
++  let closes = 0
++  const channel = Object.assign(new EventEmitter(), {
++    close: () => {
++      closes++
++    },
++  })
++  const sub = watchWindowsDirectory(
++    root,
++    [...FSUtil.ignoreGlobs, "**/.*", "**/.*/**", "local/bin"],
++    (file) => events.push(file),
++    (error) => errors.push(error),
++    (_, receive) => {
++      change = receive
++      return channel
++    },
++  )
++  for (const name of [
++    "../out",
++    "..\\out",
++    "a/.git/x",
++    "a\\node_modules\\pkg",
++    ".hidden",
++    "a/.hidden/x",
++    "local/bin/file",
++  ])
++    change(name)
++  change("skills\\repo\\SKILL.md")
++  change("command/run.md")
++  change(null)
++  channel.emit("error", new Error("failed"))
++  await sub.unsubscribe()
++  await sub.unsubscribe()
++  change("late")
++  channel.emit("error", new Error("late"))
++  expect(closes).toBe(1)
++  expect(errors).toHaveLength(1)
++  expect(events).toEqual([path.join(root, "skills/repo/SKILL.md"), path.join(root, "command/run.md"), root])
++})
++
++test("real recursive subscription survives repeated acquire and immediate release", async () => {
++  await using tmp = await tmpdir()
++  await fs.mkdir(path.join(tmp.path, "nested"))
++  const file = path.join(tmp.path, "nested", "prípad.md")
++  const stale: unknown[] = []
++  const onStale = (value: unknown) => stale.push(value)
++  for (let i = 0; i < 64; i++) {
++    await watchWindowsDirectory(tmp.path, [], onStale, onStale).unsubscribe()
++  }
++  const done = Promise.withResolvers<string>()
++  const sub = watchWindowsDirectory(
++    tmp.path,
++    [],
++    (changed) => {
++      if (changed === file) done.resolve(changed)
++    },
++    done.reject,
++  )
++  const timer = setTimeout(() => done.reject(new Error("recursive watch timed out")), 4000)
++  try {
++    await fs.writeFile(file, "changed")
++    expect(await done.promise).toBe(file)
++    expect(stale).toEqual([])
++  } finally {
++    clearTimeout(timer)
++    await sub.unsubscribe()
++  }
++}, 5000)
++
++test("the native layer selects the platform backend for directory subscriptions", async () => {
++  await using tmp = await tmpdir()
++  const sub = await Effect.runPromise(
++    Effect.gen(function* () {
++      const native = yield* Watcher.Native
++      return yield* native.subscribe({ type: "directory", target: tmp.path, ignore: [], publish: () => {} })
++    }).pipe(Effect.provide(Watcher.nativeLayer)),
++  )
++  try {
++    if (process.platform === "win32" && process.arch === "x64") expect(sub?.backend).toBe("node-recursive")
++    else expect(sub?.backend).not.toBe("node-recursive")
++  } finally {
++    await sub?.unsubscribe()
++  }
++})

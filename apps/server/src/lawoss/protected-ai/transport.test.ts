@@ -281,3 +281,76 @@ test("rotating or disconnecting the engine credential during native review emits
     expect(f.received).toHaveLength(0); expect(f.reviewed).toHaveLength(2);
   } finally {native.engine.stop(true);}
 }));
+
+for (const stage of ["reaping", "starting"] as const) test(`profile discovery while ${stage} reads only the new authenticated account (#384)`, async () => fixture(async f => {
+  const prior = await engineCredentials(f, "OLD");
+  const calls: string[] = [];
+  const replacement = Bun.serve({hostname: "127.0.0.1", port: 0, fetch(request) {
+    calls.push(request.method + " " + new URL(request.url).pathname);
+    if (request.headers.get("authorization") !== "Basic " + Buffer.from("new:fixture").toString("base64")) return new Response(null, {status: 401});
+    return Response.json({data: [{id: "cred_native", integrationID: "fixture", label: "API key", active: true, value: {type: "key", key: "NEW"}}]});
+  }});
+  try {
+    let published = false;
+    const observed = Promise.withResolvers<void>();
+    f.config.managedEngineStatus = stage === "reaping" ? "ready" : "starting";
+    f.config.managedEngineAvailable = () => {observed.resolve(); return published;};
+    const pending = protectedAiTarget(f.config, "fixture", "fixture");
+    // A replacement may be scheduled before it has a new authenticated URL.
+    const first = await Promise.race([pending.then(() => "stale"), observed.promise.then(() => "waiting")]);
+    expect(first).toBe("waiting");
+    f.config.opencodeBaseUrl = replacement.url.origin;
+    f.config.opencodeUsername = "new"; f.config.opencodePassword = "fixture";
+    published = true;
+    f.config.managedEngineStatus = "ready";
+    const target = await pending;
+    expect(target.fingerprint).toBe(sha256(JSON.stringify({endpoint: f.endpoint, providerId: "fixture", modelId: "fixture", account: sha256("NEW")})));
+    expect(calls).toEqual(["GET /api/credential"]);
+    expect(f.received).toHaveLength(0);
+    expect(f.reviewed).toHaveLength(0);
+  } finally {prior.engine.stop(true); replacement.stop(true);}
+}));
+
+test("a failed managed engine cannot supply a stale account or fall back to a keyless target (#384)", async () => fixture(async f => {
+  const native = await engineCredentials(f, "STALE");
+  try {
+    f.config.managedEngineStatus = "error";
+    for (const url of [native.engine.url.origin, undefined]) {
+      f.config.opencodeBaseUrl = url;
+      await expect(protectedAiTarget(f.config, "fixture", "fixture")).rejects.toMatchObject({status: 503, code: "protected_ai_account_unavailable"});
+    }
+    expect(f.received).toHaveLength(0);
+  } finally {native.engine.stop(true);}
+}));
+
+for (const failure of ["replaced", "exited"] as const) test(`a credential response cannot bind the reviewed target after the process has ${failure === "replaced" ? "been replaced" : "exited"} (#384)`, async () => fixture(async f => {
+  const next = await engineCredentials(f, "NEW");
+  let running = true;
+  f.config.managedEngineAvailable = () => running;
+  const old = Bun.serve({hostname: "127.0.0.1", port: 0, fetch() {
+    if (failure === "replaced") f.config.opencodeBaseUrl = next.engine.url.origin;
+    else running = false;
+    return Response.json({data: [{id: "cred_native", integrationID: "fixture", label: "API key", active: true, value: {type: "key", key: "OLD"}}]});
+  }});
+  try {
+    f.config.managedEngineStatus = "ready";
+    f.config.opencodeBaseUrl = old.url.origin;
+    await expect(protectedAiTarget(f.config, "fixture", "fixture")).rejects.toMatchObject({status: 503, code: "protected_ai_account_unavailable"});
+    f.config.opencodeBaseUrl = next.engine.url.origin;
+    running = true;
+    const target = await protectedAiTarget(f.config, "fixture", "fixture");
+    expect(target.fingerprint).toBe(sha256(JSON.stringify({endpoint: f.endpoint, providerId: "fixture", modelId: "fixture", account: sha256("NEW")})));
+    expect(f.received).toHaveLength(0);
+  } finally {next.engine.stop(true); old.stop(true);}
+}));
+
+test("a stalled managed restart exhausts the original credential budget without using the previous account (#384)", async () => fixture(async f => {
+  const prior = await engineCredentials(f, "OLD");
+  try {
+    f.config.managedEngineStatus = "starting";
+    const started = performance.now();
+    await expect(protectedAiTarget(f.config, "fixture", "fixture")).rejects.toMatchObject({status: 503, code: "protected_ai_account_unavailable"});
+    expect(performance.now() - started).toBeGreaterThanOrEqual(4_900);
+    expect(f.received).toHaveLength(0);
+  } finally {prior.engine.stop(true);}
+}), 8_000);

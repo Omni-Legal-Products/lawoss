@@ -15,6 +15,7 @@ docs/patches/opencode-2.1.4-mcp-http-policy-v3.receipt.json text eol=lf
 docs/patches/opencode-2.1.4-migration-times.receipt.json text eol=lf
 docs/patches/opencode-2.1.4-lawoss-project-stop.patch text eol=lf
 docs/patches/opencode-2.1.4-lawoss-project-stop.receipt.json text eol=lf
+docs/patches/opencode-2.1.4-lawoss-windows-watch.receipt.json text eol=lf
 docs/patches/opencode-2.1.4-project-relocation.patch text eol=lf
 docs/patches/opencode-2.1.4-project-relocation.receipt.json text eol=lf
 docs/patches/opencode-2.1.4-history-file-references.patch text eol=lf

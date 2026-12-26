@@ -59,6 +59,32 @@ export function recoveryRendererIdentity(snapshot, expected = {}) {
   const identity={present:Boolean(snapshot&&typeof snapshot==='object'&&!Array.isArray(snapshot)),selectedWorkspace:Boolean(valid&&snapshot?.selectedWorkspaceId===expected.workspaceId),workspaceRoot:Boolean(valid&&matches.length===1&&matches[0].path===expected.root),serverOrigin:Boolean(expectedOrigin&&origin(snapshot?.baseUrl)===expectedOrigin),connected:snapshot?.connected===true,idle:snapshot?.loading===false,workspaceSettled:Boolean(valid&&Array.isArray(snapshot?.retryingWorkspaceIds)&&snapshot.retryingWorkspaceIds.every(id=>typeof id==='string')&&!snapshot.retryingWorkspaceIds.includes(expected.workspaceId))};
   return {...identity,ready:Object.values(identity).every(value=>value===true)};
 }
+// A snapshot can fail in the host read model or wrap a failed engine call.
+// Classify only the already received envelope. Never log messages, issue paths or nested details.
+export function classifyRecoverySnapshotRefusal(body) {
+  const known = ['opencode_invalid_response', 'opencode_invalid_cursor', 'opencode_request_failed',
+    'opencode_unavailable', 'project_engine_setup_failed', 'session_not_found', 'protected_session_missing',
+    'protected_history_invalid', 'protected_source_stale', 'protected_source_scope', 'document_stale', 'internal_error'];
+  const received = body?.code;
+  const code = known.includes(received) ? received : 'unclassified';
+  if (code === 'opencode_request_failed') {
+    const status = body.details?.status, detail = body.details?.detail;
+    const invalidStatuses = status === 502 && detail?.code === 'opencode_invalid_response'
+      && detail.message === 'The ordinary engine returned invalid session statuses.';
+    return {code, ...(Number.isInteger(status) && status >= 400 && status <= 599 ? {upstreamStatus: status} : {}),
+      ...(invalidStatuses ? {validation: 'ordinary-statuses'} : {})};
+  }
+  const validation = code === 'opencode_invalid_response' ? new Map([
+    ['OpenCode returned invalid session', 'session'],
+    ['OpenCode returned invalid session messages', 'messages'],
+    ['OpenCode returned invalid session todos', 'todos'],
+  ]).get(body.message) : code === 'opencode_invalid_cursor' ? new Map([
+    ['The engine repeated a todo history cursor.', 'todo-cursor'],
+    ['The engine repeated a message page cursor.', 'message-cursor'],
+  ]).get(body.message) : undefined;
+  return validation ? {code, validation} : {code};
+}
+
 export function summarizeRecoveryVerification(snapshot = {}, events = []) {
   const count=value=>Number.isInteger(value)&&value>=0&&value<=10_000?value:0;
   const boolean=value=>typeof value==='boolean'?value:null;
@@ -469,7 +495,7 @@ async function readOwnedEngineLog(io,root,context){
   }
   return result;
 }
-function generationErrorShape(result) {
+function generationErrorShape(result,profile=false) {
   const unknown=category=>({category,shape:'unknown',name:null,code:null});
   const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
   const fields=(value,required,optional=[])=>record(value)&&Object.keys(value).every(key=>[...required,...optional].includes(key))&&required.every(key=>Object.hasOwn(value,key));
@@ -487,6 +513,11 @@ function generationErrorShape(result) {
   let value;try{value=JSON.parse(text);}catch{return unknown('unknown');}
   // Structural labels only: a guest can emit a host-shaped envelope. These
   // discriminators identify no authenticated origin and establish no cause.
+  if(profile) {
+    if(strings(value,['code','message'])&&['protected_ai_account_unavailable','server_starting','project_storage_migrating'].includes(value.code))
+      return {category:'recognized',shape:'host-error-envelope',name:null,code:value.code};
+    return unknown('unknown');
+  }
   if(strings(value,['code','message'])&&value.code==='internal_error')
     return {category:'recognized',shape:'host-error-envelope',name:null,code:'internal_error'};
   // Pinned HTTP error middleware/SDK shapes, not arbitrary assistant errors.
@@ -562,7 +593,7 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
     catch{if(!recoveryFrozen)row.responseError={category:'read-failed',shape:'unknown',name:null,code:null};return;}
     void Promise.resolve(reading).then(value=>{
       if(recoveryFrozen)return;
-      try{row.responseError=generationErrorShape(value);}catch{row.responseError={category:'unknown',shape:'unknown',name:null,code:null};}
+      try{row.responseError=generationErrorShape(value,run.profile);}catch{row.responseError={category:'unknown',shape:'unknown',name:null,code:null};}
     },()=>{if(!recoveryFrozen)row.responseError={category:'read-failed',shape:'unknown',name:null,code:null};});
   };
   const observeRun=(event,run)=>{
@@ -594,7 +625,48 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       }
     } catch { /* Diagnostic projection never changes the observed protocol. */ }
   };
+  // #384: a failed profile refresh can prevent the generation POST entirely.
+  // Polls and click-triggered GETs share this route. Never infer which one failed.
+  const observeProfile=(event,run)=>{
+    const {pending,summary,path}=run.profiles;
+    const p=event?.params,id=p?.requestId;
+    if(typeof id!=='string'||!id||id.length>128)return;
+    const owned=raw=>{
+      const url=new URL(raw);
+      return url.origin===run.origin&&!url.username&&!url.password&&url.pathname===path;
+    };
+    if(event.method==='Network.requestWillBeSent'){
+      if(pending.delete(id))summary.dropped++;
+      if(p.redirectResponse||p.request?.method!=='GET'||!owned(p.request.url))return;
+      if(pending.size>=8){summary.dropped++;return;}
+      pending.set(id,{status:null,started:p.timestamp});summary.started++;
+    }else if(pending.has(id)){
+      const request=pending.get(id);
+      if(event.method==='Network.responseReceived'){
+        const code=p.response?.status;
+        if(request.status!==null||!Number.isInteger(code)||code<100||code>599||!owned(p.response.url)){
+          pending.delete(id);summary.dropped++;return;
+        }
+        request.status=code;summary.headers++;
+        if(Number.isFinite(request.started)&&Number.isFinite(p.timestamp)&&p.timestamp>=request.started&&p.timestamp-request.started<=300)
+          request.headersElapsedMs=Math.round((p.timestamp-request.started)*1000);
+        summary.firstStatus??=code;summary.lastStatus=code;
+        if(code===503)summary.unavailable++;
+      }else if(event.method==='Network.loadingFailed'){
+        pending.delete(id);summary.failed++;
+      }else if(event.method==='Network.loadingFinished'){
+        pending.delete(id);summary.finished++;
+        if(request.status===503&&!summary.firstUnavailable){
+          summary.firstUnavailable={status:503,headersElapsedMs:request.headersElapsedMs??null};
+          readGenerationError({requestId:id,receipt:summary.firstUnavailable,profile:true});
+        }
+      }
+    }
+  };
   const observeNetworkEvent=event=>{
+    if(!recoveryFrozen&&provisioningRun?.profiles&&!provisioningRun.receipt.issued){
+      try{observeProfile(event,provisioningRun);}catch{ /* Invalid CDP metadata cannot change the run. */ }
+    }
     if(observeRun(event,provisioningRun))provisioningRun=null;
     if(observeRun(event,generationRun))generationRun=null;
   };
@@ -638,6 +710,10 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
         // This request precedes session creation; prompt-only observations cannot
         // explain its failure. Keep the same exact-owner and first-response rules.
         provisioningRun={receipt,origin:origin.origin,paths:new Map([[`/workspace/${encodeURIComponent(context.workspaceId)}/lawoss/documents/generation`,'generation']]),requestId:null};
+        if(enabled)provisioningRun.profiles={
+          path:`/workspace/${encodeURIComponent(context.workspaceId)}/lawoss/documents/profiles`,pending:new Map(),
+          summary:{started:0,headers:0,finished:0,failed:0,unavailable:0,dropped:0,firstStatus:null,lastStatus:null},
+        };
         provisioningRuns.push(provisioningRun);
         for(let i=start;i<events.length&&provisioningRun;i++)observeNetworkEvent(events[i]);
       } catch { /* Invalid ownership cannot fabricate a provisioning receipt. */ }
@@ -724,7 +800,8 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
       if(!enabled||!ci||mode!=='synthetic'||!recoveryFrozen||hostErrorsCaptured)return;
       hostErrorsCaptured=true;
       const runs=[...generationRuns,...provisioningRuns].filter(run=>run.receipt.issued&&run.receipt.status>=500&&run.receipt.status<=599);
-      if(!runs.length)return;
+      const profiles=provisioning.find(row=>row.profileReads)?.profileReads;
+      if(!runs.length&&!profiles?.unavailable)return;
       // Owned console envelopes are structural evidence, not authenticated
       // causes: a guest or arbitrary message can imitate text. Never publish
       // output, paths, functions, messages or arbitrary error properties.
@@ -738,6 +815,16 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
           buffers.push(tail.subarray(Math.max(0,tail.length-256*1024)).toString('utf8').split(/\r?\n/));
         }}catch{}
       }}catch{}
+      if(profiles?.unavailable){
+        // The owned console tail can contain older events. Absence does not prove liveness.
+        const seen=pattern=>buffers.some(lines=>lines.some(line=>pattern.test(line)));
+        profiles.engineTail={
+          inspected:buffers.length>0,
+          exit:seen(/^\[managed-opencode\] engine exited after startup \(code /),
+          restarting:seen(/^\[managed-opencode\] restarting the engine \(attempt \d+\/\d+\)$/),
+          restartFailed:seen(/^\[managed-opencode\] engine restart attempt \d+ failed:/),
+        };
+      }
       const project=run=>{
         const matches=[],prefix=`[legalwork-server] Unhandled error: POST ${run.path} `;
         for(const lines of buffers)for(let i=0;i<lines.length;i++)if(lines[i].startsWith(prefix)){
@@ -761,6 +848,10 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
     },
     failure(error){
       // Called first at the primary catch, before probes or cleanup can run.
+      if(!recoveryFrozen&&phase==='generation'&&provisioningRun?.profiles&&provisioningRun.receipt.caseIndex===caseIndex&&!provisioningRun.receipt.issued){
+        const {pending,summary}=provisioningRun.profiles;
+        provisioningRun.receipt.profileReads={...summary,pending:pending.size};
+      }
       if(!recoveryFrozen){recoveryStage=phase==='recovery'?recoveryStage??'unknown':null;recoveryFrozen=true;generationRun=null;provisioningRun=null;for(const role of ['attachment','recovery'])endPrompt(role);}
       return {phase,caseIndex,recoveryStage,error:errorMetadata(error)};
     },

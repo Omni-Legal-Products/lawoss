@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nativePostResponse, until } from './cdp.mjs';
+import { nativeAttachmentUploadResponse, nativePostResponse, until } from './cdp.mjs';
 import { errorMetadata } from './diagnostics.mjs';
 
 test('until own expiry keeps the Error and adds only the fixed diagnostic code',async()=>{
@@ -103,4 +103,47 @@ test('native folder transaction reports the real POST status after a successful 
   const actual = response('current', 422);
   events.push(actual);
   assert.equal(nativePostResponse(events, 2, url), actual);
+});
+
+test('native attachment requires the streamed File POST and its own 200 before the queued prompt', () => {
+  const workspace = 'ws_native_10', origin = 'http://127.0.0.1:6500';
+  const id = '27aa9952-d908-4347-afd3-5de09c05813b';
+  const path = `.legalwork/attachments/${id}/synthetic.pdf`;
+  // uploadWorkspaceAttachment passes a File and no optional write flags.
+  const url = `${origin}/workspace/${workspace}/files/raw?path=.legalwork%2Fattachments%2F${id}%2Fsynthetic.pdf`;
+  const request = (target = url, method = 'POST', requestId = 'file') => ({
+    method: 'Network.requestWillBeSent', params: { requestId, request: {
+      method, url: target, headers: { 'Content-Type': 'application/octet-stream' },
+    } },
+  });
+  const response = (target = url, status = 200, requestId = 'file') => ({
+    method: 'Network.responseReceived', params: { requestId, response: { url: target, status } },
+  });
+  const chat = request(`${origin}/workspace/${workspace}/sessions/ses_1/queue`, 'POST', 'queue');
+  const match = (events, start = 0) => nativeAttachmentUploadResponse(events, start, chat, workspace, path);
+  const ok = response();
+  const preflight = [request(url, 'OPTIONS', 'preflight'), response(url, 200, 'preflight')];
+  assert.equal(match([...preflight, request(), ok, chat]), ok);
+  assert.equal(match([...preflight, chat]), undefined);
+  assert.equal(match([request(), ok, chat], 1), undefined);
+  assert.equal(match([request(), chat, ok]), undefined);
+  assert.equal(match([ok, request(), chat]), undefined);
+  assert.equal(match([request(), response(url, 200, 'other'), chat]), undefined);
+  assert.equal(match([request(url, 'POST', ''), response(url, 200, ''), chat]), undefined);
+  assert.equal(match([request(), { method: 'Network.loadingFailed', params: { requestId: 'file' } }, ok, chat]), undefined);
+  assert.equal(match([request(), ok]), undefined);
+  assert.equal(match([request(), response(url, 403), chat]), undefined);
+  assert.equal(match([request(), response(url + '&force=true'), chat]), undefined);
+  assert.equal(match([request(url, 'GET'), ok, chat]), undefined);
+  const redirected = request();
+  redirected.params.redirectResponse = { status: 307 };
+  assert.equal(match([redirected, ok, chat]), undefined);
+  assert.equal(match([request(), request(url, 'GET'), ok, chat]), undefined);
+  const json = request();
+  json.params.request.headers['Content-Type'] = 'application/json';
+  assert.equal(match([json, ok, chat]), undefined);
+  for (const other of [
+    url.replace(':6500', ':6501'), url.replace(workspace, 'ws_native_1'), url.replace('/workspace/', '/other/workspace/'),
+    url.split('?')[0], url.replace(id, '17aa9952-d908-4347-afd3-5de09c05813b'), url + '&path=foreign', url + '&createOnly=true',
+  ]) assert.equal(match([request(other), response(other), chat]), undefined, other);
 });

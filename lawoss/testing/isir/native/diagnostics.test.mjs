@@ -874,6 +874,76 @@ async function generationResponseFixture(run, {enabled=true,readFailure=false}={
   } finally {renderer?.close();for(const connection of sockets.clients)connection.terminate();await new Promise(resolve=>sockets.close(resolve));await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
 }
 
+const profilesPath='/workspace/PRIVATE-WORKSPACE/lawoss/documents/profiles?modelId=PRIVATE-MODEL';
+const profileGet=(id,path=profilesPath)=>promptRequest(id,path,null,'GET');
+const profileHeaders=(id,status)=>({method:'Network.responseReceived',params:{requestId:id,response:{url:'http://private-host'+profilesPath,status}}});
+const profileEnd=id=>({method:'Network.loadingFinished',params:{requestId:id}});
+
+test('unissued generation freezes only owned profile reads and one completed 503 before cleanup',async()=>{
+  await generationResponseFixture(async f=>{
+    const d=f.diagnostics;
+    d.phase('generation',6);d.provisioningStart(6,f.events,f.events.length,f.context);
+    for(const url of ['http://foreign'+profilesPath,profilesPath.replace('PRIVATE-WORKSPACE','OTHER'),profilesPath.replace('profiles','outputs')]){
+      f.emit(profileGet('foreign',url));f.emit(profileHeaders('foreign',503));f.emit(profileEnd('foreign'));
+    }
+    f.emit(profileGet('redirect'));f.emit({...profileGet('redirect'),params:{...profileGet('redirect').params,redirectResponse:{status:307}}});
+    f.emit(profileHeaders('redirect',503));f.emit(profileEnd('redirect'));
+    f.emit(profileGet('first'));f.emit(profileHeaders('first',200));f.emit(profileEnd('first'));
+    f.bodies.set('PRIVATE-ID',{body:JSON.stringify({code:'protected_ai_account_unavailable',message:'PRIVATE-ERROR'}),base64Encoded:false});
+    const request=profileGet('PRIVATE-ID'),response=profileHeaders('PRIVATE-ID',503);
+    request.params.timestamp=42;response.params.timestamp=42.008;
+    f.emit(request);f.emit(response);await f.flush();
+    assert.deepEqual(f.reads,[]);
+    f.emit(profileEnd('PRIVATE-ID'));f.emit(profileGet('retry'));f.emit(profileHeaders('retry',503));f.emit(profileEnd('retry'));
+    f.emit(profileGet('pending'));await f.flush();await f.flush();
+    assert.deepEqual(f.reads,['PRIVATE-ID']);
+    assert.equal((await f.receipt()).provisioning[0].profileReads,undefined);
+    d.failure(new Error('PRIVATE-PRIMARY'));
+    f.emit(profileHeaders('pending',200));f.emit(profileEnd('pending'));await f.flush();
+    d.captureGenerationHostErrors([{label:'other',output:()=>{throw new Error('PRIVATE-OTHER');}},{label:'electron',output:()=>[
+      '[managed-opencode] engine exited after startup (code 17, signal null): PRIVATE-STDERR',
+      '[managed-opencode] restarting the engine (attempt 1/5)',
+      'PRIVATE-PREFIX [managed-opencode] engine restart attempt 1 failed: PRIVATE-DETAIL',
+    ].join('\n')}]);
+    const result=await f.receipt();
+    assert.equal(result.provisioning[0].state,'unissued');
+    assert.deepEqual(result.provisioning[0].profileReads,{
+      started:5,headers:3,finished:3,failed:0,unavailable:2,dropped:1,pending:1,firstStatus:200,lastStatus:503,
+      firstUnavailable:{status:503,headersElapsedMs:8,responseError:{category:'recognized',shape:'host-error-envelope',name:null,code:'protected_ai_account_unavailable'}},
+      engineTail:{inspected:true,exit:true,restarting:true,restartFailed:false},
+    });
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|private-host|foreign|message|STDERR/);
+  });
+});
+
+test('profile observations cap outstanding requests and discard unrecognized envelopes and late reads',async()=>{
+  for(const late of [false,true])await generationResponseFixture(async f=>{
+    const d=f.diagnostics;
+    d.phase('generation',1);d.provisioningStart(1,f.events,f.events.length,f.context);
+    f.bodies.set('first',{body:JSON.stringify({code:late?'server_starting':'PRIVATE-CODE',message:'PRIVATE-MESSAGE'}),base64Encoded:false});
+    if(late)f.held.set('first',null);
+    f.emit(profileGet('first'));f.emit(profileHeaders('first',503));f.emit(profileEnd('first'));
+    for(let i=0;i<20;i++)f.emit(profileGet('held-'+i));
+    await f.flush();await f.flush();d.failure(new Error('PRIVATE-FAILURE'));
+    if(late){f.held.get('first')();await f.flush();}
+    const result=await f.receipt(),profile=result.provisioning[0].profileReads;
+    assert.equal(profile.pending,8);assert.equal(profile.dropped,12);
+    assert.equal(profile.firstUnavailable.responseError.category,'unknown');
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|private-host|held-/);
+  });
+});
+
+test('profile diagnostics never read bodies when disabled or after a generation POST',async()=>{
+  for(const enabled of [false,true])await generationResponseFixture(async f=>{
+    const d=f.diagnostics;
+    d.phase('generation',1);d.provisioningStart(1,f.events,f.events.length,f.context);
+    if(enabled)f.emit(generationRequest('post','/workspace/PRIVATE-WORKSPACE/lawoss/documents/generation'));
+    f.emit(profileGet('get'));f.emit(profileHeaders('get',503));f.emit(profileEnd('get'));
+    await f.flush();d.failure(new Error('PRIVATE-FAILURE'));assert.deepEqual(f.reads,[]);
+    if(enabled)assert.equal((await f.receipt()).provisioning[0].profileReads,undefined);
+  },{enabled});
+});
+
 test('provisioning failure before a session exists retains its exact owned response and bounded host category',async()=>{
   await generationResponseFixture(async f=>{
     const route='/workspace/PRIVATE-WORKSPACE/lawoss/documents/generation';

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import { findApiError } from "../../errors.js";
+import { createSessionReadClient } from "../../engine-client.js";
 import { startServer } from "../../server.js";
 import { closeOrgPolicyRuntime } from "../../org-policy.js";
 import { syntheticHostConfig } from "../test-support/host-config.js";
@@ -191,6 +193,27 @@ test.each([false, true])("HTTP admits a verified historical queue intent before 
     }});
     const ordinaryBase = config.opencodeBaseUrl; config.opencodeBaseUrl = ordinaryFixture.url.origin;
     try {
+      // A captured chat belongs to its own host runtime even before the ordinary
+      // engine publishes a listener, or when that listener has no usable status.
+      for (const address of [undefined, ordinaryFixture.url.origin]) {
+        config.opencodeBaseUrl = address;
+        for (const suffix of ["", "/messages", "/snapshot?limit=20", "/snapshot?limit=20&page=true"]) {
+          const saved = await fetch(`${base}/sessions/${sessionId}${suffix}`, {headers});
+          expect({suffix, status: saved.status}).toEqual({suffix, status: 200});
+          if (suffix.includes("/snapshot")) expect(await saved.json()).toMatchObject({item: {
+            session: {id: sessionId, location: {directory: original.directoryMapping.hostDirectory}},
+            status: {type: "idle"},
+          }});
+          else await saved.body?.cancel();
+        }
+      }
+      const reader = createSessionReadClient(config, workspace, sessionId);
+      expect(await reader.session.get({sessionID: "ses_other"}).catch(findApiError)).toMatchObject({status: 403, code: "protected_route_denied"});
+      expect(await reader.session.create({location: {directory: root}}).catch(findApiError)).toMatchObject({status: 403, code: "protected_route_denied"});
+      expect(fallbackReads).toBe(0);
+      expect(fallbackWrites).toBe(0);
+      expect(opens).toBe(1);
+      expect(allowedReviews).toBe(previousReviews);
       const response = await fetch(`${base.replace("/synthetic", "/foreign")}/sessions/${sessionId}/queue`, {method: "POST", headers, body: JSON.stringify(payload)});
       expect({status: response.status, body: await response.json()}).toMatchObject({status: 404, body: {code: "session_not_found"}});
       expect(fallbackReads).toBe(1); expect(fallbackWrites).toBe(0);
