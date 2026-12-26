@@ -15,10 +15,7 @@ export function unavailableWorkspace<W extends FolderWorkspace>(workspaces: read
   return isFolderUnavailable(error) ? anchor : null;
 }
 
-const inside = (outer: string, inner: string): boolean => {
-  const prefix = normalizeDirectoryPath(outer);
-  return normalizeDirectoryPath(inner).startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
-};
+const childPrefix = (path: string) => path.endsWith("/") ? path : `${path}/`;
 
 /** Všetky priestory, ktorým pri čítaní chýbal priečinok (napr. všetci klienti presunutej praxe). */
 export function unavailableWorkspaceIds(data: OkfReadResult | undefined): Set<string> {
@@ -31,8 +28,19 @@ export function unavailableWorkspaceIds(data: OkfReadResult | undefined): Set<st
  * a ani priestor, ktorému tiež chýba priečinok (N-A7-1: prepnutie naň by nič neurobilo).
  */
 export function missingFolderAlternatives<W extends FolderWorkspace>(workspaces: readonly W[], missing: W, activeId?: string, unavailable: ReadonlySet<string> = new Set()): W[] {
-  const local = workspaces.filter(workspace => workspace.id !== missing.id && !unavailable.has(workspace.id) && workspace.workspaceType !== "remote" && workspace.path && !inside(missing.path, workspace.path));
-  return local.filter(workspace => workspace.id !== activeId && !local.some(other => other.id !== workspace.id && inside(other.path, workspace.path)));
+  const missingPrefix = childPrefix(normalizeDirectoryPath(missing.path));
+  const local: { workspace: W; path: string; prefix: string }[] = [];
+  for (const workspace of workspaces) {
+    if (workspace.id === missing.id || unavailable.has(workspace.id) || workspace.workspaceType === "remote") continue;
+    const raw = workspace.path;
+    if (!raw) continue;
+    const path = normalizeDirectoryPath(raw);
+    if (!path.startsWith(missingPrefix)) local.push({ workspace, path, prefix: childPrefix(path) });
+  }
+  // The active workspace can still hide its children even though it is not a switch target.
+  return local.filter(({ workspace, path }) => workspace.id !== activeId &&
+    !local.some(other => other.workspace.id !== workspace.id && path.startsWith(other.prefix)))
+    .map(({ workspace }) => workspace);
 }
 
 /** Prepne na iný priečinok a stránky načíta znova; zlyhanie zapíše do konzoly a vráti `false`. */
