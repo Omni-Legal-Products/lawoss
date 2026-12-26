@@ -22,7 +22,7 @@ import { assertSandboxProxyAllowed } from "../agent-sandbox/proxy-gate.js";
 import { WikiStore } from "../wiki/store.js";
 import { grantWikiAgentSession, revokeWikiAgentSession } from "../wiki/agent-access.js";
 import type { OpenCodeClient } from "@opencode/client";
-import { createEngineClient, getWorkspaceEngineSession, listEngineMessages, listEngineSessions, workspaceEngineLocation } from "../engine-client.js";
+import { createEngineClient, createSessionReadClient, getWorkspaceEngineSession, listEngineMessages, listEngineSessions, workspaceEngineLocation } from "../engine-client.js";
 import { nativeQueueTransport } from "../native-queue-transport.js";
 import { assertRunnableCommand, interruptEngineSession, runNativeCommand } from "../native-command-control.js";
 import { ApiError, findApiError } from "../errors.js";
@@ -294,13 +294,22 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     const filtered = start === undefined ? sessions : sessions.filter(session => session.time.updated >= start);
     return buildSessionList(input.limit === undefined ? filtered : filtered.slice(0, input.limit));
   }
+  async function readSessionConnection(workspace: WorkspaceInfo, sessionID: string, fileReferences = false) {
+    const client = createSessionReadClient(config, workspace, sessionID, fileReferences);
+    const session = await getWorkspaceEngineSession(client, workspace, sessionID);
+    return { client, ...await prepareSessionHistoryUndo(config, workspace, client, session) };
+  }
   async function readWorkspaceSession(workspace: WorkspaceInfo, sessionID: string) {
-    const client=createEngineClient(config,workspace);
-    return buildSession((await prepareSessionHistoryUndo(config,workspace,client,await getWorkspaceEngineSession(client,workspace,sessionID))).session);
+    return buildSession((await readSessionConnection(workspace, sessionID)).session);
   }
   async function readWorkspaceSessionMessages(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean }) {
-    const client = await queueClient(workspace, sessionID, true, input.fileReferences);
-    const [messages, active] = await Promise.all([listEngineMessages(client, sessionID, { ...input, order: "desc" }), client.session.active()]);
+    const { client, session } = await readSessionConnection(workspace, sessionID, input.fileReferences);
+    const items = await readMessageTail(workspace, sessionID, input.limit, client, client.session.active());
+    return { items, session: buildSession(session) };
+  }
+  async function readMessageTail(workspace: WorkspaceInfo, sessionID: string, limit: number | undefined, client: WorkspaceOpencodeClient,
+      current: ReturnType<WorkspaceOpencodeClient["session"]["active"]>) {
+    const [messages, active] = await Promise.all([listEngineMessages(client, sessionID, { limit, order: "desc" }), current]);
     // LAWOSS: a turn the provider rejected (lawoss provider-failure observer) is shown as failed once idle.
     return buildSessionMessages(await applySessionProviderFailures(config, workspace.id, sessionID,
       await applySessionUsageLimits(config, workspace.id, sessionID, messages.reverse()), !active[sessionID]));
@@ -321,8 +330,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     return [];
   }
   async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }) {
-    const client = await queueClient(workspace, sessionID, true, input.fileReferences);
-    const session = await getWorkspaceEngineSession(client, workspace, sessionID);
+    const { client, session, state: undo } = await readSessionConnection(workspace, sessionID, input.fileReferences);
     const limit = Math.min(input.limit ?? 140, 140);
     let page = input.page ? await client.message.list({ sessionID, limit,
       ...(input.cursor ? { cursor: input.cursor } : { order: input.pageOrder ?? "desc" }) }) : undefined;
@@ -342,12 +350,13 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
         page = await client.message.list({ sessionID, limit, cursor });
       }
     }
+    // Use one authoritative status for both the message tail and snapshot.
+    const current = client.session.active();
     const [messages, todos, active] = await Promise.all([
       page ? applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()).then(buildSessionMessages)
-        : readWorkspaceSessionMessages(workspace, sessionID, input), readTodos(client, sessionID), client.session.active(),
+        : readMessageTail(workspace, sessionID, input.limit, client, current), readTodos(client, sessionID), current,
     ]);
-    const historyUndo=await prepareSessionHistoryUndo(config,workspace,client,session);
-    const historyProvenance = {...await readSessionHistoryProvenance(config, workspace, session, messages),...(historyUndo.state ? {undo:historyUndo.state}:{})};
+    const historyProvenance = {...await readSessionHistoryProvenance(config, workspace, session, messages), ...(undo ? {undo} : {})};
     return { ...buildSessionSnapshot({ session, messages, todos, active: active[sessionID] }), historyProvenance,
       ...(page ? { historyPage: { olderCursor: input.pageOrder === "asc" ? page.cursor.previous : page.cursor.next,
         newerCursor: input.pageOrder === "asc" ? page.cursor.next : page.cursor.previous, count: page.data.length, order: input.pageOrder ?? "desc" } } : {}) };
@@ -549,11 +558,10 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     if (!sessionId) {
       throw new ApiError(400, "invalid_payload", "sessionId is required");
     }
-    const items = await readWorkspaceSessionMessages(workspace, sessionId, {
+    const { items, session } = await readWorkspaceSessionMessages(workspace, sessionId, {
       limit: parseOptionalPositiveInteger(ctx.url.searchParams.get("limit"), "limit"),
       fileReferences: ctx.url.searchParams.get("files") === "references",
     });
-    const session = await readWorkspaceSession(workspace, sessionId);
     return jsonResponse({ items, historyProvenance: await readSessionHistoryProvenance(config, workspace, session, items) });
   });
 

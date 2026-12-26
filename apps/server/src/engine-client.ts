@@ -13,7 +13,7 @@ import { recoverSessionMcp } from "./workspace-mcp-recovery.js";
 import { ensureLegacySessionPermissions } from "./session-history-permissions.js";
 import { requireGovernedEngineDispatch } from "./lawoss/ai-governance-engine.js";
 import { workspaceOwnsChat } from "./lawoss/session-ownership.js";
-import { protectedEngineFetch, type EngineEventSource } from "./lawoss/protected-ai/dispatch.js";
+import { protectedEngineFetch, protectedRuntimeForSession, type EngineEventSource } from "./lawoss/protected-ai/dispatch.js";
 
 // LAWOSS: the server config of each client this module made, for the chat ownership check below.
 const engineClientConfigs = new WeakMap<OpenCodeClient, ServerConfig>();
@@ -115,6 +115,35 @@ export function createEngineClient(config: ServerConfig, workspace: WorkspaceInf
       return response;
     }, { preconnect: fetch.preconnect }), options.eventSource)),
   });
+  engineClientConfigs.set(client, config);
+  return client;
+}
+
+/** LAWOSS: a protected transcript has its own authenticated host owner, even
+ * before the ordinary engine has a listener. Never send these reads to a socket. */
+export function createSessionReadClient(config: ServerConfig, workspace: WorkspaceInfo, sessionID: string, fileReferences = false): OpenCodeClient {
+  const owner = protectedRuntimeForSession(config, workspace.id, sessionID);
+  if (!owner) return createEngineClient(config, workspace, { fileReferences });
+  const read = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+    const target = `/api/session/${sessionID}`;
+    const status = pathname === "/api/session/active";
+    if (request.method !== "GET" || (!status && pathname !== target && pathname !== target + "/inbox" &&
+        pathname !== target + "/message" && !pathname.startsWith(target + "/message/"))) {
+      throw new ApiError(403, "protected_route_denied", "Only the selected document chat can be read.");
+    }
+    const current = () => protectedRuntimeForSession(config, workspace.id, sessionID) === owner;
+    if (!current()) throw new ApiError(409, "protected_session_changed", "The protected chat owner changed.");
+    const response = status ? await owner.workspaceStatus(workspace.id, request, sessionID)
+      : await owner.proxy({ workspaceId: workspace.id, sessionId: sessionID, request });
+    if (!current()) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new ApiError(409, "protected_session_changed", "The protected chat owner changed.");
+    }
+    return response;
+  };
+  const client = OpenCode.make({ baseUrl: "http://protected", fetch: nativeErrors(Object.assign(read, { preconnect: fetch.preconnect })) });
   engineClientConfigs.set(client, config);
   return client;
 }

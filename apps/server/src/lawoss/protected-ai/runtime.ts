@@ -629,15 +629,19 @@ export class ProtectedDocumentRuntime {
     return new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
   }
 
-  workspaceStatus(workspaceId: string, request: Request): Promise<Response> {
+  workspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
     if (this.closed) return Promise.reject(new ApiError(409, "protected_runtime_closed", "The protected runtime is stopping."));
-    const work = this.readWorkspaceStatus(workspaceId, request); this.opening.add(work);
+    const work = this.readWorkspaceStatus(workspaceId, request, sessionId); this.opening.add(work);
     void work.finally(() => this.opening.delete(work)).catch(() => {}); return work;
   }
   /** Engine v2 `session.active` shape: only active protected sessions are listed. */
-  private async readWorkspaceStatus(workspaceId: string, request: Request): Promise<Response> {
+  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
     const statuses: Record<string, unknown> = {};
-    for (const id of this.sessionIds(workspaceId)) {
+    // Reading one chat must not depend on unrelated historical cases still being valid.
+    if (sessionId !== undefined && !this.ownsSession(workspaceId, sessionId)) {
+      throw new ApiError(404, "session_not_found", "This chat does not belong to the project.");
+    }
+    for (const id of sessionId === undefined ? this.sessionIds(workspaceId) : [sessionId]) {
       const history = this.entries.has(id) ? undefined : await this.currentHistory(workspaceId, id);
       if (activeProtectedRuntime(this.options.config, workspaceId, id) && activeProtectedRuntime(this.options.config, workspaceId, id) !== this) continue;
       // A captured history is idle by construction: it was checkpointed only while idle.

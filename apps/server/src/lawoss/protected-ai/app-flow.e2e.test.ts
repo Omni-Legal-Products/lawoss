@@ -251,6 +251,9 @@ for (const [name, bin, foreignFirst] of [
     let busy: Record<string, unknown> = {};
     for (let i = 0; i < 300 && !Object.hasOwn(busy, protectedId); i++) { busy = await active("klient"); if (!Object.hasOwn(busy, protectedId)) await Bun.sleep(20); }
     expect(Object.keys(busy)).toContain(protectedId);
+    const during = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`);
+    expect(during.status).toBe(200);
+    expect(during.body.item.status.type).toBe("busy");
     expect(Object.keys(await active("cudzi"))).not.toContain(protectedId);
     const listed = await call("/workspace/klient/sessions");
     expect(listed.body.items).toContainEqual(expect.objectContaining({ id: protectedId, location: expect.objectContaining({ directory: folders.matter }) }));
