@@ -326,6 +326,13 @@ Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/slovensko-sk`.
 
 Testy: `apps/app/tests/chat-error.test.ts`, `apps/server/src/legalwork-runtime-config.test.ts`, `lawoss/okf/test/okf.test.ts`.
 
+## Aktualizácia viacerých stránok wiki (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/wiki/store.ts` | Server vyhľadá pôvodné riadky indexu FTS5 pre najviac 256 zmenených stránok naraz. Každú stránku naďalej zapíše v samostatnej transakcii. Pri ďalšom zápise z iného pripojenia alebo mimo dávky sa vráti k pôvodnému vyhľadávaniu. |
+| `apps/server/src/wiki/store.test.ts` | Overuje počet prechodov indexom, poradie výsledkov, oddelenie wiki, duplicitné záznamy, súbeh zápisov, výpadok počítadla a návrat po chybe. |
+
 ## Skrytá wiki Legal Research v Nastaveniach (alfa z dev 9d3b008, 2026-12-10)
 
 Na čistej inštalácii alfy z `9d3b008` sprievodca založil wiki „Legal Research“ (`useResearchWiki`) a Nastavenia ju vybrali ako jediný priestor. Od syncu v0.3.26 `wikiForDirectory` páruje aj priečinok priestoru wiki, takže požiadavky Nastavení (token klienta, nie vlastník) dostali 404 `workspace_not_found` a Poskytovatelia AI sa nenačítali („Pridať poskytovateľa“ nereagoval). Wiki je v LAWOSS skrytá (`isWikiHidden`), preto sa nezakladá ani neponúka; server a pravidlá prístupu k wiki sa nemenia.
