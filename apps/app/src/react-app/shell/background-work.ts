@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import { hasActiveRun } from "../domains/session/status/session-activity-selectors";
 import { useSessionActivityStore } from "../domains/session/status/session-activity-store";
 import { useRecorderStore } from "../domains/recorder/recorder-store";
 
@@ -21,7 +22,7 @@ export function backgroundWorkActive(input: { runActive: boolean; recording: boo
 
 /** Mounted once per window. */
 export function BackgroundWorkListener() {
-  const runActive = useSessionActivityStore(state => Object.values(state.recordsByWorkspaceId).some(records => Object.values(records).some(record => record.runActive)));
+  const runActive = useSessionActivityStore(state => hasActiveRun(state.recordsByWorkspaceId));
   const recording = useRecorderStore(state => state.recording !== null || state.importing !== null || state.dictationState !== "idle" || state.composerDictation !== null);
   const flags = useBackgroundWorkFlags(state => state.flags);
   const keep = backgroundWorkActive({ runActive, recording, flags });

@@ -1277,6 +1277,12 @@ Rozhodnutie vlastníka a rozbor hrozieb sú v koordinačnom zázname. Chat v kli
 ## Engine pri studenom štarte číta len katalóg LAWOSS (2026-11-02, #336)
 
 Upstream test opravy #230 (`model-catalog-engine.e2e.test.ts`) čaká, že engine prevezme katalóg z relay (`OPENCODE_MODELS_URL`/`OPENCODE_MODELS_PATH` od volajúceho). LAWOSS relay nespúšťa a `lawossEngineEnv()` tieto premenné zámerne prepisuje pribaleným katalógom (rozhodnutie MČ 5. 10. 2026), takže test so skutočným enginom vždy padal. V CI to nebolo vidno, lebo krok serverových testov nemá `LEGALWORK_TEST_OPENCODE_BIN` a test preskočil.
+## Kontrola aktivity počas priebežnej odpovede (2026-12-26)
+
+V `apps/app/src/react-app/shell/background-work.ts` a `apps/app/src/react-app/shell/reload-coordinator.tsx` overujú nové funkcie z `apps/app/src/react-app/domains/session/status/session-activity-selectors.ts` najprv posledný vyhovujúci rozhovor v aktuálnych dátach. Ak už nevyhovuje, prejdú všetky priečinky. Pri synchronizácii zachovať samostatnú podmienku pre beh na pozadí a pre obnovu enginu. Čakanie na povolenie bráni obnove aj po skončení behu.
+
+Test `apps/app/tests/session-activity-selectors.test.ts` overuje aj odstránenie rozhovoru, zmenu priečinka, opakovanie po chybe a počet prechodov.
+
 ## Vlastníctvo session activity v testoch (2026-11-04)
 
 | Súbory | Downstream doplnenie a dôvod |
