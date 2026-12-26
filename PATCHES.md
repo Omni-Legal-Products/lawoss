@@ -37,6 +37,12 @@ Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nez
 
 Testy: `cd apps/server && bun test src/lawoss/docx-agent-author.test.ts`, `cd apps/app && bun test tests/document-author.test.ts tests/lawoss-office-profile.test.ts tests/word-revision-ooxml.test.ts`.
 
+## Zvýraznenie kódu pri písaní odpovede (2026-12-26)
+
+V `apps/app/src/components/chat/message-list.tsx` posiela posledný textový blok živej odpovede cez `AssistantMessageBubble` do `MessageContent` existujúci príznak `isStreaming`. Kód je čitateľný hneď, farby doplní Shiki po ukončení písania. Skoršie bloky, hotové odpovede a miestny textový prepis používajú pôvodné správanie.
+
+Po prevzatí rovnakej opravy z upstreamu možno odovzdanie príznaku odstrániť. Testy spustí `cd apps/app && bun test tests/lawoss-streaming-markdown.test.tsx tests/message-copy.test.tsx tests/markdown-math.test.tsx`.
+
 ## Nálezy z izolovaného testu alfy 47 (2026-12-25)
 
 Alfa z `c3a9c96` neprešla izolovaným testom na Macu, preto sa nezverejnila. Kým model písal dlhý dokument cez nástroj, appka tvrdila, že „nič neposlal“, a „Nadviazať znova“ zahodilo rozpísanú prácu: engine 2.1.4 posiela pri vstupe nástroja len začiatok a koniec, nie priebeh. Úprava Wordu v chate prípadu raz zo štyroch pokusov skončila, lebo nástroje editora brali cestu `03_Drafty/…` od koreňa klienta a pripomienka sandboxu označovala za priečinok enginu klienta, nie prípad.
