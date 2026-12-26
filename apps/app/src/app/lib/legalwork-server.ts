@@ -2490,11 +2490,12 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
       requestJson<{ ok: boolean }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/usage-limit`, {
         token, hostToken, method: "POST", body: { messageId, ...(limit ? { limit } : {}) },
       }),
-    getSessionSnapshot: (workspaceId: string, sessionId: string, options?: { limit?: number; fileReferences?: boolean; page?: boolean; cursor?: string; pageOrder?: "asc" | "desc"; signal?: AbortSignal }) => {
+    getSessionSnapshot: (workspaceId: string, sessionId: string, options?: { limit?: number; fileReferences?: boolean; page?: boolean; omitTodos?: boolean; cursor?: string; pageOrder?: "asc" | "desc"; signal?: AbortSignal }) => {
       const query = new URLSearchParams();
       if (options?.fileReferences) query.set("files", "references");
       if (typeof options?.limit === "number") query.set("limit", String(options.limit));
       if (options?.page) query.set("page", "true");
+      if (options?.page && options.omitTodos) query.set("todos", "omit");
       if (options?.cursor) query.set("cursor", options.cursor);
       if (options?.pageOrder) query.set("pageOrder", options.pageOrder);
       const suffix = query.size ? `?${query.toString()}` : "";
