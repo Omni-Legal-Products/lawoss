@@ -60,6 +60,41 @@ jobs:
             echo 'build=true' >> "$GITHUB_OUTPUT"
           fi
 
+  # Compile platform-independent assets while the engine and VM are being prepared.
+  portable-ui:
+    needs: pr-verification
+    if: ${{ !github.event.deleted && github.event_name == 'pull_request' && needs.pr-verification.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.1
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.4.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build and seal the renderer and Office pane
+        shell: bash
+        run: |
+          LEGALWORK_ELECTRON_BUILD=1 pnpm --filter @legalwork/app build
+          pnpm --filter @legalwork/app build:word-addin
+          node scripts/ci/portable-assets.mjs seal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-desktop-assets
+          path: |
+            apps/app/dist/
+            apps/app/dist-word-addin/
+            apps/app/portable-ui-receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   # 🟡 LAWOSS: pri samostatnom behu (PR, push) si balenie runtime izolovaného prostredia
   # postaví samo, len pre platformy z matice a bez sandbox testov (tie bežia v ci-tests).
   sandbox-runtime:
@@ -88,7 +123,7 @@ jobs:
       build-mode: development
   package-smoke:
     name: Package and launch (${{ matrix.os }})
-    needs: [plan, sandbox-runtime, opencode-engine]
+    needs: [plan, sandbox-runtime, opencode-engine, portable-ui]
     if: >-
       ${{ !github.event.deleted && !cancelled() && (needs.plan.result == 'failure' ||
           ((needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
@@ -119,6 +154,10 @@ jobs:
         run: |
           echo 'The dev push path check failed. See the plan job.' >&2
           exit 1
+      - name: Require this PR's portable build
+        if: github.event_name == 'pull_request' && needs.portable-ui.result != 'success'
+        shell: bash
+        run: exit 1
       - uses: actions/checkout@v6
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
@@ -160,8 +199,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then archive="$(cygpath -u "$archive")"; fi
           tar -xzf "$archive" -C apps/server/resources/agent-sandbox/runtime
 
+      - name: Download this run's sealed renderer and Office pane
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: portable-desktop-assets
+          path: apps/app
       - name: Build desktop app and native dependencies
         env:
+          LEGALWORK_PREBUILT_UI: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           GITHUB_TOKEN: ${{ github.token }}
           LEGALWORK_OPENCODE_ARCHIVES: ${{ format('{0}/opencode-derivative/archives', runner.temp) }}
         run: pnpm --filter @legalwork/desktop build:electron
@@ -240,7 +286,7 @@ jobs:
   # Smoke aj keď Package and launch a RAM prešli (tip 404f3605, 18. 11. 2026).
   isir-native:
     name: Native ISIR (${{ matrix.os }}, nepovinné)
-    needs: [sandbox-runtime, opencode-engine]
+    needs: [sandbox-runtime, opencode-engine, portable-ui]
     if: >-
       ${{ !github.event.deleted && !cancelled() &&
           (needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
@@ -263,6 +309,10 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       MACOS_NOTARIZE: "false"
     steps:
+      - name: Require this PR's portable build
+        if: github.event_name == 'pull_request' && needs.portable-ui.result != 'success'
+        shell: bash
+        run: exit 1
       - uses: actions/checkout@v6
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
@@ -302,8 +352,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then archive="$(cygpath -u "$archive")"; fi
           tar -xzf "$archive" -C apps/server/resources/agent-sandbox/runtime
 
+      - name: Download this run's sealed renderer and Office pane
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: portable-desktop-assets
+          path: apps/app
       - name: Build desktop app and native dependencies
         env:
+          LEGALWORK_PREBUILT_UI: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           GITHUB_TOKEN: ${{ github.token }}
           LEGALWORK_OPENCODE_ARCHIVES: ${{ format('{0}/opencode-derivative/archives', runner.temp) }}
         run: pnpm --filter @legalwork/desktop build:electron
