@@ -55,6 +55,59 @@ const nav = (overrides: Partial<NavParts> = {}) => {
   return { ...parts, connection: null, rows: buildClientRows({ ...parts, todayIso: TODAY }) };
 };
 
+describe("client sidebar folder lookup", () => {
+  test("whole segments, root ownership and the first matching Unicode spelling", () => {
+    for (const dir of ["/", "C:\\", "\\\\server\\share\\"]) {
+      const root = ws("office", dir);
+      const office = { anchor: root, members: [{ workspace: root, prefix: "" }] };
+      const first = ws("first", dir + "Žilina".normalize("NFD"));
+      const alias = ws("alias", dir + "Žilina/");
+      const nested = ws("nested", dir + "Žilina/Sub");
+      const cards = ["Žilina/Sub", "Žilina2"].map((client) => ({ client, key: "client:" + client, matters: [] }));
+      const lookup = clientNavModel([root, first, alias, nested], dir, { status: "ready", scope: office, groups: cards, matters: [] });
+      expect([...lookup.hidden]).toEqual(["nested"]);
+      expect([...lookup.ownerOf]).toEqual([["client:Žilina/Sub", "first"], ["client:Žilina2", "office"]]);
+      expect(lookup.visible[1]).toBe(first);
+    }
+  });
+
+  test("row titles preserve the first exact match and respect exclusions", () => {
+    const folder = "Klienti/Žilina";
+    const root = ws("office", "/prax");
+    const office = { anchor: root, members: [{ workspace: root, prefix: "" }] };
+    const first = { key: "client:" + folder.normalize("NFD"), client: "First", matters: [] };
+    const alias = { key: "client:" + folder, client: "Second", matters: [] };
+    const clients = [first, alias].map((group) => ({ path: group.key.slice(7), title: group.client }));
+    const rows = nav({
+      workspaces: [root, ws("selected", "/prax/" + folder), ws("skip", "/prax/" + folder)],
+      groups: [first, alias], data: data("fresh", [], { clients }), scope: office,
+      excludedWorkspaceIds: ["skip"],
+    }).rows;
+    expect(rows.get("selected")?.cardTitle).toBe("First");
+    expect(rows.get("skip")?.cardTitle).toBeUndefined();
+    expect(rows.get("office")?.cardTitle).toBeUndefined();
+  });
+
+  test("building the sidebar avoids repeated scans of registered paths and card keys", () => {
+    let pathReads = 0;
+    let keyReads = 0;
+    const office = ws("office", "/prax");
+    const workspaces = Array.from({ length: 60 }, (_, i) => ({
+      ...ws(String(i), ""), get path() { pathReads++; return "/prax/C" + i; },
+    }));
+    const cards = workspaces.map(({ id }) => ({ client: id, matters: [], get key() { keyReads++; return "client:C" + id; } }));
+    const selected = { anchor: office, members: [{ workspace: office, prefix: "" }] };
+    const lookup = clientNavModel(workspaces, "/prax", { status: "ready", scope: selected, groups: cards, matters: [] });
+    expect(lookup.ownerOf.size).toBe(workspaces.length);
+    expect(pathReads).toBeLessThanOrEqual(3 * workspaces.length);
+
+    keyReads = 0;
+    const rows = nav({ workspaces, groups: cards, scope: selected, model: lookup, data: undefined }).rows;
+    expect([...rows.values()].every((row) => row.eligible)).toBe(true);
+    expect(keyReads).toBeLessThanOrEqual(3 * cards.length);
+  });
+});
+
 describe("čitateľné meno klienta (N-22)", () => {
   test("upravené meno priečinka: oddeľovače na medzery, kód klienta ostáva, meno s medzerami sa nemení", () => {
     expect(prettyFolderName(SLUG)).toBe("C001 syn tatran automatika s r o");
