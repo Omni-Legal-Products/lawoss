@@ -23,13 +23,6 @@ Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_
 
 Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-create-file-card.test.tsx`.
 
-## Obnova zoznamu súborov (2026-12-25)
-
-| Súbor | Zmena |
-|---|---|
-| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
-| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
-
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
 Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
@@ -91,6 +84,13 @@ Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dv
 | `apps/server/src/server.ts` | `admitEngineMcp` počas aktivácie nečaká ani na uvoľnenie zastaranej lokality (`refreshIfStale`). |
 
 Testy: `cd apps/server && bun test src/lawoss/engine-mcp-budget.test.ts src/lawoss-engine-mcp-budget.e2e.test.ts`.
+
+## Obnova zoznamu súborov (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/{workspace-files-panel.tsx,workspace-entry-menu.tsx,workspace-files-query.ts}` | Živé udalosti aj obnova podpriečinka používajú presný kľúč výpisu vrátane identity pripojenia a koreňa. |
+| `apps/app/tests/{refetch-while-shown.test.ts,lawoss-workspace-files-refresh.test.ts}` | Skrytý panel dočíta zmenu po návrate. Overuje sa aj odlíšenie účtov na tej istej adrese, priečinkov a presunutých koreňov. |
 
 ## Editor dokumentu nájde klienta zo zoznamu servera (2026-12-24)
 
