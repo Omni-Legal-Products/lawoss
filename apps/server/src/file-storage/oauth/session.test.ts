@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { oauthProviders, type OAuthProvider } from "./providers.js";
 import { OAuthVault } from "./vault.js";
 import { storageInputSchema } from "../schema.js";
 import { createServer } from "node:net";
+import { Server as HttpServer } from "node:http";
 import { listenOnLoopback, loopbackPortCandidates } from "../../loopback-ports.js";
 
 const directories: string[] = [];
@@ -136,13 +137,31 @@ test("on a shared computer a sign-in moves past registered ports other people ho
   oauthProviders.push(provider);
   const ports = loopbackPortCandidates("dropboxSignIn");
   const others = createServer();
-  await listenOnLoopback(others, [ports[0]!]);
   const oauth = new StorageOAuth(await setup());
   const input = storageInputSchema.parse({ name: "Test", config: { kind: "oauth", provider: provider.id } });
   const key = oauth.key("workspace", "connection", input);
   try {
-    const start = await oauth.start(key, input, async () => true);
-    expect(new URL(start.authUrl).searchParams.get("redirect_uri")).toBe(`http://localhost:${ports[1]}/callback`);
+    // Keep the registered candidate order, but use an owned busy socket and
+    // an OS-assigned free one. Other processes can occupy any registered port.
+    const occupied = await listenOnLoopback(others, [0]);
+    const listen = HttpServer.prototype.listen;
+    const attempts: unknown[][] = [];
+    let bound = 0;
+    const binding = spyOn(HttpServer.prototype, "listen").mockImplementation(function (this: HttpServer, ...args: unknown[]) {
+      if (args[1] !== "127.0.0.1" || (args[0] !== ports[0] && args[0] !== ports[1])) return Reflect.apply(listen, this, args);
+      attempts.push(args);
+      if (args[0] === ports[1]) this.once("listening", () => {
+        const address = this.address();
+        if (address && typeof address === "object") bound = address.port;
+      });
+      return Reflect.apply(listen, this, [args[0] === ports[0] ? occupied : 0, args[1]]);
+    });
+    try {
+      const start = await oauth.start(key, input, async () => true);
+      expect(attempts).toEqual([[ports[0], "127.0.0.1"], [ports[1], "127.0.0.1"]]);
+      expect(bound).toBeGreaterThan(0);
+      expect(new URL(start.authUrl).searchParams.get("redirect_uri")).toBe(`http://localhost:${bound}/callback`);
+    } finally { binding.mockRestore(); }
   } finally {
     oauth.cancel(key); others.close(); oauthProviders.splice(oauthProviders.indexOf(provider), 1);
   }

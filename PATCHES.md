@@ -772,6 +772,12 @@ Testy v `apps/server/src/lawoss/protected-ai/{app-flow.e2e,dispatch}.test.ts` ov
 
 Regresie overujú `apps/app/tests/lawoss-import-folder-refresh.test.ts`, `apps/server/src/lawoss/engine-supervisor.test.ts`, `apps/server/src/lawoss/protected-ai/{transport,dispatch,app-flow.e2e}.test.ts` a `lawoss/testing/isir/native/diagnostics.test.mjs`.
 
+## Súbežné obsadenie portov v serverovom teste (#801, 2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/file-storage/oauth/session.test.ts` | Dva skutočné lokálne sockety pridelené systémom namiesto predpokladu, že druhý registrovaný port je voľný. Test overuje poradie pôvodných kandidátov, chybu obsadenia a presnú adresu presmerovania. Produkčný výber portov sa nemení. Overenie cez `pnpm --filter legalwork-server exec bun test src/file-storage/oauth/session.test.ts src/loopback-ports.test.ts`. |
+
 ## Natívny ISIR a nahrávanie prílohy do chatu (#384, 2026-12-25)
 
 | Súbor | Zmena |
