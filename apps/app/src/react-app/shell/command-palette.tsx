@@ -16,6 +16,7 @@ import { useProjectSyncStore } from "../domains/workspace/project-sync-store";
 import { defaultProjectFields, useProjectDefaultsStore, withInitialProjectFields } from "../domains/workspace/project-defaults-store";
 import { plainSearchExcerpt } from "@/lawoss/lite/search-excerpt"; // 🟡 LAWOSS: úryvok bez markdownu
 import { runContentSearch } from "@/lawoss/shell/content-search-run"; // 🟡 LAWOSS #474
+import { visibleSearchResults } from "@/lawoss/shell/visible-search-results"; // 🟡 LAWOSS
 import "./command-palette.css";
 
 export type SessionOption = {
@@ -122,7 +123,7 @@ export function CommandPalette(props: {
     for (const item of source) unique.set(`${item.kind}:${item.workspaceId}:${item.id}`, item);
     return rankSearchResults([...unique.values()].filter(item => filter === "all" || item.kind === filter), trimmed);
   }, [scopedWorkspaces, props.sessions, trimmed, filter, results, resultQuery]);
-  const visible = items.filter((item, index, all) => all.slice(0, index).filter(previous => previous.kind === item.kind).length < (filter === "all" ? 20 : 60));
+  const visible = visibleSearchResults(items, filter);
 
   return <CommandDialog open={props.open} onOpenChange={open => { if (!open) props.onClose(); }}>
     <CommandDialogPopup className="search-dialog" backdropClassName="search-backdrop" viewportClassName="search-viewport" onKeyDownCapture={event => {

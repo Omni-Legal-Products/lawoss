@@ -23,6 +23,10 @@ Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_
 
 Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-create-file-card.test.tsx`.
 
+## Zoznam výsledkov hľadania (2026-12-26)
+
+V `apps/app/src/react-app/shell/command-palette.tsx` zostavuje viditeľné výsledky nový pomocník `apps/app/src/lawoss/shell/visible-search-results.ts`. Počíta ich jedným prechodom v poradí podľa relevancie. Všetko ukáže prvých 20 výsledkov každého druhu, samostatná karta prvých 60. Test pokrýva aj neskorý výsledok po 6 000 súboroch v `apps/app/tests/lawoss-visible-search-results.test.ts`.
+
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
 Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
