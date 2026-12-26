@@ -47,6 +47,7 @@ import { LiteDocumentsDisclosure } from "@/lawoss/lite/documents-disclosure"; //
 import { documentClientIdentity, readDocumentSelection, persistDocumentSelection, type DocumentGenerationCallback } from "./document-processing";
 import { FileSelectionProvider, useFileSelectionCollection, useHasFileSelection, type FileSelectionItem } from "../../workspace/file-selection";
 import { useFilesRefreshInterval } from "../../workspace/files-refresh";
+import { readWorkspaceFolder } from "../../workspace/workspace-folder-reads";
 import { WorkspaceFileMoveTarget } from "../../workspace/workspace-file-move-target";
 import { writeWorkspaceFileMove } from "@/app/lib/workspace-file-move";
 
@@ -203,11 +204,11 @@ function WorkspaceFilesPanelContent({
 
   const { data, error, isError, isLoading, isFetching, refetch } = useQuery<LegalworkWorkspaceDirectoryList>({
     queryKey: ["workspace-files", workspaceId, client?.baseUrl, client ? documentClientIdentity(client) : null, workspaceRoot, path] as const,
-    queryFn: async () => {
+    queryFn: async (context) => {
       if (!client || !workspaceId) {
         throw new Error(t("workspace_files.not_connected"));
       }
-      return client.listWorkspaceDirectory(workspaceId, path);
+      return readWorkspaceFolder(client, workspaceId, path, context);
     },
     enabled: Boolean(active && client && workspaceId),
     staleTime: 15_000,
