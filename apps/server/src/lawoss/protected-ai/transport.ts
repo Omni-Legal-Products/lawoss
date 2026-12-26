@@ -40,22 +40,25 @@ async function providerAccountKey(config: ServerConfig, providerId: string, sett
   if (settingsKey) return settingsKey;
   const signal = AbortSignal.timeout(5_000);
   try {
-    // The supervisor retains the old address during backoff. Wait locally
-    // within the existing credential budget, without probing a retired port.
-    while (config.managedEngineStatus === "starting" || config.managedEngineStatus === "migrating") {
+    // Windows reports the exit to the supervisor only after reaping the
+    // process tree. During that gap health can still say ready on a dead port.
+    const available = () => config.managedEngineAvailable?.() !== false &&
+      (!config.managedEngineStatus || config.managedEngineStatus === "ready");
+    while (!available()) {
+      if (config.managedEngineStatus === "error") throw new Error("Managed engine unavailable");
       await delay(100, undefined, {signal});
     }
     const baseUrl = config.opencodeBaseUrl?.trim();
-    if (config.managedEngineStatus === "error" || (!baseUrl && (config.managedEngineStatus || config.managedEngineStartup))) {
-      throw new Error("Managed engine unavailable");
+    if (!baseUrl) {
+      if (config.managedEngineAvailable || config.managedEngineStatus || config.managedEngineStartup) throw new Error("Missing engine endpoint");
+      return "";
     }
-    if (!baseUrl) return "";
     const username = config.opencodeUsername?.trim(), password = config.opencodePassword?.trim();
     const client = OpenCode.make({baseUrl, ...(username && password ? {headers: {Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`}} : {})});
     const credentials = await client.credential.list({signal});
     // A restart while this GET was in flight invalidates its result. Only
     // discovery can retry the read. Never replay a review or a model request.
-    if (signal.aborted || (config.managedEngineStatus && config.managedEngineStatus !== "ready") ||
+    if (signal.aborted || !available() ||
         baseUrl !== config.opencodeBaseUrl?.trim() || username !== config.opencodeUsername?.trim() || password !== config.opencodePassword?.trim()) {
       throw new Error("Engine changed during credential discovery");
     }

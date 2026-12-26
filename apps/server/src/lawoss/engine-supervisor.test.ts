@@ -134,7 +134,7 @@ test("#454: po stabilnom behu sa počítadlo vynuluje; close() zruší čakajúc
   await time.advance(5_000); expect(h.created.length).toBe(2);
 });
 
-async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "remembered-exit" | "failed-promotion" | "shutdown-pending") {
+async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "remembered-exit" | "failed-promotion" | "shutdown-pending" | "failed-initial-binding" | "availability") {
   const root = await mkdtemp(join(tmpdir(), "lawoss-engine-supervisor-")), script = join(root, "control.mjs");
   const at = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
   await writeFile(script, `
@@ -143,9 +143,14 @@ async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "reme
     const scenario = ${JSON.stringify(scenario)};
     const promotion = scenario === "failed-promotion" || scenario === "shutdown-pending";
     let affinity, created = [], serviceStops = 0, failConnect = 0, blockApprovals = promotion;
-    const attempts = [];
+    const attempts = [], availableAtBinding = [];
+    if (scenario === "failed-initial-binding") failConnect = 1;
     mock.module(${at("../managed-image-affinity.ts")}, () => ({ createManagedImageAffinity: async () => ({
-      async connect() { if (failConnect > 0) { failConnect--; throw new Error("synthetic binding failure"); } affinity = { storageNamespace: "owned", connectionGeneration: {} }; }, disconnect() { affinity = undefined; }, resolve() { return affinity; } }) }));
+      async connect() {
+        availableAtBinding.push(config.managedEngineAvailable?.());
+        if (failConnect > 0) { failConnect--; throw new Error("synthetic binding failure"); }
+        affinity = { storageNamespace: "owned", connectionGeneration: {} };
+      }, disconnect() { affinity = undefined; }, resolve() { return affinity; } }) }));
     mock.module(${at("../native-engine-recovery.ts")}, () => ({ inspectNativeEngineRecovery: async () => ({ sessions: [] }),
       assertNativeEngineRecoveryProjectsReady: async () => { if (blockApprovals) throw new Error("synthetic project approval held"); } }));
     mock.module(${at("../session-history-permissions.ts")}, () => ({ assertRegisteredLegacySessionPermissionsReady: async () => {}, restoreRegisteredLegacySessionPermissions: async () => {}, restoreLegacySessionPermissions: async (_config, _workspace, _client, session) => session }));
@@ -160,7 +165,7 @@ async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "reme
     const { startManagedEngineLifecycle } = await import(${at("../managed-engine-lifecycle.ts")});
     const workspace = { id: "project", path: ${JSON.stringify(root)}, name: "Project", preset: "starter", workspaceType: "local" }, config = { workspaces: [workspace] };
     const published = [];
-    const lifecycle = await startManagedEngineLifecycle({ config, database: "synthetic", service: {}, onEnginePublished: engine => published.push(engine), create: async (mode, beforeSpawn) => {
+    const startup = startManagedEngineLifecycle({ config, database: "synthetic", service: {}, onEnginePublished: engine => published.push(engine), create: async (mode, beforeSpawn) => {
       await beforeSpawn?.();
       attempts.push(mode);
       if (promotion && (attempts.length === 2 || attempts.length === 3)) {
@@ -169,23 +174,49 @@ async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "reme
       }
       const listeners = new Set();
       const child = { mode, url: "http://127.0.0.1:" + (32700 + created.length), username: "synthetic", password: "synthetic", closed: false,
+        exited: (scenario === "remembered-exit" || scenario === "failed-initial-binding") && created.length === 0,
+        running() { return !this.closed && !this.exited; },
         async close() { this.closed = true; },
         onUnexpectedExit(listener) {
           listeners.add(listener);
           // A real managed handle replays an exit after orphan cleanup, which can already be resolved.
-          if (scenario === "remembered-exit" && this === created[0]) Promise.resolve().then(() => this.crash());
+          if (this.exited) Promise.resolve().then(() => this.crash());
           return () => listeners.delete(listener);
         },
-        crash() { for (const listener of listeners) listener(); } };
+        crash() { this.exited = true; for (const listener of listeners) listener(); } };
       created.push(child); config.managedEngineStatus = "ready"; return child;
     } });
     const until = async (condition, ms) => { for (let i = 0; i < ms / 50 && !condition(); i++) await Bun.sleep(50); };
+    if (scenario === "failed-initial-binding") {
+      await assert.rejects(startup, /synthetic binding failure/);
+      assert.equal(created[0].closed, true);
+      await Bun.sleep(1_200);
+      assert.deepEqual(attempts, ["service"], "a rejected startup has no lifecycle owner to close a replacement");
+      assert.deepEqual(published, []);
+      assert.equal(config.managedEngineAvailable(), false);
+    } else await exercise(await startup);
+    console.log("completed " + scenario);
+
+    async function exercise(lifecycle) {
+    let whileClosing;
     try {
       assert.equal(config.managedEngineRecoveryState().mode, promotion ? "recovery" : "service");
       assert.deepEqual(published, [], "#476: the engine found at startup is settled by the caller");
       const stopsBefore = serviceStops;
       if (scenario !== "remembered-exit") assert.equal(config.retryManagedEngineRestart(), false, "a running engine is not restarted on request");
-      if (promotion || scenario === "remembered-exit") {
+      if (scenario === "availability") {
+        const available = config.managedEngineAvailable;
+        assert.equal(available(), true);
+        created[0].exited = true;
+        assert.equal(config.managedEngineStatus, "ready", "Windows orphan cleanup has not notified the supervisor yet");
+        assert.equal(available(), false);
+        created[0].crash();
+        assert.equal(available(), false);
+        await until(() => published.length > 0, 4_000);
+        assert.deepEqual(availableAtBinding, [false, false]);
+        assert.equal(available(), true);
+        assert.equal(workspace.baseUrl, created[1].url);
+      } else if (promotion || scenario === "remembered-exit") {
         if (promotion) {
           blockApprovals = false;
           await lifecycle.refresh(true);
@@ -232,14 +263,22 @@ async function lifecycle(scenario: "publish-retry" | "recovery-fallback" | "reme
         assert.deepEqual(published, [created[1]], "#476: a recovery replacement is announced for its agent ticket");
         assert.equal(config.managedEngineStatus, "ready");
       }
-    } finally { await lifecycle.close(); }
+    } finally {
+      const closing = lifecycle.close();
+      whileClosing = config.managedEngineAvailable?.();
+      await closing;
+    }
+    if (scenario === "availability") {
+      assert.equal(whileClosing, false);
+      assert.equal(config.managedEngineAvailable(), false);
+    }
     assert.equal(config.retryManagedEngineRestart, undefined, "a closed lifecycle offers no restart");
     created.at(-1).crash();
     await Bun.sleep(1_200);
     assert.equal(created.length, scenario === "publish-retry" ? 3 : scenario === "shutdown-pending" ? 1 : 2, "nothing restarts after the lifecycle closed");
     if (scenario === "shutdown-pending") assert.deepEqual(attempts, ["recovery", "service", "recovery"]);
     assert(created.every(child => child.closed));
-    console.log("completed " + scenario);
+    }
   `);
   try {
     const child = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
@@ -253,3 +292,5 @@ test("#454: zlyhaný preflight služby po páde prejde do režimu obnovy ako pri
 test("#454: an exit remembered before the first publication schedules exactly one replacement", () => lifecycle("remembered-exit"), 30_000);
 test("#454: failed promotion and failed fallback recover through the supervisor without admitting work in between", () => lifecycle("failed-promotion"), 30_000);
 test("#454: shutdown cancels the replacement after failed promotion and fallback", () => lifecycle("shutdown-pending"), 30_000);
+test("#454: a remembered exit cannot restart the engine after failed initial binding", () => lifecycle("failed-initial-binding"), 30_000);
+test("#454: managed availability follows publication, process exit before supervision, replacement and shutdown", () => lifecycle("availability"), 30_000);

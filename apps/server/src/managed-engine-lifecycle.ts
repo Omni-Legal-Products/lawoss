@@ -30,6 +30,7 @@ const ENGINE_RESTART_BACKOFF_MS = [500, 1000, 2000, 5000];
 const ENGINE_MAX_RESTARTS = 5;
 const ENGINE_CRASH_WINDOW_MS = 10 * 60_000;
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const unavailable = () => false;
 
 /** One engine at a time. Plain serve makes history readable while the global
  * native recovery sweep is held; only upstream service mode resumes old work. */
@@ -45,6 +46,8 @@ export async function startManagedEngineLifecycle(options: {
   onEnginePublished?: (engine: ManagedOpencodeServer) => void;
 }) {
   const { config } = options;
+  // An authenticated bootstrap URL can be visible before the engine is published.
+  config.managedEngineAvailable = unavailable;
   const legacyMcpSource = options.legacyMcpAuthPath;
   const mcpReceipt = join(engineStorageDir(config), "credential-migration", "mcp-v1.json");
   let mcpImportPending = legacyMcpSource !== undefined && await legacyMcpCredentialImportPending(legacyMcpSource, mcpReceipt);
@@ -55,6 +58,8 @@ export async function startManagedEngineLifecycle(options: {
   let admissions = 0, closed = false, serviceStartupFailed = false, starting = true;
   let foldersPrepared = options.migrateProjectFolders === undefined;
   let endpointLive = false, legacyPoliciesPrepared = false, startedUp = false;
+  // Windows can spend several seconds reaping children before the exit notification.
+  const available = () => endpointLive && !closed && engine.running();
   const attempts = new Map<string, { kind: "oauth" | "command"; integrationID: string; attemptID: string; directory: string }>();
   config.withManagedEngineAdmission = async (sessionID, action) => {
     if (starting || mode === "promoting" || catalogReloading) throw new ApiError(503, "engine_recovery_transition", catalogReloading
@@ -147,15 +152,15 @@ export async function startManagedEngineLifecycle(options: {
   const publish = async () => {
     try {
       if (closed) throw new Error("Managed engine lifecycle closed during image history binding.");
-      // The handle can replay an exit immediately. Assign the current engine
-      // before subscribing so the supervisor recognizes that exit as current.
-      supervisor.watch(engine);
       await imageAffinity.connect(engine);
       if (mcpImportPending && legacyMcpSource) {
         await migrateLegacyMcpCredentials(client(), legacyMcpSource, mcpReceipt);
         mcpImportPending = false;
       }
       if (closed) throw new Error("Managed engine lifecycle closed during image history binding.");
+      // The handle replays an earlier exit. Watch only after binding and import
+      // succeed, so a rejected startup cannot leave an unowned restart scheduled.
+      supervisor.watch(engine);
     } catch (error) {
       imageAffinity.disconnect();
       await engine.close();
@@ -352,6 +357,7 @@ export async function startManagedEngineLifecycle(options: {
   held.splice(0, held.length, ...(await inspectNativeEngineRecovery(options.database)).sessions);
   heldIDs.clear(); for (const session of held) heldIDs.add(session.id);
   await publish();
+  config.managedEngineAvailable = available;
   startedUp = true;
   starting = false;
   config.managedImageAffinity = imageAffinity.resolve;
@@ -388,6 +394,7 @@ export async function startManagedEngineLifecycle(options: {
     refresh,
     reloadCatalog,
     async close() {
+      if (config.managedEngineAvailable === available) config.managedEngineAvailable = unavailable;
       closed = true; supervisor.close(); delete config.refreshManagedEngineProjectStops; delete config.releaseDeclinedChat; const stopsSettled = projectStops.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
       await restarting; await checking; await stopsSettled; await engine.close();
       delete config.migrateProjectStorageSessions; delete config.managedEngineRecoveryState; delete config.retryManagedEngineRecovery; delete config.retryManagedEngineRestart; delete config.reloadManagedEngineCatalog; delete config.withManagedEngineAdmission; delete config.observeManagedEngineResponse;
