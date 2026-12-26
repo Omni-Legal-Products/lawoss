@@ -115,6 +115,17 @@ Pri syncu: pravidlo o lehotách, citovaní zdrojov, zamietnutej karte a priečin
 
 Testy: `cd apps/server && bun test src/legalwork-runtime-config.test.ts src/legalwork-help.test.ts src/opencode-plugins src/lawoss/plugin-text-direct-tools.test.ts src/lawoss/user-guide.test.ts`.
 
+## Ohraničená pamäť pri prenose odpovede v chate (2026-12-25)
+
+Klient odkladal úryvky bez známej časti správy až do zániku pracovného priestoru a vytváral prázdne správy. Udalosť s úryvkom neobsahuje pozíciu v texte. Celú odpoveď poskytne koncová udalosť alebo čerstvá snímka chatu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/sync/session-sync.ts` | Front sa spracuje pri vykreslení, po 50 ms alebo pri dosiahnutí 512 udalostí či 131 072 jednotiek UTF-16 vrátane kľúčov. Nepriradený text sa ďalej neuchováva. Obnova chýbajúcej časti sa vyžiada nanajvýš raz za päť sekúnd pre danú snímku. Ukončenie ťahu má vlastnú obnovu. |
+| `apps/app/tests/lawoss-chat-orphan-deltas.test.ts` | Overuje časovanie, opakovanie udalostí, prepnutie chatu, zmazanie, opätovné pripojenie a spracovanie veľkých dávok. |
+
+Vhodné ponúknuť upstreamu. Overenie cez `cd apps/app && bun test tests/lawoss-chat-orphan-deltas.test.ts tests/live-stream-snapshot-race.test.ts`.
+
 ## Rýchlejšie pridávanie klientov a jednoduchšie pripojenie AI (2026-12-24)
 
 Zadanie MČ 24. 12. 2026. Pridanie každého klienta prepočítalo nastavenia enginu pre všetkých klientov, takže čas rástol so štvorcom ich počtu. Hodnoty spoločné pre všetkých sa teraz pri jednom zverejnení čítajú raz a pri hromadnom pridaní v sprievodcovi sa zverejňuje raz, po poslednom klientovi (`moreFollow` v `POST /lawoss/onboarding/apply`). Kým sa odložené nastavenia nezverejnia, engine klienta nepustí; zverejní ich najbližšie prijatie požiadavky, rovnako ako po zlyhaní.

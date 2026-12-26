@@ -11,6 +11,7 @@ import { readMessages, readSession, projectNativeTodos } from "@/app/lib/opencod
 import { applyMarkdownStreamEvent } from "../artifacts/markdown-stream";
 import { usePanelTabStore } from "../panel/panel-tab-store";
 import type { UIMessage } from "ai";
+import type { Query } from "@tanstack/react-query";
 import { recentMessages } from "../surface/history-window";
 import { scheduledTextMetadata } from "../../scheduled-tasks/scheduled-message";
 import type { HostApprovalRequest } from "@legalwork/types/desktop-ipc";
@@ -164,17 +165,16 @@ type SyncEntry = {
   sessionStatusListeners: Set<NonNullable<SyncOptions["onSessionStatus"]>>;
   toolParts: Map<string, ToolPart>;
   executionProviders: Map<string, string | undefined>;
-  pendingDeltas: Map<
-    string,
-    { messageId: string; reasoning: boolean; text: string }
-  >;
+  // Weak keys neither retain sessions nor carry token text across frames.
+  orphanRefreshAt: WeakMap<Query, number>;
   // Coalesce rapid-fire delta events from the SSE stream into one cache
   // commit per animation frame. Without this, a long response produces a
   // setQueryData per token; each triggers a full transcript re-render
   // (~27ms on large sessions) which starves the main thread and looks to
   // the user like the app "freezes after 2 words."
   deltaFlushBuffer: PendingDelta[];
-  deltaFlushScheduled: boolean;
+  deltaBufferUnits: number;
+  cancelDeltaFlush: (() => void) | null;
 };
 
 const usageLimitStops = new Set<string>();
@@ -478,9 +478,7 @@ function clearTrackedSession(
   const retainedTimer = entry.retainedSessionTimers.get(sessionId);
   if (retainedTimer) clearTimeout(retainedTimer);
   entry.retainedSessionTimers.delete(sessionId);
-  entry.deltaFlushBuffer = entry.deltaFlushBuffer.filter(
-    (item) => item.sessionId !== sessionId,
-  );
+  discardDeltas(entry, sessionId);
   // Transcript retention must not discard an unresolved approval.
   if (entry.refs <= 0 && entry.retainedSessionTimers.size === 0) {
     disposeWorkspaceSync(syncKey(input), entry);
@@ -518,6 +516,7 @@ function disposeWorkspaceSync(key: string, entry: SyncEntry) {
     if (key.startsWith(`${entry.input.workspaceId}:`))
       usageLimitStops.delete(key);
   }
+  discardDeltas(entry);
   entry.dispose();
   if (syncs.get(key) === entry) syncs.delete(key);
 }
@@ -841,12 +840,20 @@ function streamedPartId(messageId: string, kind: StreamedKind, ordinal: number) 
  * answer next to the frozen one.
  */
 function findStreamedPart(parts: UIMessage["parts"], kind: StreamedKind, partId: string, ordinal: number | undefined) {
-  const byId = parts.findIndex((part) => part.type === kind && getPartMetadataId(part) === partId);
+  // A text part may have been classified as commentary when it ended.
+  const byId = parts.findIndex((part) =>
+    (part.type === kind || (kind === "text" && part.type === "reasoning")) &&
+    getPartMetadataId(part) === partId,
+  );
   if (byId !== -1 || ordinal === undefined) return byId;
   let seen = 0;
   for (let index = 0; index < parts.length; index += 1) {
     if (parts[index]!.type !== kind) continue;
-    if (seen === ordinal) return index;
+    if (seen === ordinal) {
+      // Only a snapshot can change the id. Never reuse another live ordinal.
+      const id = getPartMetadataId(parts[index]!);
+      return id && /:(text|reasoning):[0-9]+$/.test(id) ? -1 : index;
+    }
     seen += 1;
   }
   return -1;
@@ -861,94 +868,27 @@ function upsertStreamedPart(
   part: (partId: string) => UIMessage["parts"][number],
 ) {
   const partId = streamedPartId(messageId, kind, ordinal);
-  return messages.map((message) => {
-    if (message.id !== messageId) return message;
-    const index = findStreamedPart(message.parts, kind, partId, ordinal);
-    const next = part(partId);
-    if (index === -1) return { ...message, parts: [...message.parts, next] };
-    const parts = message.parts.slice();
-    parts[index] = next;
-    return { ...message, parts };
-  });
-}
-
-function appendDelta(
-  messages: UIMessage[],
-  messageId: string,
-  partId: string,
-  delta: string,
-  reasoning: boolean,
-) {
-  // Fast path: locate the target message by index, only clone that message
-  // and its parts array. The previous implementation ran messages.map AND
-  // message.parts.map on every delta event, which is O(N * P) per token.
-  // For an old session with hundreds of prior messages/parts that allocated
-  // thousands of objects per token and crushed the main thread after a
-  // handful of tokens.
-  const messageIndex = messages.findIndex(
-    (message) => message.id === messageId,
-  );
-  if (messageIndex === -1) return messages;
-
-  const target = messages[messageIndex]!;
-  const lastPart = target.parts[target.parts.length - 1];
-
-  let partIndex = -1;
-  for (let i = 0; i < target.parts.length; i++) {
-    const part = target.parts[i]!;
-    const id = getPartMetadataId(part);
-    if (reasoning && part.type === "reasoning") {
-      if (id === partId || (!id && part === lastPart)) {
-        partIndex = i;
-        break;
-      }
-    } else if (!reasoning && part.type === "text") {
-      if (id === partId || (!id && part === lastPart)) {
-        partIndex = i;
-        break;
-      }
-    }
-  }
-
-  let nextParts: UIMessage["parts"];
-  if (partIndex === -1) {
-    // No existing matching part — append a fresh one so the delta is not lost.
-    const newPart: UIMessage["parts"][number] = reasoning
-      ? {
-          type: "reasoning",
-          text: delta,
-          state: "streaming" as const,
-          providerMetadata: { opencode: { partId } },
-        }
-      : {
-          type: "text",
-          text: delta,
-          state: "streaming" as const,
-          providerMetadata: { opencode: { partId } },
-        };
-    nextParts = target.parts.slice();
-    nextParts.push(newPart);
-  } else {
-    const existing = target.parts[partIndex]!;
-    nextParts = target.parts.slice();
-    if (existing.type === "text") {
-      nextParts[partIndex] = {
-        ...existing,
-        text: `${existing.text}${delta}`,
-        state: "streaming",
-      };
-    } else if (existing.type === "reasoning") {
-      nextParts[partIndex] = {
-        ...existing,
-        text: `${existing.text}${delta}`,
-        state: "streaming",
-      };
-    }
-  }
-
-  const nextMessages = messages.slice();
-  nextMessages[messageIndex] = { ...target, parts: nextParts };
-  return nextMessages;
+  const next = part(partId);
+  const messageIndex = messages.findIndex((message) => message.id === messageId);
+  // A reconnect may deliver the complete end event without a step or start.
+  if (messageIndex === -1) return recentMessages<UIMessage>([
+    ...messages, { id: messageId, role: "assistant", parts: [next] },
+  ]);
+  const message = messages[messageIndex]!;
+  const index = findStreamedPart(message.parts, kind, partId, ordinal);
+  const previous = message.parts[index];
+  // A replayed start must not erase a live prefix or reopen a final answer.
+  // Empty starts from storage can also be marked done, so let them stream.
+  if (
+    "state" in next && next.state === "streaming" && previous &&
+    (previous.type === "text" || previous.type === "reasoning") &&
+    (previous.text || getPartMetadataId(previous) === partId)
+  ) return messages;
+  const parts = message.parts.slice();
+  parts[index === -1 ? parts.length : index] = next;
+  const result = messages.slice();
+  result[messageIndex] = { ...message, parts };
+  return result;
 }
 
 export function coalescePendingDeltas(items: PendingDelta[]) {
@@ -1194,6 +1134,11 @@ function applyEvent(
   };
   if(["server.connected","model.updated","provider.updated","integration.updated","credential.updated","credential.switched","models-dev.refreshed","config.updated"].includes(event.type))invalidateNativeCatalogReady();
   switch (event.type) {
+    case "server.connected":
+      // Commit known text before the reconnect snapshot can replace its owner.
+      flushDeltas(entry, workspaceId);
+      entry.orphanRefreshAt = new WeakMap();
+      return;
     case "session.usage.updated":
       cache.setQueryData<LegalworkSessionSnapshot>(snapshotKey(workspaceId, sessionId), current => current ? {
         ...current, session: { ...current.session, cost: event.data.cost, tokens: event.data.tokens },
@@ -1216,8 +1161,10 @@ function applyEvent(
     case "session.revert.staged":
     case "session.revert.cleared":
     case "session.revert.committed":
-      if (event.type.startsWith("session.revert."))
+      if (event.type.startsWith("session.revert.")) {
+        discardDeltas(entry, sessionId);
         dismissPromptSuggestion(workspaceId, sessionId);
+      }
       void publishSession(sessionId);
       refreshSnapshot(sessionId);
       return;
@@ -1228,6 +1175,7 @@ function applyEvent(
         ) ?? {};
       for (const id of interactionSessionIds(sessionId, sessions)) {
         entry.deletedSessionIds.add(id);
+        clearTrackedSession(entry.input, entry, id);
         entry.interactionSnapshot?.deletedSessions.add(id);
         usePanelTabStore.getState().clearSession(id);
         usageLimitStops.delete(`${workspaceId}:${id}`);
@@ -1353,25 +1301,18 @@ function applyEvent(
     case "session.text.started":
     case "session.reasoning.started": {
       if (!isTrackedSession(entry, sessionId)) return;
+      // A prefix that preceded its declaration cannot be safely replayed.
+      flushDeltas(entry, workspaceId);
       const type =
         event.type === "session.reasoning.started" ? "reasoning" : "text";
       cache.setQueryData<UIMessage[]>(
         transcriptKey(workspaceId, sessionId),
         (current = []) =>
           upsertStreamedPart(
-            upsertMessage(current, {
-              id: event.data.assistantMessageID,
-              role: "assistant",
-              parts:
-                current.find(
-                  (message) => message.id === event.data.assistantMessageID,
-                )?.parts ?? [],
-            }),
+            current,
             event.data.assistantMessageID,
             type,
             event.data.ordinal,
-            // A part a snapshot brought in starts over here; the rendered
-            // snapshot keeps showing its text until the stream overtakes it.
             (partId) => ({
               type,
               text: "",
@@ -1393,7 +1334,7 @@ function applyEvent(
           event.data.assistantMessageID,
           { allowUnknownMessageRole: true },
         );
-      entry.deltaFlushBuffer.push({
+      bufferDelta(entry, workspaceId, {
         sessionId,
         messageId: event.data.assistantMessageID,
         partId: streamedPartId(
@@ -1405,12 +1346,10 @@ function applyEvent(
         delta: event.data.delta,
         ordinal: event.data.ordinal,
       });
-      scheduleDeltaFlush(entry, workspaceId);
       return;
     case "session.text.ended":
     case "session.reasoning.ended": {
       if (!isTrackedSession(entry, sessionId)) return;
-      flushDeltas(entry, workspaceId);
       const type =
         event.type === "session.reasoning.ended" ? "reasoning" : "text";
       cache.setQueryData<UIMessage[]>(
@@ -1430,6 +1369,8 @@ function applyEvent(
             }),
           ),
       );
+      // The complete text supersedes any queued chunks for this part.
+      flushDeltas(entry, workspaceId);
       return;
     }
     case "session.tool.input.started":
@@ -1646,7 +1587,7 @@ function applyEvent(
     default:
       return;
   }
-  flushDeltas(entry, workspaceId);
+  flushDeltas(entry, workspaceId, sessionId);
   setStatus(idleStatus);
   if (event.type === "session.execution.succeeded" && entry.client) {
     const key = promptSuggestionKey(workspaceId, sessionId);
@@ -1693,107 +1634,107 @@ function applyEvent(
   releaseRetainedSessionSoon(entry.input, entry, sessionId);
 }
 
-function scheduleDeltaFlush(entry: SyncEntry, workspaceId: string) {
-  if (entry.deltaFlushScheduled) return;
-  entry.deltaFlushScheduled = true;
-  const run = () => {
-    entry.deltaFlushScheduled = false;
-    if (entry.deltaFlushBuffer.length === 0) return;
-    flushDeltas(entry, workspaceId);
-  };
-  if (
-    typeof window !== "undefined" &&
-    typeof window.requestAnimationFrame === "function" &&
-    (typeof document === "undefined" || document.visibilityState === "visible")
-  ) {
-    window.requestAnimationFrame(run);
-  } else if (typeof window !== "undefined") {
-    window.setTimeout(run, 50);
-  } else {
-    queueMicrotask(run);
-  }
+// LAWOSS: bound a single paint batch even when the renderer stops painting.
+// Count UTF-16 code units (at most two bytes each), including the routing keys.
+const MAX_DELTA_UNITS = 128 * 1024;
+const MAX_DELTA_EVENTS = 512;
+const ORPHAN_REFRESH_MS = 5_000;
+
+function deltaUnits(item: PendingDelta) {
+  return item.sessionId.length + item.messageId.length + item.partId.length + item.delta.length;
 }
 
-function flushDeltas(entry: SyncEntry, workspaceId: string) {
-  const queryClient = getReactQueryClient();
-  const pending = coalescePendingDeltas(entry.deltaFlushBuffer);
+function discardDeltas(entry: SyncEntry, sessionId?: string) {
+  if (sessionId !== undefined) {
+    entry.deltaFlushBuffer = entry.deltaFlushBuffer.filter(item => item.sessionId !== sessionId);
+    entry.deltaBufferUnits = entry.deltaFlushBuffer.reduce((sum, item) => sum + deltaUnits(item), 0);
+    if (entry.deltaFlushBuffer.length) return;
+  }
+  entry.cancelDeltaFlush?.();
+  entry.cancelDeltaFlush = null;
   entry.deltaFlushBuffer = [];
+  entry.deltaBufferUnits = 0;
+}
 
-  // Group by session id so each transcript cache is touched at most once
-  // per flush.
+function bufferDelta(entry: SyncEntry, workspaceId: string, item: PendingDelta) {
+  entry.deltaFlushBuffer.push(item);
+  entry.deltaBufferUnits += deltaUnits(item);
+  if (entry.deltaFlushBuffer.length >= MAX_DELTA_EVENTS || entry.deltaBufferUnits >= MAX_DELTA_UNITS) {
+    flushDeltas(entry, workspaceId);
+    return;
+  }
+  if (entry.cancelDeltaFlush) return;
+  const run = () => {
+    if (entry.cancelDeltaFlush === cancel) flushDeltas(entry, workspaceId);
+  };
+  let frame: number | undefined;
+  let timer: number | undefined;
+  const cancel = () => {
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    if (timer !== undefined) window.clearTimeout(timer);
+  };
+  entry.cancelDeltaFlush = cancel;
+  if (typeof window === "undefined") {
+    queueMicrotask(run);
+    return;
+  }
+  // The tab can become hidden after requesting the frame.
+  if (window.requestAnimationFrame && (typeof document === "undefined" || document.visibilityState === "visible"))
+    frame = window.requestAnimationFrame(run);
+  timer = window.setTimeout(run, 50);
+}
+
+function refreshMissingPart(entry: SyncEntry, workspaceId: string, sessionId: string) {
+  const cache = getReactQueryClient();
+  const filters = { queryKey: snapshotKey(workspaceId, sessionId), exact: true };
+  const query = cache.getQueryCache().find(filters);
+  if (!query || query.state.isInvalidated) return;
+  const now = Date.now();
+  if ((entry.orphanRefreshAt.get(query) ?? 0) > now) return;
+  entry.orphanRefreshAt.set(query, now + ORPHAN_REFRESH_MS);
+  void cache.invalidateQueries(filters, { cancelRefetch: false });
+}
+
+function flushDeltas(entry: SyncEntry, workspaceId: string, endingSessionId?: string) {
+  if (!entry.deltaFlushBuffer.length) return;
+  const pending = coalescePendingDeltas(entry.deltaFlushBuffer);
+  discardDeltas(entry);
+  const cache = getReactQueryClient();
   const bySession = new Map<string, PendingDelta[]>();
   for (const item of pending) {
     const bucket = bySession.get(item.sessionId);
     if (bucket) bucket.push(item);
     else bySession.set(item.sessionId, [item]);
   }
-
   for (const [sessionId, items] of bySession) {
-    queryClient.setQueryData<UIMessage[]>(
-      transcriptKey(workspaceId, sessionId),
-      (current = []) => {
-        let next = current;
-        const nextById = new Map(next.map((message) => [message.id, message]));
-        // Track which message shells we've ensured exist this flush so we
-        // don't call upsertMessage for the same message on every delta.
-        const ensuredMessageIds = new Set<string>();
-        for (const item of items) {
-          if (!ensuredMessageIds.has(item.messageId)) {
-            // Deltas are streamed assistant output; user messages arrive
-            // as complete parts. Tool steps do not alternate speaker roles.
-            const existing = nextById.get(item.messageId);
-            const role = existing?.role ?? "assistant";
-            const ensuredMessage = {
-              id: item.messageId,
-              role,
-              parts: existing?.parts ?? [],
-            };
-            next = upsertMessage(next, ensuredMessage);
-            nextById.set(item.messageId, ensuredMessage);
-            ensuredMessageIds.add(item.messageId);
-          }
-          // Resolve the part kind from the transcript instead of trusting
-          // the inbound delta event (opencode emits `field: "text"` for
-          // both text and reasoning parts). If the part hasn't been
-          // declared yet via `message.part.updated`, defer the delta into
-          // `entry.pendingDeltas` so the part can be created with the
-          // correct kind later. Without this, every delta lands as a text
-          // part — and reasoning content leaks into the response markdown
-          // until the next reload reconstructs the transcript from the
-          // snapshot.
-          const ownerMessage = next.find((message) => message.id === item.messageId);
-          const ownerIndex = ownerMessage
-            ? findStreamedPart(ownerMessage.parts, item.reasoning ? "reasoning" : "text", item.partId, item.ordinal)
-            : -1;
-          const ownerPart = ownerIndex === -1 ? undefined : ownerMessage!.parts[ownerIndex];
-
-          if (!ownerPart) {
-            const existing = entry.pendingDeltas.get(item.partId) ?? {
-              messageId: item.messageId,
-              reasoning: item.reasoning,
-              text: "",
-            };
-            existing.text += item.delta;
-            entry.pendingDeltas.set(item.partId, existing);
-            continue;
-          }
-
-          // The engine stores a part's text only when it starts (empty) and
-          // when it ends; a part marked done here holds that final text from
-          // a snapshot served ahead of these events, so the delta is in it.
-          if ("state" in ownerPart && ownerPart.state === "done") continue;
-          const reasoning = ownerPart.type === "reasoning";
-          next = appendDelta(
-            next,
-            item.messageId,
-            getPartMetadataId(ownerPart) ?? item.partId,
-            item.delta,
-            reasoning,
-          );
-        }
-        return next;
-      },
-    );
+    if (!isTrackedSession(entry, sessionId) || entry.deletedSessionIds.has(sessionId)) continue;
+    const key = transcriptKey(workspaceId, sessionId);
+    const current = cache.getQueryData<UIMessage[]>(key) ?? [];
+    const positions = new Map(current.map((message, index) => [message.id, index]));
+    let next = current;
+    let missing = false;
+    for (const item of items) {
+      const index = positions.get(item.messageId);
+      const message = index === undefined ? undefined : next[index];
+      const partIndex = message
+        ? findStreamedPart(message.parts, item.reasoning ? "reasoning" : "text", item.partId, item.ordinal)
+        : -1;
+      const part = message?.parts[partIndex];
+      if (index === undefined || !message || !part) {
+        // A delta has no offset. Replaying a guessed prefix could duplicate a
+        // snapshot. The engine sends the complete text with the end event.
+        missing = true;
+        continue;
+      }
+      if ((part.type !== "text" && part.type !== "reasoning") || part.state === "done") continue;
+      const parts = message.parts.slice();
+      parts[partIndex] = { ...part, text: part.text + item.delta, state: "streaming" };
+      if (next === current) next = current.slice();
+      next[index] = { ...message, parts };
+    }
+    if (next !== current) cache.setQueryData(key, next);
+    // Terminal events already request an authoritative snapshot.
+    if (missing && sessionId !== endingSessionId) refreshMissingPart(entry, workspaceId, sessionId);
   }
 }
 
@@ -1961,9 +1902,10 @@ export function ensureWorkspaceSessionSync(input: SyncOptions) {
     ),
     toolParts: new Map(),
     executionProviders: new Map(),
-    pendingDeltas: new Map(),
+    orphanRefreshAt: new WeakMap(),
     deltaFlushBuffer: [],
-    deltaFlushScheduled: false,
+    deltaBufferUnits: 0,
+    cancelDeltaFlush: null,
   });
 
   const created = syncs.get(key)!;
@@ -2181,6 +2123,7 @@ export function trackWorkspaceSessionSync(
   );
 
   return () => {
+    if (syncs.get(syncKey(input)) !== entry || entry.deletedSessionIds.has(normalizedSessionId)) return;
     const current = entry.trackedSessionRefs.get(normalizedSessionId) ?? 0;
     if (current <= 1) {
       entry.trackedSessionRefs.delete(normalizedSessionId);
@@ -2224,13 +2167,15 @@ export function __createWorkspaceSessionSyncForTest(input: SyncOptions,client?:C
     sessionStatusListeners: new Set(),
     toolParts: new Map(),
     executionProviders: new Map(),
-    pendingDeltas: new Map(),
+    orphanRefreshAt: new WeakMap(),
     deltaFlushBuffer: [],
-    deltaFlushScheduled: false,
+    deltaBufferUnits: 0,
+    cancelDeltaFlush: null,
   });
   return () => {
     const entry = syncs.get(key);
     if (entry) {
+      discardDeltas(entry);
       for (const timer of entry.retainedSessionTimers.values())
         clearTimeout(timer);
     }
