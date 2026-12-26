@@ -183,14 +183,19 @@ jobs:
           apps/server/src/mcp-native-complete.released.test.ts
           apps/server/src/opencode-plugins/native-office-host.integration.test.ts
           apps/server/src/opencode-plugins/legalwork-raw-http.released.test.ts
-      - name: Package desktop app
-        run: pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --${{ matrix.platform }} --${{ matrix.arch }} ${{ runner.os == 'macOS' && '-c.mac.identity=-' || '' }} --dir --publish never
-      # LAWOSS: importuje každý modul servera priamo zo zabaleného app.asar (Electron ako Node).
-      - name: Verify packaged server modules load from app.asar
-        run: node apps/desktop/scripts/check-packaged-server-imports.mjs "apps/desktop/dist-electron/${{ matrix.asar }}"
+      # NSIS and AppImage both leave their unpacked input in dist-electron for the checks below.
+      - name: Verify Windows installer packaging
+        if: runner.os == 'Windows'
+        run: pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --win --${{ matrix.arch }} --publish never
       - name: Verify Linux AppImage packaging
         if: runner.os == 'Linux'
         run: pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --linux AppImage --x64 --publish never
+      - name: Package desktop app
+        if: runner.os == 'macOS'
+        run: pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --mac --${{ matrix.arch }} -c.mac.identity=- --dir --publish never
+      # LAWOSS: importuje každý modul servera priamo zo zabaleného app.asar (Electron ako Node).
+      - name: Verify packaged server modules load from app.asar
+        run: node apps/desktop/scripts/check-packaged-server-imports.mjs "apps/desktop/dist-electron/${{ matrix.asar }}"
       - name: Verify shipped fuses, Node and document tools
         run: pnpm --dir apps/desktop check:packaged-security "dist-electron/${{ matrix.securityTarget || matrix.executable }}"
       - name: Run isolation probe with the packaged Node and VM
@@ -211,9 +216,6 @@ jobs:
         if: runner.os != 'Linux'
         timeout-minutes: 3
         run: node apps/desktop/scripts/packaged-startup-regression.mjs "apps/desktop/dist-electron/${{ matrix.executable }}"
-      - name: Verify Windows installer packaging
-        if: runner.os == 'Windows'
-        run: pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --win --${{ matrix.arch }} --publish never
       # LAWOSS: nepodpísaný testovací inštalátor sa nenahráva ako artefakt behu; v public
       # repe by ho stiahol ktokoľvek prihlásený (rozhodnutie Q06/U6). Overí sa len jeho vznik.
       - name: Verify Windows test installer exists

@@ -510,6 +510,12 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 | `apps/app/src/react-app/domains/session/artifacts/artifact-panel.tsx`, `apps/desktop/electron/{main,native-locale,lawoss-chevron7,lawoss-chevron7-cli,lawoss-chevron7-signing}.mjs`, `packages/types/src/desktop-ipc.ts` | Podpis presne vybraného lokálneho PDF s natívnym potvrdením v zdrojovom projekte. Stav inštalácie a odkaz na stiahnutie sú dostupné pred podpisovaním. |
 | `apps/app/src/components/chat/{message-list,tool-run}.tsx`, `apps/app/src/react-app/domains/session/sync/parse-tool-parts.ts`, `apps/server/src/{legalwork-runtime-config,server}.ts`, `apps/server/src/opencode-plugins/legalwork-{assistant-tools,capabilities-knowledge,extensions-preview}.ts` | V overenom podriadenom chate zobraziť zadanie pod značkou LAWOSS. V súhrne akcií používať identifikovaný zdroj zo skutočného volania a rozlíšiť neúspech. Technické identifikátory nástrojov ostávajú súčasťou protokolu. |
 
+## Jedno balenie aplikácie v Package Smoke (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Na Windows a Linuxe kontrolovať priamo rozbalenú aplikáciu zo zostavenia NSIS a AppImage. Iba macOS potrebuje osobitný cieľ `--dir`. Zachovať všetky kontroly vrátane štartu aplikácie a existencie inštalátora Windows. |
+
 ## Tip Package Smoke: workflow_dispatch + docs push ignore (2026-11-25)
 
 | Súbor | Zmena |
