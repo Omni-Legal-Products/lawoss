@@ -67,25 +67,38 @@ const REMINDER_INTERVAL_MS = 60_000;
 /** The first check, shortly after start: what came due while the app was closed. */
 const FIRST_REMINDER_DELAY_MS = 5_000;
 
+/** Verify even an unchanged revision after 15 minutes or 15 ticks if the clock stalls. */
+const FULL_CHECK_TICKS = 15;
+
+type ReminderState = {
+  prunedDay: string | null;
+  idle?: { store: TaskStore; revision: string; checkedAt: number; skipped: number };
+};
+
 /** One check: note what is due, and once a day forget what can no longer matter. */
 export async function runTaskReminders(
   config: ServerConfig,
-  state: { prunedDay: string | null; idle?: { store: TaskStore; revision: string } },
+  state: ReminderState,
   now: number = Date.now(),
 ): Promise<number> {
   return withRuntimeDb(config, async () => {
-    // No runtime DB yet, no tasks: nothing to open (or create) for a check.
-    if (!taskStoreAvailable(config)) {
-      delete state.idle;
-      return 0;
-    }
+    // A failed check must leave the next tick free to rescan.
+    const idle = state.idle;
+    delete state.idle;
+    if (!taskStoreAvailable(config)) return 0;
     const store = await taskStore(config);
     const today = localDayKey(now);
     const before = store.reminderRevision(now);
-    if (state.prunedDay === today && state.idle?.store === store && state.idle.revision === before) return 0;
+    if (
+      idle?.store === store && state.prunedDay === today && idle.revision === before &&
+      now >= idle.checkedAt && now - idle.checkedAt < FULL_CHECK_TICKS * REMINDER_INTERVAL_MS &&
+      idle.skipped < FULL_CHECK_TICKS - 1
+    ) {
+      state.idle = { ...idle, skipped: idle.skipped + 1 };
+      return 0;
+    }
 
     // Remember only a successful empty sweep with no concurrent commits.
-    delete state.idle;
     const noted = store.recordDueNotifications(now);
     if (noted > 0) announceSyncChange(config, "tasks");
     if (state.prunedDay !== today) {
@@ -93,7 +106,7 @@ export async function runTaskReminders(
       state.prunedDay = today;
     }
     if (noted === 0 && before !== null && before === store.reminderRevision(now)) {
-      state.idle = { store, revision: before };
+      state.idle = { store, revision: before, checkedAt: now, skipped: 0 };
     }
     return noted;
   });

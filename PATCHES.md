@@ -58,8 +58,8 @@ Testy: `cd apps/server && bun test src/opencode-plugins/lawoss-case-paths.test.t
 
 | Súbor | Zmena |
 |---|---|
-| `apps/server/src/{task-notifications,task-store}.ts` | Po kontrole bez nových upozornení server preskočí ďalšie čítanie úloh len v rovnaký miestny deň a časovom pásme, s tým istým úložiskom a bez zápisu do SQLite. Pri neistote skontroluje všetky úlohy. |
-| `apps/server/src/task-notifications.test.ts` | Overuje zobudenie, polnoc, zápisy z oboch pripojení, návrat transakcie, chybu kontroly a opätovné otvorenie úložiska. |
+| `apps/server/src/{task-notifications,task-store}.ts` | Po kontrole bez nových upozornení môže server preskočiť ďalšie čítanie úloh iba v ten istý miestny deň a časovom pásme, s rovnakým úložiskom a bez zápisu do SQLite. Úplnú kontrolu zopakuje najneskôr po 15 minútach alebo 15 volaniach časovača. Pri zámku databázy nečaká druhýkrát v tom istom kole. |
+| `apps/server/src/task-notifications.test.ts` | Overuje prebudenie, polnoc, zastavenie a posun hodín, nezmenené počítadlo po zápise, zápisy z oboch pripojení, návrat transakcie, zámok databázy, chybu kontroly a opätovné otvorenie úložiska. |
 
 ## Polovičná pamäť servera a upozornenie na stíchnutý model (2026-12-24)
 

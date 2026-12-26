@@ -271,20 +271,79 @@ describe("task notifications: the reminder check", () => {
     const prune = spyOn(store, "pruneNotifications");
     const changes: string[] = [];
     cleanups.push(onSyncChange(config, (change) => changes.push(change)));
-    const run = (day: number, hour: number) => runTaskReminders(config, state, at(day, hour));
+    const run = (day: number, hour: number, minute = 0) => runTaskReminders(config, state, at(day, hour) + minute * 60_000);
     store.createTask({ title: "Later", dueDate: dueOn(18) }, ADA, at(15));
     expect(await run(16, 9)).toBe(0);
-    expect(await run(16, 10)).toBe(0);
+    expect(await run(16, 9, 1)).toBe(0);
     expect(check).toHaveBeenCalledTimes(1);
     expect(await run(19, 9)).toBe(1);
     expect(await run(19, 10)).toBe(0);
-    expect(await run(19, 11)).toBe(0);
+    expect(await run(19, 10, 1)).toBe(0);
     expect(check).toHaveBeenCalledTimes(3);
     store.createTask({ title: "Today", dueDate: dueOn(19) }, ADA, at(18));
-    expect(await run(19, 12)).toBe(1);
+    expect(await run(19, 10, 2)).toBe(1);
     expect(await run(20, 0)).toBe(1);
     expect(prune).toHaveBeenCalledTimes(3);
     expect(changes).toEqual(["tasks", "tasks", "tasks"]);
+  });
+
+  test("bounds stale revisions across sleep, a clock rewind and a stopped clock", async () => {
+    const { config, state, open } = await fixture();
+    const { store } = await open();
+    const check = spyOn(store, "recordDueNotifications");
+    spyOn(store, "reminderRevision").mockReturnValue("frozen");
+    const run = (minutes: number) => runTaskReminders(config, state, at(17) + minutes * 60_000);
+    expect(await run(0)).toBe(0);
+    expect(await run(14)).toBe(0);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(await run(15)).toBe(0);
+    expect(await run(14)).toBe(0);
+    expect(check).toHaveBeenCalledTimes(3);
+    store.createTask({ title: "Hidden edit", dueDate: dueOn(17) }, ADA, at(16));
+    for (let tick = 1; tick < 15; tick++) expect(await run(14)).toBe(0);
+    expect(await run(14)).toBe(1);
+    expect(await run(14)).toBe(0);
+  });
+
+  test("rechecks a changed time zone even when today's date and current offset match", async () => {
+    const { config, state, open } = await fixture();
+    const { store } = await open();
+    const original = process.env.TZ;
+    try {
+      process.env.TZ = "Europe/Bratislava";
+      const now = Date.parse("2026-03-29T00:20:00Z");
+      const offset = new Date(now).getTimezoneOffset();
+      // Both places are UTC+1 now, but Bratislava advances before the deadline.
+      store.createTask({ title: "Late deadline", dueDate: "2026-03-29T22:30:00Z" }, ADA, now - 86_400_000);
+      expect(await runTaskReminders(config, state, now)).toBe(0);
+      process.env.TZ = "Africa/Lagos";
+      expect(new Date(now).getTimezoneOffset()).toBe(offset);
+      expect(await runTaskReminders(config, state, now + 60_000)).toBe(1);
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+
+  test("does not wait twice on a locked database and rescans after recovery", async () => {
+    const { config, state, open } = await fixture();
+    const { store } = await open();
+    const run = () => runTaskReminders(config, state, at(17));
+    const check = spyOn(store, "recordDueNotifications");
+    expect(await run()).toBe(0);
+    const locked = Object.assign(new Error("database is locked"), { errno: 5 });
+    const query = spyOn(Database.prototype, "query").mockImplementationOnce(() => { throw locked; });
+    try {
+      await expect(run()).rejects.toBe(locked);
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(await run()).toBe(0);
+      expect(check).toHaveBeenCalledTimes(2);
+      query.mockImplementationOnce(() => { throw new Error("revision unsupported"); });
+      expect(await run()).toBe(0);
+      expect(check).toHaveBeenCalledTimes(3);
+    } finally {
+      query.mockRestore();
+    }
   });
 
   test("observes external commits even during a sweep and ignores rolled-back changes", async () => {

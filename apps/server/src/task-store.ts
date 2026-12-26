@@ -6,6 +6,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { ApiError } from "./errors.js";
+import { isTransientSqliteError } from "./lawoss/engine-db-read-retry.js";
 import { PROJECT_SYNC_SCHEMA } from "./project-sync-store.js";
 import { initializeSqlite, runtimeDbPath, type Row, type SqliteHandle, type SqlValue } from "./runtime-db.js";
 import type { ServerConfig } from "./types.js";
@@ -1484,8 +1485,10 @@ export class TaskStore {
       const offset = new Date(now).getTimezoneOffset();
       if (!row || !Number.isSafeInteger(row.data_version) || !Number.isSafeInteger(row.writes) || !zone || !Number.isFinite(offset)) return null;
       return `${row.data_version}:${row.writes}:${zone}:${offset}`;
-    } catch {
-      // A revision is optional. The normal scan still reports its own errors.
+    } catch (error) {
+      // A locked database already consumed the busy timeout. Retry on the next tick.
+      if (isTransientSqliteError(error)) throw error;
+      // Missing revision support still allows a regular scan.
       return null;
     }
   }
