@@ -189,6 +189,13 @@ Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.
 
 Testy: `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-omlx.test.ts src/legalwork-runtime-config.test.ts src/opencode-plugins/combined-plugins.test.ts src/lawoss/engine-plugin-inventory.test.ts src/packaged-imports.test.ts src/opencode-plugins/legalwork-capabilities-knowledge.test.ts`, `cd apps/app && bun test tests/provider-local-templates.test.ts && bun scripts/i18n-check.ts`.
 
+## Dokumenty na kartách prípadov v prehľade klienta (2026-12-27)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/lawoss/lite/{client-overview.tsx,folder-map-model.ts}` | Po overení príslušnosti k priečinku klienta sa dokumenty pre viacero prípadov rozdelia jedným prechodom. Vnorené prípady si zachovajú počty, druhy aj najnovší dokument. |
+| `apps/app/tests/lawoss-folder-map.test.tsx` | Test porovná súhrny aj pri rôznych zápisoch diakritiky a overí počet čítaní ciest. |
+
 ## Úprava pribaleného skillu v priečinku za symlinkom (2026-12-19)
 
 | Súbor | Zmena |

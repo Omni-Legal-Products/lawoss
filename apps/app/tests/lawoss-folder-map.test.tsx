@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import type { IntakeFile } from "@legalwork/types/folder-intake";
 import { ClientJourney } from "../src/lawoss/lite/client-journey";
 import { FolderMap } from "../src/lawoss/lite/folder-map";
-import { areaLayout, areaOf, caseDocuments, clientJourney, docKind, folderAreas, folderDocs, kindCounts, monthlyRhythm, namedDay } from "../src/lawoss/lite/folder-map-model";
+import { areaLayout, areaOf, caseDocuments, caseDocumentsByPath, clientJourney, docKind, folderAreas, folderDocs, kindCounts, monthlyRhythm, namedDay } from "../src/lawoss/lite/folder-map-model";
 
 const today = "2026-12-21";
 const file = (path: string, modified?: string): IntakeFile => ({ path, state: "indexed", ...(modified ? { modified: Date.parse(`${modified}T12:00:00Z`) } : {}) });
@@ -53,6 +53,30 @@ describe("model mapy priečinka", () => {
     expect(own?.count).toBe(3);
     expect(own?.latest?.name).toBe("foto.jpg");
     expect(caseDocuments(docs, "Neexistuje")).toBeUndefined();
+  });
+
+  test("prehľad zoskupí dokumenty naraz, zachová vnorené prípady a pôvodné cesty", () => {
+    const child = "Spor/Dôkazy";
+    const records = folderDocs([
+      ...files, file(child.normalize("NFD") + "/foto.jpg", "2026-12-16"), file("Spor 2/iné.pdf"),
+      file("Spor"), file("Bez dátumu/zápis.txt"), { ...file("Spor/matter.md"), helper: true },
+    ], today);
+    const folders = ["Spor", child, child.normalize("NFD"), "Spor", "Bez dátumu", "Chýba", ""]
+      .map((folder) => ({ path: "Klient/" + folder, folder }));
+    const expected = Object.fromEntries(folders.flatMap(({ path, folder }) => {
+      const own = caseDocuments(records, folder);
+      return own ? [[path, own]] : [];
+    }));
+    let reads = 0;
+    const counted = records.map((doc) => ({ ...doc, get path() { reads++; return doc.path; } }));
+    const result = caseDocumentsByPath(counted, folders);
+    expect(reads).toBe(records.length);
+    expect(result).toEqual(expected);
+    expect(result["Klient/Spor"]?.latest).toBe(counted.find((doc) => doc.day === "2026-12-16"));
+    expect(result["Klient/Bez dátumu"]?.latest).toBeUndefined();
+    expect(caseDocumentsByPath(records, [folders[0]!])).toEqual({ "Klient/Spor": expected["Klient/Spor"] });
+    expect(caseDocumentsByPath(records, [])).toEqual({});
+    expect(caseDocumentsByPath([], folders)).toEqual({});
   });
 });
 
