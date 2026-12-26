@@ -415,6 +415,13 @@ Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis 
 
 LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
 
+## Náklady dlhého chatu (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/session-costs.ts` | Pri zostavení prehľadu sa identifikátor odpovede uloží pri prvom výskyte správy asistenta. Každá položka ho potom nájde bez ďalšieho prechodu históriou. |
+| `apps/server/src/session-costs.test.ts` | Overuje opakované identifikátory správ, chýbajúcu odpoveď a počet čítaní pri importe. |
+
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
 Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.
