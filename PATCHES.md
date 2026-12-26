@@ -74,6 +74,17 @@ Vhodné ponúknuť upstreamu: nový zod a index bez príručky.
 
 Testy: `cd apps/server && bun test src/lawoss/core-config-light.test.ts src/lawoss/zod-missing-keys.test.ts src/startup-import.test.ts src/bundled-workflow-presentation.test.ts src/core-bundle.test.ts src/skills.test.ts`, `cd apps/app && bun test tests/lawoss-run-progress.test.ts tests/lawoss-okf-obnova-460.test.ts`, `node --test scripts/gen-core-skills.test.mjs`.
 
+## Odkazy v chate pri postupnom dopĺňaní odpovede (2026-12-26)
+
+Pri každej zmene odpovede sa znova prehľadávali texty správ a výstupy nástrojov v celej zobrazenej histórii. Pre totožnú časť s rovnakým textom a pravidlami znovu použijeme iba nájdené odkazy. Súbory a oprávnenia sa naďalej overujú pôvodným postupom.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/open-target.ts` | `createTranscriptTargetReader` si cez slabé kľúče pamätá výsledok prehľadania reťazca. Poradie, prednosť aj údaje nástrojov sa vyhodnotia nanovo. |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Každé zobrazenie chatu má vlastnú pamäť, ktorá sa pri zmene projektu alebo chatu vymení. |
+
+Testy v `apps/app` spustí `bun test tests/lawoss-transcript-targets.test.ts tests/lawoss-case-targets.test.ts tests/transcript-render-identity.test.ts`.
+
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.

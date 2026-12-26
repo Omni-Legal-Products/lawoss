@@ -463,15 +463,41 @@ function addFileValues(map: Map<string, OpenTarget>, values: string[], confidenc
   }
 }
 
+type ScanSource = "message" | "tool output";
+type TranscriptPart = UIMessage["parts"][number];
+type TextScan = { text: string; confidence: number; includeFiles: boolean; reason: ScanSource; matches: OpenTarget[] };
+
+/** A reader belongs to one open chat. Never retain verified paths or mutable tool metadata. */
+export function createTranscriptTargetReader() {
+  const scans = new WeakMap<TranscriptPart, TextScan>();
+  return (messages: UIMessage[]) => collectOpenTargets(messages, {}, scans);
+}
+
 export function deriveOpenTargets(messages: UIMessage[], options: DeriveOpenTargetsOptions = {}): OpenTarget[] {
+  return collectOpenTargets(messages, options);
+}
+
+function collectOpenTargets(messages: UIMessage[], options: DeriveOpenTargetsOptions, scans?: WeakMap<TranscriptPart, TextScan>) {
   const targets = new Map<string, OpenTarget>();
+
+  // Only immutable strings qualify. Recheck the value and interpretation even if a part was edited in place.
+  function scanPart(part: TranscriptPart, text: string, confidence: number, reason: ScanSource, includeFiles: boolean) {
+    let entry = scans?.get(part);
+    if (!entry || entry.text !== text || entry.confidence !== confidence || entry.includeFiles !== includeFiles || entry.reason !== reason) {
+      const found = scans ? new Map<string, OpenTarget>() : targets;
+      scanText(found, reason === "tool output" ? JSON.stringify(text) : text, confidence, reason, { includeFiles });
+      if (!scans) return;
+      entry = { text, confidence, includeFiles, reason, matches: Array.from(found.values()) };
+      scans.set(part, entry);
+    }
+    // Preserve first insertion order, including when a later target takes precedence.
+    for (const match of entry.matches) addTarget(targets, { ...match });
+  }
 
   for (const message of messages) {
     for (const part of message.parts) {
       if (part.type === "text" && typeof part.text === "string") {
-        scanText(targets, part.text, message.role === "assistant" ? 65 : 40, "message", {
-          includeFiles: options.includeFileMentions === true || message.role === "assistant",
-        });
+        scanPart(part, part.text, message.role === "assistant" ? 65 : 40, "message", options.includeFileMentions === true || message.role === "assistant");
         continue;
       }
 
@@ -521,7 +547,9 @@ export function deriveOpenTargets(messages: UIMessage[], options: DeriveOpenTarg
       }
 
       if (!discoveryTool) {
-        scanText(targets, JSON.stringify(part.output ?? part.input ?? ""), 75, "tool output", { includeFiles: false });
+        const value = part.output ?? part.input ?? "";
+        if (typeof value === "string") scanPart(part, value, 75, "tool output", false);
+        else scanText(targets, JSON.stringify(value), 75, "tool output", { includeFiles: false });
       }
     }
   }
