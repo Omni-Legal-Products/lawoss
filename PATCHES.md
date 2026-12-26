@@ -143,6 +143,15 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
 | `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
+## Zoznam a vyhľadávanie úloh jedného projektu (25. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/task-store.ts` | Pri najviac 200 väzbách projektu SQLite vyberá úlohy cez existujúci index `task_projects_project`. Od 201 väzieb zostáva pôvodný dopyt. Globálne vyhľadávanie sa nemení. |
+| `apps/server/src/task-store.test.ts` | Kontrola poradia pri zhode času, stránkovania, koša a prístupu podľa firmy na oboch stranách hranice. |
+
+Meranie na dočasnej databáze spustí `bun apps/server/scripts/bench-project-tasks.ts`.
+
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
 Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.
