@@ -11,6 +11,16 @@ Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou
 
 Vhodné ponúknuť upstreamu. Test: `cd apps/app && bun test tests/lawoss-chat-page-link.test.ts`.
 
+## Stránkovanie histórie chatu bez opakovaného čítania úloh (2026-12-26)
+
+Otvorenie chatu naďalej načíta aktuálne úlohy. Pri listovaní históriou, čítaní predošlých dní asistenta, hľadaní správy a určení miesta vetvenia ich aplikácia nepoužíva. Na týchto štyroch miestach preto výslovne požiada server, aby pri čítaní stránky úlohy nehľadal v celej konverzácii.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/app/lib/legalwork-server.ts`, `apps/app/src/react-app/domains/session/surface/use-session-history.ts` | Iba stránkované požiadavky histórie s voľbou `omitTodos` posielajú `todos=omit`. Starší server parameter ignoruje. |
+| `apps/server/src/routes/sessions.ts` | Pri `page=true&todos=omit` vráti `todos: []` bez čítania úloh. Predvolená odpoveď ostáva rovnaká aj pri požiadavke s kurzorom. |
+| `apps/server/src/session-read-model.e2e.test.ts`, `apps/app/tests/history-file-references.test.ts`, `apps/app/tests/send-scrolled-up.test.tsx` | Testy kontrolujú počet čítaní, zhodu správ vrátane kroku späť, prístup bez tokenu a voľbu v klientovi pri listovaní. |
+
 ## Súbory v chate prípadu a karta nového dokumentu (2026-12-25)
 
 Chat prípadu beží v priečinku prípadu a asistent píše cesty od neho (`03_Drafty/vyzva.docx`), server ich však hľadal od priečinka klienta. Odkaz preto hlásil „Súbor sa v tomto pracovnom priestore nenašiel“. Karta nového dokumentu pod odpoveďou (rozhodnutie MČ 10. 11. 2026) sa nezobrazovala v žiadnom chate: upstream 11. 10. 2026 (#251) prestal karty súborov pod odpoveďou vykresľovať.

@@ -320,7 +320,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     } while (cursor);
     return [];
   }
-  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }) {
+  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; omitTodos?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }) {
     const client = await queueClient(workspace, sessionID, true, input.fileReferences);
     const session = await getWorkspaceEngineSession(client, workspace, sessionID);
     const limit = Math.min(input.limit ?? 140, 140);
@@ -344,7 +344,9 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     }
     const [messages, todos, active] = await Promise.all([
       page ? applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()).then(buildSessionMessages)
-        : readWorkspaceSessionMessages(workspace, sessionID, input), readTodos(client, sessionID), client.session.active(),
+        : readWorkspaceSessionMessages(workspace, sessionID, input),
+      page && input.omitTodos ? [] : readTodos(client, sessionID),
+      client.session.active(),
     ]);
     const historyUndo=await prepareSessionHistoryUndo(config,workspace,client,session);
     const historyProvenance = {...await readSessionHistoryProvenance(config, workspace, session, messages),...(historyUndo.state ? {undo:historyUndo.state}:{})};
@@ -572,6 +574,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       limit: parseOptionalPositiveInteger(ctx.url.searchParams.get("limit"), "limit"),
       fileReferences: ctx.url.searchParams.get("files") === "references",
       page: ctx.url.searchParams.get("page") === "true",
+      omitTodos: ctx.url.searchParams.get("todos") === "omit",
       cursor: ctx.url.searchParams.get("cursor") || undefined,
       pageOrder: ctx.url.searchParams.get("pageOrder") === "asc" ? "asc" : "desc",
     });
