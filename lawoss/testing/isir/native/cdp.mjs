@@ -41,12 +41,31 @@ export function nativeAttachmentUploadResponse(events, start, chatRequest, works
   return response.params.response.url === url.href && response.params.response.status === 200 ? response : undefined;
 }
 
-export async function connectRenderer(url, request = fetch, observeEvent) {
+// A previous Chromium listener or pooled connection may outlive its leader.
+// Only repeat OS port selection on a collision, never the application launch.
+export async function nextNativeCdpPort(allocate, uiPort, previousPort) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const port = await allocate();
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid CDP port");
+    if (port !== uiPort && port !== previousPort) return port;
+  }
+  throw new Error("Could not allocate a distinct CDP port");
+}
+
+export async function connectRenderer(url, request = fetch, observeEvent, previewOrigin) {
   const parsed = new URL(url);
   if (parsed.hostname !== "127.0.0.1" || parsed.protocol !== "http:" || !parsed.port) throw new Error("Explicit loopback CDP URL required");
+  if (previewOrigin !== undefined && !/^http:\/\/127\.0\.0\.1:\d+$/.test(previewOrigin)) throw new Error("Explicit loopback preview origin required");
   const target = await until(async () => {
-    const targets = await (await request(`${url}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-    return targets.find(t => t.type === "page" && /^http:\/\/127\.0\.0\.1:/.test(t.url));
+    const targets = await (await request(`${url}/json/list`, { signal: AbortSignal.timeout(5000), redirect: "error" })).json();
+    return targets.find(t => {
+      if (t?.type !== "page" || !/^http:\/\/127\.0\.0\.1:/.test(t.url)) return false;
+      if (previewOrigin === undefined) return true;
+      const page = URL.parse(t.url);
+      if (!page || page.username || page.password || page.origin !== previewOrigin) return false;
+      return typeof t.id === "string" && /^[A-Za-z0-9_-]+$/.test(t.id)
+        && t.webSocketDebuggerUrl === `ws://${parsed.host}/devtools/page/${t.id}`;
+    });
   }, "owned renderer CDP target");
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }); });

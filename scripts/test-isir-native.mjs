@@ -10,11 +10,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadNativeCorpus } from "../lawoss/testing/isir/native/corpus.mjs";
 import { startProvider, decodeNativeToolOutput, nativeProviderFailureProgress } from "../lawoss/testing/isir/native/provider.mjs";
 import { partialPdf } from "../lawoss/testing/isir/native/partial-pdf.mjs";
-import { connectRenderer, nativeAttachmentUploadResponse, nativePostResponse, until as nativeUntil } from "../lawoss/testing/isir/native/cdp.mjs";
+import { connectRenderer, nativeAttachmentUploadResponse, nativePostResponse, nextNativeCdpPort, until as nativeUntil } from "../lawoss/testing/isir/native/cdp.mjs";
 import { createNativeProtectedApprover } from "../lawoss/testing/isir/native/protected-approvals.mjs";
 import { stopForRelaunch } from "../lawoss/testing/isir/native/relaunch-stop.mjs";
 import { readNativeQuitAcceptance } from "../lawoss/testing/isir/native/quit-acceptance.mjs";
-import { stopNativeChild } from "../lawoss/testing/isir/native/owned-process.mjs";
+import { nativeChildState, stopNativeChild } from "../lawoss/testing/isir/native/owned-process.mjs";
 import { createNativeDiagnostics, settleCleanup, errorMetadata, observePromptClick, summarizeRecoveryVerification, recoveryRendererIdentity, observeGenerationPanel, classifyRecoverySnapshotRefusal } from "../lawoss/testing/isir/native/diagnostics.mjs";
 import { configureNativeProvider } from "../lawoss/testing/isir/native/bootstrap.mjs";
 import { syntheticNativeEngineConfig } from "../lawoss/testing/isir/native/engine-config.mjs";
@@ -93,7 +93,8 @@ const caseRuns=[...corpus.cases.entries()].filter(([index])=>!debugPair||index==
 const provider = await startProvider();
 let engineTraces;
 const port = async () => { const server = net.createServer(); await new Promise(r => server.listen(0, "127.0.0.1", r)); const p = server.address().port; await new Promise(r => server.close(r)); return p; };
-const cdpPort = await port(), uiPort = await port();
+const uiPort = await port();
+let cdpPort = await nextNativeCdpPort(port, uiPort);
 const osKeys=['PATH','Path','SystemRoot','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','TMPDIR','DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','LANG','LC_ALL','LC_CTYPE','TERM','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE','DBUS_SESSION_BUS_ADDRESS'];
 const env = Object.fromEntries(osKeys.flatMap(key=>process.env[key]===undefined?[]:[[key,process.env[key]]]));
 Object.assign(env, {
@@ -196,7 +197,7 @@ try {
   await until(async () => (await nativeFetch(env.LEGALWORK_ELECTRON_START_URL)).ok, "owned Vite");
   engineLogLaunchWallMs=Date.now();
   appChild = launch(electron, [...(process.platform === "linux" ? ["--no-sandbox", "--disable-gpu"] : []), path.join(repo, "apps/desktop/scripts/isir-native-entry.mjs")], path.join(repo, "apps/desktop"), "electron");
-  cdp = await connectRenderer(`http://127.0.0.1:${cdpPort}`, nativeFetch, diagnostics.observeNetworkEvent);
+  cdp = await connectRenderer(`http://127.0.0.1:${cdpPort}`, nativeFetch, diagnostics.observeNetworkEvent, env.LEGALWORK_ELECTRON_START_URL);
   if (corpus.mode === "synthetic") protectedApprovals = createNativeProtectedApprover({mode: corpus.mode, root, profile, cdpOrigin: `http://127.0.0.1:${cdpPort}`, providerEndpoint: provider.url, request: nativeFetch});
   await cdp.send('Page.enable');
   assert.deepEqual(await cdp.evaluate('({visibility:document.visibilityState,focused:document.hasFocus()})'),{visibility:'visible',focused:true},'Owned native page is active for production UI polling');
@@ -709,8 +710,13 @@ try {
   });
   await rename(oldPath,moved);
   await writeFile(path.join(root,'chooser.json'),JSON.stringify({paths:[moved]}));
+  // Windows stops the first process tree forcibly. Never reconnect to its debugging endpoint.
+  if (process.platform === "win32") {
+    cdpPort = await nextNativeCdpPort(port, uiPort, cdpPort);
+    env.LEGALWORK_ELECTRON_REMOTE_DEBUG_PORT = String(cdpPort);
+  }
   appChild=launch(electron,[...(process.platform==='linux'?['--no-sandbox','--disable-gpu']:[]),path.join(repo,'apps/desktop/scripts/isir-native-entry.mjs')],path.join(repo,'apps/desktop'),'electron-relaunch');
-  cdp=await connectRenderer(`http://127.0.0.1:${cdpPort}`, nativeFetch, diagnostics.observeNetworkEvent);
+  cdp=await connectRenderer(`http://127.0.0.1:${cdpPort}`, nativeFetch, diagnostics.observeNetworkEvent, env.LEGALWORK_ELECTRON_START_URL);
   await cdp.send('Page.enable');
   assert.deepEqual(await cdp.evaluate('({visibility:document.visibilityState,focused:document.hasFocus()})'),{visibility:'visible',focused:true},'Relaunched owned page is active for production UI polling');
   await until(()=>cdp.evaluate('!!window.__legalworkControl'),'relaunched native renderer',90000);
@@ -757,6 +763,7 @@ try {
   assert.equal(recovered.response.status,200);assert.equal(recovered.body.item.session.id,evidence[0].sessionId);
   assert.equal(recovered.body.item.session.location.directory,moved);
   assert.ok(recovered.body.item.messages.some(m=>m.type==='user'&&m.id===evidence[0].messageId),'Original engine message ID/history survives native reconnect');
+  diagnostics.recoveryStage('transport-check');
   const mappingResponse = await engineRequest(`/session/${encodeURIComponent(evidence[0].sessionId)}/protected-transport`);
   assert.equal(mappingResponse.status,200,'The actual owning protected runtime publishes its current measured mapping');
   const recoveredTransport = await mappingResponse.json();
@@ -861,6 +868,9 @@ try {
   primaryError = error;
   for(const failure of relaunchCleanupErrors)console.error('Relaunch owned cleanup failure',JSON.stringify(errorMetadata(failure)));
   const failure = diagnostics.failure(error);
+  if(corpus.mode==='synthetic')for(const owner of children)if(['electron','electron-relaunch'].includes(owner.label)){
+    console.error('Owned engine lifecycle',JSON.stringify({process:owner.label,childState:nativeChildState(owner.child),...nativeEngineLifecycle(owner.output())}));
+  }
   try { diagnostics.captureGenerationHostErrors(children); } catch { /* Diagnostics cannot replace the primary failure. */ }
   console.error('Primary native failure before cleanup', JSON.stringify(failure));
   // 🟡 LAWOSS #220: closed host-error categories of a 5xx provisioning/generation POST also in the 90-day job log, not only the 7-day artifact.
@@ -878,9 +888,6 @@ try {
     finally {clearTimeout(timer);}
   }
   await diagnostics.captureEngineLog({error,selectedDirectory:workspaces[0].path,launchWallMs:engineLogLaunchWallMs,deadlineWallMs:engineLogDeadlineWallMs}).catch(()=>undefined);
-  if(corpus.mode==='synthetic')for(const owner of children)if(['electron','electron-relaunch'].includes(owner.label)){
-    console.error('Owned engine lifecycle',JSON.stringify({process:owner.label,...nativeEngineLifecycle(owner.output())}));
-  }
   const fetchPhases=children.filter(owner=>['electron','electron-relaunch'].includes(owner.label)).flatMap(owner=>nativeEngineFetchRecords(owner.output()).map(record=>({process:owner.label,...record}))).slice(-64);
   console.error('Owned engine fetch boundaries',JSON.stringify(fetchPhases));
   if(corpus.mode==='synthetic'&&cdp&&recoveryVerificationStart!==undefined) {

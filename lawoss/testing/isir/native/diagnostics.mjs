@@ -566,7 +566,7 @@ export function createNativeDiagnostics({enabled=false,ci=false,mode,outputFile,
   if(enabled&&(!ci||mode!=='synthetic'||!outputFile))throw new Error('Published native diagnostics require explicit CI synthetic mode and output file');
   let phase='setup',caseIndex=null;
   let recoveryStage=null,recoveryFrozen=false;
-  const recoveryStages=['snapshot-request','snapshot-body','snapshot-save','snapshot-check',
+  const recoveryStages=['snapshot-request','snapshot-body','snapshot-save','snapshot-check','transport-check',
     'session-open','composer-wait','prompt-insert','prompt-click','prompt-observe','runtime-readiness',
     'fresh-poll','fresh-check','retained-files','verification-open','verification-folder',
     'verification-prepare','verification-wait','engine-info','engine-health','engine-identity','receipt-write'];

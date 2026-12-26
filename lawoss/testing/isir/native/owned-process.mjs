@@ -2,6 +2,15 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const exited = child => child.exitCode !== null || child.signalCode !== null;
+
+// A missing exit notification is not proof of liveness or descendant closure.
+export function nativeChildState(child) {
+  if (!Number.isSafeInteger(child?.pid) || child.pid < 1) return 'unknown';
+  if (child.signalCode != null) return 'signalled';
+  if (Number.isInteger(child.exitCode)) return child.exitCode === 0 ? 'exited-zero' : 'exited-nonzero';
+  return child.exitCode === null && child.signalCode === null ? 'exit-unobserved' : 'unknown';
+}
+
 const waitForExit = (child, timeout) => new Promise(resolve => {
   if(exited(child))return resolve(true);
   const done=()=>{clearTimeout(timer);child.off('exit',done);resolve(exited(child));};

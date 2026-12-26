@@ -530,7 +530,7 @@ test('late root binding performs no filesystem operation and cannot replace the 
 // A missing stage, an unbounded value or a secondary overwrite would make the
 // primary failure ambiguous or disclose operands in the published projection.
 test('primary recovery failure publishes only the fixed operation stages',()=>{
-  const stages=['snapshot-request','snapshot-body','snapshot-save','snapshot-check',
+  const stages=['snapshot-request','snapshot-body','snapshot-save','snapshot-check','transport-check',
     'session-open','composer-wait','prompt-insert','prompt-click','prompt-observe','runtime-readiness',
     'fresh-poll','fresh-check','retained-files','verification-open','verification-folder',
     'verification-prepare','verification-wait','engine-info','engine-health','engine-identity','receipt-write'];

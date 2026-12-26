@@ -64,9 +64,56 @@ test('CDP classifies only exact Runtime.evaluate navigation and preserves origin
 
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { connectRenderer } from './cdp.mjs';
+import { connectRenderer, nextNativeCdpPort } from './cdp.mjs';
 
 const { WebSocketServer } = createRequire(new URL('../../../../apps/desktop/package.json', import.meta.url))('ws');
+
+test('native CDP allocation excludes the preview and the previous launch without retrying forever', async () => {
+  const available = [5312, 5313, 5314];
+  assert.equal(await nextNativeCdpPort(async () => available.shift(), 5312, 5313), 5314);
+  assert.equal(await nextNativeCdpPort(async () => 5315, 5312), 5315);
+  let attempts = 0;
+  await assert.rejects(nextNativeCdpPort(async () => { attempts++; return 5313; }, 5312, 5313), /distinct CDP port/);
+  assert.equal(attempts, 4);
+  await assert.rejects(nextNativeCdpPort(async () => 0, 5312), /Invalid CDP port/);
+  const failure = new Error('allocation failed');
+  await assert.rejects(nextNativeCdpPort(async () => { throw failure; }, 5312, 5313), error => error === failure);
+});
+
+test('native CDP binds the preview page and its socket to this launch before sending commands', async t => {
+  const paths = [];
+  const previous = createServer((_request, response) => response.writeHead(409).end());
+  await new Promise(resolve => previous.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => previous.close(resolve)));
+  const server = createServer((_request, response) => {
+    const port = server.address().port;
+    const target = id => ({ id, type: 'page', url: 'http://127.0.0.1:5312/recovery',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}` });
+    response.end(JSON.stringify([
+      { ...target('foreign'), url: 'http://127.0.0.1:53120/other' },
+      { ...target('stale'), webSocketDebuggerUrl: `ws://127.0.0.1:${previous.address().port}/devtools/page/stale` },
+      { ...target('credentials'), url: 'http://127.0.0.1:5312@127.0.0.1:5312/' },
+      { ...target('wrong-id'), id: 'mismatched' },
+      { ...target('malformed'), webSocketDebuggerUrl: 'invalid' },
+      target('owned'),
+    ]));
+  });
+  const sockets = new WebSocketServer({ server });
+  sockets.on('connection', (socket, request) => {
+    paths.push(request.url);
+    socket.on('message', data => socket.send(JSON.stringify({ id: JSON.parse(String(data)).id, result: {} })));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let renderer;
+  try {
+    renderer = await connectRenderer(`http://127.0.0.1:${server.address().port}`, fetch, undefined, 'http://127.0.0.1:5312');
+    assert.deepEqual(paths, ['/devtools/page/owned']);
+  } finally {
+    renderer?.close();
+    await new Promise(resolve => sockets.close(resolve));
+    await new Promise(resolve => server.close(resolve));
+  }
+});
 
 test('owned renderer connection keeps the page active for foreground-only UI polling', async () => {
   const commands = [],observed=[];
