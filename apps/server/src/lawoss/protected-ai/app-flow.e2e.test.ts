@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { mkdtemp } from "node:fs/promises";
 import { OpenCode } from "@opencode/client";
 import { Database } from "bun:sqlite";
 import { ApprovalService } from "../../approvals.js";
+import { onSyncChange } from "../../app-sync-events.js";
 import { DocumentPreparation } from "../../document-preparation/service.js";
 import { OcrManager } from "../../ocr/manager.js";
 import { closeOrgPolicyRuntime } from "../../org-policy.js";
@@ -153,6 +154,7 @@ for (const [name, bin, foreignFirst] of [
     // Ordinary engine shared by both clients, as the managed engine is.
     let engineUrl: string, auth: { opencodeUsername: string; opencodePassword: string } | undefined, createOrdinary: (directory: string) => Promise<string>;
     let ordinarySubscriptions: (() => number) | undefined;
+    let emitOrdinary: ReturnType<typeof fakeEngineV2>["emit"] | undefined;
     if (bin) {
       const engine = await startRealEngineV2(bin, join(folders.root, "engine"), cleanups);
       const sdk = OpenCode.make({ baseUrl: engine.url, headers: { authorization: `Basic ${Buffer.from(`${engine.username}:${engine.password}`).toString("base64")}` } });
@@ -160,6 +162,7 @@ for (const [name, bin, foreignFirst] of [
       createOrdinary = async directory => (await sdk.session.create({ location: { directory }, title: "Bežný chat" })).id;
     } else {
       const engine = fakeEngineV2(); cleanups.push(() => engine.stop());
+      emitOrdinary = engine.emit;
       ordinarySubscriptions = () => engine.requests.filter(request => request.path === "/api/event").length;
       engineUrl = engine.url; createOrdinary = async directory => engine.create({ id: "ses_ordinary", title: "Bežný chat", directory }).id;
     }
@@ -185,6 +188,8 @@ for (const [name, bin, foreignFirst] of [
       getGuestBundle: async () => ({ directory: folders.root, emptyDirectory: folders.root, measurements: measurement, currentBinding: async () => measurement }) });
     const unregister = registerProtectedRuntime(config, runtime);
     cleanups.push(async () => { guest.release(); unregister(); await runtime.close(); });
+    const privateStreams = spyOn(runtime, "events");
+    cleanups.push(() => privateStreams.mockRestore());
     const server = await startServer(config);
     cleanups.push(() => server.stop());
     const base = `http://127.0.0.1:${server.port}`;
@@ -207,13 +212,20 @@ for (const [name, bin, foreignFirst] of [
     expect({ status: refused.status, code: refused.body?.code }).toEqual({ status: 403, code: "ai_transfer_denied" });
 
     // The live streams the app keeps open, through the proxy of each client.
-    const frames = { klient: "", cudzi: "" };
+    const announcements: { id: string; status?: string }[] = [];
+    cleanups.push(onSyncChange(config, (change, scope) => {
+      if (change === "sessions" && scope?.kind === "session" && scope.sessionId) {
+        announcements.push({ id: scope.sessionId, status: scope.status });
+      }
+    }));
+    const frames = { klient: "", cudzi: "", druhe: "" };
     const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
     const controller = new AbortController();
     cleanups.push(async () => { controller.abort(); for (const reader of readers) await reader.cancel().catch(() => {}); });
-    const streamOrder = foreignFirst ? ["cudzi", "klient"] as const : ["klient", "cudzi"] as const;
+    const streamOrder = foreignFirst ? ["cudzi", "klient", "druhe"] as const : ["klient", "cudzi", "druhe"] as const;
     for (const id of streamOrder) {
-      const events = await fetch(`${base}/workspace/${id}/opencode/api/event`, { headers, signal: controller.signal });
+      const workspaceId = id === "druhe" ? "klient" : id;
+      const events = await fetch(`${base}/workspace/${workspaceId}/opencode/api/event`, { headers, signal: controller.signal });
       expect(events.status).toBe(200);
       const reader = events.body!.getReader(); readers.push(reader);
       const decoder = new TextDecoder();
@@ -264,18 +276,36 @@ for (const [name, bin, foreignFirst] of [
     // the other client's stream never named it, and no frame exposed the guest scratch path.
     // Engine v2 reports a turn as `session.execution.*`; the protocol guest uses `session.status`.
     const terminal = bin ? '"session.execution.succeeded"' : '"type":"idle"';
-    for (let i = 0; i < 300 && !frames.klient.includes(terminal); i++) await Bun.sleep(20);
+    for (let i = 0; i < 300 && !(frames.klient.includes(terminal) && frames.druhe.includes(terminal)); i++) await Bun.sleep(20);
     expect(frames.klient).toContain(protectedId);
     expect(frames.klient).toContain(terminal);
+    expect(frames.druhe).toContain(protectedId);
+    expect(frames.druhe).toContain(terminal);
     if (!bin) {
-      expect(frames.klient).toContain('"type":"busy"');
-      expect(frames.klient.indexOf('"type":"busy"')).toBeLessThan(frames.klient.indexOf(terminal));
+      for (const window of [frames.klient, frames.druhe]) {
+        expect(window.match(/"type":"busy"/g)).toHaveLength(1);
+        expect(window.match(/"type":"idle"/g)).toHaveLength(1);
+        expect(window.indexOf('"type":"busy"')).toBeLessThan(window.indexOf(terminal));
+      }
     }
     expect(frames.cudzi).toContain('"server.connected"');
     if (bin) { expect(frames.klient).toContain('"session.execution.started"'); expect(frames.klient).toContain(ANSWER); expect(frames.klient).toContain(JSON.stringify(folders.matter)); }
     expect(frames.klient).not.toContain(GUEST_DIRECTORY);
+    expect(frames.druhe).not.toContain(GUEST_DIRECTORY);
     expect(frames.cudzi).not.toContain(protectedId);
     if (ordinarySubscriptions) expect(ordinarySubscriptions()).toBe(1);
+    if (emitOrdinary) {
+      // An ordinary transition after the private turn proves that the global
+      // watcher is live. Repeated busy must still coalesce.
+      for (const type of ["busy", "busy", "idle"]) emitOrdinary({
+        type: "session.status", location: { directory: folders.client }, data: { sessionID: ordinary, status: { type } },
+      });
+      const ordinaryStates = () => announcements.filter(item => item.id === ordinary).map(item => item.status);
+      for (let i = 0; i < 300 && !ordinaryStates().includes("idle"); i++) await Bun.sleep(20);
+      expect(ordinaryStates()).toEqual(["busy", "idle"]);
+    }
+    expect(announcements.map(item => item.id)).not.toContain(protectedId);
+    expect(privateStreams.mock.calls.map(([id]) => id).sort()).toEqual(["cudzi", "klient"]);
 
     // The snapshot the app reconciles its document binding with: the queued message identity and the reply.
     const snapshot = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`);
