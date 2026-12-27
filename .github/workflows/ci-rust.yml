@@ -4,7 +4,7 @@ name: Rust core
 
 on:
   pull_request:
-    paths: ["lawoss/rust/**", "apps/server/src/calendar/**", "apps/server/src/errors.ts", "apps/server/src/lawoss/rust/**", "apps/server/src/lawoss/deadlines/**", ".github/workflows/ci-rust.yml"]
+    paths: ["lawoss/rust/**", "apps/server/src/calendar/**", "apps/server/src/errors.ts", "apps/server/src/lawoss/rust/**", "apps/server/src/lawoss/deadlines/**", "apps/server/src/project-storage-paths.ts", "apps/server/src/lawoss/filesystem-boundary.ts", ".github/workflows/ci-rust.yml"]
   push:
     branches: [dev]
     paths: ["lawoss/rust/**", "apps/server/src/calendar/**", "apps/server/src/errors.ts", "apps/server/src/lawoss/rust/**", "apps/server/src/lawoss/deadlines/**", ".github/workflows/ci-rust.yml"]
@@ -66,3 +66,9 @@ jobs:
         run: |
           cargo build -q --release --manifest-path lawoss/rust/Cargo.toml -p lawoss-deadlines-czsk --bin czsk-jsonl
           bun lawoss/rust/parity/czsk.ts lawoss/rust/target/release/czsk-jsonl 20000
+
+      - name: TS ↔ Rust parity (file-store boundary, WP 2.2)
+        working-directory: .
+        run: |
+          cargo build -q --release --manifest-path lawoss/rust/Cargo.toml -p lawoss-store --bin store-jsonl
+          bun lawoss/rust/parity/store.ts lawoss/rust/target/release/store-jsonl 20000

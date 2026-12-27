@@ -89,7 +89,7 @@ route served by Rust, and a route-ledger update (section 5).
 |---|---|---|---|
 | 2.0 ✅ | `lawoss-server` front, streamed proxy, health | all (proxy) | 69/69 GET identical, SSE live |
 | 2.1 ✅ | Auth: bearer/host tokens, scopes, CORS, native OPTIONS (`lawoss-auth`) | every route | 52 auth decisions + 8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`) |
-| 2.2 | Store: projects, files, storage paths, atomic writes, watcher | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
+| 2.2 🔨 | Store: projects, files, storage paths, atomic writes, watcher. **Done:** path boundary, viewer guard, root selection (`lawoss-store`, 50 000 cases identical, `parity/store.ts`). **Open:** atomic writes/locks, project store, watcher, Windows path rules, native routes | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
 | 2.3 | Calendar + deadlines routes natively | `/workspace/:id/calendar…` | Node vs. Rust route parity |
 | 2.4 | Back office, time capture, tasks | back-office routes (36) | parity + e2e suites already in TS |
 | 2.5 | Engine supervisor: spawn/health/restart of opencode, generated config | engine/runtime modules | restart and crash-recovery e2e |

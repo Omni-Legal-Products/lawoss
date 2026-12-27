@@ -180,3 +180,9 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   checksum-verified TS catalogue; the selected rule object is always the TS one. Tests: every 2026 trigger day for
   synthetic + CZ + SK packs identical; deadlines suite 50/50 in shadow and rust with 0 mismatch reports.
   `gen-deadlines-wasm.sh` now mounts the whole repo (the crate embeds the rule packs).
+- 2026-12-28: WP 2.2 started with the security core of the file store: `lawoss-store` ports
+  `resolveWorkspaceFilePath` (links, missing ancestors, dangling/cyclic links, preserveLeaf), `recheckWorkspaceFilePath`,
+  `isSensitiveWorkspacePath` (incl. JS regex line-terminator semantics), `viewerProtectedPaths`,
+  `resolveReadableWorkspaceFilePath`, `resolveWorkspaceFile` and `isPathWithin`. Parity on a real tree with
+  symlinks (in/out/dangling/cycle/aliased root and config): 50 000 cases, 0 differences; in CI (20 000).
+  POSIX only; Windows rules are a follow-up. Not yet used by any route.
