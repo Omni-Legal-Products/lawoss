@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useId } from "react";
 import { Univer, LocaleType, LogLevel, LifecycleStages } from "@univerjs/core";
 import { FUniver } from "@univerjs/core/lib/facade";
 import { defaultTheme } from "@univerjs/themes";
-import { UniverSheetsCorePreset } from "@univerjs/preset-sheets-core";
+import { DocAutoFormatService, UniverSheetsCorePreset } from "@univerjs/preset-sheets-core";
 import enUS from "@univerjs/preset-sheets-core/locales/en-US";
 import { officeRange, xlsxReadSchema, xlsxWriteSchema } from "@legalwork/types/office-editor";
 import { openWorkbookOffThread } from "./office-workbook-client";
@@ -12,6 +12,7 @@ import "@univerjs/preset-sheets-core/lib/index.css";
 import "./office-fonts.css";
 import "./office-editor.css";
 import { t } from "@/i18n";
+import { plainCellText } from "@/lawoss/domains/artifacts/plain-cells"; // 🟡 LAWOSS
 import { getResolvedThemeMode, subscribeToTheme } from "@/app/theme";
 
 // Structural edits require rewriting references in charts, names, tables and
@@ -40,6 +41,7 @@ export function ArtifactXlsxEditor(props: OfficeEditorProps) {
       const univerAPI = FUniver.newAPI(univer);
       adapter.book.id = `legalwork-${workbookId}`;
       const workbook = univerAPI.createWorkbook(adapter.book);
+      univer.__getInjector().get(DocAutoFormatService).registerAutoFormat(plainCellText);
       const before = univerAPI.onBeforeCommandExecute((command, options) => {
         if (command.id.startsWith("sheet.command.") && !supported.has(command.id.slice("sheet.command.".length)) && /(?:insert-|remove-|delete-|move-|reorder|merge|set-(?:worksheet-(?!activate)|row|col|tab|frozen|border|underline|stroke|overline|text-rotation|protection|range-custom)|clear-selection-(?:all|format)|split-text|defined-name)/.test(command.id)) {
           setNotice("Use Excel for sheet structure and advanced formatting. Cell values, formulas, and basic formatting can be edited here.");

@@ -3627,3 +3627,14 @@ Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
 | `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
 
 Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
+
+## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
+
+Editor tabuliek (Univer 0.25.1) čítal dátum s bodkami po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a dni od 13. ostali textom. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť.
+
+| Súbor | Zmena |
+|---|---|
+| nový `patches/@univerjs__core@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` číta dátum s bodkami ako deň, mesiac, rok (`en_GB`). Dátum s lomkami, pomlčkami a čísla sa čítajú ako doteraz. Pri verzii Univeru s voľbou `region` patch nahradiť touto voľbou. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-xlsx-editor.tsx` | +2 importy a 1 riadok: pravidlo `plainCellText` má pred automatickým zoznamom Univeru prednosť. |
+
+LAWOSS súbor: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.

@@ -1,0 +1,18 @@
+diff --git a/lib/es/index.js b/lib/es/index.js
+index a1dde7f..c5a607f 100644
+--- a/lib/es/index.js
++++ b/lib/es/index.js
+@@ -5498,10 +5498,12 @@ const currencySymbols = [
+ const currencySymbolSet = new Set(currencySymbols);
+ /**
+ * Get the numfmt parse value, and filter out the parse error.
++* A date written with dots is day first (1.2.2025 is 1 February), numfmt reads it month first by default.
+ */
++const dottedDate = /^\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.\s*\d{2,4}(?!\d)/;
+ const getNumfmtParseValueFilter = (value) => {
+ 	var _ref, _numfmt$parseDate;
+-	const parseData = (_ref = (_numfmt$parseDate = numfmt.parseDate(value)) !== null && _numfmt$parseDate !== void 0 ? _numfmt$parseDate : numfmt.parseTime(value)) !== null && _ref !== void 0 ? _ref : numfmt.parseNumber(value);
++	const parseData = (_ref = (_numfmt$parseDate = numfmt.parseDate(value, dottedDate.test(value) ? { locale: "en_GB" } : void 0)) !== null && _numfmt$parseDate !== void 0 ? _numfmt$parseDate : numfmt.parseTime(value)) !== null && _ref !== void 0 ? _ref : numfmt.parseNumber(value);
+ 	if (!parseData) return null;
+ 	const { z } = parseData;
+ 	if (z) {
