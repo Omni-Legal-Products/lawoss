@@ -501,6 +501,13 @@ Merge upstream `v0.3.26` do `dev`; postup, rozhodnutia a overenie sú v [docs/up
 | `apps/server/src/task-sync.ts`, `apps/server/src/project-sync.ts` | Zastavenie synchronizácie čaká na `promise` bežiaceho kola (upstream zmenil mapu kôl na objekty). |
 | Testy (server, appka) | Upstream testy vypnutých alebo skrytých funkcií majú `test.skip` s komentárom `LAWOSS v0.3.26:`; zoznam a dôvody sú v docs/upstream-sync-v0.3.26.md. |
 
+## Náklady dlhého chatu (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/session-costs.ts` | Pri zostavení prehľadu sa identifikátor odpovede uloží pri prvom výskyte správy asistenta. Každá položka ho potom nájde bez ďalšieho prechodu históriou. |
+| `apps/server/src/session-costs.test.ts` | Overuje opakované identifikátory správ, chýbajúcu odpoveď a počet čítaní pri importe. |
+
 ## Anthropic len API kľúčom, bez prihlásenia predplatným Claude (MČ, 2026-12-08)
 
 Rozhodnutie MČ 8. 12. 2026 nahrádza rozhodnutie z 8. 11. 2026 („port, nie vypustenie“). Anthropic v [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) tretím stranám nedovoľuje ponúkať prihlásenie claude.ai ani posielať požiadavky cez kredenciály plánov Free/Pro/Max/Ultra; port navyše posielal user-agent a úvodný systémový text Claude Code. Upstream plugin zrušil už v0.2.11, takže LAWOSS sa v tomto bode vracia k upstreamu.
