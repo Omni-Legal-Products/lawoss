@@ -3628,6 +3628,30 @@ Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
 
 Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
 
+## Nálezy z testu alfy 50 (27. 12. 2026)
+
+Po Uložiť sa dokument Word aj tabuľka načítali znova, kurzor skočil na začiatok a možnosť Späť zmizla. Opakovaný klik na ten istý odkaz „s. 2“ po ručnom posune PDF nič neurobil. Asistent zmenil zmluvu, ktorú advokát nemal otvorenú, priamo v origináli.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/artifact-panel.tsx`, `docx-document-state.ts` | `binaryPreviewLoading`: otvorený editor nečaká na adresu nových bajtov, tú potrebuje len PDF a obrázok. Chýbajúci súbor hlási text v jazyku appky, nie „File not found“. |
+| `apps/app/src/react-app/domains/session/panel/panel-tab-store.ts`, `chat/session-page.tsx`, `artifacts/document-runtime-store.ts`, `document-runtime.tsx`, `artifact-panel.tsx` | `sourcePageAt`: čas kliknutia na odkaz so stranou. Nové kliknutie skočí aj na tú istú stranu, staršia karta nie. |
+| `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Krok 0, bod 4: dokument, ktorý advokát nemá otvorený, sa upravuje v kópii `.redlined.docx` vedľa originálu (`copy_to`). |
+
+Testy: `apps/app/tests/lawoss-ulozenie-editora.test.ts`, `lawoss-case-contents-refresh.test.tsx`, `apps/server/src/lawoss/docx-agent-author.test.ts`.
+
+## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
+
+Editor tabuliek (Univer 0.25.1) čítal text po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a 12,5 % ako 125 %. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť. Bunky skopírované z Excelu s formátom čísla `Standard` (#,##0.00) alebo `Percent` sa nevložili vôbec.
+
+| Súbor | Zmena |
+|---|---|
+| nový `patches/@univerjs__core@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` číta dátum s bodkami ako deň, mesiac, rok (`en_GB`). Dátum s bodkami bez roka a číslo s desatinnou čiarkou nechá textom. Ostatné zápisy sa čítajú ako doteraz. Univer 1.x má voľbu `region`, pri prechode naň patch nahradiť touto voľbou. |
+| nový `patches/@univerjs__sheets-ui@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Jeden riadok prevzatý z Univeru 1.7.0: formát čísla z Excelu, ktorému `numfmt` nerozumie, sa pri vkladaní preskočí. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-xlsx-editor.tsx` | +2 importy a 1 riadok: pravidlo `plainCellText` má pred automatickým zoznamom Univeru prednosť. |
+
+LAWOSS súbor: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.
+
 ## Upratané okno (27. 12. 2026)
 
 Každá vec má v okne jedno miesto: Nastavenia sú v bočnom paneli, stav nástrojov v stavovom riadku, jazyk v Nastaveniach a akcie dokumentu v riadku kariet. Schválil MČ 27. 12. 2026 podľa náhľadu.

@@ -31,3 +31,11 @@ test("sledovaná zmena bez zadaného autora nesie LAWOSS", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Test alfy 50 (27. 12. 2026): asistent otvoril zmluvu v editore appky a zmenu uložil rovno do originálu.
+test("dokument, ktorý advokát nemá otvorený, sa podľa skillu upravuje v kópii", async () => {
+  const skill = await readFile(new URL("../../resources/core-opencode/skills/docx-edit/SKILL.md", import.meta.url), "utf8");
+  const target = skill.slice(skill.indexOf("## Step 0"), skill.indexOf("## IN-APP LIVE mode"));
+  expect(target).toContain("leave the original untouched");
+  expect(target).toContain('`copy_to: "<same folder>/<name>.redlined.docx"`');
+});

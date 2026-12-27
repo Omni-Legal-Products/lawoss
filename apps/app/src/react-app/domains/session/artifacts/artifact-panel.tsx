@@ -24,7 +24,7 @@ import { chevron7SourceAction } from "@/lawoss/domains/integrations/chevron7-fil
 import { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import { Download, ExternalLink, FolderOpen, X } from "lucide-react";
 
-import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
+import { LegalworkServerError, type LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { getDesktopFileIcon, openDesktopPath, revealDesktopItemInDir } from "@/app/lib/desktop";
 import { isElectronRuntime } from "@/app/utils";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ import { ArtifactIcon } from "./artifact-icon";
 import type { OfficeEditorApi } from "./office-editor-state";
 import type { SpreadsheetEditorApi } from "./artifact-spreadsheet-editor";
 import type { DocxEditorApi } from "./artifact-docx-editor";
-import { artifactDocumentKey, documentIsInFront, registerDocumentShutdown, reconcileDocxSnapshot, registerUnsavedDocument, savedDocxSnapshot, publishedDocxSnapshot, type DocxSnapshot } from "./docx-document-state";
+import { artifactDocumentKey, binaryPreviewLoading, documentIsInFront, registerDocumentShutdown, reconcileDocxSnapshot, registerUnsavedDocument, savedDocxSnapshot, publishedDocxSnapshot, type DocxSnapshot } from "./docx-document-state";
 import { drainDocxRecovery } from "./docx-recovery";
 import { openUnsavedArtifact } from "./document-shutdown-navigation";
 import { type ArtifactPanelTab, usePanelTabStore } from "../panel/panel-tab-store";
@@ -100,6 +100,7 @@ type ArtifactPanelViewProps = {
   isRemoteWorkspace?: boolean;
   target: OpenTarget;
   sourcePage?: number;
+  sourcePageAt?: number;
   loadFile?: () => Promise<{ data: ArrayBuffer; contentType: string | null }>;
   localReadOnly?: boolean;
   saveActions?: (persist: () => Promise<boolean>, busy: boolean) => ReactNode;
@@ -202,6 +203,7 @@ export function ArtifactPanelContent({ sessionId, tab, client, workspaceId, work
       target={target}
       localReadOnly={localReadOnly}
       sourcePage={tab.sourcePage}
+      sourcePageAt={tab.sourcePageAt}
       onClose={onClose}
     />
   );
@@ -216,7 +218,7 @@ function stringProperty(value: Record<string, unknown>, key: string) {
   return typeof property === "string" ? property : "";
 }
 
-export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps) {
+export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps) {
   const local = useLocal();
   const taskActive = useDocumentTaskActive();
   const documentVisible = useDocumentVisibility();
@@ -859,10 +861,10 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
           <MissingFileNotice onRetry={() => { access.retry(); void refetch(); }} />
         ) : target.preview === "pdf" && target.exists === false ? (
           <PreviewError message={t("artifact.file_not_found")} />
-        ) : isLoading || (!unreadable && (access.status === "checking" || (data?.kind === "binary" && (!binaryObjectUrl || (isBinaryEditor && !documentSnapshot))))) ? (
+        ) : isLoading || (!unreadable && (access.status === "checking" || (data?.kind === "binary" && binaryPreviewLoading(isBinaryEditor, documentSnapshot, binaryObjectUrl)))) ? (
           <PreviewLoading />
         ) : isError ? (
-          <PreviewError message={error instanceof Error ? error.message : t("artifact.load_failed") } />
+          <PreviewError message={error instanceof LegalworkServerError && error.code === "file_not_found" ? t("artifact.file_not_found") : error instanceof Error ? error.message : t("artifact.load_failed") } />
         ) : unreadable ? ( // 🟡 LAWOSS #492
           <UnreadableFileNotice
             onOpenExternal={target.kind === "file" ? () => void runFileAction(openExternal) : undefined}
@@ -925,7 +927,7 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
           <ImagePreview src={binaryObjectUrl} alt={target.name} />
         ) : target.preview === "pdf" && data?.kind === "binary" && binaryObjectUrl ? (
           <PdfSignaturePreview key={binaryObjectUrl} bytes={data.data} visible={documentVisible} apiRef={pdfApi}
-            url={sourcePage ? `${binaryObjectUrl}#page=${sourcePage}` : binaryObjectUrl} title={target.name}
+            url={sourcePage ? `${binaryObjectUrl}#page=${sourcePage}${sourcePageAt ? `&at=${sourcePageAt}` : ""}` : binaryObjectUrl} title={target.name}
             onLoad={(url, frame) => visualSource.loaded(url.split("#")[0], frame)} />
         ) : data?.kind === "binary" && binaryObjectUrl && target.preview === "html" ? (
           <HTMLPreview type="binary" title={target.name} url={binaryObjectUrl} />

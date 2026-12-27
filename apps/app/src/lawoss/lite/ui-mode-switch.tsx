@@ -6,7 +6,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { setUiMode, useUiMode, type UiMode } from "./ui-mode";
 
 /**
- * Prepínač „Pokročilé“ v hlavičke nastavení. Bežná appka nemá vlastné meno ani nálepku
+ * Prepínač „Pokročilé“ v hlavičke nastavení a hlavného okna (MČ 27. 12. 2026). Bežná appka nemá vlastné meno ani nálepku
  * „Jednoduchý/Lite“; pokročilé funkcie sa len zapnú (MČ 16. 10. 2026). Interne ostáva `lite`/`pro`.
  */
 export function UiModeSwitch() {
