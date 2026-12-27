@@ -93,6 +93,29 @@ test("an idle snapshot ends abandoned previews and records failed tool results w
   expect(opened).toHaveLength(1);
 });
 
+// 🟡 LAWOSS (test alfy 27. 12.): kontrola vráti prvý návrh asistentovi na opravu; opravený prehľad pokračuje v tej istej karte panela.
+test("a draft returned for repair stays in one tab and the repaired view replaces it", async () => {
+  const returned = { ok: false, code: "view_program_invalid", issues: ["Table reads an undeclared query"], error: "The view program cannot render. Fix the listed issues and call the tool again." };
+  const second = { ...pending, toolCallId: "second" }, third = { ...pending, toolCallId: "third" };
+  const entry = (call: string) => useViewGenerationStore.getState().entries[viewGenerationId("local", "session", call)];
+  await syncViewGeneration(context, pending, open);
+  await syncViewGeneration(context, { ...done, output: JSON.stringify(returned) }, open);
+  expect(entry("call")).toMatchObject({ status: "failed", repair: true });
+  expect(entry("call").error).not.toContain("cannot render");
+  await syncViewGeneration(context, second, open);
+  await syncViewGeneration(context, { ...done, toolCallId: "second", output: returned }, open);
+  await syncViewGeneration(context, third, open);
+  expect(latestDraftId(id, useViewGenerationStore.getState().entries)).toBe(viewGenerationId("local", "session", "third"));
+  expect(new Set(opened.map(tab => tab.id))).toEqual(new Set([id]));
+  expect(usePanelTabStore.getState().sessions["workspace:wiki"].tabs).toHaveLength(1);
+  await syncViewGeneration(context, { ...done, toolCallId: "third" }, open);
+  expect(usePanelTabStore.getState().sessions["workspace:wiki"].tabs).toMatchObject([{ type: "view", viewId: saved.id }]);
+  // Ďalší prehľad v tom istom chate už s opraveným návrhom nesúvisí a dostane vlastnú kartu.
+  await syncViewGeneration(context, { ...pending, toolCallId: "other" }, open);
+  expect(entry("other").replacesId).toBeUndefined();
+  expect(usePanelTabStore.getState().sessions["workspace:wiki"].tabs).toHaveLength(2);
+});
+
 test.each([0, 1600])("a streamed dashboard opens beside chat even with a source pane (width %d)", width => {
   const scope = "workspace:wiki";
   const store = usePanelTabStore.getState();

@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Posledné nálezy z testu okna alfy 50 (2026-12-27)
+
+Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/session-message-queue.ts`, `apps/server/src/native-queue-transport.ts` (+ test) | Správa odoslaná počas reštartu AI časti appky (`engine_recovery_transition`, po opätovnom pripojení priečinka klienta) ostane vo fronte a odíde sama. Predtým sa front zastavil s anglickou vetou enginu a čakal na „Obnoviť front“. `QueuePreparationError` nesie pôvodnú chybu v `cause`. Iné chyby prípravy front zastavia ako doteraz. |
+| `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/react-app/domains/session/chat/session-page.tsx` | Značka `data-lawoss-folder-error` na červenej hláške a na natívnom bloku. `lawoss/lite/pages/client-dashboard.css` ich skryje, kým je na stránke karta LAWOSS „Nájsť presunutý priečinok“, ktorá hovorí o tom istom; predtým odtlačili otázku „Prepojiť?“ pod okraj okna. Keď karta nič nenašla alebo zlyhala, natívne „Znova pripojiť priečinok klienta“ ostáva vidno. |
+| `apps/app/src/lib/tool-activity.ts` (+ test `tests/tool-runs.test.tsx`) | `isToolPermissionDenied` pozná aj znenie enginu 2.x „The user declined this tool call“. Zamietnutá karta zápisu predtým hlásila „Akcia zlyhala“. Vhodné ponúknuť upstreamu. |
+| `apps/app/src/react-app/domains/views/{view-generation.ts,view-generation-sync.ts,view-tool-card.tsx}`, `packages/openui/src/runtime.tsx` (+ testy `tests/view-generation-sync.test.ts`, `tests/lawoss-view-v-chate.test.tsx`) | Návrh živého prehľadu, ktorý kontrola LAWOSS vráti asistentovi na opravu (`view_program_invalid`, `wiki_invalid_data`), neostane v chate ako zlyhaný prehľad s anglickým pokynom pre model. V paneli ho nahradí veta v jazyku appky a ďalší `view_create` pokračuje v tej istej karte. Preložený je aj názov karty počas vytvárania a „Loading data…“. |
+
 ## Inštalácia Bunu pre macOS alfu (2026-12-27)
 
 | Súbor | Zmena |

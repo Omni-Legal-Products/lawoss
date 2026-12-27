@@ -5,7 +5,7 @@ import type { ViewPanelTab } from "./view-reference";
 import { t } from "@/i18n";
 
 export type ViewDraftTab = { id: string; type: "view-draft"; serverUrl: string; generationId: string; label: string };
-export type ViewGeneration = { serverUrl: string; workspaceId: string; sessionId: string; toolCallId: string; replacesId?: string; sourceTab?: ViewPanelTab; layoutEdit?: boolean; title: string; program: string; status: "streaming" | "failed" | "preview" | "saved"; error?: string; preview?: ViewPreview; saved?: ViewSummary; savedLive?: boolean };
+export type ViewGeneration = { serverUrl: string; workspaceId: string; sessionId: string; toolCallId: string; replacesId?: string; /** 🟡 LAWOSS: návrh vrátený na opravu. */ repair?: boolean; sourceTab?: ViewPanelTab; layoutEdit?: boolean; title: string; program: string; status: "streaming" | "failed" | "preview" | "saved"; error?: string; preview?: ViewPreview; saved?: ViewSummary; savedLive?: boolean };
 export function viewGenerationId(serverUrl: string, sessionId: string, toolCallId: string) { return `view-generation:${JSON.stringify([serverUrl, sessionId, toolCallId])}`; }
 /** Each edit keeps its own save receipt, while the original tab follows its revision chain. */
 export function latestDraftId(id: string, entries: Record<string, ViewGeneration>) {
@@ -33,11 +33,15 @@ export function viewDraftTab(id: string, generation: ViewGeneration): ViewDraftT
   return { id: root, type: "view-draft", generationId: root, serverUrl: generation.serverUrl, label: generation.title };
 }
 export function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+/** 🟡 LAWOSS: názov, kým ho model nepošle; upstream mal anglické „Creating view…“ napevno. */
+export const untitledView = () => t("views.creating_preview");
 export function viewProgramInput(value: unknown) {
   const input = record(value) && record(value.input) ? value.input : value;
-  return record(input) ? { program: typeof input.program === "string" ? input.program : "", title: typeof input.title === "string" ? input.title : "Creating view…" } : { program: "", title: "Creating view…" };
+  return record(input) ? { program: typeof input.program === "string" ? input.program : "", title: typeof input.title === "string" ? input.title : untitledView() } : { program: "", title: untitledView() };
 }
-export function viewToolOutcome(output: unknown): { view: ViewRecord } | { preview: ViewPreview } | { error: string } {
+/** 🟡 LAWOSS: kontrola vrátila návrh asistentovi na opravu (`lawoss-view-tools.ts`), nástroj hneď zavolá znova. */
+const REPAIR_CODES: readonly unknown[] = ["view_program_invalid", "wiki_invalid_data"];
+export function viewToolOutcome(output: unknown): { view: ViewRecord } | { preview: ViewPreview } | { error: string; repair?: boolean } {
   let value = output;
   if (typeof output === "string") {
     // Runtime reminders are appended after tool JSON, including in saved history.
@@ -45,6 +49,7 @@ export function viewToolOutcome(output: unknown): { view: ViewRecord } | { previ
     const json = output.replace(/(?:\n\n<system-reminder topic="[^"\r\n]+">\n[\s\S]*?\n<\/system-reminder>)+\s*$/u, "");
     try { value = JSON.parse(json); } catch { return { error: t("views.preview_missing") }; }
   }
+  if (record(value) && value.ok === false && REPAIR_CODES.includes(value.code)) return { error: t("lawoss.views.repairing"), repair: true }; // 🟡 LAWOSS
   if (record(value) && value.ok === false) return { error: typeof value.error === "string" ? value.error : record(value.error) && typeof value.error.message === "string" ? value.error.message : t("views.generation_failed") };
   const preview = ViewPreviewSchema.safeParse(value);
   if (preview.success) return { preview: preview.data };

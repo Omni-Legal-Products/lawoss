@@ -37,8 +37,13 @@ type ViewProps = {
 };
 
 export function MissingFolderView({ locale, name, alternatives, busy, failed = false, onSwitch, onFind, review, notice, onConfirm, onCancel, onRetry }: ViewProps) {
+  // Otázka „Prepojiť?“ prichádza po zatvorení systémového okna: musí byť vidno aj v nízkom okne (test alfy 27. 12.).
+  const card = useRef<HTMLDivElement>(null);
+  const asking = Boolean(review);
+  useEffect(() => { if (asking) card.current?.scrollIntoView({ block: "nearest" }); }, [asking]);
   return (
-    <div className="lw-status warn grid gap-2" role="alert" data-lawoss-missing-folder>
+    // „help“ = karta sama nestačila (nič nenašla, nepodarilo sa); vtedy ostane vidno aj natívne „Znova pripojiť priečinok klienta“.
+    <div ref={card} className="lw-status warn grid gap-2" role="alert" data-lawoss-missing-folder={notice || failed ? "help" : ""}>
       <p>{t("lawoss.lite.folder_missing", locale, { name })}</p>
       {review ? (
         <div className="grid gap-2" data-lawoss-moved-folder-review>

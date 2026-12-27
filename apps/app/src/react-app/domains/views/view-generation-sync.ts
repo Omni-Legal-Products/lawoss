@@ -1,6 +1,6 @@
 import { parsePartialJson, type DynamicToolUIPart } from "ai";
 import { usePanelTabStore, workspacePanelKey } from "../session/panel/panel-tab-store";
-import { latestDraftId, record, savedGeneration, viewDraftTab, viewGenerationId, viewProgramInput, viewToolOutcome, useViewGenerationStore, type ViewDraftTab, type ViewGeneration } from "./view-generation";
+import { draftRootId, latestDraftId, record, savedGeneration, untitledView, viewDraftTab, viewGenerationId, viewProgramInput, viewToolOutcome, useViewGenerationStore, type ViewDraftTab, type ViewGeneration } from "./view-generation";
 import { viewPanelTab, type ViewPanelTab } from "./view-reference";
 
 type Context = { serverUrl: string; workspaceId: string; sessionId: string; autoOpen?: boolean };
@@ -36,6 +36,12 @@ function editSource(context: Context, value: unknown, entries: Record<string, Vi
   return {};
 }
 
+/** 🟡 LAWOSS: ďalší pokus po návrhu vrátenom na opravu pokračuje v jeho karte panela, nie v druhej. */
+function repairedDraft(context: Context, entries: Record<string, ViewGeneration>) {
+  const last = Object.entries(entries).findLast(([, entry]) => entry.serverUrl === context.serverUrl && entry.sessionId === context.sessionId);
+  return last?.[1].status === "failed" && last[1].repair ? { replacesId: draftRootId(last[0], entries) } : {};
+}
+
 /** Observe the transcript independently of collapsed tool cards or visible tabs. */
 export async function syncViewGeneration(context: Context, part: DynamicToolUIPart, open: (tab: ViewDraftTab) => void, signal?: AbortSignal) {
   if (signal?.aborted || (part.toolName !== "view_create" && part.toolName !== "view_update")) return;
@@ -45,7 +51,7 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
   if (part.state === "input-streaming" || part.state === "input-available") {
     if (previous?.status === "saved" || previous?.status === "preview" || previous?.status === "failed") return;
     const input = viewProgramInput(part.input);
-    const next: ViewGeneration = { ...previous, ...context, toolCallId: part.toolCallId, title: input.title === "Creating view…" ? previous?.title ?? input.title : input.title,
+    const next: ViewGeneration = { ...(previous ?? (part.toolName === "view_create" ? repairedDraft(context, store.entries) : {})) /* 🟡 LAWOSS */, ...context, toolCallId: part.toolCallId, title: input.title === untitledView() ? previous?.title ?? input.title : input.title,
       program: input.program || previous?.program || "", status: "streaming" };
     store.update(id, next);
     if (part.toolName === "view_create" && !previous && context.autoOpen !== false) open(viewDraftTab(id, next));
@@ -57,7 +63,7 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
     const source = part.toolName === "view_update" ? editSource(context, args, store.entries) : {};
     const parent = source.replacesId ? store.entries[source.replacesId] : undefined;
     const update = { ...next, ...source, layoutEdit: next.layoutEdit || (Boolean(parent) && record(args) && typeof args.program === "string"),
-      title: partial.title === "Creating view…" ? parent?.title ?? source.sourceTab?.label ?? next.title : partial.title,
+      title: partial.title === untitledView() ? parent?.title ?? source.sourceTab?.label ?? next.title : partial.title,
       program: partial.program.length > next.program.length ? partial.program : next.program };
     store.update(id, update);
     if (part.toolName === "view_update" && context.autoOpen !== false && !previous?.replacesId && !previous?.sourceTab) {
@@ -88,9 +94,9 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
   } else if ("view" in outcome) {
     const view = outcome.view;
     store.update(id, savedGeneration(current, view));
-    usePanelTabStore.getState().resolveViewTab(id, viewPanelTab(context.serverUrl, { owner: view.owner, viewId: view.id }, view.title));
+    usePanelTabStore.getState().resolveViewTab(viewDraftTab(id, current).id /* 🟡 LAWOSS */, viewPanelTab(context.serverUrl, { owner: view.owner, viewId: view.id }, view.title));
   } else {
-    store.update(id, { ...current, status: "failed", error: outcome.error });
+    store.update(id, { ...current, status: "failed", error: outcome.error, repair: "repair" in outcome ? outcome.repair : undefined }); // 🟡 LAWOSS: repair
     if (current.sourceTab) usePanelTabStore.getState().replaceTab(id, current.sourceTab);
   }
 }

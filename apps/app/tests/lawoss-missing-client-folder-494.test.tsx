@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
+import { MissingFolderView } from "../src/lawoss/domains/missing-folder";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { EngineProjectStatus } from "@legalwork/types/engine-project";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -122,5 +123,16 @@ describe("#494: prehľad klienta s chýbajúcim priečinkom", () => {
     // Iný, dostupný klient kartu nedostane.
     const other = html(<ClientOverviewFrom nav={{ connection, scope: practice, data: missing, groups: [], model, excludedWorkspaceIds: [], rows: new Map() }} workspaceId="hron" />);
     expect(other).not.toContain("data-lawoss-missing-folder");
+  });
+
+  // Test alfy 27. 12.: otázku „Prepojiť?“ odtlačili pod okraj okna ďalšie dve hlásenia toho istého.
+  test("kým karta vie pomôcť, červená hláška a natívny blok s tou istou chybou sa neukážu", async () => {
+    const card = (props: { notice?: string; failed?: boolean }) => renderToStaticMarkup(<MemoryRouter><MissingFolderView locale="sk" name="Švec" alternatives={[]} busy={false} onSwitch={() => undefined} {...props} /></MemoryRouter>);
+    expect(card({})).toContain('data-lawoss-missing-folder=""');
+    expect(card({ notice: "V tomto priečinku som nenašiel žiadneho klienta." })).toContain('data-lawoss-missing-folder="help"');
+    expect(card({ failed: true })).toContain('data-lawoss-missing-folder="help"');
+    const source = (path: string) => Bun.file(new URL(`../src/${path}`, import.meta.url)).text();
+    expect(await source("lawoss/lite/pages/client-dashboard.css")).toContain('[data-lawoss-folder-error]:has(~ [data-lawoss-missing-folder=""], ~ * [data-lawoss-missing-folder=""]) { display: none; }');
+    for (const path of ["react-app/domains/workspace/project-home.tsx", "react-app/domains/session/chat/session-page.tsx"]) expect(await source(path)).toContain("data-lawoss-folder-error=");
   });
 });

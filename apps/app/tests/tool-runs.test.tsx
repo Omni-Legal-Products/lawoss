@@ -103,6 +103,8 @@ test("a failure the run recovered from stays out of the header; a failed last st
   const last = renderToStaticMarkup(<ToolRun parts={[failed]} showDetails={false} renderTool={() => null} />);
   expect(last).toContain("Action failed");
   const denied = renderToStaticMarkup(<ToolRun parts={[{ ...failed, errorText: "The user rejected permission to use this specific tool call" }]} showDetails={false} renderTool={() => null} />);
+  // 🟡 LAWOSS: znenie enginu 2.x (test alfy 27. 12.: zamietnutý zápis lehoty hlásil „Akcia zlyhala“).
+  expect(renderToStaticMarkup(<ToolRun parts={[{ ...failed, errorText: "The user declined this tool call" }]} showDetails={false} renderTool={() => null} />)).toBe(denied);
   expect(denied).not.toContain("Completed");
   expect(denied).not.toContain("lw-tool-shimmer");
   expect(denied).toContain("Permission denied");

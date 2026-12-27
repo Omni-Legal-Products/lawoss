@@ -61,6 +61,7 @@ export const shellEn = {
   "lawoss.ai_boundaries.open_settings": "Open AI boundaries setting",
   "lawoss.queue.paused_after_restart": "The queue is paused after the app restarted. The first task was interrupted; check its result, then resume the queue.",
   "lawoss.queue.paused_after_restart_waiting": "The queue is paused after the app restarted. Resume it when you are ready.",
+  "lawoss.views.repairing": "This draft of the overview did not pass the check and the assistant is correcting it. If a new one does not appear, ask for it again in the chat.",
 
   "lawoss.practice.selected": "Selected practice",
   "lawoss.practice.single": "Only this client",
@@ -1238,6 +1239,7 @@ export const shellCs = {
   "lawoss.ai_boundaries.open_settings": "Otevřít nastavení hranic AI",
   "lawoss.queue.paused_after_restart": "Fronta je pozastavena po restartu aplikace. První úloha byla přerušena, zkontrolujte její výsledek a frontu poté obnovte.",
   "lawoss.queue.paused_after_restart_waiting": "Fronta je pozastavena po restartu aplikace. Obnovte ji, až budete připraveni.",
+  "lawoss.views.repairing": "Návrh přehledu neprošel kontrolou a asistent ho opravuje. Pokud se nový neobjeví, požádejte o něj v chatu znovu.",
 
   "lawoss.practice.selected": "Vybraná praxe",
   "lawoss.practice.single": "Pouze tento klient",
@@ -2430,6 +2432,7 @@ export const shellSk = {
   "lawoss.ai_boundaries.open_settings": "Otvoriť nastavenie AI hraníc",
   "lawoss.queue.paused_after_restart": "Front je pozastavený po reštarte aplikácie. Prvá úloha bola prerušená, skontrolujte jej výsledok a front potom obnovte.",
   "lawoss.queue.paused_after_restart_waiting": "Front je pozastavený po reštarte aplikácie. Obnovte ho, keď budete pripravení.",
+  "lawoss.views.repairing": "Návrh prehľadu neprešiel kontrolou a asistent ho opravuje. Ak sa nový neobjaví, požiadajte oň v chate znova.",
 
   "lawoss.practice.selected": "Vybraná prax",
   "lawoss.practice.single": "Iba tento klient",
@@ -3622,6 +3625,7 @@ export const shellDe = {
   "lawoss.ai_boundaries.open_settings": "Einstellung der KI-Grenzen öffnen",
   "lawoss.queue.paused_after_restart": "Die Warteschlange ist nach dem Neustart der App pausiert. Die erste Aufgabe wurde unterbrochen; prüfen Sie ihr Ergebnis und setzen Sie die Warteschlange dann fort.",
   "lawoss.queue.paused_after_restart_waiting": "Die Warteschlange ist nach dem Neustart der App pausiert. Setzen Sie sie fort, wenn Sie bereit sind.",
+  "lawoss.views.repairing": "Der Entwurf der Übersicht hat die Prüfung nicht bestanden und der Assistent korrigiert ihn. Erscheint kein neuer, fordern Sie ihn im Chat erneut an.",
 
   "lawoss.practice.selected": "Ausgewählte Kanzlei",
   "lawoss.practice.single": "Nur dieser Mandant",

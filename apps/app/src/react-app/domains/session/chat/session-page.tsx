@@ -1015,7 +1015,7 @@ export function SessionPage(props: SessionPageProps) {
   const folderUnavailable = isFolderUnavailableMessage(selectedWorkspaceErrorMessage) ? projectName : undefined;
   const reconnectNotice = props.reconnect?.error ? <ReconnectNotice error={props.reconnect.error} pending={props.reconnect.pending} onRetry={props.reconnect.onRetry} /> : null;
   const workspaceErrorNotice = !reconnectNotice && showSelectedWorkspaceError ? (
-    <div role="alert" className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
+    <div role="alert" data-lawoss-folder-error={folderUnavailable ? "" : undefined} /* 🟡 LAWOSS */ className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
       <p className="whitespace-pre-wrap wrap-anywhere">{selectedWorkspaceErrorText}</p>
     </div>
   ) : null;

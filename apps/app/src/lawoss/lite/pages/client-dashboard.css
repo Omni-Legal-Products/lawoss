@@ -415,3 +415,7 @@
 /* Prehľad klienta využije šírku okna (MČ 16. 12. 2026: „too much empty space“). Pôvodný stĺpec 72rem ostal
    aj na veľkom monitore úzky; od 88rem sa obsah ďalej neroztiahne, aby riadky ostali čitateľné. */
 .lw-project-page-content:has(.lw-klient) { max-width: 88rem; padding-inline: clamp(16px, 2.5vw, 40px); }
+
+/* Chýbajúci priečinok klienta: jedna karta s ďalším krokom namiesto troch hlásení toho istého (červená hláška hore,
+   natívny blok, karta LAWOSS), pod ktorými otázku „Prepojiť?“ nebolo vidno. Keď karta sama nepomôže („help“), ostanú. */
+[data-lawoss-folder-error]:has(~ [data-lawoss-missing-folder=""], ~ * [data-lawoss-missing-folder=""]) { display: none; }

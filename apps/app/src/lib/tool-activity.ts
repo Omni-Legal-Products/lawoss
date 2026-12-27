@@ -85,7 +85,8 @@ export function isToolPartInFlight(part: AnyToolPart): boolean {
 }
 
 export function isToolPermissionDenied(part: AnyToolPart): boolean {
-  return part.state === "output-error" && part.errorText.includes("The user rejected permission to use this specific tool call");
+  // 🟡 LAWOSS: engine 2.x píše „declined“; bez toho zamietnutá karta hlásila „Akcia zlyhala“.
+  return part.state === "output-error" && /The user (?:rejected permission to use this specific|declined this) tool call/.test(part.errorText);
 }
 
 export function collectToolParts(messages: UIMessage[]): DynamicToolUIPart[] {

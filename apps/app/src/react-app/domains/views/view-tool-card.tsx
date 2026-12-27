@@ -24,6 +24,8 @@ export function ViewToolCard({ part }: { part: DynamicToolUIPart }) {
   const preview = generation?.preview ?? (generationId === callId && outcome && "preview" in outcome ? outcome.preview : undefined);
   const failure = view ? undefined : outcome && "error" in outcome ? outcome.error : part.state === "output-error" ? part.errorText : generation?.error;
   const pending = !view && !preview && !failure && (generation?.status === "streaming" || part.state === "input-streaming" || part.state === "input-available");
+  // 🟡 LAWOSS: návrh, ktorý kontrola vrátila asistentovi na opravu, v chate neostáva; kartu má až ďalší pokus.
+  if (!view && outcome && "repair" in outcome) return null;
   const open = (originalPreview = false) => {
     if (!legalworkClient) return;
     if (view && !originalPreview) request(viewPanelTab(legalworkClient.baseUrl, { owner: view.owner, viewId: view.id }, view.title), { besideChat: true });

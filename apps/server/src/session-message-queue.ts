@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { sessionQueueSchema, type QueueAction, type QueueEntry, type SessionQueue } from "./session-queue-schema.js";
-import { ApiError } from "./errors.js";
+import { ApiError, findApiError } from "./errors.js";
 import type { ServerConfig } from "./types.js";
 import { isNativeDeliveryRejected } from "./native-delivery.js";
 
@@ -20,6 +20,12 @@ export type QueueTransport = {
 export class QueuePreparationError extends Error {}
 const keyOf = (workspaceId: string, sessionId: string) => JSON.stringify([workspaceId, sessionId]);
 const inFlight = (entry: QueueEntry) => entry.status === "sending" || entry.status === "accepted";
+/** 🟡 LAWOSS: the engine is being replaced and refused this message before accepting it. Nothing was sent,
+ * so the entry waits like one written while the chat was busy and the next tick sends it. */
+const engineReplacing = (error: unknown) => {
+  const code = findApiError(error)?.code;
+  return code === "engine_recovery_transition" || code === "opencode_unavailable" && error instanceof QueuePreparationError;
+};
 const conflict = () => new ApiError(409, "queue_changed", "The queue changed in another window. Refresh and try again.");
 
 /** One backend dispatcher; atomic private files survive renderer and server
@@ -376,6 +382,7 @@ export class SessionMessageQueue {
           return;
         }
         const entry = queue.entries.find(entry => entry.id === sent.id);
+        if (entry && sent.delivery !== "steer" && engineReplacing(error)) { entry.status = "queued"; return; } // 🟡 LAWOSS
         if (entry) {
           entry.status = error instanceof QueuePreparationError || isNativeDeliveryRejected(error) ? "failed" : "uncertain";
           entry.error = error instanceof Error ? error.message : "Message delivery failed.";

@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { QueueAction } from "@legalwork/types/session-queue";
+import { ApiError } from "./errors.js";
 import { QueuePreparationError, SessionMessageQueue, type QueueTransport } from "./session-message-queue.js";
 import { queueActionSchema, queuedPromptPayload } from "./session-queue-schema.js";
 const cleanups: Array<() => Promise<void>> = [];
@@ -310,6 +311,26 @@ test("definite preparation failures remain retryable and conditional reads skip 
   fail = false;
   await queue.act("w", "s", { type: "pause", paused: false });
   await until(async () => (await queue.read("w", "s")).entries.length === 0);
+});
+
+// 🟡 LAWOSS: po opätovnom pripojení priečinka sa AI časť appky reštartuje; správa odoslaná v tej chvíli počká a odíde sama.
+test("a message refused while the engine is being replaced is sent by itself without pausing the queue", async () => {
+  const refused = [
+    new QueuePreparationError("Transport: restart", { cause: new Error("Transport", { cause: new ApiError(503, "engine_recovery_transition", "OpenCode is enabling native restart recovery.") }) }),
+    new QueuePreparationError("Transport: unavailable", { cause: new ApiError(503, "opencode_unavailable", "OpenCode is unavailable.") }),
+  ];
+  const sent: string[] = [];
+  const { queue } = await setup({ idle: async () => true, send: async (_w, _s, entry) => { const error = refused.shift(); if (error) throw error; sent.push(entry.id); } });
+  const item = message();
+  await queue.act("w", "s", item);
+  await until(async () => refused.length === 1);
+  await until(async () => (await queue.read("w", "s")).entries[0]?.status === "queued");
+  const waiting = await queue.read("w", "s");
+  expect(waiting.paused).toBe(false);
+  expect(waiting.entries[0].error).toBeUndefined();
+  expect(sent).toEqual([]);
+  await until(async () => { await queue.tick(); return (await queue.read("w", "s")).entries.length === 0; });
+  expect(sent).toEqual([item.id]);
 });
 
 test("waiting messages can be reordered during delivery without moving or resending the running prompt", async () => {
