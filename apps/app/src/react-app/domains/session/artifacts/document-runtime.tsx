@@ -10,6 +10,7 @@ import { createPortal, flushSync } from "react-dom";
 import { ControlActionScope, useControlAction, useControlScope, type LegalworkControlAction, type LegalworkControlSurface } from "../../../shell/control/control-provider";
 import { DocumentControlSessions, useDocumentControlSessions } from "../../../shell/control/document-control-sessions";
 import { ArtifactPanelContent, type ArtifactPanelProps } from "./artifact-panel";
+import { DocumentActionsTarget } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { PanelTabDestinationProvider } from "../panel/panel-tab-destination";
 
 async function browserContext(project: DocumentProject, sessionId: string) {
@@ -149,7 +150,8 @@ function RuntimeDocument({ entry, runtime, parking }: { entry: Entry; runtime: R
     else parent.appendChild(entry.host);
   });
   useLayoutEffect(() => () => entry.host.remove(), [entry]);
-  return createPortal(<DocumentVisibilityContext value={Boolean(destination)}><EntryContext value={entry}><DocumentControlSessions sessionIds={sessionIds}>
+  const actions = (destination && entry.destinations.get(destination)?.actions) || null; // 🟡 LAWOSS
+  return createPortal(<DocumentActionsTarget value={actions}><DocumentVisibilityContext value={Boolean(destination)}><EntryContext value={entry}><DocumentControlSessions sessionIds={sessionIds}>
     <ControlActionScope active={active}>
       <PanelTabDestinationProvider destination={{ kind: "workspace", workspaceId: entry.props.sessionId.replace(/^workspace:/, "") }}>
         {entry.fileEditing ? <div role="status" className="flex h-full items-center justify-center text-sm text-muted-foreground">{entry.props.tab.label}</div> : <ArtifactPanelContent key={entry.generation} {...entry.props} onClose={() => {
@@ -158,7 +160,7 @@ function RuntimeDocument({ entry, runtime, parking }: { entry: Entry; runtime: R
         }} />}
       </PanelTabDestinationProvider>
     </ControlActionScope>
-  </DocumentControlSessions></EntryContext></DocumentVisibilityContext>, entry.host);
+  </DocumentControlSessions></EntryContext></DocumentVisibilityContext></DocumentActionsTarget>, entry.host);
 }
 
 /** The viewer is only a destination for a persistent editor, never its owner. */
@@ -168,16 +170,17 @@ export function PersistentArtifactPanel(props: ArtifactPanelProps) {
   const active = useControlScope();
   const visible = props.visible ?? true;
   const sessions = useDocumentControlSessions(props.sessionId);
+  const actions = use(DocumentActionsTarget); // 🟡 LAWOSS
   const key = documentKey(props);
   const latest = useRef(props); latest.current = props;
   useLayoutEffect(() => {
     if (!runtime || !destination) return;
     const entry = runtime.ensure(latest.current);
     sessions.forEach(session => entry.sessions.add(session));
-    entry.destinations.set(destination, {active, visible});
+    entry.destinations.set(destination, {active, visible, actions});
     runtime.changed();
     return () => { entry.destinations.delete(destination); runtime.changed(); runtime.prune(); };
-  }, [runtime, key, destination, active, visible, sessions]);
+  }, [runtime, key, destination, active, visible, sessions, actions]);
   // LAWOSS: odkaz na inú stranu, kým je karta zobrazená (`ensure` zmení len stranu).
   const { sourcePage: page, sourcePageAt } = props.tab;
   useLayoutEffect(() => { if (page && destination) runtime?.ensure(latest.current); }, [runtime, key, destination, page, sourcePageAt]);

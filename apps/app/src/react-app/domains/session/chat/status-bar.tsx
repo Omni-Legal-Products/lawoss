@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { useControlAction, type LegalworkControlAction } from "../../../shell/control/control-provider";
 import type { LegalworkServerClient, LegalworkServerStatus } from "../../../../app/lib/legalwork-server";
 import { engineStatusText, retryEngine, useEngineHealth, useEngineHealthPolling, useEngineRetryAvailable } from "@/lawoss/shell/engine-status"; // 🟡 LAWOSS #454, #477
+import { McpStatusPopover } from "@/lawoss/lite/mcp-status-popover"; // 🟡 LAWOSS
 
 const STATUS_BAR_BOOT_STARTED_AT = Date.now();
 const STATUS_BAR_INITIALIZING_MS = 15_000;
@@ -48,6 +49,7 @@ type StatusIndicatorProps = {
   loading?: boolean;
   initializing: boolean;
   folderUnavailable?: string; // 🟡 LAWOSS #494
+  workspaceId?: string | null; // 🟡 LAWOSS
 };
 
 function StatusIndicator(props: StatusIndicatorProps) {
@@ -94,11 +96,10 @@ function StatusIndicator(props: StatusIndicatorProps) {
           </TooltipTrigger>
           <TooltipContent>{t("status.connected")}</TooltipContent>
         </Tooltip>
-        <span className="truncate text-muted-foreground text-xs">
-          {props.mcpConnectedCount > 0
-            ? t("status.mcp_connected", undefined, { count: props.mcpConnectedCount })
-            : t("status.ready_for_tasks")}
-        </span>
+        {/* 🟡 LAWOSS: zoznam nástrojov po prejdení myšou; nahrádza „Registre pripravené“ v bočnom paneli. */}
+        <McpStatusPopover workspaceId={props.workspaceId} label={props.mcpConnectedCount > 0
+          ? t("status.mcp_connected", undefined, { count: props.mcpConnectedCount })
+          : t("status.ready_for_tasks")} />
         {props.developerMode ? (
           <span className="truncate text-muted-foreground text-xs">
             {t("status.developer_mode")}
@@ -163,6 +164,8 @@ export type StatusBarProps = {
   legalworkServerClient?: LegalworkServerClient | null;
   /** 🟡 LAWOSS #494: meno klienta, ktorého priečinok chýba (vybraný priestor), inak nič. */
   folderUnavailable?: string;
+  /** 🟡 LAWOSS: priečinok, ktorého Integrácie otvorí zoznam nástrojov. */
+  workspaceId?: string | null;
 };
 
 export function StatusBar(props: StatusBarProps) {
@@ -204,6 +207,7 @@ export function StatusBar(props: StatusBarProps) {
           loading={props.loading}
           initializing={initializing}
           folderUnavailable={props.folderUnavailable}
+          workspaceId={props.workspaceId}
         />
 
         <div className="flex items-center gap-1">

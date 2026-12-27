@@ -556,7 +556,6 @@
 .lw-registers-dot { flex: none; width: 7px; height: 7px; border-radius: var(--lw-radius-full); background: var(--lw-text-tertiary); }
 .lw-registers-dot[data-state="ready"] { background: var(--lw-success); }
 .lw-registers-dot[data-state="failing"] { background: var(--lw-warning); }
-.lw-registers[data-state="failing"] .lw-registers-label { color: var(--lw-warning); }
 
 
 /* ── zjednotenie s pohľadmi z OKF (5. 10. 2026) ────────────────────────────
