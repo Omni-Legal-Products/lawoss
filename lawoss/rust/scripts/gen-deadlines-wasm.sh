@@ -5,6 +5,8 @@ set -euo pipefail
 # CHECK=1 fails when the committed module differs from a fresh build (used in CI).
 here="$(cd "$(dirname "$0")/.." && pwd)"; repo="$(cd "$here/../.." && pwd)"
 cd "$here"
+# Always clean: an incremental build in target/reproducible once produced a different module than CI.
+rm -rf "$here/target/reproducible"
 # Reproducible bytes: always build in the same pinned Linux container (macOS and Linux hosts
 # otherwise produce different modules), with fixed paths, so no home directory ends up in the binary.
 # Base image only provides rustup; rust-toolchain.toml pins the compiler (1.101.0) inside it.

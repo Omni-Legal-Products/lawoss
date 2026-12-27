@@ -333,7 +333,7 @@ pub fn resolve_workspace_file(
         }
         let mut seen = HashSet::new();
         roots.retain(|r| seen.insert(r.clone()));
-        roots.sort_by(|a, b| b.len().cmp(&a.len()));
+        roots.sort_by_key(|a| std::cmp::Reverse(a.len()));
         let Some(matched) = roots.into_iter().find(|c| inside(c, &absolute)) else {
             return Err(StoreError::Api {
                 status: 403,
