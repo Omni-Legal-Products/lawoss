@@ -27,6 +27,8 @@ describe("Upratané okno (27. 12. 2026)", () => {
     expect(rows.find((row) => row.id === "cz_ares")).toMatchObject({ name: "ARES", state: "starting" });
     expect(mcpProblemCount(rows)).toBe(2);
     expect(mcpRows(null, "sk")).toEqual([]);
+    // Chevron7 „Len overovanie“ má vlastné meno servera, advokát aj tak vidí Chevron7.
+    expect(mcpRows({ chevron7: { status: "connected" }, chevron7_overenie: { status: "connected" } }, "sk").map((row) => row.name)).toEqual(["Chevron7", "Chevron7"]);
     const html = renderToStaticMarkup(<McpStatusList rows={rows} locale="sk" />);
     expect(html).toContain("nejde");
     expect(html).toContain("treba sa prihlásiť");

@@ -11,7 +11,7 @@ import type { McpStatusMap } from "@/app/types";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
-import { CHEVRON7_MCP } from "../domains/integrations/chevron7-assistant";
+import { chevron7AssistantMode } from "../domains/integrations/chevron7-assistant";
 import { CHEVRON7_NAME } from "../domains/integrations/chevron7-card";
 import { connectorName } from "../domains/marketplace/mcp-servers";
 import { useMcpStatuses } from "./mcp-status-store";
@@ -29,7 +29,7 @@ export function mcpRows(statuses: McpStatusMap | null, locale: Language): McpRow
     .filter(([, entry]) => entry.status !== "disabled")
     .map(([id, entry]): McpRow => ({
       id,
-      name: id === CHEVRON7_MCP ? CHEVRON7_NAME : connectorName(id, locale) ?? id,
+      name: chevron7AssistantMode([id]) === "off" ? connectorName(id, locale) ?? id : CHEVRON7_NAME,
       state: STATE[entry.status] ?? "failing",
     }))
     .sort((left, right) => Number(left.state === "ready") - Number(right.state === "ready") || left.name.localeCompare(right.name, locale));
