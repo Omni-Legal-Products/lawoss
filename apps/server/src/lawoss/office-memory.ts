@@ -67,8 +67,11 @@ export async function readOfficeMemory(practiceRoot: string, options: { signal?:
           const owned = await handle.stat();
           if (!owned.isFile() || !same(before,owned)) throw new Error("File identity changed.");
           await checkParents();
-          const capacity = Math.min(OFFICE_MEMORY_MAX_BYTES, OFFICE_MEMORY_TOTAL_BYTES - total);
-          const bytes = Buffer.alloc(capacity + 1);
+          const remaining = OFFICE_MEMORY_TOTAL_BYTES - total;
+          const capacity = Math.min(OFFICE_MEMORY_MAX_BYTES, remaining);
+          if (owned.size > capacity) { result.truncated = true; throw new Error("File exceeds read budget."); }
+          // Probe growth by one byte when the aggregate budget allows it. Always recheck the handle.
+          const bytes = Buffer.alloc(Math.min(owned.size + 1, remaining));
           let size = 0;
           while (size < bytes.length) {
             options.signal?.throwIfAborted();
@@ -77,8 +80,8 @@ export async function readOfficeMemory(practiceRoot: string, options: { signal?:
             size += read.bytesRead;
             total += read.bytesRead;
           }
-          if (size > capacity) { result.truncated = true; throw new Error("File exceeds read budget."); }
           const after = await handle.stat();
+          if (size > capacity || after.size > capacity) { result.truncated = true; throw new Error("File exceeds read budget."); }
           if (!same(owned,after) || after.size !== size || owned.size !== after.size || owned.mtimeMs !== after.mtimeMs || !same(after,await lstat(absolute))) throw new Error("File changed during read.");
           await checkParents();
           result.files.push({ path, content: bytes.subarray(0,size).toString("utf8") });
