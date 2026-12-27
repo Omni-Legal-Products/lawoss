@@ -107,7 +107,8 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 
 ### Phase 2: Rust server (axum) behind the same API
 - [x] Front `lawoss-server` (axum) with streamed proxy to Node and `x-lawoss-served-by`; 69/69 GET routes identical
-      against the real server, live SSE (`parity/server-front.sh`). Next: WP 2.1 auth (see PORTING.md).
+      against the real server, live SSE (`parity/server-front.sh`).
+- [x] WP 2.1 auth (`lawoss-auth`): 52/52 decisions and 8/8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`).
 - `lawoss-server` implements routes group by group (calendar → deadlines → projects/files → approvals
   → back office → assistant). Unported routes go through a reverse proxy to the Node server.
 - Engine supervisor in Rust (spawn `opencode serve`, health check, restart backoff, SSE relay).
@@ -165,3 +166,6 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   Prepared the complete porting program `PORTING.md` (generated inventory: 3 071 files; 205 861 lines to port,
   21 domains, 671 routes, 64 IPC handlers; UI stays TS). Phase 2 started: `lawoss-server` front, end-to-end against
   the real Node server: 69/69 GET routes identical, SSE live.
+- 2026-12-27: WP 2.1 done: `lawoss-auth` (bearer/host tokens with exact `/^Bearer\s+(.+)$/i` semantics, scopes,
+  CORS), native OPTIONS preflight, config resolution as in `config.ts`. Agent and Office tokens defer to Node.
+  Next: WP 1.2 (CZ/SK deadlines).

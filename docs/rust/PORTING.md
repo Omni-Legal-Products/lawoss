@@ -88,7 +88,7 @@ route served by Rust, and a route-ledger update (section 5).
 | WP | Package | Routes / scope | Proof |
 |---|---|---|---|
 | 2.0 ✅ | `lawoss-server` front, streamed proxy, health | all (proxy) | 69/69 GET identical, SSE live |
-| 2.1 | Auth: bearer/host tokens, scopes, CORS, Origin/Host checks | every route | token matrix tests vs. Node |
+| 2.1 ✅ | Auth: bearer/host tokens, scopes, CORS, native OPTIONS (`lawoss-auth`) | every route | 52 auth decisions + 8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`) |
 | 2.2 | Store: projects, files, storage paths, atomic writes, watcher | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
 | 2.3 | Calendar + deadlines routes natively | `/workspace/:id/calendar…` | Node vs. Rust route parity |
 | 2.4 | Back office, time capture, tasks | back-office routes (36) | parity + e2e suites already in TS |
@@ -129,6 +129,13 @@ Agent sandbox and browser automation (`lawoss-sandbox`), WASM for the Word add-i
 | Route | Since | Replaces | Evidence |
 |---|---|---|---|
 | `GET /lawoss/rust/health` | 2026-12-27 | — (new, LAWOSS-only) | `crates/lawoss-server/tests/proxy.rs` |
+| `OPTIONS *` (CORS preflight) | 2026-12-27 | Node pre-routing 204 + `withCors` | `parity/auth.sh`: 8/8 identical |
+| `GET /lawoss/rust/whoami` | 2026-12-27 | — (new, LAWOSS-only, client auth) | `lawoss-auth` matrix |
+| `GET /lawoss/rust/auth-probe` | 2026-12-27 | — (test-only, `LAWOSS_RUST_AUTH_PROBE=1`) | used by `parity/auth.sh` |
+
+Native auth needs the tokens (CLI `--token/--host-token`, `LEGALWORK_TOKEN`/`LEGALWORK_HOST_TOKEN`, or `server.json`).
+Without them the front defers every authenticated route to Node. Engine/wiki agent tokens and Office `office_…` tokens always
+defer to Node until the wiki-agent runtime (WP 2.6) and the Office connection (WP 2.9) are ported.
 
 Everything else is proxied to Node.
 
