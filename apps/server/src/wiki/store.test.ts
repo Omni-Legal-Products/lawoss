@@ -471,6 +471,90 @@ test("deleted wikis restore their files, history, identity and settings after re
   expect(await reopened.deleted()).toEqual([]);
 });
 
+test("a snapshot looks up search rows once, repairs duplicates and preserves wiki boundaries and tied ranks", async () => {
+  const { store } = await fixture(), wiki = await store.create({ name: "Batch", template: "blank" });
+  const other = await store.create({ name: "Other", template: "blank" });
+  await store.snapshot(wiki.id);
+  const db = await store["db"]();
+  const insert = "INSERT INTO wiki_search(wiki,path,title,body) VALUES(?,?,?,?)";
+  for (const id of [wiki.id, wiki.id, other.id]) db.run(insert, [id, "B.md", "Prior", "obsolete"]);
+  const paths = ["A.md", "B.md", "C.md"];
+  for (const path of paths) await writeFile(join(wiki.root, path), "# Matching\n\nEqual relevance");
+  const { all, run } = db;
+  let scans = 0;
+  db.all = (sql, args) => {
+    if (sql.includes("FROM wiki_search")) scans++;
+    return all(sql, args);
+  };
+  db.run = (sql, args) => {
+    if (sql.startsWith("DELETE FROM wiki_search") && !sql.includes("rowid")) scans++;
+    run(sql, args);
+  };
+  await store.snapshot(wiki.id);
+  expect(scans).toBe(1);
+  expect(all("SELECT wiki, path FROM wiki_search WHERE body='obsolete'")).toEqual([{ wiki: other.id, path: "B.md" }]);
+  expect((await store.search(wiki.id, "relevance")).map(page => page.path)).toEqual(paths);
+});
+
+for (const source of ["external", "local", "unknown counter"]) {
+  test(`the search lookup tolerates an intervening writer (${source})`, async () => {
+    const { store, config } = await fixture(), wiki = await store.create({ name: "Import", template: "blank" });
+    await store.snapshot(wiki.id);
+    const db = await store["db"]();
+    const writer = source === "external" ? new WikiStore(config) : store;
+    if (writer !== store) stores.push(writer);
+    const connection = await writer["db"]();
+    for (const path of ["A.md", "B.md", "C.md"]) await writeFile(join(wiki.root, path), "# Current");
+    const { exec, run, all } = db;
+    if (source === "unknown counter") db.all = (sql, args) => {
+      if (sql.includes("total_changes()")) throw new Error("Missing counter");
+      return all(sql, args);
+    };
+    let staged = false, intervened = false;
+    db.run = (sql, args) => {
+      run(sql, args);
+      if (sql.startsWith("INSERT INTO wiki_search") && args?.[1] === "A.md") staged = true;
+    };
+    db.exec = sql => {
+      if (staged && !intervened && sql === "BEGIN IMMEDIATE") {
+        connection.run("INSERT INTO wiki_search(wiki,path,title,body) VALUES(?,?,?,?)", [wiki.id, "B.md", "Stray", "obsolete"]);
+        intervened = true;
+      }
+      exec(sql);
+    };
+    await store.snapshot(wiki.id);
+    expect(intervened).toBe(true);
+    expect(db.all("SELECT body FROM wiki_search WHERE wiki=? AND path=?", [wiki.id, "B.md"])).toEqual([{ body: "# Current" }]);
+  });
+}
+
+test("an oversized duplicate set falls back without leaving stale hits", async () => {
+  const { store } = await fixture(), wiki = await store.create({ name: "Repair", template: "blank" });
+  await store.snapshot(wiki.id);
+  const db = await store["db"]();
+  db.run("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<257) INSERT INTO wiki_search(wiki,path,title,body) SELECT ?, 'A.md', 'Old', 'obsolete' FROM n", [wiki.id]);
+  for (const path of ["A.md", "B.md"]) await writeFile(join(wiki.root, path), "# Replacement");
+  await store.snapshot(wiki.id);
+  expect(db.all("SELECT body FROM wiki_search WHERE wiki=? AND path='A.md'", [wiki.id])).toEqual([{ body: "# Replacement" }]);
+});
+
+test("a failed search write rolls back that page and the next snapshot retries it", async () => {
+  const { store } = await fixture(), wiki = await store.create({ name: "Recovery", template: "blank" });
+  await store.write(wiki.id, "B.md", "# Prior", "");
+  for (const path of ["A.md", "B.md", "C.md"]) await writeFile(join(wiki.root, path), "# Replacement");
+  const db = await store["db"](), { run } = db;
+  db.run = (sql, args) => {
+    if (sql.startsWith("INSERT INTO wiki_search") && args?.[1] === "B.md") throw new Error("Index write failed");
+    run(sql, args);
+  };
+  await expect(store.snapshot(wiki.id)).rejects.toThrow("Index write failed");
+  db.run = run;
+  const rows = () => db.all("SELECT path, body FROM wiki_search WHERE wiki=? AND path IN ('A.md','B.md','C.md') ORDER BY path", [wiki.id]);
+  expect(rows()).toEqual([{ path: "A.md", body: "# Replacement" }, { path: "B.md", body: "# Prior" }]);
+  await store.snapshot(wiki.id);
+  expect(rows()).toEqual(["A.md", "B.md", "C.md"].map(path => ({ path, body: "# Replacement" })));
+});
+
 test("full text search ranks titles, finds deep body passages, phrases, prefixes and Unicode without raw FTS injection", async () => {
   const { store } = await fixture(), wiki = await store.create({ name: "Search", template: "blank" });
   await store.write(wiki.id, "A.md", "# Notes\n\n" + "Background information. ".repeat(200) + "\nA fiduciary duty arises in this relationship. Übertragung prüfen.\n", "");

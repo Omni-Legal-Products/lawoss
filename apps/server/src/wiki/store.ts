@@ -69,6 +69,55 @@ type IndexedPage = Omit<z.infer<typeof indexRowSchema>, "warning"> & ReturnType<
 type GraphState = { index: WikiGraphIndex; watcher?: FSWatcher; changed: Set<string>; reconcile: boolean; dirty: boolean; lastScan: number; contentRevision: string; configuration: string };
 type SqlValue = string | number | null;
 type Sqlite = { run(sql: string, values?: SqlValue[]): void; all(sql: string, values?: SqlValue[]): unknown[]; close(): void; exec(sql: string): void };
+
+// The wiki and path columns are unindexed in FTS5. Look up a bounded set of
+// paths together, then keep the existing delete/insert order and page commits.
+const SEARCH_BATCH_SIZE = 256;
+const searchRowSchema = z.object({ path: z.string(), id: z.string() });
+const versionSchema = z.object({ data_version: z.number().int() });
+const writesSchema = z.object({ writes: z.number().int() });
+function searchBatch(paths: string[]) {
+  const remaining = new Map(paths.map(path => [path, new Array<string>()]));
+  let connection: Sqlite | undefined, version: number | undefined, writes: number | undefined;
+  const changes = (db: Sqlite) => {
+    try { return writesSchema.safeParse(db.all("SELECT total_changes() AS writes")[0]).data?.writes; }
+    catch { return undefined; } // A failed probe must not turn a committed page into a failed write.
+  };
+  return {
+    // Always check under BEGIN IMMEDIATE. Another writer can create an entry
+    // even for a path that had no search rows when we prepared this batch.
+    take(db: Sqlite, wiki: string, path: string) {
+      if (!remaining.has(path)) return;
+      const current = versionSchema.safeParse(db.all("PRAGMA data_version")[0]).data?.data_version;
+      if (current === undefined) { remaining.clear(); return; }
+      if (!connection) {
+        connection = db;
+        version = current;
+        const rows = db.all(
+          `SELECT path, CAST(rowid AS TEXT) AS id FROM wiki_search WHERE wiki=? AND path IN (${paths.map(() => "?").join(",")}) LIMIT ?`,
+          [wiki, ...paths, SEARCH_BATCH_SIZE + 1],
+        );
+        // A damaged index may contain many duplicates. Fall back to the full
+        // delete for the entire batch rather than trust a truncated result.
+        if (rows.length > SEARCH_BATCH_SIZE) remaining.clear();
+        else for (const raw of rows) {
+          const row = searchRowSchema.parse(raw);
+          remaining.get(row.path)?.push(row.id);
+        }
+      } else if (db !== connection || current !== version || writes === undefined || changes(db) !== writes) {
+        remaining.clear();
+      }
+      const ids = remaining.get(path);
+      remaining.delete(path);
+      return ids;
+    },
+    committed(db: Sqlite) {
+      // FTS5 also writes at COMMIT. Capture local writes before yielding.
+      if (remaining.size) writes = changes(db);
+    },
+  };
+}
+
 const pending = new Map<string, Promise<unknown>>();
 async function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const operation = (pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
@@ -535,7 +584,7 @@ export class WikiStore {
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
   }
-  private async remember(id: string, path: string, content: string, knownWiki?: WikiRegistration, knownFile?: WikiAsset): Promise<IndexedPage> {
+  private async remember(id: string, path: string, content: string, knownWiki?: WikiRegistration, knownFile?: WikiAsset, batch?: ReturnType<typeof searchBatch>): Promise<IndexedPage> {
     const wiki = knownWiki ?? await this.get(id);
     const info = knownFile ? { mtimeMs: knownFile.updatedAt, ctimeMs: knownFile.changedAt ?? knownFile.updatedAt, size: knownFile.size } : await stat(await this.safePath(wiki, path));
     const revision = hash(content), parsed = parseWikiPage(path, content, revision, info.mtimeMs);
@@ -543,11 +592,14 @@ export class WikiStore {
     const db = await this.db();
     db.exec("BEGIN IMMEDIATE");
     try {
+      const ids = batch?.take(db, id, path);
       db.run("INSERT OR REPLACE INTO wiki_pages(wiki,path,content,revision,mtime,ctime,size,updatedAt,warning) VALUES(?,?,?,?,?,?,?,?,?)", [id, path, content, revision, row.mtime, row.ctime, row.size, row.updatedAt, parsed.warning ?? null]);
-      db.run("DELETE FROM wiki_search WHERE wiki=? AND path=?", [id, path]);
+      if (ids === undefined) db.run("DELETE FROM wiki_search WHERE wiki=? AND path=?", [id, path]);
+      else for (const rowId of ids) db.run("DELETE FROM wiki_search WHERE rowid=? AND wiki=? AND path=?", [rowId, id, path]);
       db.run("INSERT INTO wiki_search(wiki,path,title,body) VALUES(?,?,?,?)", [id, path, parsed.page.title, content]);
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
+    batch?.committed(db);
     const index = await this.index(id);
     if (index.get(path)?.revision !== revision) {
       const graph = this.graphs.get(id);
@@ -602,7 +654,11 @@ export class WikiStore {
     // Stage all changed pages before querying embeds; a batch import must not
     // reread the wiki for every history entry or depend on filename ordering.
     for (const record of records) await this.record(id, record.path, record.content, record.action, inventory.files, pages);
-    for (const { file, content } of changed) await this.remember(id, file.path, content, wiki, file);
+    for (let start = 0; start < changed.length; start += SEARCH_BATCH_SIZE) {
+      const group = changed.slice(start, start + SEARCH_BATCH_SIZE);
+      const batch = group.length > 1 ? searchBatch(group.map(({ file }) => file.path)) : undefined;
+      for (const { file, content } of group) await this.remember(id, file.path, content, wiki, file, batch);
+    }
     for (const path of removed) await this.drop(id, path);
     return inventory;
   }
