@@ -34,6 +34,7 @@ import { clientDeadlinesLink } from "@/lawoss/lite/links";
 import { ProjectPersonalisationProvider } from "../../workspace/project-personalisation-modal";
 import { EngineProjectRecovery } from "../../workspace/engine-project-approval";
 import { isFolderUnavailableMessage, workspaceErrorText } from "@/lawoss/shell/workspace-folder"; // 🟡 LAWOSS #494
+import { useOkfRevalidateOnMissingFolder } from "@/lawoss/okf/overview-refresh"; // 🟡 LAWOSS
 /** @jsxImportSource react */
 import { UiModeSwitch } from "@/lawoss/lite/ui-mode-switch"; // 🟡 LAWOSS: jazyk je v Nastaveniach
 import { isProjectViewHidden, isWikiHidden } from "@/lawoss/feature-flags";
@@ -1013,6 +1014,7 @@ export function SessionPage(props: SessionPageProps) {
   // 🟡 LAWOSS #494: chýbajúci priečinok klienta preložene s jeho menom (kód zo `workspaceErrorMessage`), nie anglická veta servera.
   const selectedWorkspaceErrorText = workspaceErrorText(selectedWorkspaceErrorMessage, projectName);
   const folderUnavailable = isFolderUnavailableMessage(selectedWorkspaceErrorMessage) ? projectName : undefined;
+  useOkfRevalidateOnMissingFolder(folderUnavailable !== undefined, props.selectedWorkspaceId); // 🟡 LAWOSS
   const reconnectNotice = props.reconnect?.error ? <ReconnectNotice error={props.reconnect.error} pending={props.reconnect.pending} onRetry={props.reconnect.onRetry} /> : null;
   const workspaceErrorNotice = !reconnectNotice && showSelectedWorkspaceError ? (
     <div role="alert" data-lawoss-folder-error={folderUnavailable ? "" : undefined} /* 🟡 LAWOSS */ className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
