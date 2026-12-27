@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { SessionInboxEntry } from "@legalwork/types/scheduled-tasks";
-import { createSessionInboxStore, unreadSession, unreadWorkspace } from "../src/react-app/domains/session/sidebar/session-inbox-store";
+import { createSessionInboxStore, projectChatsUnread, runningWorkspace, unreadSession, unreadWorkspace } from "../src/react-app/domains/session/sidebar/session-inbox-store";
 
 const storage = new Map<string, string>();
 // Other UI suites can import the app singleton before browser storage exists.
@@ -191,8 +191,44 @@ test("an interrupted status read and tool-only scheduled delivery never count as
   expect(unreadSession(inbox.getState(), "chat")).toBe(false);
 });
 
-test("a running chat the server no longer lists stops the project spinner", async () => {
-  const { runningWorkspace } = await import("../src/react-app/domains/session/sidebar/session-inbox-store");
+test("project badges share one inbox traversal and read the current markers and visible list", () => {
+  let scans = 0;
+  const chat = entry();
+  const entries = new Proxy({ chat, worker: { ...entry(), sessionId: "worker", workspaceId: "other" } }, {
+    ownKeys(target) { scans++; return Reflect.ownKeys(target); },
+  });
+  const state = { entries, trackingStartedAt: 0, readAt: {} };
+  expect(projectChatsUnread(state, [{ id: "missing" }], "project")).toBe(false);
+  expect(scans).toBe(0);
+  expect(projectChatsUnread(state, [], "project")).toBe(true);
+  expect(unreadWorkspace({ ...state, readAt: { chat: 10 } }, "project")).toBe(false);
+  expect(unreadWorkspace({ ...state, trackingStartedAt: null }, "other")).toBe(false);
+  expect(runningWorkspace(state, "project")).toBe(false);
+  chat.status = "retry";
+  expect(runningWorkspace(state, "project")).toBe(true);
+  expect(unreadWorkspace(state, "project")).toBe(false);
+  expect(runningWorkspace(state, "other")).toBe(false);
+  expect(unreadWorkspace(state, "other")).toBe(true);
+  expect(scans).toBe(1);
+});
+
+test("a new snapshot replaces project membership and rehydration restores the saved badges", async () => {
+  inbox.getState().receive([{ ...entry(), status: "retry" }]);
+  const saved = storage.get("legalwork.react.sessionInbox")!;
+  expect(runningWorkspace(inbox.getState(), "project")).toBe(true);
+  inbox.getState().receive([{ ...entry(20), workspaceId: "other", status: "idle" }]);
+  expect(runningWorkspace(inbox.getState(), "project")).toBe(false);
+  expect(unreadWorkspace(inbox.getState(), "project")).toBe(false);
+  expect(unreadWorkspace(inbox.getState(), "other")).toBe(true);
+  storage.set("legalwork.react.sessionInbox", saved);
+  await inbox.persist.rehydrate();
+  expect(runningWorkspace(inbox.getState(), "project")).toBe(true);
+  expect(unreadWorkspace(inbox.getState(), "other")).toBe(false);
+  inbox.getState().receive([]);
+  expect(runningWorkspace(inbox.getState(), "project")).toBe(false);
+});
+
+test("a running chat the server no longer lists stops the project spinner", () => {
   const worker = { ...entry(10), sessionId: "jev-worker", status: "busy" as const };
   inbox.getState().receive([entry(10), worker], 100);
   expect(runningWorkspace(inbox.getState(), "project")).toBe(true);
