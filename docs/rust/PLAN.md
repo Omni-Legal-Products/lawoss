@@ -1,9 +1,9 @@
 # LAWOSS in Rust — migration plan
 
 Status: **proposal, phase 0 in progress** (started 2026-12-27, branch `rust/foundation-deadlines`).
-Decision record: this plan still needs an ADR in
-[lawOSS-like-SK-CZ](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ) before phase 1 work lands on `dev`.
-Once the ADR exists, link it here; this file then tracks execution, not the decision.
+Decision record: [ADR 0029 (proposal)](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
+under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). No phase 1 work lands on `dev`
+until the ADR is accepted. This file tracks execution, not the decision.
 
 ## 1. Goal
 
@@ -82,7 +82,7 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
       rules, random facts) runs through TS and Rust and diffs day, cutoff, zone, skill, trace, echoed input and refusals.
 - [x] CI workflow `.github/workflows/ci-rust.yml` (fmt, clippy `-D warnings`, tests, parity).
 - [ ] Generate `DeadlineInput` from the zod schema (JSON Schema → Rust) instead of hand-mirroring it.
-- [ ] ADR in the coordination repository.
+- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision.
 
 ### Phase 1: Rust inside the existing app (napi-rs)
 - `lawoss-napi` exposes `calculateDeadline`; the TS server calls it behind a flag `LAWOSS_RUST_DEADLINES=1`.
@@ -141,3 +141,4 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   Parity harness: 175 980 cases (70 255 results, 105 725 refusals), **0 differences**; TS 5.6 s vs
   Rust 1.3 s, including process start and JSON. Added CI workflow `ci-rust.yml`.
   Next: the ADR in the coordination repo; then phase 1 (`lawoss-napi`, flag `LAWOSS_RUST_DEADLINES`).
+- 2026-12-27: ADR 0029 proposal opened as lawOSS-like-SK-CZ#184.
