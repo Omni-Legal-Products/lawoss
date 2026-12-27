@@ -21,7 +21,13 @@ sha="$(shasum -a 256 "$wasm" | cut -d' ' -f1)"
   printf 'export const DEADLINE_WASM_BASE64 = "%s";\n' "$(base64 < "$wasm" | tr -d '\n')"
 } > "$out.tmp"
 if [ "${CHECK:-}" = 1 ]; then
-  if ! cmp -s "$out.tmp" "$out"; then rm "$out.tmp"; echo "deadlines-wasm.generated.ts is stale; run lawoss/rust/scripts/gen-deadlines-wasm.sh" >&2; exit 1; fi
+  if ! cmp -s "$out.tmp" "$out"; then
+    rm "$out.tmp"
+    echo "deadlines-wasm.generated.ts is stale; run lawoss/rust/scripts/gen-deadlines-wasm.sh" >&2
+    echo "fresh build: $sha ($(wc -c < "$wasm" | tr -d ' ') bytes); committed: $(grep -o '[0-9a-f]\{64\}' "$out" | head -1)" >&2
+    echo "path-like strings in the fresh build:" >&2; strings -n 8 "$wasm" | grep -E '^/|\.rs$' | sort -u | head -40 >&2
+    exit 1
+  fi
   rm "$out.tmp"; echo "deadlines-wasm.generated.ts is fresh ($sha)"; exit 0
 fi
 mv "$out.tmp" "$out"
