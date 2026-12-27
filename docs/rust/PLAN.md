@@ -169,3 +169,8 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
 - 2026-12-27: WP 2.1 done: `lawoss-auth` (bearer/host tokens with exact `/^Bearer\s+(.+)$/i` semantics, scopes,
   CORS), native OPTIONS preflight, config resolution as in `config.ts`. Agent and Office tokens defer to Node.
   Next: WP 1.2 (CZ/SK deadlines).
+- 2026-12-27: WP 1.2 done: `lawoss-deadlines-czsk` (port of compute/rules/hash incl. the legal gate; checksums of the
+  bundled packs verify; JS `localeCompare` + array-index key order reproduced). Parity: 100 000 cases, 0 differences.
+  Legal sources verified in e-Sbírka (o. s. ř. §§ 57, 204; 245/2000 Sb.) and Slov-Lex (CSP §§ 121, 362; 241/1993 Z. z.):
+  rules match; two citation findings (CZ-1, SK-1) for the reviewing lawyer. Packs stay `synthetic_only`.
+  Not yet wired into the server (the gate makes it inert); next: WP 2.2 store or wiring via WASM like WP 1.1.

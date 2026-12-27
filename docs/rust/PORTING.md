@@ -78,7 +78,7 @@ route served by Rust, and a route-ledger update (section 5).
 | WP | Package | Source | Proof |
 |---|---|---|---|
 | 1.1 ✅ | Deadline engine (DE/EW/US) + WASM in the server, `LAWOSS_RUST_DEADLINES` | `calendar/deadline-rules.ts` | 175 980-case parity, 0 differences |
-| 1.2 | CZ/SK deadline rule packs (o. s. ř. § 57, SŘ § 40, CSP § 121 ff.) | `lawoss/deadlines/**` | fixtures verified in e-Sbírka / Slov-Lex; dual-run |
+| 1.2 ✅ | CZ/SK deadline calculation, rule gate, fingerprints (`lawoss-deadlines-czsk`) | `lawoss/deadlines/{compute,rules,hash}.ts` | 100 000 cases + 3 000 collation probes identical (`parity/czsk.ts`); legal sources verified ([report](legal/2026-12-27-overeni-czsk-lhut.md)) |
 | 1.3 | Core utilities: jsonc, frontmatter, canonical paths, text merge, line diff, hashes | `(root)` utilities, `wiki/line-diff` | property tests (proptest) + corpus parity |
 | 1.4 | Governance: approvals, remembered approvals, audit hash chain, AI-governance policy evaluation | `audit*`, `approvals*`, `ai-governance*`, `org-policy*` | replay of recorded ledgers; identical hashes |
 | 1.5 | ISDS (datové schránky) SOAP client | `lawoss/datove-schranky`, `packages/isds` | recorded SOAP fixtures; no live sending in tests |
