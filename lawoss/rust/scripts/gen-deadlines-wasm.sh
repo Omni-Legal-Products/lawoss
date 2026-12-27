@@ -5,13 +5,17 @@ set -euo pipefail
 # CHECK=1 fails when the committed module differs from a fresh build (used in CI).
 here="$(cd "$(dirname "$0")/.." && pwd)"; repo="$(cd "$here/../.." && pwd)"
 cd "$here"
-rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
-# Reproducible bytes: no machine paths in panic locations (also keeps home directories private).
-cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-rustc_sysroot="$(rustc --print sysroot)"
-export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$here=/lawoss-rust --remap-path-prefix=$rustc_sysroot=/rustc"
-cargo build -q --release --locked --target wasm32-unknown-unknown -p lawoss-deadlines-wasm
-wasm="$here/target/wasm32-unknown-unknown/release/lawoss_deadlines_wasm.wasm"
+# Reproducible bytes: always build in the same pinned Linux container (macOS and Linux hosts
+# otherwise produce different modules), with fixed paths, so no home directory ends up in the binary.
+# Base image only provides rustup; rust-toolchain.toml pins the compiler (1.101.0) inside it.
+image="rust:1.100.1-slim@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e"
+docker run --rm --platform linux/amd64 \
+  -v "$here":/lawoss-rust -w /lawoss-rust \
+  -v lawoss-rust-cargo-registry:/usr/local/cargo/registry \
+  -e CARGO_TARGET_DIR=/lawoss-rust/target/reproducible \
+  -e RUSTFLAGS="--remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/lawoss-rust=/lawoss-rust" \
+  "$image" sh -c 'rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install; rustup target add wasm32-unknown-unknown >/dev/null 2>&1 && cargo build -q --release --locked --target wasm32-unknown-unknown -p lawoss-deadlines-wasm'
+wasm="$here/target/reproducible/wasm32-unknown-unknown/release/lawoss_deadlines_wasm.wasm"
 out="$repo/apps/server/src/lawoss/rust/deadlines-wasm.generated.ts"
 sha="$(shasum -a 256 "$wasm" | cut -d' ' -f1)"
 {

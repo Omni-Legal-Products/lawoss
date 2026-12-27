@@ -93,7 +93,9 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 - [x] Hook `withRustDeadline` in `calendar/skills.ts` (+1 import, +1 wrapper, recorded in `PATCHES.md`). Modes come from
       `LAWOSS_RUST_DEADLINES`: `off` (default), `shadow` (TS answers, Rust compared, mismatches logged), `rust`.
 - [x] Server tests pass in all three modes (calendar, skills, skill composition: 176/176). Parity also runs against the shipped WASM.
-- [x] Reproducible WASM: toolchain pinned (1.101.0), `--remap-path-prefix` (no home paths in the binary), CI freshness check.
+- [x] Reproducible WASM: built in a digest-pinned `rust:1.100.1-slim` linux/amd64 container with toolchain 1.101.0
+      from `rust-toolchain.toml` and fixed, remapped paths (no home paths in the binary). CI rebuilds it and compares bytes.
+      Lesson: native macOS and Linux builds of the same source differ (667 397 vs 668 172 B), so never generate it natively.
 - [ ] Alpha build with `LAWOSS_RUST_DEADLINES=shadow` and collection of mismatch logs (needs the ADR + MČ).
 - [ ] Settings toggle in the native Settings screen (no parallel LAWOSS settings), only after shadow is green.
 - Port further pure modules: CZ/SK deadlines (`lawoss/deadlines`, rule packs), fee calculations,
