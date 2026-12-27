@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { measureFootprints, parseProcessTable, processKind, selectTree, summarize } from "./memory.mjs";
+import { measureFootprints, parseProcessTable, planClientVisits, processKind, selectTree, summarize } from "./memory.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -145,6 +145,8 @@ async function waitFor(label, budgetMs, probe) {
   throw new Error(`timeout waiting for ${label}`);
 }
 
+const openedClients = new Set();
+let successfulVisits = 0;
 let failure = null;
 let phase = "ready";
 try {
@@ -183,13 +185,15 @@ try {
 
   phase = "open";
   // Otvorenie klienta = rovnaká požiadavka ako okno chatu (zoznam príkazov spustí jeho MCP).
-  const ids = server.list.items.filter((workspace) => clientPaths.includes(workspace.path)).map((workspace) => workspace.id);
-  for (const id of [...ids.slice(0, options.open), ...(ids.length ? [ids[0]] : [])]) {
+  const visits = planClientVisits(server.list.items, clientPaths, options.clients, options.open);
+  for (const id of visits) {
     const started = Date.now();
     const response = await fetch(`${server.base}/workspace/${id}/opencode/command`, { headers: { authorization: `Bearer ${server.client}` }, signal: AbortSignal.timeout(600_000) });
     await response.arrayBuffer();
     log(`opened client ${id}: HTTP ${response.status} in ${Date.now() - started} ms`);
     if (!response.ok) throw new Error(`opening client ${id} failed with HTTP ${response.status}`);
+    openedClients.add(id);
+    successfulVisits++;
     await delay(options.openEvery * 1000);
   }
   phase = "settle";
@@ -212,18 +216,21 @@ for (const orphan of orphans) { try { process.kill(orphan.pid, "SIGKILL"); } cat
 try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ }
 mirror?.close();
 
-const result = { ...summarize(samples.filter((sample) => sample.totalMb > 50), options.budgetMb), orphansAfterQuit: orphans.length,
-  scenario: { clients: clientPaths.length, bundle: mirrorBase ? options.bundle : null, opened: options.open, platform: `${process.platform}-${process.arch}` },
+const summary = summarize(samples.filter((sample) => sample.totalMb > 50), options.budgetMb);
+const result = { ...summary, withinBudget: !failure && summary.withinBudget, orphansAfterQuit: orphans.length,
+  scenario: { clients: clientPaths.length, bundle: mirrorBase ? options.bundle : null, opened: openedClients.size, requested: options.open, successfulVisits, platform: `${process.platform}-${process.arch}` },
   // Artefakt nesie len čísla a fázu (AGENTS.md: žiadne surové chyby, cesty ani telá odpovedí).
   failedPhase: failure ? phase : null };
 mkdirSync(options.out, { recursive: true });
 writeFileSync(join(options.out, "memory-budget.json"), JSON.stringify({ result, samples }, null, 2));
 writeFileSync(join(options.out, "app-output.log"), output);
+const peakLabel = result.samples ? `**${result.peakMb} MB** (t=${result.peakAtSeconds}s)` : "bez vzoriek";
 const summaryLines = [
   `### Rozpočet RAM ${options.budgetMb} MB (#367)`, "",
   `| Scenár | Procesov (max) | Medián | p95 | Špička | Siroty |`, `|---|---|---|---|---|---|`,
-  `| ${result.scenario.clients} klientov, ${result.scenario.bundle ?? "bez Marketplace"}, ${options.open} otvorení | ${result.maxProcesses} | ${result.medianMb} MB | ${result.p95Mb} MB | **${result.peakMb} MB** (t=${result.peakAtSeconds}s) | ${result.orphansAfterQuit} |`,
+  `| ${result.scenario.clients} klientov, ${result.scenario.bundle ?? "bez Marketplace"}, ${openedClients.size}/${options.open} klientov, ${successfulVisits} návštev | ${result.maxProcesses} | ${result.medianMb} MB | ${result.p95Mb} MB | ${peakLabel} | ${result.orphansAfterQuit} |`,
   "", `Špička podľa druhu procesu: ${Object.entries(result.peakByKind).map(([kind, mb]) => `${kind} ${mb} MB`).join(", ")}`,
+  ...(!summary.samples ? ["", "**Chýbajú použiteľné vzorky RAM.**"] : []),
   ...(failure ? ["", `**Scenár zlyhal vo fáze \`${phase}\`** (podrobnosti v logu kroku).`] : []), "",
 ];
 writeFileSync(join(options.out, "summary.md"), summaryLines.join("\n"));
