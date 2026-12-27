@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import { FileSignature, FolderOpen, FolderPlus, Loader2, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
 import type { LegalworkServerClient, LegalworkWorkspaceDirectoryEntry, LegalworkWorkspaceFileOperation } from "@/app/lib/legalwork-server";
+import { workspaceFilesQuery } from "./workspace-files-query";
 import { FileEntryActions } from "./file-entry-actions";
 import { operateWorkspaceFile } from "../../workspace/workspace-file-operation";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -52,6 +53,12 @@ export function WorkspaceEntryMenu({ client, workspaceId, workspaceRoot, isRemot
   const disabled = busy || copying || !client || !workspaceId;
   const label = action === "delete" ? t(isFolder ? "storage.delete_folder" : "storage.delete_file")
     : action === "rename" ? t("storage.rename") : t("storage.new_folder");
+  const refreshFolder = () => {
+    if (targetFolder !== folderPath && workspaceId && client) {
+      void queryClient.invalidateQueries(workspaceFilesQuery(workspaceId, client, workspaceRoot, targetFolder));
+    }
+    onRefresh();
+  };
   const begin = (next: "rename" | "mkdir" | "delete") => {
     setName(next === "rename" ? entry?.name ?? "" : "");
     setError("");
@@ -69,7 +76,7 @@ export function WorkspaceEntryMenu({ client, workspaceId, workspaceRoot, isRemot
         ...(!isRemoteWorkspace && isDesktopRuntime() ? [{ label: t(isWindowsPlatform() ? "workspace_list.reveal_explorer" : "workspace_list.reveal_finder"), icon: <FolderOpen />, disabled: !workspaceRoot, onClick: () => {
           void revealDesktopItemInDir(resolveLocalFilePath(workspaceRoot, entry?.path ?? folderPath)).catch(() => toast.error(t("workspace_files.open_failed_title")));
         } }] : []),
-        ...(isFolder ? [{ label: t("workspace_files.refresh_folder"), icon: <RefreshCw />, onClick: () => { void queryClient.invalidateQueries({ queryKey: ["workspace-files", workspaceId, targetFolder] }); onRefresh(); } }] : []),
+        ...(isFolder ? [{ label: t("workspace_files.refresh_folder"), icon: <RefreshCw />, onClick: refreshFolder }] : []),
         "separator",
         ...(entry?.kind === "dir" && canImport ? [{ label: t("projects.add_files"), icon: <Upload />, disabled, onClick: () => uploadRef.current?.click() }] : []),
         ...(isFolder ? [{ label: t("storage.new_folder"), icon: <FolderPlus />, disabled, onClick: () => begin("mkdir") }] : []),

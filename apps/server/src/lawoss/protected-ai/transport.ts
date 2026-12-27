@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { OpenCode } from "@opencode/client";
 import { z } from "zod";
 import type { ApprovalService } from "../../approvals.js";
@@ -37,15 +38,35 @@ const measurementSchema = z.record(z.string(), z.string());
  * An unreadable or stalled store (5 s) fails closed: a keyless request must never be reviewed or sent instead. */
 async function providerAccountKey(config: ServerConfig, providerId: string, settingsKey: string | undefined): Promise<string> {
   if (settingsKey) return settingsKey;
-  const baseUrl = config.opencodeBaseUrl?.trim();
-  if (!baseUrl) return "";
-  const username = config.opencodeUsername?.trim(), password = config.opencodePassword?.trim();
-  const client = OpenCode.make({baseUrl, ...(username && password ? {headers: {Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`}} : {})});
-  let credentials: Awaited<ReturnType<typeof client.credential.list>>;
-  try {credentials = await client.credential.list({signal: AbortSignal.timeout(5_000)});}
-  catch {throw new ApiError(503, "protected_ai_account_unavailable", "The model account could not be read from the agent engine.");}
-  const active = credentials.find(credential => credential.integrationID === providerId && credential.active);
-  return active?.value.type === "key" ? active.value.key : "";
+  const signal = AbortSignal.timeout(5_000);
+  try {
+    // Windows reports the exit to the supervisor only after reaping the
+    // process tree. During that gap health can still say ready on a dead port.
+    const available = () => config.managedEngineAvailable?.() !== false &&
+      (!config.managedEngineStatus || config.managedEngineStatus === "ready");
+    while (!available()) {
+      if (config.managedEngineStatus === "error") throw new Error("Managed engine unavailable");
+      await delay(100, undefined, {signal});
+    }
+    const baseUrl = config.opencodeBaseUrl?.trim();
+    if (!baseUrl) {
+      if (config.managedEngineAvailable || config.managedEngineStatus || config.managedEngineStartup) throw new Error("Missing engine endpoint");
+      return "";
+    }
+    const username = config.opencodeUsername?.trim(), password = config.opencodePassword?.trim();
+    const client = OpenCode.make({baseUrl, ...(username && password ? {headers: {Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`}} : {})});
+    const credentials = await client.credential.list({signal});
+    // A restart while this GET was in flight invalidates its result. Only
+    // discovery can retry the read. Never replay a review or a model request.
+    if (signal.aborted || !available() ||
+        baseUrl !== config.opencodeBaseUrl?.trim() || username !== config.opencodeUsername?.trim() || password !== config.opencodePassword?.trim()) {
+      throw new Error("Engine changed during credential discovery");
+    }
+    const active = credentials.find(credential => credential.integrationID === providerId && credential.active);
+    return active?.value.type === "key" ? active.value.key : "";
+  } catch {
+    throw new ApiError(503, "protected_ai_account_unavailable", "The model account could not be read from the agent engine.");
+  }
 }
 
 /** Host-only identity for profile binding; credentials are intentionally omitted. */

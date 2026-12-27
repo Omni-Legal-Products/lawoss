@@ -36,7 +36,8 @@ function snapshot(end: number, extra: UIMessage[] = []): LegalworkSessionSnapsho
 }
 const client = {
   baseUrl: "http://fixture",
-  getSessionSnapshot: async (_workspaceId: string, _sessionId: string, options?: { cursor?: string }) => {
+  getSessionSnapshot: async (_workspaceId: string, _sessionId: string, options?: { cursor?: string; omitTodos?: boolean }) => {
+    expect(options?.omitTodos).toBe(true);
     const end = Number(options?.cursor?.split(":")[1] ?? TOTAL);
     return { item: snapshot(end) };
   },

@@ -12,7 +12,9 @@ import { fakeEngineV2, startRealEngineV2 } from "./lawoss/test-support/fake-engi
 import { OpenCode } from "@opencode/client";
 import { Config } from "@opencode/schema/config";
 import { Schema } from "effect";
-import { writeNativeProjectProjection } from "./engine-project.js";
+import { assertEngineProjectReady, nativeEngineProjectRegistryPath, writeNativeProjectProjection } from "./engine-project.js";
+import { managedEngineSettingsFilePath, writeLegalworkRuntimeConfigFile } from "./legalwork-runtime-config.js";
+import { awaitRegisteredEngineProjects } from "./project-engine-registration.js";
 import { readLegalworkWorkspaceConfig } from "./legalwork-workspace-config-store.js";
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => { while (cleanup.length) await cleanup.pop()?.(); });
@@ -44,6 +46,58 @@ test("moved folder reconnect preserves ID, metadata, bytes and restart registry"
   cleanup.push(() => Promise.resolve(restarted.stop()));
   const pdf = await fetch(`http://127.0.0.1:${restarted.port}/workspace/stable/files/raw?path=source.pdf`, { headers: { Authorization: "Bearer client" } });
   expect(pdf.status).toBe(200); expect(await pdf.text()).toBe("%PDF-original");
+});
+for (const scenario of ["running", "starting", "conflict"] as const) {
+  test(`reconnect republishes the moved project after startup saw a missing folder (${scenario})`, async () => {
+    const f = await fixture(async (a, root, config) => {
+      config.engineProjectTrustRequired = true;
+      config.engineConfigurationMode = "native-project";
+      config.workspaces[0]!.appFiles = "inside";
+      const publish = () => writeLegalworkRuntimeConfigFile(config, "stable", undefined, { deferSystemOne: true });
+      await publish();
+      await rename(a, join(root, "B"));
+      await publish();
+      if (scenario === "conflict") {
+        for (const name of ["opencode.json", "opencode.jsonc"]) await writeFile(join(root, "B", ".opencode", name), "{}");
+      }
+    });
+    if (scenario !== "starting") {
+      const engine = fakeEngineV2();
+      cleanup.push(async () => engine.stop());
+      f.config.opencodeBaseUrl = engine.url;
+    }
+    const ready = () => assertEngineProjectReady(f.config, f.config.workspaces[0]!);
+    await expect(ready()).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
+    expect((await f.request()).status).toBe(200);
+    const registry = JSON.parse(await readFile(nativeEngineProjectRegistryPath(f.config), "utf8"));
+    expect(registry.projects).toEqual([{ directory: f.b, approved: scenario !== "conflict" }]);
+    const settings = JSON.parse(await readFile(managedEngineSettingsFilePath(f.config), "utf8"));
+    expect(settings.workspaces.stable.directory).toBe(f.b);
+    await expect(realpath(f.a)).rejects.toMatchObject({ code: "ENOENT" });
+    if (scenario === "conflict") {
+      await expect(ready()).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
+      for (const name of ["opencode.json", "opencode.jsonc"]) expect(await readFile(join(f.b, ".opencode", name), "utf8")).toBe("{}");
+    } else await expect(ready()).resolves.toBeUndefined();
+  });
+}
+test("a failed registry publication keeps the saved move and retries before cold engine admission", async () => {
+  const f = await fixture(async (a, root, config) => {
+    config.engineProjectTrustRequired = true;
+    config.engineConfigurationMode = "native-project";
+    await rename(a, join(root, "B"));
+  });
+  f.config.managedEngineStorageDirectory = join(f.root, "blocked");
+  await writeFile(f.config.managedEngineStorageDirectory, "not a directory");
+  const response = await f.request();
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "project_engine_setup_failed" });
+  expect(f.config.workspaces[0]?.path).toBe(f.b);
+  expect(JSON.parse(await readFile(f.config.configPath!, "utf8")).workspaces[0].path).toBe(f.b);
+  await expect(awaitRegisteredEngineProjects(f.config)).rejects.toMatchObject({ code: "project_engine_setup_failed" });
+  f.config.managedEngineStorageDirectory = join(f.root, "fixed");
+  await awaitRegisteredEngineProjects(f.config);
+  const registry = JSON.parse(await readFile(nativeEngineProjectRegistryPath(f.config), "utf8"));
+  expect(registry.projects).toEqual([{ directory: f.b, approved: true }]);
 });
 for (const scenario of ["unchanged", "edited", "rollback"] as const) {
   test(`reconnect handles the generated settings receipt when ${scenario}`, async () => {

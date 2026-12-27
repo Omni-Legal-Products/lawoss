@@ -356,15 +356,22 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
       let rollbackSessions: (() => Promise<void>) | undefined;
       let rollbackMemory: (() => Promise<void>) | undefined;
       let rollbackReceipt: (() => Promise<void>) | undefined;
+      let persisted = false;
       try {
         rollbackMemory = await rebaseWorkspaceMemoryAuthority(config, previous, destination);
         rollbackSessions = await rebindWorkspaceSessions(config, previous, destination, captured);
         rollbackReceipt = await rebindNativeProjectReceipt(config, previous, workspace);
         rollbackHost = await config.reconnectHostWorkspace?.(workspace, previous);
-        config.workspaces = beforeWorkspaces.map((entry) => entry.id === previous.id ? workspace : entry);
-        config.authorizedRoots = Array.from(new Set([...beforeRoots.filter(root => resolve(root) !== resolve(previous.path)), destination]));
-        await persistServerWorkspaceState(config);
+        // A reconnect keeps the ID. Republish its new directory before admitting engine requests.
+        await commitRegisteredEngineProjects(config, async () => {
+          config.workspaces = beforeWorkspaces.map((entry) => entry.id === previous.id ? workspace : entry);
+          config.authorizedRoots = Array.from(new Set([...beforeRoots.filter(root => resolve(root) !== resolve(previous.path)), destination]));
+          await persistServerWorkspaceState(config);
+          persisted = true;
+        }, workspace, { reconnect: true });
       } catch (error) {
+        // A failed publication is retried on admission. The saved move is already durable.
+        if (persisted) throw error;
         config.workspaces = beforeWorkspaces;
         config.authorizedRoots = beforeRoots;
         const rollbacks = await Promise.allSettled([rollbackHost?.(), rollbackSessions?.(), rollbackMemory?.(), rollbackReceipt?.()]);
@@ -372,8 +379,9 @@ export function registerWorkspaceRoutes(options: RegisterWorkspaceRoutesOptions)
         if (failedRollback) throw new ApiError(422, "workspace_recovery_rollback_failed", "Project recovery rollback needs attention", { reconciliationRequired: true, workspaceId: previous.id, previousPath: previous.path, destinationPath: destination, sessionIds: captured.map(session => session.id) });
         if (error instanceof ApiError && error.code === "workspace_recovery_rollback_failed") throw error;
         throw new ApiError(422, "workspace_persistence_failed", "Project recovery could not be saved", { error: String(error) });
+      } finally {
+        if (persisted) onWorkspacesChanged();
       }
-      onWorkspacesChanged();
       return jsonResponse({ workspace: serializeWorkspace(workspace), persisted: true });
     });
     return run;

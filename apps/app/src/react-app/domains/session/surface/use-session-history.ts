@@ -8,6 +8,8 @@ import { captureHistoryAnchor, restoreHistoryAnchor, nearbyHistoryBatches, histo
 
 const ASSISTANT_DAYS_PER_LOAD = 7;
 const LOADING_PILL_DELAY_MS = 200;
+// Frozen history never seeds live todos. The initial session snapshot still does.
+const HISTORY_PAGE = { page: true, limit: HISTORY_BATCH_SIZE, fileReferences: true, omitTodos: true };
 
 function batchOf(snapshot: LegalworkSessionSnapshot, date?: string): HistoryBatch {
   return { count: snapshot.messages.length, ...snapshot.historyPage, sessionId: snapshot.session.id, date, messages: snapshotToUIMessages(snapshot) };
@@ -148,7 +150,7 @@ export function useSessionHistory(input: {
           if (seen.has(key)) throw new Error("Repeated history cursor");
           seen.add(key);
           const result = (await input.client.getSessionSnapshot(input.workspaceId, sessionId, {
-            page: true, cursor, pageOrder: order, limit: HISTORY_BATCH_SIZE, fileReferences: true, signal: controller.signal,
+            ...HISTORY_PAGE, cursor, pageOrder: order, signal: controller.signal,
           })).item;
           if (stale()) return;
           const page = batchOf(result, date);
@@ -168,7 +170,7 @@ export function useSessionHistory(input: {
           if (days.length > 0) {
             const pageOrder = direction === "older" ? "desc" : "asc";
             const pages = await Promise.all(days.map(async day => batchOf((await input.client.getSessionSnapshot(input.workspaceId, day.sessionId, {
-              page: true, pageOrder, limit: HISTORY_BATCH_SIZE, fileReferences: true, signal: controller.signal,
+              ...HISTORY_PAGE, pageOrder, signal: controller.signal,
             })).item, day.date)));
             if (stale()) return;
             const loaded: HistoryBatch[] = [];
@@ -259,7 +261,7 @@ export function useSessionHistory(input: {
         if (!cursor || seen.has(cursor)) return false;
         seen.add(cursor);
         const snapshot = (await input.client.getSessionSnapshot(input.workspaceId, input.sessionId, {
-          page: true, cursor, limit: HISTORY_BATCH_SIZE, fileReferences: true, signal: controller.signal,
+          ...HISTORY_PAGE, cursor, signal: controller.signal,
         })).item;
         if (controller.signal.aborted || scope !== current.current.scope) return false;
         const page = batchOf(snapshot, input.assistantDate);
@@ -283,7 +285,7 @@ export function useSessionHistory(input: {
       if (seen.has(cursor)) throw new Error("Repeated history cursor");
       seen.add(cursor);
       const snapshot = (await input.client.getSessionSnapshot(input.workspaceId, input.sessionId, {
-        page: true, cursor, pageOrder: tail?.order, limit: HISTORY_BATCH_SIZE, fileReferences: true,
+        ...HISTORY_PAGE, cursor, pageOrder: tail?.order,
       })).item;
       if (scope !== current.current.scope) throw new Error("Chat changed while branching");
       cursor = snapshot.historyPage?.newerCursor;

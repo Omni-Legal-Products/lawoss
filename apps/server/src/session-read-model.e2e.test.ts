@@ -157,6 +157,31 @@ describe("workspace session read APIs", () => {
     expect(item.messages.length).toBeLessThanOrEqual(140);
     expect(item.messages.at(-1).id).toBe(`msg_${boundary - 1}`);
     expect(item.messages.every((message: { time: { created: number } }) => message.time.created < boundary)).toBe(true);
+    const history = await fetch(`${response.url}&todos=omit`, { headers: auth(legalwork.token) });
+    expect((await history.json()).item).toEqual(item);
+  });
+
+  test("only explicit history pages skip the todo scan and keep the rest of the snapshot", async () => {
+    const workspaceRoot = await createWorkspaceRoot();
+    const mock = startMockOpencode({ directory: workspaceRoot });
+    const legalwork = await startLegalworkServer({ workspaceRoot, opencodeBaseUrl: `http://127.0.0.1:${mock.server.port}` });
+    const url = `http://127.0.0.1:${legalwork.server.port}/workspace/ws_1/sessions/ses_1/snapshot`;
+    const read = async (query: string, scans: number) => {
+      const start = mock.requests.length;
+      const response = await fetch(url + query, { headers: auth(legalwork.token) });
+      expect(response.status).toBe(200);
+      const requests = mock.requests.slice(start);
+      expect(requests.filter(request => new URLSearchParams(request.search).get("type") === "assistant")).toHaveLength(scans);
+      return (await response.json()).item;
+    };
+    for (const page of ["?page=true", "?page=true&cursor=older", "?page=true&pageOrder=asc"]) {
+      const full = await read(page, 1);
+      expect(full.todos[0].content).toBe("Validate session reads");
+      expect(await read(page + "&todos=omit", 0)).toEqual({ ...full, todos: [] });
+    }
+    expect((await read("?todos=omit", 1)).todos).toHaveLength(1);
+    expect((await read("?page=true&todos=unknown", 1)).todos).toHaveLength(1);
+    expect((await fetch(url + "?page=true&todos=omit")).status).toBe(401);
   });
 
   test("an ascending history window preserves chronology and cursors in both directions", async () => {

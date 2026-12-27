@@ -61,7 +61,7 @@ const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).pas
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
 type Entry = { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
-  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; worker: WorkerSlot;
+  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; checkpointRevision?: number; worker: WorkerSlot;
   input: z.output<typeof protectedGenerationInputSchema>; initialSourceSetSha256: string; rootIdentity: string; egress: AbortController; snapshotting?: Promise<void>;
   providerId: string; modelId: string;
   engine: Engine; bundle: ProtectedGuestBundle; controller: AbortController; timer: ReturnType<typeof setTimeout>;
@@ -192,13 +192,18 @@ export class ProtectedDocumentRuntime {
   private async currentHistory(workspaceId: string, sessionId: string) {
     const saved = await this.store.read(workspaceId, sessionId); if (saved) this.remember(saved); return saved;
   }
-  private reserveWorker(signal: AbortSignal): Promise<WorkerSlot> {
+  private reserveWorker(workspaceId: string, signal: AbortSignal): Promise<WorkerSlot> {
     const work = this.ownership.admission.then(async () => {
       signal.throwIfAborted();
-      if (this.ownership.workers.size >= 2) {
-        for (const worker of this.ownership.workers) {
-          if (worker.entry && await worker.owner.evictIdle(worker.entry, signal)) break;
-        }
+      // Each live worker keeps a separate engine and scratch filesystem in the
+      // shared VM. On a client switch, reclaim a completed, durable turn first.
+      const full = this.ownership.workers.size >= 2;
+      for (const worker of this.ownership.workers) {
+        const entry = worker.entry;
+        if (!entry) continue;
+        if (!full && (entry.workspaceId === workspaceId || entry.busy !== false || entry.tools.size ||
+            entry.snapshotting || entry.checkpointRevision !== entry.activityRevision)) continue;
+        if (await worker.owner.evictIdle(entry, signal, !full)) break;
       }
       signal.throwIfAborted();
       if (this.closed) throw new ApiError(409, "protected_runtime_closed", "The protected runtime is stopping.");
@@ -207,7 +212,7 @@ export class ProtectedDocumentRuntime {
     });
     this.ownership.admission = work.then(() => {}, () => {}); return work;
   }
-  private async evictIdle(entry: Entry, signal: AbortSignal): Promise<boolean> {
+  private async evictIdle(entry: Entry, signal: AbortSignal, optional: boolean): Promise<boolean> {
     if (entry.closing || entry.evicting || entry.submitting || entry.busy) return false;
     const revision = entry.activityRevision;
     const budget = AbortSignal.any([signal, entry.controller.signal, AbortSignal.timeout(15000)]);
@@ -241,7 +246,7 @@ export class ProtectedDocumentRuntime {
     } catch (error) {
       if (retiring) throw error;
       signal.throwIfAborted();
-      if (budget.aborted) return false;
+      if (optional || budget.aborted) return false;
       throw error;
     } finally { entry.evicting = false; }
   }
@@ -350,7 +355,7 @@ export class ProtectedDocumentRuntime {
         if (entry) entry.activityRevision++;
         pendingTools.add(work); void work.finally(() => pendingTools.delete(work)).catch(() => {}); return work;
       };
-      worker = await this.reserveWorker(controller.signal);
+      worker = await this.reserveWorker(workspace.id, controller.signal);
       engine = await (o.openEngine ?? ProtectedVmEngine.open)({ bundleDirectory: bundle.directory, emptyDirectory: bundle.emptyDirectory, signal: controller.signal,
         handleOutbound: (request, active) => {
           if (!issuedSessionId) throw new ApiError(403, "protected_session_missing", "The protected operation has not issued a session.");
@@ -629,15 +634,19 @@ export class ProtectedDocumentRuntime {
     return new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
   }
 
-  workspaceStatus(workspaceId: string, request: Request): Promise<Response> {
+  workspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
     if (this.closed) return Promise.reject(new ApiError(409, "protected_runtime_closed", "The protected runtime is stopping."));
-    const work = this.readWorkspaceStatus(workspaceId, request); this.opening.add(work);
+    const work = this.readWorkspaceStatus(workspaceId, request, sessionId); this.opening.add(work);
     void work.finally(() => this.opening.delete(work)).catch(() => {}); return work;
   }
   /** Engine v2 `session.active` shape: only active protected sessions are listed. */
-  private async readWorkspaceStatus(workspaceId: string, request: Request): Promise<Response> {
+  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
     const statuses: Record<string, unknown> = {};
-    for (const id of this.sessionIds(workspaceId)) {
+    // Reading one chat must not depend on unrelated historical cases still being valid.
+    if (sessionId !== undefined && !this.ownsSession(workspaceId, sessionId)) {
+      throw new ApiError(404, "session_not_found", "This chat does not belong to the project.");
+    }
+    for (const id of sessionId === undefined ? this.sessionIds(workspaceId) : [sessionId]) {
       const history = this.entries.has(id) ? undefined : await this.currentHistory(workspaceId, id);
       if (activeProtectedRuntime(this.options.config, workspaceId, id) && activeProtectedRuntime(this.options.config, workspaceId, id) !== this) continue;
       // A captured history is idle by construction: it was checkpointed only while idle.
@@ -688,7 +697,15 @@ export class ProtectedDocumentRuntime {
           }
           // Only this session's own terminal event clears its busy latch; eviction
           // independently rechecks actual idle status before closing anything.
-          if (!entry.closing && terminalEvent(event, entry)) { entry.busy = false; void this.persistEntry(entry).catch(() => {}); }
+          if (!entry.closing && terminalEvent(event, entry)) {
+            // Never credit a checkpoint already in flight for a later turn.
+            const completed = entry.busy === true && !entry.snapshotting;
+            const revision = entry.activityRevision;
+            entry.busy = false;
+            void this.persistEntry(entry).then(() => {
+              if (completed && entry.activityRevision === revision) entry.checkpointRevision = revision;
+            }).catch(() => {});
+          }
         }
       }
       if (!entry.controller.signal.aborted) throw new Error("Protected engine event stream ended");
