@@ -109,6 +109,8 @@ export type InAppDocumentSurface = {
   path: string;
   editable: boolean;
   agentEditsTracked: boolean;
+  /** 🟡 LAWOSS: false, keď dokument pripravil len asistent na pozadí; staršie okno údaj neposiela. */
+  openForUser?: boolean;
 };
 
 /** Explicit chat membership takes precedence over the legacy pane/session id. */
@@ -139,6 +141,7 @@ export function inAppDocumentSurface(payload: unknown, sessionId?: string, path?
     path: surfacePath,
     editable: getBooleanProperty(surface, "editable") === true,
     agentEditsTracked: getBooleanProperty(surface, "agentEditsTracked") === true,
+    openForUser: getBooleanProperty(surface, "openForUser") ?? undefined,
   };
 }
 
