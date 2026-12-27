@@ -1,9 +1,10 @@
 # LAWOSS in Rust — migration plan
 
-Status: **proposal, phase 0 in progress** (started 2026-12-27, branch `rust/foundation-deadlines`).
-Decision record: [ADR 0029 (proposal)](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
-under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). No phase 1 work lands on `dev`
-until the ADR is accepted. This file tracks execution, not the decision.
+Status: **phases 0–1 done, phase 2 started**; full work breakdown in [`PORTING.md`](PORTING.md) (started 2026-12-27, branch `rust/foundation-deadlines`).
+Decision: per VŘ (2026-12-27), MČ decided ADR 0029 positively; MČ's confirmation is not yet recorded in the ADR PR.
+Record: [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
+under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). Merging to `dev` still follows
+ADR 0011 (PR review by MČ). This file tracks execution, not the decision.
 
 ## 1. Goal
 
@@ -105,6 +106,8 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 - Exit: Rust paths are on by default in alpha builds, and the parity jobs are green for 2 weeks.
 
 ### Phase 2: Rust server (axum) behind the same API
+- [x] Front `lawoss-server` (axum) with streamed proxy to Node and `x-lawoss-served-by`; 69/69 GET routes identical
+      against the real server, live SSE (`parity/server-front.sh`). Next: WP 2.1 auth (see PORTING.md).
 - `lawoss-server` implements routes group by group (calendar → deadlines → projects/files → approvals
   → back office → assistant). Unported routes go through a reverse proxy to the Node server.
 - Engine supervisor in Rust (spawn `opencode serve`, health check, restart backoff, SSE relay).
@@ -158,3 +161,7 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   approve**. This is not a recorded decision: ADR 0029 stays `návrh`, and nothing merges to `dev` until MČ responds.
   Done: WASM crate, server hook (default off), shadow/rust modes, tests in 3 modes, parity on WASM (175 980 / 0 diffs),
   reproducible build. Next: CZ deadline rules (o. s. ř. § 57, správní řád § 40) as a Rust-native rule pack, verified via e-Sbírka.
+- 2026-12-27: VŘ reports that MČ decided ADR 0029 positively (not yet confirmed by MČ in lawOSS-like-SK-CZ#184).
+  Prepared the complete porting program `PORTING.md` (generated inventory: 3 071 files; 205 861 lines to port,
+  21 domains, 671 routes, 64 IPC handlers; UI stays TS). Phase 2 started: `lawoss-server` front, end-to-end against
+  the real Node server: 69/69 GET routes identical, SSE live.
