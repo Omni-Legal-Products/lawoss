@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Inštalácia Bunu pre macOS alfu (2026-12-27)
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/alpha-macos-aarch64.yml` | Po zlyhaní sťahovania z bun.sh v behu 52079012852 používa balenie rovnakú pripnutú revíziu setup-bun v2 ako testy na Macu. Pri chýbajúcej cache táto revízia sťahuje Bun 1.4.4 priamo z vydania na GitHube. |
+
 ## Testy mimo ASAR a binárky Open Computer Use iba pre Windows (2026-12-25)
 
 | Súbor | Zmena |
