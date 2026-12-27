@@ -1522,6 +1522,14 @@ Issue #367. Nový `scripts/memory-budget/run.mjs` spustí zabalenú appku s izol
 | `.github/workflows/ci-desktop-packaging.yml` | Samostatný job `memory-budget` („RAM budget 2 GB (macos-15)“, od 2026-11-08): závisí len od `sandbox-runtime`, postaví a zabalí appku pre macOS bez natívneho testu ISIR, potom cache datasetu, krok „Verify RAM budget (2 GB) with the packaged app“ (overenie SHA-256 datasetu, klon `lawoss-marketplace` s commitom snapshotu, meranie), `node --test scripts/memory-budget/memory.test.mjs` a upload `memory-budget.json`. Pôvodne bol krok v „Package and launch (macos-15)“ za nestabilným natívnym testom ISIR, ktorý ho pri zlyhaní preskočil (#378 sa tak zlúčil bez merania). Job je určený ako povinná kontrola rulesetu `dev`. Windows a Linux zatiaľ nie (Windows bez merania súkromnej pamäte stromu; Linux runner bez overenia). |
 | `.github/workflows/ci-desktop-packaging.yml` | Samostatný job `isir-native` („Native ISIR (<os>, nepovinné)“, od 2026-11-08, #384): rovnaká matica a príprava ako `package-smoke` (bez testu migrácie konfigurácie), potom diagnostický artefakt, krok „Native ISIR renderer, tools and application relaunch“ pre Linux aj Windows/macOS, sonda enginu po zlyhaní na Windows a upload diagnostiky. Z `package-smoke` sa tieto kroky odstránili, takže povinné „Package and launch“ overujú balenie, ASAR, poistky, izoláciu, natívne moduly a štart bez nestabilného ISIR. Job nie je v rulesete povinný, jeho zlyhanie je v PR vidno. Limity prípadov (240 s príprava, 90 s inferencia, 75 min dávka) sa nemenia. Zmrazené diagnostické joby (`if: false`) ostávajú na `needs: [package-smoke]`; pri ich obnovení treba závislosť presmerovať na `isir-native`. |
 
+## Stav chatov bez opakovaného hľadania priečinka (2026-12-27, #367)
+
+V `apps/server/src/server.ts` rozpočet MCP vyhodnotí existujúce pravidlo
+`initializesEngineMcp` pred hľadaním pracovného priestoru. Interné čítanie
+`GET /api/session/active` tak pri každom klientovi neprechádza zoznam priečinkov.
+Kontrolu prístupu a požiadavky na engine to nemení. Test
+`apps/server/src/lawoss-engine-mcp-budget.e2e.test.ts` overuje aj prijatie lokácie pri čítaní modelov.
+
 ## MCP len pre otvoreného klienta, strop a uvoľnenie nečinných inštancií enginu (2026-11-05)
 
 Rozpočet RAM 2 GB, issue #367. Engine OpenCode 1.18.29 drží inštanciu na priečinok a pri prvom dotyku MCP stavu (`GET /mcp`, `GET /command`, prompt) v nej spustí všetky zapnuté MCP; inštancie sám neuvoľní. Výpis chatov všetkých klientov (bočný panel) a štartová synchronizácia tak spustili MCP v každom klientovi: 10 klientov + balík „SK základ“ = 139 procesov, 4,7 GB. Nový `apps/server/src/lawoss/engine-mcp-budget.ts` eviduje priečinky s MCP, drží ich najviac `LAWOSS_ENGINE_MCP_INSTANCES` (predvolene 1; 0 = pôvodné správanie) a nečinné bez bežiaceho chatu uvoľní (`POST /instance/dispose`) po `LAWOSS_ENGINE_MCP_IDLE_MS` (predvolene 10 min) alebo pri otvorení ďalšieho klienta.

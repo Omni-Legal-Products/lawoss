@@ -82,8 +82,37 @@ async function fixture() {
   const unactivated = () => locationRequests().filter((entry, index, all) => (index === 0 || all[index - 1]!.location !== entry.location)
     && !(entry.method === "GET" && entry.pathname === "/api/model"));
   const evictions = () => requests.filter(entry => entry.method === "DELETE" && entry.pathname === "/api/debug/location").map(entry => entry.location);
-  return { base, paths, requests, running, held, openMcp, locationsBuilt, evictions, unactivated };
+  return { base, config, paths, requests, running, held, openMcp, locationsBuilt, evictions, unactivated };
 }
+
+test("internal admission skips workspace lookups only for location-free engine requests", async () => {
+  const { config, paths, locationsBuilt } = await fixture();
+  const admit = config.lawossEngineMcpAdmission;
+  if (!admit) throw new Error("Missing MCP admission hook");
+  const directory = paths[2]!;
+  const original = config.workspaces;
+  let reads = 0;
+  config.workspaces = new Proxy(original, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  try {
+    for (const [method, path] of [["GET", "/api/session/active"], ["HEAD", "/api/session/s1/message"], ["POST", "/session/s1/interrupt"]] as const) {
+      const release = await admit({ method, path, directory });
+      release();
+    }
+    expect(reads).toBe(0);
+    expect(locationsBuilt()).toEqual([]);
+    const release = await admit({ method: "GET", path: "/api/model", directory });
+    release();
+    expect(reads).toBeGreaterThan(0);
+    expect(locationsBuilt()).toEqual([directory]);
+  } finally {
+    config.workspaces = original;
+  }
+});
 
 test("engine v2: MCP sa spustí len pre otvoreného klienta, ďalší otvorený klient uvoľní nečinného", async () => {
   const { paths: [a, b, c], openMcp, locationsBuilt, evictions, unactivated } = await fixture();
