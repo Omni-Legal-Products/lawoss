@@ -16,20 +16,7 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `2a7fd5d87` má na Macu verziu `0.2.1-alpha.51.g2a7fd5d` a na Windowse `0.2.1-alpha.52.g2a7fd5d`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `04ced261f` (Mac `0.2.1-alpha.48`, Windows `0.2.1-alpha.50`) sa zmenilo:
-
-- **Prehľadnejšie okno.** Nastavenia sú vľavo dole, stav nástrojov v spodnom riadku a tlačidlá dokumentu vedľa jeho karty. Doteraz boli tie isté veci v okne aj dvakrát. Jazyk zmeníte v Nastaveniach, nové okno otvoríte cez **Zobrazenie** vpravo hore.
-- **Chat prípadu.** Kým je otvorený, pripojené nástroje sa už nespúšťajú stále dookola. V alfe 50 pre Mac sme namerali aj dve spustenia za sekundu.
-- **Nový dokument otvoríte rovno z chatu.** Pod odpoveďou, v ktorej asistent vytvoril súbor, je karta s tlačidlom **Otvoriť**. V chate prípadu sa už otvoria aj súbory, na ktoré odpoveď odkazuje.
-- **Odkaz na stranu otvorí PDF na nej.** Kliknutie na odkaz, napríklad „Podklady, s. 3“, otvorí PDF na tretej strane. Model môže stranu vynechať alebo uviesť nesprávne, preto si dôležité tvrdenie pozrite v dokumente.
-- **Úprava Wordu v kópii.** Dokument, ktorý nemáte otvorený v appke, asistent mení v kópii s koncovkou `.redlined.docx` a originál nechá bez zmeny. Schválite dve karty, najprv vytvorenie kópie, potom zmenu v nej. Autor sledovaných zmien je LAWOSS alebo LAWOSS AI, už nie „Eigenwelt Reviewer“.
-- **Uloženie nechá dokument tak, ako bol.** Word aj tabuľka ostanú po uložení na tom istom mieste a funguje aj krok späť. Doteraz sa po každom uložení načítali od začiatku.
-- **Panel súborov sa obnovuje sám.** Súbor od asistenta alebo uložený z Wordu, Findera či Prieskumníka sa v paneli objaví do niekoľkých sekúnd. Ak nie, napíšte nám, či je priečinok na disku počítača, v iCloude, na Google Drive alebo na sieťovom disku.
-- **Tabuľky.** Dátum s bodkami sa číta ako deň, mesiac, rok. Bunky z Excelu sa vložia aj s formátom čísla. Uloženie 2 000 vložených buniek trvalo v našom meraní 0,2 sekundy namiesto takmer 5. Suma s desatinnou čiarkou je v tejto verzii ešte text, vzorec ju nespočíta. Ovládanie tabuľky je zatiaľ po anglicky.
-- **Svižnejšia pri väčšej praxi.** Hľadanie naprieč 47 skúšobnými klientmi trvá 0,2 sekundy namiesto 1,1. Rýchlejšie sa otvárajú aj Dnes, prehľad klienta, zoznam chatov a staršie správy dlhých chatov.
-- **Štart appky.** Keď sa časť LAWOSS na pozadí spúšťa dlhšie, appka na ňu počká až minútu.
-
-Z alfy `04ced261f` ostáva:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `04ced261f` má na Macu verziu `0.2.1-alpha.48.g04ced26` a na Windowse `0.2.1-alpha.50.g04ced26`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `016f2cb86` (Mac `0.2.1-alpha.46`, Windows `0.2.1-alpha.48`) sa zmenilo:
 
 - **Aktualizácia priamo v appke na Macu.** Od verzie `0.2.1-alpha.46` stiahnete a nainštalujete ďalšie verzie na karte **Aktualizácie**. Podrobnosti sú v časti 6.
 - **Keď sa model odmlčí.** Ak model alebo spojenie uprostred odpovede minútu nič nepošle, chat to povie a ponúkne **Nadviazať znova**. Pri písaní dlhšieho dokumentu čaká päť minút. Beh sa sám nezastaví, rozhodujete vy. Hláška sa môže ukázať aj pri modeli, ktorý dlho premýšľa.
@@ -186,7 +173,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `2a7fd5d87` aj predchádzajúce `04ced261f`, `016f2cb86`, `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `04ced261f` aj predchádzajúce `016f2cb86`, `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -272,13 +259,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `2a7fd5d87` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `04ced261f` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.51.g2a7fd5d.dmg` | 718549601 | `aa8884c5db9f8fef0e29ee72c0efef796b14d2c52eb39eff5f40eaab4d8710f9` |
-| `lawoss-win-x64-0.2.1-alpha.52.g2a7fd5d.exe` | 671336473 | `9376faf16861fe137885381d279930a32332def0c5df799017154223f09d9623` |
-| `lawoss-win-arm64-0.2.1-alpha.52.g2a7fd5d.exe` | 639630123 | `6066cc25a2e4f216f1e8ba0ebdb0f703a7fa427cd62370d4c6c334cc5c65c6e1` |
+| `lawoss-mac-arm64-0.2.1-alpha.48.g04ced26.dmg` | 720958372 | `386a73dc97a0c5df433e1c551536ef0c08b4a1544df112a329e4d3fdfc68c1e6` |
+| `lawoss-win-x64-0.2.1-alpha.50.g04ced26.exe` | 671450702 | `d76422af5c485109ab81222462b2aaeb5378cbd5d804af79e1dc71c3a828d173` |
+| `lawoss-win-arm64-0.2.1-alpha.50.g04ced26.exe` | 639757273 | `18a30028af35de9e31289527052c67cd41247c8bf2da3f24371437196e8dc425` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -350,7 +337,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 2a7fd5d87](https://github.com/Omni-Legal-Products/lawoss/tree/2a7fd5d877456c45172db0f31645d604e5042f4f).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 04ced261f](https://github.com/Omni-Legal-Products/lawoss/tree/04ced261fabd61190a9b3ef27241e33af286c55f).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -359,7 +346,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach 2a7fd5d877456c45172db0f31645d604e5042f4f
+git switch --detach 04ced261fabd61190a9b3ef27241e33af286c55f
 pnpm install --frozen-lockfile
 ```
 
