@@ -69,7 +69,7 @@ test("neúspešný view_create nevykreslí prehľad v chate a ukáže chybu", as
 });
 
 test("návrh, ktorý kontrola vrátila asistentovi na opravu, v chate neostane ako zlyhaný prehľad", async () => {
-  for (const code of ["view_program_invalid", "wiki_invalid_data"]) {
+  for (const code of ["view_program_invalid", "wiki_invalid_data", "invalid_view_program"]) {
     const html = await render({ ...done(`call-oprava-${code}`), output: { ok: false, code, error: "The view program cannot render. Fix the listed issues and call the tool again." } });
     expect(html).not.toContain("cannot render");
     expect(html).not.toContain("<button");

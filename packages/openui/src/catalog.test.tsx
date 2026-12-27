@@ -33,6 +33,14 @@ root = Stack([
   expect(html).toContain("Outstanding");
 });
 
+test("LAWOSS: a long text in a table wraps, short values stay on one line", () => {
+  const long = "Protistrana namieta, že oznámenie o vadách prišlo po uplynutí záručnej doby.";
+  const html = renderToStaticMarkup(<OpenUIView program={`rows = [{fact:${JSON.stringify(long)},date:"15. 1. 2027",count:7}]
+root = Table(rows,[{field:"fact",label:"Skutočnosť"},{field:"date",label:"Dátum"},{field:"count",label:"Počet"}])`} />);
+  const cells = [...html.matchAll(/<td class="([^"]*)"/g)].map(([, name]) => name);
+  expect(cells.map(name => /lw-view-\w+/.exec(name)?.[0])).toEqual(["lw-view-text", undefined, "lw-view-number"]);
+});
+
 test("a dashboard table renders both exact and older directory amounts", () => {
   const program = `rows = [{netTotal:{amountMinor:1235,currency:"KWD",exactAmount:{amountMinor:12345,minorUnitScale:1000}}},{netTotal:{amountMinor:1235,currency:"KWD"}},{netTotal:{amountMinor:400,currency:"JPY"}}]
 root = Table(rows,[{field:"netTotal",label:"Net total"}])`;
