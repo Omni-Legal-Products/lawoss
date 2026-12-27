@@ -1,7 +1,8 @@
-import { Columns2, LayoutGrid, SlidersHorizontal } from "lucide-react";
+import { AppWindowMac, Columns2, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
+import { isElectronRuntime } from "@/app/utils";
 import { usePanelTabStore } from "./panel-tab-store";
 import { DEFAULT_WORKSPACE_OPENING } from "./workspace-opening";
 
@@ -36,6 +37,11 @@ export function WorkspaceViewMenu({ scope }: { scope: string }) {
         </DropdownMenuRadioGroup>}
       </DropdownMenuGroup>
       <p className="px-3 py-2 text-xs leading-relaxed text-muted-foreground">{t("workspace.opening_hint")}</p>
+      {/* 🟡 LAWOSS: namiesto samostatnej ikony v hornej lište; otvorí to `WorkspaceWindowButton` ako z menu appky. */}
+      {isElectronRuntime() && <>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => window.dispatchEvent(new Event("legalwork:native-menu:open-session-window"))}><AppWindowMac />{t("workspace.open_window")}</DropdownMenuItem>
+      </>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

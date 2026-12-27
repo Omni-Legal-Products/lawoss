@@ -55,6 +55,7 @@ import { loadMarkdownDraft, savedMarkdownDraft, type MarkdownDraft } from "./mar
 import { useTextAutosave } from "./use-text-autosave";
 import { unreadableFile } from "@/lawoss/domains/artifacts/unreadable-file"; // 🟡 LAWOSS #492
 import { UnreadableFileNotice } from "@/lawoss/domains/artifacts/unreadable-file-notice"; // 🟡 LAWOSS #492
+import { MissingFileNotice, isMissingFileError } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { fileSaveErrorMessage, localizedFileSaveError } from "@/lawoss/domains/artifacts/file-save-error"; // 🟡 LAWOSS #545
 import { loadedEditors, loadMarkdownPanel, loadSpreadsheetEditor, loadTextEditor } from "./file-editor-preload";
 
@@ -295,6 +296,7 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
     ...artifactQueryOptions({ queryClient, client, workspaceId, target, generation: runtimeEntry?.generation, localReadOnly, isReader: () => reader.current, loadFile }),
     meta: !loadFile && target.preview === "pdf" ? { pdfPath: target.value } : undefined,
   });
+  const missing = isError && isMissingFileError(error); // 🟡 LAWOSS: jedna správa namiesto dvoch
   // 🟡 LAWOSS #492: prázdny/poškodený súbor (alebo DOCX, ktorý editor nenačítal) = hláška a žiadne uloženie.
   const [failedDocument, setFailedDocument] = useState<DocxSnapshot | null>(null);
   const unreadable = useMemo(() => data?.kind === "binary" && unreadableFile(target.value, data.data), [data, target.value])
@@ -814,53 +816,33 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
               <TooltipContent>{t("artifact.save_changes_tooltip")}</TooltipContent>
             </Tooltip>
           ) : null}
-          {target.kind === "file" ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={(
-                  <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(download)} aria-label={t("artifact.download")}>
-                    <Download />
-                  </Button>
-                )}
-              />
-              <TooltipContent>{t("artifact.download")}</TooltipContent>
-            </Tooltip>
-          ) : null}
-          {target.kind === "file" && !isRemoteWorkspace ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={(
-                  <Button variant="ghost" size="icon-sm" onClick={() => void revealExternal()} aria-label={t("artifact.show_in_folder")}>
-                    <FolderOpen />
-                  </Button>
-                )}
-              />
-              <TooltipContent>{t("artifact.show_in_folder")}</TooltipContent>
-            </Tooltip>
-          ) : null}
           <Tooltip>
             <TooltipTrigger
               render={(
-                <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(openExternal)} disabled={documentSaving || isSaving} aria-label={isRemoteWorkspace ? "Download artifact" : "Open externally"}>
+                <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(openExternal)} disabled={documentSaving || isSaving} aria-label={isRemoteWorkspace ? t("artifact.download") : t("lawoss.file_preview.open_external")}>
                   <ExternalLink />
                 </Button>
               )}
             />
-            <TooltipContent>{isRemoteWorkspace ? "Download artifact" : "Open externally"}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(
-                <Button variant="ghost" size="icon-sm" onClick={onClose} disabled={documentSaving || isSaving} aria-label={t("artifact.close")}>
-                  <X />
-                </Button>
-              )}
-            />
-            <TooltipContent>{t("artifact.close")}</TooltipContent>
+            <TooltipContent>{isRemoteWorkspace ? t("artifact.download") : t("lawoss.file_preview.open_external")}</TooltipContent>
           </Tooltip>
         </>}
+        more={target.kind === "file" ? [ // 🟡 LAWOSS
+          { id: "download", label: t("artifact.download"), icon: <Download />, onClick: () => void runFileAction(download) },
+          ...(isRemoteWorkspace ? [] : [{ id: "reveal", label: t("artifact.show_in_folder"), icon: <FolderOpen />, onClick: () => void revealExternal() }]),
+        ] : []}
+        close={<Tooltip>
+          <TooltipTrigger
+            render={(
+              <Button variant="ghost" size="icon-sm" onClick={onClose} disabled={documentSaving || isSaving} aria-label={t("artifact.close")}>
+                <X />
+              </Button>
+            )}
+          />
+          <TooltipContent>{t("artifact.close")}</TooltipContent>
+        </Tooltip>}
       >
-      <DocumentAccessBanner access={access} />
+      {!isError && <DocumentAccessBanner access={access} />}
       {autosaveError && <div className="shrink-0 border-b border-border bg-muted px-4 py-2 text-xs" role="alert">
         {t("artifact.autosave_failed")} <span>{autosaveError}</span>
       </div>}
@@ -873,7 +855,9 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
         </div>
       ) : null}
       <div className="min-h-0 flex-1 overflow-hidden" inert={access.status === "offering" || access.status === "releasing"}>
-        {target.preview === "pdf" && target.exists === false ? (
+        {missing ? ( // 🟡 LAWOSS
+          <MissingFileNotice onRetry={() => { access.retry(); void refetch(); }} />
+        ) : target.preview === "pdf" && target.exists === false ? (
           <PreviewError message={t("artifact.file_not_found")} />
         ) : isLoading || (!unreadable && (access.status === "checking" || (data?.kind === "binary" && (!binaryObjectUrl || (isBinaryEditor && !documentSnapshot))))) ? (
           <PreviewLoading />

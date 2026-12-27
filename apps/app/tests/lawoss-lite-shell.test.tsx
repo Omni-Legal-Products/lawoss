@@ -14,7 +14,7 @@ import { LiteNav, LiteNavView, restoresOfficeScope } from "../src/lawoss/lite/li
 import { UiModeSwitchView } from "../src/lawoss/lite/ui-mode-switch";
 import { LawossNav, LawossLayout } from "../src/lawoss/shell/layout";
 import { LEHOTY_PATH, LITE_MATTER_PATH, NEW_CLIENT_PATH } from "../src/lawoss/lite/links";
-import { LiteSidebarFooterView, registersText } from "../src/lawoss/lite/sidebar-footer";
+import { LiteSidebarFooterView } from "../src/lawoss/lite/sidebar-footer";
 import { clientRowActive, deadlineAttentionCount, feedbackPageUrl, registersSummary, routeProject } from "../src/lawoss/lite/sidebar-model";
 import { publishMcpStatuses } from "../src/lawoss/lite/mcp-status-store";
 import type { McpStatusMap } from "../src/app/types";
@@ -164,31 +164,18 @@ describe("boční panel LAWOSS-lite", () => {
     expect(registersSummary(map({ slovlex: { status: "connected" }, orsr: { status: "pending" } }))).toEqual({ state: "starting", ready: 1, total: 2 });
     expect(registersSummary(map({ slovlex: { status: "failed", error: "npm" }, orsr: { status: "needs_auth" }, cz_ares: { status: "connected" } })))
       .toEqual({ state: "failing", failing: 2, total: 3 });
-    expect(registersText({ state: "ready", ready: 6, total: 6 }, "sk")).toEqual({ label: "Registre pripravené", meta: "6/6" });
-    expect(registersText({ state: "failing", failing: 2, total: 6 }, "sk")).toEqual({ label: "Registre: 2 nejdú" });
-    expect(registersText({ state: "failing", failing: 1, total: 6 }, "sk")?.label).toBe("Registre: 1 nejde");
-    expect(registersText({ state: "failing", failing: 5, total: 6 }, "cs")?.label).toBe("Registry: 5 nefunguje");
-    expect(registersText({ state: "starting", ready: 1, total: 2 }, "sk")).toEqual({ label: "Registre sa spúšťajú", meta: "1/2" });
-    expect(registersText({ state: "unknown" }, "sk")).toBeNull();
   });
-  test("alfa 14: spodok panela – registre do Integrácií, hlásenie chyby, Nastavenia; chyba registrov výstražnou farbou", () => {
-    const footer = (summary: Parameters<typeof LiteSidebarFooterView>[0]["summary"], entry = "/dnes", workspaceId: string | null = "ws1") => renderToStaticMarkup(
-      <MemoryRouter initialEntries={[entry]}><SidebarProvider><LiteSidebarFooterView workspaceId={workspaceId} summary={summary} locale="sk" onReport={() => {}} /></SidebarProvider></MemoryRouter>,
+  test("spodok panela – hlásenie chyby a Nastavenia; stav nástrojov je len v stavovom riadku", () => {
+    const footer = (entry = "/dnes", workspaceId: string | null = "ws1") => renderToStaticMarkup(
+      <MemoryRouter initialEntries={[entry]}><SidebarProvider><LiteSidebarFooterView workspaceId={workspaceId} locale="sk" onReport={() => {}} /></SidebarProvider></MemoryRouter>,
     );
-    const ready = footer({ state: "ready", ready: 6, total: 6 });
-    expect(ready).toMatch(/<a(?=[^>]*href="\/workspace\/ws1\/settings\/extensions\/mcp")(?=[^>]*data-lawoss-lite-nav="registers")[^>]*>/);
-    expect(ready).toContain("Registre pripravené");
-    expect(ready).toContain(">6/6<");
+    const ready = footer();
+    expect(ready).not.toContain("Registre");
     expect(ready).toMatch(/<button[^>]*data-lawoss-lite-nav="report"[^>]*>/);
     expect(ready).toContain("Nahlásiť chybu alebo nápad");
     expect(ready).toMatch(/<a(?=[^>]*href="\/workspace\/ws1\/settings\/general")(?=[^>]*data-lawoss-lite-nav="settings")[^>]*>/);
-    expect(ready.indexOf('data-lawoss-lite-nav="registers"')).toBeLessThan(ready.indexOf('data-lawoss-lite-nav="report"'));
     expect(ready.indexOf('data-lawoss-lite-nav="report"')).toBeLessThan(ready.indexOf('data-lawoss-lite-nav="settings"'));
-    expect(footer({ state: "failing", failing: 2, total: 6 })).toMatch(/class="[^"]*lw-registers[^"]*"[^>]*data-state="failing"|data-state="failing"[^>]*class="[^"]*lw-registers/);
-    expect(footer({ state: "unknown" })).not.toContain('data-lawoss-lite-nav="registers"');
-    expect(footer({ state: "unknown" }, "/settings/general", null)).toMatch(/<a(?=[^>]*href="\/settings\/general")(?=[^>]*aria-current="page")[^>]*>/);
-    const css = readFileSync(join(import.meta.dir, "../src/lawoss/shell/lawoss.css"), "utf8");
-    expect(css).toContain('.lw-registers[data-state="failing"] .lw-registers-label { color: var(--lw-warning); }');
+    expect(footer("/settings/general", null)).toMatch(/<a(?=[^>]*href="\/settings\/general")(?=[^>]*aria-current="page")[^>]*>/);
   });
   test("alfa 14: hlásenie chyby na lawoss.app v jazyku appky (sk, cz, inak en)", () => {
     expect(feedbackPageUrl("sk")).toBe("https://lawoss.app/sk/alfa/hlasenie");
@@ -324,7 +311,7 @@ describe("alfa 14, bežný režim: aktívna je len položka otvorenej trasy", ()
   test("Nastavenia dole v paneli (aj s ID projektu) a riadok klienta nie sú aktívne naraz", () => {
     const path = "/workspace/tatran/settings/general";
     const footer = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={[path]}><SidebarProvider><LiteSidebarFooterView summary={{ state: "unknown" }} workspaceId="tatran" locale="sk" onReport={() => {}} /></SidebarProvider></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><SidebarProvider><LiteSidebarFooterView workspaceId="tatran" locale="sk" onReport={() => {}} /></SidebarProvider></MemoryRouter>
     </QueryClientProvider>);
     expect(footer).toMatch(/<a(?=[^>]*data-lawoss-lite-nav="settings")(?=[^>]*aria-current="page")[^>]*>/);
     expect(row(path)).toBe(false);

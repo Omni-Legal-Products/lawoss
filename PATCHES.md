@@ -3627,3 +3627,18 @@ Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
 | `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
 
 Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
+
+## Upratané okno (27. 12. 2026)
+
+Každá vec má v okne jedno miesto: Nastavenia sú v bočnom paneli, stav nástrojov v stavovom riadku, jazyk v Nastaveniach a akcie dokumentu v riadku kariet. Schválil MČ 27. 12. 2026 podľa náhľadu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/chat/status-bar.tsx` | Text „{count} MCP pripojené“ otvára `McpStatusPopover` (zoznam nástrojov a stav), prop `workspaceId`. Chybové stavy #454, #477, #494 sa nemenia. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` | Ozubené koliesko v stavovom riadku len bez bočného panela. V hornej lište `UiModeSwitch` namiesto prepínača jazyka, `WorkspaceWindowButton` bez tlačidla. |
+| `apps/app/src/react-app/domains/session/panel/workspace-view-menu.tsx` | Položka „Otvoriť v novom okne“ v ponuke Zobrazenie (udalosť natívneho menu). |
+| `apps/app/src/react-app/domains/session/panel/side-panel.tsx` | V riadku kariet miesto pre akcie dokumentu, aktívna karta dokumentu sa rozšíri podľa názvu (do 18 rem). |
+| `apps/app/src/react-app/domains/session/artifacts/{artifact-frame,artifact-panel,artifact-markdown-panel}.tsx` | Akcie idú do riadku kariet, ak má aspoň 640 px; inak pôvodná hlavička. Stiahnuť a Ukázať v priečinku sú tam v ponuke (`more`), zavretie má karta (`close`). Chýbajúci súbor má jednu správu. |
+| `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,document-runtime-store.ts}` | Cieľ akcií (`actions`) ide s umiestnením dokumentu, lebo editor žije mimo panela. |
+
+LAWOSS súbory: `apps/app/src/lawoss/lite/{mcp-status-popover,sidebar-footer}.tsx`, `apps/app/src/lawoss/domains/artifacts/document-actions.tsx`, `connectorName` v `domains/marketplace/mcp-servers.ts`. Testy: `apps/app/tests/lawoss-okno-upratanie.test.tsx`, `lawoss-lite-shell.test.tsx`.

@@ -1,3 +1,4 @@
+import { MissingFileNotice, isMissingFileError } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { ViewHostProvider } from "../../views/view-host";
 import { useMarkdownStreams } from "./markdown-stream";
 import { useDocumentAgentControl, useDocumentRuntimeEntry } from "./document-runtime";
@@ -358,6 +359,7 @@ function ArtifactMarkdownContent({ sessionId, client, workspaceId, workspaceRoot
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = target.name; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const missing = query.isError && isMissingFileError(query.error); // 🟡 LAWOSS
   const absolutePath = resolveLocalFilePath(workspaceRoot, target.value);
   const runFileAction = async (action: () => Promise<unknown>) => {
     try { await action(); } catch (error) { toast.error(error instanceof Error ? error.message : t("markdown.open_file_failed")); }
@@ -373,9 +375,7 @@ function ArtifactMarkdownContent({ sessionId, client, workspaceId, workspaceRoot
           {t("artifact.autosave")}
         </label>}
         {saveActions ? access.editable && !streamingPreview && saveActions(save, saving || !draft) : <Button size="sm" disabled={localReadOnly || !draft || !dirty || saving} onClick={() => void save()}>{t("common.save")}</Button>}
-        <Button variant="ghost" size="icon-sm" aria-label={t("artifact.download")} title={t("artifact.download_markdown")} onClick={download} disabled={!draft && !stream}><Download /></Button>
         {!isRemoteWorkspace && <>
-          <Button variant="ghost" size="icon-sm" aria-label={t("artifact.show_in_folder")} title={t("artifact.show_in_folder")} onClick={() => void runFileAction(() => revealDesktopItemInDir(absolutePath))}><FolderOpen /></Button>
           <Button variant="ghost" size="icon-sm" aria-label={t("markdown.open_externally")} title={t("markdown.open_externally")} onClick={() => void runFileAction(async () => {
             if (localReadOnly || await save()) {
               if (typed()?.content !== draftRef.current?.baseline) return;
@@ -383,10 +383,14 @@ function ArtifactMarkdownContent({ sessionId, client, workspaceId, workspaceRoot
             }
           })}><ExternalLink /></Button>
         </>}
-        <Button variant="ghost" size="icon-sm" aria-label={t("artifact.close")} title={t("artifact.close")} onClick={onClose} disabled={saving}><X /></Button>
       </>}
+      more={[ // 🟡 LAWOSS
+        { id: "download", label: t("artifact.download_markdown"), icon: <Download />, onClick: download, disabled: !draft && !stream },
+        ...(isRemoteWorkspace ? [] : [{ id: "reveal", label: t("artifact.show_in_folder"), icon: <FolderOpen />, onClick: () => void runFileAction(() => revealDesktopItemInDir(absolutePath)) }]),
+      ]}
+      close={<Button variant="ghost" size="icon-sm" aria-label={t("artifact.close")} title={t("artifact.close")} onClick={onClose} disabled={saving}><X /></Button>}
     >
-      {!streamingPreview && <DocumentAccessBanner access={access} />}
+      {!streamingPreview && !missing && <DocumentAccessBanner access={access} />}
       {streamingPreview && <div role="status" className="border-b border-border bg-muted px-4 py-2 text-xs">{writing ? t("markdown.stream_read_only") : stream.status === "complete" && !query.isError ? t("common.saving") : t("markdown.stream_failed")}</div>}
       {clash ? <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-4 py-2 text-xs">
           <span className="min-w-0 flex-1">{t("markdown.conflict_body")}</span>
@@ -398,7 +402,7 @@ function ArtifactMarkdownContent({ sessionId, client, workspaceId, workspaceRoot
         </div>}
       <div className="min-h-0 flex-1 overflow-hidden" inert={access.status === "offering" || access.status === "releasing"}>
         {streamingPreview ? <div className="h-full overflow-auto" aria-label={t("markdown.agent_writing")}><MarkdownPreview content={stream.content} /></div> : draft ? <ArtifactMarkdownEditor value={draft.content} baseline={draft.baseline} readOnly={localReadOnly} onChange={onChange} flushRef={flushEditor} imageUpload={imageUpload} imagePreview={imagePreview} onOpenLink={openEditorLink} openLinkOnClick={isMarkdownFileLink} />
-          : query.isError ? <PreviewError message={query.error instanceof Error ? query.error.message : t("markdown.open_failed")} /> : <PreviewLoading />}
+          : missing ? <MissingFileNotice onRetry={() => { access.retry(); void query.refetch(); }} /> : query.isError ? <PreviewError message={query.error instanceof Error ? query.error.message : t("markdown.open_failed")} /> : <PreviewLoading />}
       </div>
     </ArtifactFrame>
   </div>;

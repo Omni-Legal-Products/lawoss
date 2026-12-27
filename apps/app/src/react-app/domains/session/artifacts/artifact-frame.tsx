@@ -5,20 +5,38 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { PanelHeader } from "@/react-app/design-system/panel-chrome";
 import { t } from "@/i18n";
 import { ExpandedDocumentBar } from "./expanded-document-bar";
+import { createPortal } from "react-dom";
+import { DocumentMoreActions, useDocumentActionsTarget, type DocumentAction } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 
 export const ArtifactOriginContext = createContext<ReactNode>(null);
 
-export function ArtifactFrame({ title, icon, meta, actions, expandable, renderHeader, children }: {
+export function ArtifactFrame({ title, icon, meta, actions, more = [], close, expandable, renderHeader, children }: {
   title: string;
   icon?: ReactNode;
   meta?: ReactNode;
   actions: ReactNode;
+  /** 🟡 LAWOSS: v riadku kariet sú v ponuke; zavretie tam má karta. */
+  more?: readonly DocumentAction[];
+  close?: ReactNode;
   expandable: boolean;
   renderHeader?: (expanded: boolean, toggle: () => void) => ReactNode;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const origin = use(ArtifactOriginContext);
+  const target = useDocumentActionsTarget(); // 🟡 LAWOSS
+  const docked = expanded || renderHeader ? null : target;
+  const expandLabel = expanded ? t("artifact.restore_panel") : t("artifact.expand_document");
+  const expandButton = expandable && (
+    <Tooltip>
+      <TooltipTrigger render={(
+        <Button variant="ghost" size="icon-sm" onClick={() => setExpanded(!expanded)} aria-label={expandLabel}>
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </Button>
+      )} />
+      <TooltipContent>{expandLabel}</TooltipContent>
+    </Tooltip>
+  );
   return (
     <div
       data-artifact-expanded={expanded}
@@ -34,19 +52,14 @@ export function ArtifactFrame({ title, icon, meta, actions, expandable, renderHe
     >
       {expanded && <ExpandedDocumentBar label={t("artifact.exit_fullscreen")} onRestore={() => setExpanded(false)} />}
       {origin}
-      {renderHeader ? renderHeader(expanded, () => setExpanded(value => !value)) : <PanelHeader wrapActions title={title} icon={icon} meta={meta}>
-        {actions}
-        {expandable && (
-          <Tooltip>
-            <TooltipTrigger render={(
-              <Button variant="ghost" size="icon-sm" onClick={() => setExpanded(!expanded)} aria-label={expanded ? t("artifact.restore_panel") : t("artifact.expand_document")}>
-                {expanded ? <Minimize2 /> : <Maximize2 />}
-              </Button>
-            )} />
-            <TooltipContent>{expanded ? t("artifact.restore_panel") : t("artifact.expand_document")}</TooltipContent>
-          </Tooltip>
-        )}
-      </PanelHeader>}
+      {renderHeader ? renderHeader(expanded, () => setExpanded(value => !value))
+        : docked ? createPortal(<div className="flex items-center gap-0.5" data-lawoss-document-actions="">
+          {meta ? <span className="me-1.5 shrink-0 text-[11px] tabular-nums text-muted-foreground">{meta}</span> : null}
+          {actions}{expandButton}<DocumentMoreActions items={more} docked />
+        </div>, docked)
+        : <PanelHeader wrapActions title={title} icon={icon} meta={meta}>
+          {actions}<DocumentMoreActions items={more} docked={false} />{close}{expandButton}
+        </PanelHeader>}
       {children}
     </div>
   );

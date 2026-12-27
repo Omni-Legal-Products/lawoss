@@ -50,6 +50,10 @@ export function marketplaceConnector(server: string, locale: Language = currentL
   return entry ? { plugin: entry.name, title: entry.title[locale], summary: entry.summary[locale] } : null;
 }
 
+/** Čitateľné meno konektora podľa servera (pri viacerých serveroch doplnku meno registra), inak `null`. */
+export const connectorName = (server: string, locale: Language = currentLocale()): string | null =>
+  (Object.hasOwn(REGISTER_NAMES, server) ? REGISTER_NAMES[server] : undefined) ?? marketplaceConnector(server, locale)?.title ?? null;
+
 /** Engine pomenúva nástroje MCP `<server>_<nástroj>`; najdlhší zhodný server vyhrá. */
 export function marketplaceToolConnector(toolName: string, locale: Language = currentLocale()): (MarketplaceConnector & { server: string }) | null {
   const server = MARKETPLACE_MCP_SERVERS

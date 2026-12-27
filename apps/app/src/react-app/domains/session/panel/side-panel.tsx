@@ -73,6 +73,7 @@ import { ArtifactIcon } from "../artifacts/artifact-icon";
 import { classifyOpenTarget } from "../artifacts/open-target";
 import { confirmDiscardSessionDocuments, waitForDocumentDiscardPrompt } from "../artifacts/docx-document-state";
 import { ArtifactPanel } from "../artifacts/artifact-panel";
+import { DocumentActionsTarget } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { ExpandedDocumentBar } from "../artifacts/expanded-document-bar";
 import { MAX_DOCUMENT_PANES, layoutLeaves, siblingPaneIds, topLayoutLeaves, type DocumentDropEdge, type DocumentLayoutNode } from "./document-layout";
 import { documentSplitDropEdge, fileExplorerSplitDropEdge } from "./document-split-drop";
@@ -405,6 +406,7 @@ function SidePanelTab({ tab, page, onReorder, workspaceId, fileSource, projectId
     <PanelTabItem
       value={tab.id}
       id={tab.id}
+      className={active && tab.type === "artifact" ? "w-auto min-w-40 max-w-72" : undefined} // 🟡 LAWOSS: karta nesie celý názov dokumentu
       // Pane resizing must move the strip and its tabs together, without
       // Reorder.Item springing back from their previous screen positions.
       transition={{ layout: { duration: 0 } }}
@@ -1095,7 +1097,7 @@ function SidePanelContent({
   const topPaneIds = topLayoutLeaves(displayedTree);
   const controlsPane = topPaneIds[topPaneIds.length - 1];
   const orderedPanes = layoutLeaves(tree).flatMap(id => panes.filter(pane => pane.id === id));
-  const workspaceControls = !unified && <div className="ml-auto flex shrink-0">
+  const workspaceControls = !unified && <div className="flex shrink-0">
     <Button variant="ghost" size="icon-sm" onClick={() => setExpanded(!expanded)} aria-label={expanded ? t("side_panel.restore_workspace") : t("side_panel.expand_workspace")} title={expanded ? t("side_panel.restore_workspace") : t("side_panel.expand_workspace")}>
       {expanded ? <Minimize2 /> : <Maximize2 />}
     </Button>
@@ -1174,6 +1176,7 @@ function SidePanelContent({
             </>}
           </DropdownMenuContent>
         </DropdownMenu>
+        <div ref={destinationRef(`actions:${pane.id}`)} className="ml-auto flex shrink-0 items-center" />{/* 🟡 LAWOSS: akcie otvoreného dokumentu */}
         {pane.id === controlsPane && workspaceControls}
       </div>
     </TabDropZone>;
@@ -1252,7 +1255,7 @@ function SidePanelContent({
         const visible = workspaceVisible && Boolean(pane);
         const active = visible && tab.id === focusedId;
         const focus = () => { setFocusedTabId(tab.id); if (tab.type === "chat") onFocusChat?.(tab.sessionId); };
-        const body = tab.type === "workspace-page" ? (typeof page?.content === "function" ? page.content(visible) : page?.content) : tab.type === "artifact" ? <ArtifactPanel sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} isRemoteWorkspace={isRemoteWorkspace} visible={visible} onClose={() => closeDocumentTab(tab)} />
+        const body = tab.type === "workspace-page" ? (typeof page?.content === "function" ? page.content(visible) : page?.content) : tab.type === "artifact" ? <DocumentActionsTarget value={pane ? destinations[`actions:${pane.id}`] ?? null : null}><ArtifactPanel sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} isRemoteWorkspace={isRemoteWorkspace} visible={visible} onClose={() => closeDocumentTab(tab)} /></DocumentActionsTarget>
           : tab.type === "view-draft" ? <React.Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Preparing view…</div>}><ViewDraftPanel client={client} tab={tab} sessionId={sessionId} /></React.Suspense>
           : tab.type === "view" ? <React.Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading view…</div>}><ViewPanel client={client} tab={tab} sessionId={sessionId} /></React.Suspense>
           : tab.type === "wiki" ? renderWikiTab?.(tab)
