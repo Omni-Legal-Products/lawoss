@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Testy mimo ASAR a binárky Open Computer Use iba pre Windows (2026-12-25)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron-builder.yml` | Všetky platformy vynechajú z ASAR moduly `electron/**/*.test.mjs`. macOS a Linux vynechajú aj dve EXE s veľkosťou spolu 5 238 272 B. Windows ponechá amd64 aj arm64 v hlavnej skupine súborov pre rozdielové aktualizácie. Licencia a dokumentácia ostanú na každej platforme. |
+| `apps/desktop/electron/open-computer-use.test.mjs` | Kontrola výberu súborov cez electron-builder pre macOS, Linux a obe konfigurácie Windows vrátane Azure. Testovacie moduly sa vynechajú v oboch úrovniach priečinkov a susedný modul aplikácie ostane. |
+
+Overenie z koreňa repozitára spustí `node --test apps/desktop/electron/open-computer-use.test.mjs apps/desktop/electron/asar-layout.test.mjs`.
+
 ## Odkaz na stranu v chate otvorí PDF na nej (2026-12-25)
 
 Nález z izolovaného testu alfy 48: asistent odkazuje na dokument aj so stranou (`zmluva.pdf#page=4`), chat stranu zahodil a PDF ostalo na prvej. Z Obsahu spisu skok fungoval.
