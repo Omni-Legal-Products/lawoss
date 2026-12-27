@@ -35,6 +35,8 @@ async function fixture() {
   const requests: EngineRequest[] = [];
   /** Running chats: session ID → its location directory. */
   const running = new Map<string, string>();
+  /** Chats that exist but do not run: session ID → its location directory. */
+  const chats = new Map<string, string>();
   /** Zadržané odpovede `GET /api/location` (výpis rozhovorov bočného panela), kým test nepovie. */
   const held: { gate: Promise<void> | null } = { gate: null };
   const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -45,7 +47,13 @@ async function fixture() {
     if (url.pathname === "/api/info") return Response.json({ version: "2.1.4-legalwork.lawoss-project-stop.1", pid: process.pid });
     if (url.pathname === "/api/session/active") return Response.json({ data: Object.fromEntries([...running.keys()].map(id => [id, { type: "running" }])) });
     const session = url.pathname.match(/^\/api\/session\/([^/]+)$/);
-    if (session && running.has(session[1]!)) return Response.json({ id: session[1], projectID: "p", location: { directory: running.get(session[1]!) }, time: { created: 1, updated: 1 } });
+    const chatFolder = session && request.method === "GET" ? running.get(session[1]!) ?? chats.get(session[1]!) : undefined;
+    if (session && chatFolder) return Response.json({ data: { id: session[1], projectID: "p", location: { directory: chatFolder }, time: { created: 1, updated: 1 } } });
+    if (request.method === "PATCH" || /^\/api\/session\/[^/]+\/(?:agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 });
+    if (request.method === "POST" && /^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) {
+      const { id } = await request.json() as { id: string };
+      return Response.json({ data: { id, sessionID: url.pathname.split("/")[3], type: "user", delivery: "queue" } });
+    }
     if (url.pathname === "/api/debug/location") return new Response(null, { status: 204 });
     if (url.pathname === "/api/location") {
       if (held.gate) await held.gate;
@@ -86,7 +94,7 @@ async function fixture() {
   const unactivated = () => locationRequests().filter((entry, index, all) => (index === 0 || all[index - 1]!.location !== entry.location)
     && !(entry.method === "GET" && entry.pathname === "/api/model"));
   const evictions = () => requests.filter(entry => entry.method === "DELETE" && entry.pathname === "/api/debug/location").map(entry => entry.location);
-  return { base, config, paths, requests, running, held, openMcp, locationsBuilt, evictions, unactivated };
+  return { base, config, paths, requests, running, chats, held, openMcp, locationsBuilt, evictions, unactivated };
 }
 
 test("internal admission skips workspace lookups only for location-free engine requests", async () => {
@@ -199,22 +207,27 @@ test("#367: otvorenie ďalšieho klienta počká na dobehnutý výpis predošlé
   expect(unactivated()).toEqual([]);
 });
 
-test("#367: kým beží priečinok prípadu, čítanie stavu a modelov klienta ide z neho; druhá sada MCP nevznikne", async () => {
+test("#367: kým beží priečinok prípadu, stav a modely klienta aj jeho ďalších prípadov idú z neho; druhá sada MCP nevznikne", async () => {
   const { base, paths: [a, b], requests, openMcp, locationsBuilt, evictions, unactivated } = await fixture();
-  const matter = join(a!, "Spisy", "M001");
-  await mkdir(matter, { recursive: true });
+  const matter = join(a!, "Spisy", "M001"), other = join(a!, "Spisy", "M002");
+  await Promise.all([matter, other].map(path => mkdir(path, { recursive: true })));
   const read = async (path: string, directory?: string) => {
     const query = directory ? `?${new URLSearchParams({ "location[directory]": directory })}` : "";
     const response = await fetch(`${base}/workspace/ws_a/opencode/api/${path}${query}`, { headers: { Authorization: "Bearer client" } });
     await response.arrayBuffer();
     return response.status;
   };
-  // Okno číta klienta, potom sa otvorí chat prípadu: prípad je odteraz jediný spustený priečinok klienta.
+  const SHARED = ["model", "model/default", "provider", "integration", "mcp"];
+  // Klient je otvorený; samotné otvorenie chatu prípadu (čítanie modelov a stavu) druhý priečinok nespustí.
   expect(await read("model", a)).toBe(200);
-  expect(await read("model", matter)).toBe(200);
+  for (const path of SHARED) expect([path, await read(path, matter)]).toEqual([path, 200]);
+  expect(locationsBuilt().filter((location, index, all) => location !== all[index - 1])).toEqual([a]);
+  expect(evictions()).toEqual([]);
+  // Práca v prípade ho spustí: odteraz je jediný spustený priečinok klienta a zastupuje klienta aj druhý otvorený prípad.
+  expect(await read("command", matter)).toBe(200);
   expect(evictions()).toEqual([a]);
   requests.length = 0;
-  for (const path of ["model", "model/default", "provider", "integration", "mcp"]) expect([path, await read(path, a), await read(path)]).toEqual([path, 200, 200]);
+  for (const path of SHARED) expect([path, await read(path, a), await read(path), await read(path, other), await read(path, matter)]).toEqual([path, 200, 200, 200, 200]);
   expect([...new Set(requests.filter(entry => entry.location !== null).map(entry => entry.location))]).toEqual([matter]);
   expect(evictions()).toEqual([]);
   // Iné než spoločné čítania ostávajú v priečinku klienta a iný klient dostane vlastný.
@@ -223,4 +236,23 @@ test("#367: kým beží priečinok prípadu, čítanie stavu a modelov klienta i
   expect(await openMcp("ws_b")).toBe(200);
   expect(locationsBuilt().at(-1)).toBe(b);
   expect(unactivated()).toEqual([]);
+});
+
+test("#367: správy odoslané naraz v dvoch prípadoch spustia každý prípad raz a priečinok klienta nie", async () => {
+  const { base, paths: [a], requests, chats, locationsBuilt, evictions } = await fixture();
+  const matters = ["M001", "M002"].map(name => join(a!, "Spisy", name));
+  await Promise.all(matters.map(path => mkdir(path, { recursive: true })));
+  matters.forEach((path, index) => chats.set(`ses_${index}`, path));
+  const send = async (chat: string, id: string) => {
+    const response = await fetch(`${base}/workspace/ws_a/sessions/${chat}/dispatch`, { method: "POST", headers: { Authorization: "Bearer client", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "prompt", id, text: "Zhrň spis", agent: "build", model: { providerID: "fixture", id: "fixture" } }) });
+    return [response.status, await response.json()];
+  };
+  const sent = await Promise.all([send("ses_0", "msg_a"), send("ses_1", "msg_b")]);
+  expect(sent).toEqual([[200, { accepted: true, messageID: "msg_a", staged: true }], [200, { accepted: true, messageID: "msg_b", staged: true }]]);
+  const steps = () => requests.filter(entry => /^\/api\/session\/ses_\d\/(?:agent|model|prompt)$/.test(entry.pathname) || entry.method === "PATCH").length;
+  for (let i = 0; i < 200 && steps() < 8; i++) await Bun.sleep(10);
+  expect(steps()).toBe(8);
+  expect(locationsBuilt().sort()).toEqual(matters);
+  expect(evictions()).toEqual([]);
 });

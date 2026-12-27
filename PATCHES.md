@@ -1,5 +1,21 @@
 # LAWOSS downstream patches
 
+## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
+
+Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` (`forwardOpencodeRequest`) | Stav nástrojov, modely, poskytovateľov a integrácie číta server z priečinka klienta, ktorý už beží, aj keď sa pýta iný jeho prípad (predtým len priečinok klienta). Dva prípady otvorené v kartách si po načítaní okna navzájom rušili nástroje bez konca (22 štartov za 15 s, po oprave 0). Vlastné nástroje spustí prípad až prácou v ňom, nie čítaním stavu. |
+| `apps/server/src/server.ts` (`admitEngineMcp`), `apps/server/src/types.ts` (`lawossEngineMcpAdmission`), LAWOSS `lawoss/engine-mcp-budget.ts` (`engineSessionAction`, `sending`; + testy `lawoss/engine-mcp-budget.test.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`) | Každá požiadavka na chat sa ráta priečinku chatu, nie len samotná správa. Výber agenta a modelu, zmena chatu a povolenia sa predtým rátali klientovi: každá správa v chate prípadu spustila nástroje klienta a potom znova nástroje prípadu (2 štarty na správu, po oprave 0). |
+| `apps/server/src/routes/sessions.ts` (`send` frontu správ) | Priečinok chatu sa počas odosielania správy ráta ako bežiaci chat, takže si ho dve správy odoslané naraz v dvoch prípadoch medzi krokmi neberú. |
+| `apps/server/src/opencode-plugins/{lawoss-editor-approval.ts,legalwork-extensions-preview.ts,lawoss-file-operations.ts}`, LAWOSS `opencode-plugins/lawoss-word-original.ts` (+ test `lawoss-editor-approval.test.ts`) | Originál Wordu, ktorý advokát nemá otvorený, asistent nezmení: nástroj zápis odmietne ešte pred kartou a povie, ako otvoriť kópiu `.redlined.docx`. V jednom z troch pokusov model otvoril originál na pozadí a pokyn k otvorenému dokumentu ho poslal upraviť ho priamo. Výnimka je `edit_original: true` v `inapp_documents_open` (advokát chce zmeniť práve originál) a dokument, ktorý založil ten istý chat. |
+| `apps/app/src/react-app/domains/session/artifacts/document-runtime-store.ts` (`openForUser`, + test `apps/app/tests/document-runtime.test.js`), `apps/server/src/inapp-document-bridge.ts` | Zoznam dokumentov chatu povie, či má dokument otvorený advokát (viditeľný alebo v karte panela). |
+| `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Krok 0, bod 4: `edit_original: true` pre obe výnimky. |
+| `apps/app/src/react-app/domains/views/view-generation.ts` (+ test `apps/app/tests/lawoss-view-v-chate.test.tsx`) | Aj návrh prehľadu, ktorý vráti upstream kontrola servera (`invalid_view_program`), je návrh na opravu: v chate po ňom neostane karta s anglickým pokynom pre model. |
+| `packages/openui/src/{runtime.tsx,styles.css}` (+ test `packages/openui/src/catalog.test.tsx`) | Text dlhší ako 40 znakov sa v stĺpci tabuľky zalomí. Tabuľka OpenUI drží bunku v jednom riadku a v chate bolo vidno len jej začiatok. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` (LAWOSS `lawoss/okf/overview-refresh.ts`, + test `tests/lawoss-case-contents-refresh.test.tsx`) | Keď priečinok otvoreného klienta zmizne, prehľad sa prečíta hneď a ukáže kartu „Nájsť presunutý priečinok“. Predtým ostala len červená hláška bez tlačidla, kým sa klient neprepol. |
+
 ## Posledné nálezy z testu okna alfy 50 (2026-12-27)
 
 Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
