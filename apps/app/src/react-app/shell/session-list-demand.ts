@@ -33,3 +33,25 @@ export function wantedSessionListIds<T extends { id: string }>(input: {
   }
   return wanted;
 }
+
+/** Mark the empty chat lists that will load, in the same order as the sidebar. */
+export function retryingSessionListIds(
+  cached: readonly { workspaceId: string; sessions: readonly unknown[] }[],
+  selectedId: string,
+  loaded: ReadonlySet<string>,
+  wanted: (selectedId: string) => ReadonlySet<string>,
+): string[] {
+  // Sorting the inbox is only needed for empty, unrequested lists. Keep it local to this refresh.
+  let demand: ReadonlySet<string> | undefined;
+  const retrying: string[] = [];
+  for (const { workspaceId, sessions } of cached) {
+    if (sessions.length) continue;
+    if (workspaceId !== selectedId) {
+      if (loaded.has(workspaceId)) continue;
+      demand ??= wanted(selectedId);
+      if (!demand.has(workspaceId)) continue;
+    }
+    retrying.push(workspaceId);
+  }
+  return retrying;
+}
