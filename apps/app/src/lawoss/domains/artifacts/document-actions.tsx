@@ -8,7 +8,8 @@ import { Ellipsis, FileSearch } from "lucide-react";
 import type { ReactNode } from "react";
 import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
 import { PanelEmptyState } from "@/react-app/design-system/panel-chrome";
 import { t } from "@/i18n";
 
@@ -16,7 +17,7 @@ import { t } from "@/i18n";
 export const DocumentActionsTarget = createContext<HTMLElement | null>(null);
 
 /** Užší riadok kariet by po pridaní akcií nenechal miesto na karty. */
-export const MIN_DOCKED_WIDTH = 640;
+export const MIN_DOCKED_WIDTH = 480;
 
 /** Cieľ, kým je riadok kariet dosť široký. Šírka riadku nezávisí od toho, či v ňom akcie sú, takže nepreblikáva. */
 export function useDocumentActionsTarget(): HTMLElement | null {
@@ -36,17 +37,31 @@ export function useDocumentActionsTarget(): HTMLElement | null {
 
 export type DocumentAction = { id: string; label: string; icon: ReactNode; onClick: () => void; disabled?: boolean };
 
+export type DocumentAutosave = { checked: boolean; onChange: (enabled: boolean) => void };
+
+/** Automatické ukladanie v hlavičke dokumentu; v riadku kariet je v ponuke, stav uloženia ostáva viditeľný. */
+export function DocumentAutosaveSwitch({ autosave }: { autosave?: DocumentAutosave }) {
+  return autosave ? <label className="me-3 flex shrink-0 items-center gap-1.5 text-xs" title={t("artifact.autosave_description")}>
+    <Switch size="sm" checked={autosave.checked} onCheckedChange={autosave.onChange} />
+    {t("artifact.autosave")}
+  </label> : null;
+}
+
 /** Menej časté akcie (stiahnuť, ukázať v priečinku): v hlavičke ikony, v riadku kariet ponuka. */
-export function DocumentMoreActions({ items, docked }: { items: readonly DocumentAction[]; docked: boolean }) {
-  if (!items.length) return null;
+export function DocumentMoreActions({ items, autosave, docked }: { items: readonly DocumentAction[]; autosave?: DocumentAutosave; docked: boolean }) {
   if (!docked) return <>{items.map((item) => (
     <Button key={item.id} variant="ghost" size="icon-sm" onClick={item.onClick} disabled={item.disabled} title={item.label} aria-label={item.label}>{item.icon}</Button>
   ))}</>;
+  if (!items.length && !autosave) return null;
   const label = t("lawoss.pdf_reader.actions");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" title={label} aria-label={label}><Ellipsis /></Button>} />
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-auto">
+        {autosave ? <>
+          <DropdownMenuCheckboxItem checked={autosave.checked} onCheckedChange={autosave.onChange} title={t("artifact.autosave_description")}>{t("artifact.autosave")}</DropdownMenuCheckboxItem>
+          {items.length ? <DropdownMenuSeparator /> : null}
+        </> : null}
         {items.map((item) => <DropdownMenuItem key={item.id} onClick={item.onClick} disabled={item.disabled}>{item.icon}{item.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>

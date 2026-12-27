@@ -47,7 +47,6 @@ import { isCollectibleArtifactTarget, type Data, type OpenTarget } from "./open-
 import { MediaPreview } from "./media-preview";
 import { type PdfPreviewApi, HTMLPreview, ImagePreview, MarkdownPreview, PlainText, PreviewError, PreviewLoading, PreviewUnavailable } from "./preview";
 import { t } from "@/i18n";
-import { Switch } from "@/components/ui/switch";
 import { DocumentAccessBanner, useDocumentOwnership } from "./use-document-ownership";
 import { FileCopyPanel } from "../../workspace/file-copy-job";
 import { useDocumentPreferences } from "./document-preferences";
@@ -756,11 +755,8 @@ export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localRea
             {isSaving ? t("common.saving") : automaticTextSave.error ? t("artifact.autosave_paused") : draft !== textDraft.baseline ? t("common.unsaved_changes") : t("common.saved")}
           </span>}
         </>}
+        autosave={canAutosave && access.editable && !unreadable ? { checked: autosave, onChange: (enabled) => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled) } : undefined} // 🟡 LAWOSS
         actions={<>
-          {canAutosave && access.editable && !unreadable && <label className="me-3 flex shrink-0 items-center gap-1.5 text-xs" title={t("artifact.autosave_description")}>
-            <Switch size="sm" checked={autosave} onCheckedChange={(enabled) => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled)} />
-            {t("artifact.autosave")}
-          </label>}
           {saveActions && data && access.editable ? saveActions(persistWorkingCopy, isSaving || documentSaving) : null}
           {isTextContent(target) && data?.kind === "text" && !localReadOnly && access.editable && !(hasSaveActions && isTextSheet) ? (
             editing || isDirectTextEdit ? (

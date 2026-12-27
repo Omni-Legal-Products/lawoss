@@ -33,7 +33,6 @@ import { wikiPanelTab } from "../../wiki/wiki-tabs";
 import { DocumentAccessBanner, useDocumentOwnership } from "./use-document-ownership";
 import { t } from "@/i18n";
 import { projectFileDisplayName } from "../../workspace/project-note-title";
-import { Switch } from "@/components/ui/switch";
 import { useDocumentPreferences } from "./document-preferences";
 import { useTextAutosave } from "./use-text-autosave";
 
@@ -368,12 +367,9 @@ function ArtifactMarkdownContent({ sessionId, client, workspaceId, workspaceRoot
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); if (access.editable) void save(); }
   }}>
     <ArtifactFrame expandable title={projectFileDisplayName(target.value, target.name)} icon={<ArtifactIcon type="markdown" className="size-5" />}
-      meta={<span role="status">{writing ? t("markdown.agent_writing") : streamingPreview ? t("markdown.generation_stopped") : saving ? t("common.saving") : automaticSave.error ? t("artifact.autosave_paused") : dirty ? t("common.unsaved_changes") : t("common.saved")}</span>}
+      meta={!missing && <span role="status">{writing ? t("markdown.agent_writing") : streamingPreview ? t("markdown.generation_stopped") : saving ? t("common.saving") : automaticSave.error ? t("artifact.autosave_paused") : dirty ? t("common.unsaved_changes") : t("common.saved")}</span>}
+      autosave={canAutosave && !streamingPreview && access.editable && !missing ? { checked: autosave, onChange: enabled => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled) } : undefined} // 🟡 LAWOSS
       actions={<>
-        {canAutosave && !streamingPreview && access.editable && <label className="me-3 flex shrink-0 items-center gap-1.5 text-xs" title={t("artifact.autosave_description")}>
-          <Switch size="sm" checked={autosave} onCheckedChange={enabled => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled)} />
-          {t("artifact.autosave")}
-        </label>}
         {saveActions ? access.editable && !streamingPreview && saveActions(save, saving || !draft) : <Button size="sm" disabled={localReadOnly || !draft || !dirty || saving} onClick={() => void save()}>{t("common.save")}</Button>}
         {!isRemoteWorkspace && <>
           <Button variant="ghost" size="icon-sm" aria-label={t("markdown.open_externally")} title={t("markdown.open_externally")} onClick={() => void runFileAction(async () => {

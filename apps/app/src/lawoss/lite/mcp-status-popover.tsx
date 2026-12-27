@@ -63,9 +63,13 @@ export function McpStatusList({ rows, locale }: { rows: readonly McpRow[]; local
 export function McpStatusPopover({ workspaceId, label }: { workspaceId?: string | null; label: string }) {
   const locale = useLocale();
   const rows = mcpRows(useMcpStatuses(), locale);
+  if (!rows.length) return <span className="truncate text-muted-foreground text-xs">{label}</span>;
+  return <McpStatusPopoverView workspaceId={workspaceId} label={label} rows={rows} locale={locale} />;
+}
+
+export function McpStatusPopoverView({ workspaceId, label, rows, locale }: { workspaceId?: string | null; label: string; rows: readonly McpRow[]; locale: Language }) {
   const { state } = useLocation();
   const [open, setOpen] = useState(false);
-  if (!rows.length) return <span className="truncate text-muted-foreground text-xs">{label}</span>;
   const problems = mcpProblemCount(rows);
   return (
     <Popover open={open} onOpenChange={setOpen}>
