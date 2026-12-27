@@ -116,3 +116,25 @@ test("reaction ordering uses actual nested calls and remains isolated between si
     await runtime.hook("tool", "execute.after", { ...a, tool: "execute", input: {}, status: "error", error: new Error("aborted") });
   } finally { close(); }
 });
+
+test("LAWOSS #89: a Chevron7 TIMEOUT error inside Code Mode keeps only its failure envelope for a card", async () => {
+  const runtime = nativePluginTestRuntime();
+  const close = await registerChatToolResults(runtime.ctx);
+  const call = nativeTestInvocation();
+  const timeout = { ok: false, error: { message: "Chevron7 did not answer before the deadline.", retryable: false, code: "TIMEOUT" }, requestId: "R", apiVersion: 1 };
+  try {
+    await runtime.hook("tool", "execute.before", { ...call, tool: "execute", input: {} });
+    await runtime.hook("tool", "execute.after", { ...call, tool: "chevron7_overenie_chevron7_inspect", input: { file: "a.pdf" }, status: "error",
+      error: new ToolError({ message: JSON.stringify(timeout) }) });
+    // A forged successful envelope or another tool's error is never recorded.
+    await runtime.hook("tool", "execute.after", { ...call, tool: "chevron7_overenie_chevron7_validate", input: {}, status: "error",
+      error: new ToolError({ message: JSON.stringify({ ...timeout, ok: true }) }) });
+    await runtime.hook("tool", "execute.after", { ...call, tool: "legalwork_assistant_react", input: {}, status: "error",
+      error: new ToolError({ message: JSON.stringify(timeout) }) });
+    const metadata = { toolCalls: [{ tool: "chevron7_overenie.chevron7_inspect", status: "error" }, { tool: "chevron7_overenie.chevron7_validate", status: "error" }] };
+    const outer = { ...call, tool: "execute", input: {}, status: "completed", result: { content: "done", metadata } };
+    await runtime.hook("tool", "execute.after", outer);
+    expect(codeModeWidgetResults(call.id, outer.result.metadata, "done").map(({ tool, output }) => ({ tool, output })))
+      .toEqual([{ tool: "chevron7_overenie_chevron7_inspect", output: timeout }]);
+  } finally { close(); }
+});

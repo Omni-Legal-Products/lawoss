@@ -51,7 +51,10 @@ export function chevron7CardOf(part: Part): Chevron7Card | null {
   if (!envelope) return null;
   const input: unknown = part.input;
   const file = isRecord(input) ? text(input.file) : undefined;
-  const error = isRecord(envelope.error) ? text(envelope.error.message) ?? text(envelope.error.code) : undefined;
+  const failure = isRecord(envelope.error) ? envelope.error : undefined;
+  // Chevron7 answers TIMEOUT when its app or background service does not respond; say what to do.
+  const error = failure && text(failure.code) === "TIMEOUT" ? t("lawoss.chevron7_card.not_responding")
+    : failure ? text(failure.message) ?? text(failure.code) : undefined;
   return { tool, ok: envelope.ok === true, result: isRecord(envelope.result) ? envelope.result : {}, error, file };
 }
 

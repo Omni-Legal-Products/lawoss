@@ -77,7 +77,10 @@ export function codeModeWidgetResults(callId: string, metadata: Record<string, u
   if (recorded.success) for (const item of recorded.data) {
     const payload = chatToolResult(item.tool, item.input, item.output);
     // Code Mode names MCP tools `server.tool`; the engine records them as `server_tool`.
-    const index = calls.findIndex(call => call.tool.replaceAll(".", "_") === item.tool.replaceAll(".", "_") && call.status === "completed");
+    // 🟡 LAWOSS #89: a failed Chevron7 call keeps its verified API v1 failure envelope as a card.
+    const failedChevron7 = chevron7ToolResult(item.tool, item.output)?.ok === false;
+    const index = calls.findIndex(call => call.tool.replaceAll(".", "_") === item.tool.replaceAll(".", "_")
+      && (call.status === "completed" || failedChevron7 && call.status === "error"));
     if (payload === undefined || index < 0) continue;
     calls.splice(index, 1);
     result.push({ callId, ...item, input: item.input, output: payload });

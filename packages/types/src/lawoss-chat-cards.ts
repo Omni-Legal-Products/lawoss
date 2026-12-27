@@ -72,3 +72,19 @@ export function chevron7ToolResult(tool: string, output: unknown): Record<string
   };
   return envelope(output);
 }
+
+/**
+ * LAWOSS #89: Chevron7 failure (for example `TIMEOUT`) reported as a tool error. The engine keeps
+ * only the error message, which carries the MCP text: the API v1 envelope, possibly after a prefix.
+ * Accepts only an envelope with `ok: false`, so an error can never become a successful card.
+ */
+export function chevron7FailureOf(tool: string, message: unknown): Record<string, unknown> | undefined {
+  if (typeof message !== "string") return undefined;
+  const start = message.indexOf("{"), end = message.lastIndexOf("}");
+  const candidates = [message, ...(start >= 0 && end > start ? [message.slice(start, end + 1)] : [])];
+  for (const candidate of candidates) {
+    const envelope = chevron7ToolResult(tool, candidate);
+    if (envelope) return envelope.ok === false ? envelope : undefined;
+  }
+  return undefined;
+}
