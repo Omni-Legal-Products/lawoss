@@ -1,5 +1,13 @@
 # LAWOSS downstream patches
 
+## Rust jadro, fáza 1: lehoty cez WebAssembly (2026-12-27)
+
+Návrh [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) (zatiaľ neschválený), plán `docs/rust/PLAN.md`. Predvolene vypnuté; zapína sa premennou `LAWOSS_RUST_DEADLINES` (`shadow` alebo `rust`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/calendar/skills.ts` | +1 import, +1 obal: `calculator.calculate(input)` ide cez `withRustDeadline` z `lawoss/rust/deadlines.ts`. Bez premennej sa správa ako upstream. Kontrola hashu `calculate.mjs` ostáva vo všetkých režimoch. |
+
 ## Posledné nálezy z testu okna alfy 50 (2026-12-27)
 
 Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.

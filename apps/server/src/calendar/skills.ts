@@ -10,6 +10,7 @@ import { globalSkillsDir } from "../workspace-files.js";
 import { listSkills } from "../skills.js";
 import { DEADLINE_CODE } from "./calculator-code.js";
 import { DEADLINE_RULE_VERSION, DEADLINE_SKILLS, DeadlineInputSchema } from "./deadline-rules.js";
+import { withRustDeadline } from "../lawoss/rust/deadlines.js";
 
 export const DEADLINE_CODE_HASH = createHash("sha256").update(DEADLINE_CODE).digest("hex");
 // Exact reviewed bundles from dev and the earlier migration build; same rules.
@@ -66,7 +67,7 @@ export async function calculateWithSkill(workspacePath: import("../skills.js").S
   const module: unknown = await import(pathToFileURL(path).href);
   const calculator = z.object({ calculate: z.custom<(input: unknown) => unknown>(value => typeof value === "function") }).parse(module);
   try {
-    const result = resultSchema.parse(calculator.calculate(input));
+    const result = resultSchema.parse(await withRustDeadline(input, () => calculator.calculate(input)));
     return { ...result, codeHash, version: `${result.version} [${context.chain.map(item => `${item.name}@${item.hash.slice(0, 12)}`).join(", ")}]` };
   }
   catch (error) {

@@ -82,10 +82,20 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
       rules, random facts) runs through TS and Rust and diffs day, cutoff, zone, skill, trace, echoed input and refusals.
 - [x] CI workflow `.github/workflows/ci-rust.yml` (fmt, clippy `-D warnings`, tests, parity).
 - [ ] Generate `DeadlineInput` from the zod schema (JSON Schema → Rust) instead of hand-mirroring it.
-- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision.
+- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision. **The ADR stays a proposal until MČ responds.**
 
-### Phase 1: Rust inside the existing app (napi-rs)
-- `lawoss-napi` exposes `calculateDeadline`; the TS server calls it behind a flag `LAWOSS_RUST_DEADLINES=1`.
+### Phase 1: Rust inside the existing app (WebAssembly, then napi-rs where needed)
+- [x] `lawoss-deadlines-wasm` (a JSON ABI with no JS glue) is embedded by `scripts/gen-deadlines-wasm.sh` into
+      `apps/server/src/lawoss/rust/deadlines-wasm.generated.ts` and SHA-256-checked before it is loaded.
+      **Why WASM, not napi-rs:** deadlines run inside the hash-verified skill call (`calendar/skills.ts`), and the
+      server is a Bun-compiled binary for 5 targets. One portable `.wasm` avoids a native-addon build matrix and signing.
+      napi-rs is kept for I/O-heavy modules (store, OCR) in later steps.
+- [x] Hook `withRustDeadline` in `calendar/skills.ts` (+1 import, +1 wrapper, recorded in `PATCHES.md`). Modes come from
+      `LAWOSS_RUST_DEADLINES`: `off` (default), `shadow` (TS answers, Rust compared, mismatches logged), `rust`.
+- [x] Server tests pass in all three modes (calendar, skills, skill composition: 176/176). Parity also runs against the shipped WASM.
+- [x] Reproducible WASM: toolchain pinned (1.101.0), `--remap-path-prefix` (no home paths in the binary), CI freshness check.
+- [ ] Alpha build with `LAWOSS_RUST_DEADLINES=shadow` and collection of mismatch logs (needs the ADR + MČ).
+- [ ] Settings toggle in the native Settings screen (no parallel LAWOSS settings), only after shadow is green.
 - Port further pure modules: CZ/SK deadlines (`lawoss/deadlines`, rule packs), fee calculations,
   `wiki/line-diff`, `views/schema` validation, hashing/ledger (`deadlines/ledger.ts`, `hash.ts`).
 - Add **Czech and Slovak** deadline rules natively in Rust (§ 57 o. s. ř., § 121 ff. SŘ, SK CSP),
@@ -142,3 +152,7 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   Rust 1.3 s, including process start and JSON. Added CI workflow `ci-rust.yml`.
   Next: the ADR in the coordination repo; then phase 1 (`lawoss-napi`, flag `LAWOSS_RUST_DEADLINES`).
 - 2026-12-27: ADR 0029 proposal opened as lawOSS-like-SK-CZ#184.
+- 2026-12-27: At VŘ's instruction, phase 1 work continues on branch `rust/phase1-napi` **on the assumption that MČ will
+  approve**. This is not a recorded decision: ADR 0029 stays `návrh`, and nothing merges to `dev` until MČ responds.
+  Done: WASM crate, server hook (default off), shadow/rust modes, tests in 3 modes, parity on WASM (175 980 / 0 diffs),
+  reproducible build. Next: CZ deadline rules (o. s. ř. § 57, správní řád § 40) as a Rust-native rule pack, verified via e-Sbírka.
