@@ -6,6 +6,7 @@
 |---|---|
 | `apps/desktop/electron-builder.yml` | Všetky platformy vynechajú z ASAR moduly `electron/**/*.test.mjs`. macOS a Linux vynechajú aj dve EXE s veľkosťou spolu 5 238 272 B. Windows ponechá amd64 aj arm64 v hlavnej skupine súborov pre rozdielové aktualizácie. Licencia a dokumentácia ostanú na každej platforme. |
 | `apps/desktop/electron/open-computer-use.test.mjs` | Kontrola výberu súborov cez electron-builder pre macOS, Linux a obe konfigurácie Windows vrátane Azure. Testovacie moduly sa vynechajú v oboch úrovniach priečinkov a susedný modul aplikácie ostane. |
+| `apps/desktop/electron/asar-layout.test.mjs` | Pred zarovnaním testovacieho archívu čaká na dokončenie posledného zápisu. Obsah a integritu naďalej porovnáva po bajtoch. |
 
 Overenie z koreňa repozitára spustí `node --test apps/desktop/electron/open-computer-use.test.mjs apps/desktop/electron/asar-layout.test.mjs`.
 
