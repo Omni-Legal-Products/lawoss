@@ -213,16 +213,19 @@ test("LAWOSS #530: a client outside the running engine's roots replaces the engi
       event: { async *subscribe({ signal }) { await new Promise(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", resolve, { once: true }); }); } },
     }) } }));
     const { startManagedEngineLifecycle } = await import(${JSON.stringify(new URL("./managed-engine-lifecycle.ts", import.meta.url).href)});
+    const { engineProjectStopEnv } = await import(${JSON.stringify(new URL("./lawoss/engine-project-stop.ts", import.meta.url).href)});
     const workspace = { id: "project", path: ${JSON.stringify(root)}, name: "Project", preset: "starter", workspaceType: "local" }, config = { workspaces: [workspace] };
     const lifecycle = await startManagedEngineLifecycle({ config, database: "synthetic", service: {}, create: async mode => {
       assert.equal(created.filter(entry => !entry.closed).length, 0, "previous child must close before replacement starts");
+      // Match production at each start, including both /var and /private/var on macOS.
+      await engineProjectStopEnv(config);
       const child = { mode, url: "http://127.0.0.1:" + (32500 + created.length), username: "synthetic", password: "synthetic", closed: false, async close() { this.closed = true; } };
       created.push(child); return child;
     } });
     const until = async check => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10)); assert(check()); };
     try {
       assert.equal(config.managedEngineRecoveryState().mode, "service");
-      config.managedEngineProjectStops = [workspace.path];
+      assert(config.managedEngineProjectStops.includes(workspace.path));
       config.refreshManagedEngineProjectStops();
       await new Promise(resolve => setTimeout(resolve, 500));
       assert.equal(created.length, 1, "covered clients keep the running engine");
@@ -240,7 +243,6 @@ test("LAWOSS #530: a client outside the running engine's roots replaces the engi
       assert.equal(config.opencodeBaseUrl, created[1].url);
       assert.equal(workspace.baseUrl, created[1].url);
       await config.withManagedEngineAdmission("new", async () => new Response());
-      config.managedEngineProjectStops = [workspace.path];
     } finally { await lifecycle.close(); }
     assert(created.every(child => child.closed));
     assert.equal(config.refreshManagedEngineProjectStops, undefined);
