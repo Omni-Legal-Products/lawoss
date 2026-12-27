@@ -25,6 +25,8 @@ patchedDependencies:
   '@eigenpal/docx-editor-core@1.8.3': 7eeaa350ac71f9291bcd8adf6489f21ac27e5ed26cf2344482b5ad56c161f0a8
   '@eigenpal/docx-editor-react@1.8.3': 0d08ecc710bd4527a6d0c3627ff58df001629bdd3a64408dc1b956a7ef4d1457
   '@openuidev/lang-core@0.4.1': 8fd366e4fd63504c83982b87ddf7ecf1bb4deca8f7dbe6a95f6f748e81b05892
+  '@univerjs/core@0.25.1': ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2
+  '@univerjs/sheets-ui@0.25.1': dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba
   electron-updater@6.8.3: 888077fedf8e715e8c3ba8d2d29d361b33bbab7ae8b7440d12a5c8f344c5f1c6
   pptx-react-viewer@3.5.4: ae71f58f97e49015c0b4704b0cc5e00a5f8c955a5005b6858407adee07e9e70b
   smb3-client@0.2.0: 6750c79b7b43bafb5401de9ce8b3aaddd1332b0bc77dccc00e118c2e1d064a9d
@@ -214,7 +216,7 @@ importers:
         version: 3.13.23(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/core':
         specifier: 0.25.1
-        version: 0.25.1(react@19.2.4)(rxjs@7.8.2)
+        version: 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/preset-sheets-core':
         specifier: 0.25.1
         version: 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
@@ -15509,7 +15511,7 @@ snapshots:
 
   '@ungap/structured-clone@1.3.1': {}
 
-  '@univerjs/core@0.25.1(react@19.2.4)(rxjs@7.8.2)':
+  '@univerjs/core@0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
       '@univerjs/protocol': 0.25.1
       '@univerjs/themes': 0.25.1
@@ -15549,7 +15551,7 @@ snapshots:
 
   '@univerjs/docs-ui@0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/design': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/docs': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/drawing': 0.25.1(react@19.2.4)(rxjs@7.8.2)
@@ -15565,7 +15567,7 @@ snapshots:
 
   '@univerjs/docs@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-render': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
     transitivePeerDependencies:
@@ -15573,7 +15575,7 @@ snapshots:
 
   '@univerjs/drawing@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       ot-json1: 1.0.2
       rxjs: 7.8.2
     transitivePeerDependencies:
@@ -15582,7 +15584,7 @@ snapshots:
   '@univerjs/engine-formula@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
       '@flatten-js/interval-tree': 1.1.3
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/rpc': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       decimal.js: 10.6.0
       rxjs: 7.8.2
@@ -15593,7 +15595,7 @@ snapshots:
     dependencies:
       '@floating-ui/dom': 1.7.6
       '@floating-ui/utils': 0.2.11
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       cjk-regex: 3.4.0
       franc-min: 6.2.0
       opentype.js: 2.0.0
@@ -15608,7 +15610,7 @@ snapshots:
 
   '@univerjs/network@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
     transitivePeerDependencies:
       - react
@@ -15627,7 +15629,7 @@ snapshots:
       '@univerjs/sheets-formula-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets-numfmt': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets-numfmt-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
-      '@univerjs/sheets-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/sheets-ui': 0.25.1(patch_hash=dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
@@ -15642,14 +15644,14 @@ snapshots:
 
   '@univerjs/rpc@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
     transitivePeerDependencies:
       - react
 
   '@univerjs/sheets-formula-ui@0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/design': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/docs': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/docs-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
@@ -15658,7 +15660,7 @@ snapshots:
       '@univerjs/icons': 1.4.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/sheets': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets-formula': 0.25.1(react@19.2.4)(rxjs@7.8.2)
-      '@univerjs/sheets-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/sheets-ui': 0.25.1(patch_hash=dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       react: 19.2.4
       rxjs: 7.8.2
@@ -15669,7 +15671,7 @@ snapshots:
 
   '@univerjs/sheets-formula@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-formula': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/rpc': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets': 0.25.1(react@19.2.4)(rxjs@7.8.2)
@@ -15679,14 +15681,14 @@ snapshots:
 
   '@univerjs/sheets-numfmt-ui@0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/design': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/engine-formula': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-render': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/icons': 1.4.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/sheets': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets-numfmt': 0.25.1(react@19.2.4)(rxjs@7.8.2)
-      '@univerjs/sheets-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/sheets-ui': 0.25.1(patch_hash=dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
       react: 19.2.4
       rxjs: 7.8.2
@@ -15697,16 +15699,16 @@ snapshots:
 
   '@univerjs/sheets-numfmt@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-formula': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/sheets': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
     transitivePeerDependencies:
       - react
 
-  '@univerjs/sheets-ui@0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
+  '@univerjs/sheets-ui@0.25.1(patch_hash=dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/design': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/docs': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/docs-ui': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)
@@ -15726,7 +15728,7 @@ snapshots:
 
   '@univerjs/sheets@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-formula': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/engine-render': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/protocol': 0.25.1
@@ -15737,7 +15739,7 @@ snapshots:
 
   '@univerjs/telemetry@0.25.1(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
     transitivePeerDependencies:
       - react
       - rxjs
@@ -15746,7 +15748,7 @@ snapshots:
 
   '@univerjs/ui@0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(rxjs@7.8.2)':
     dependencies:
-      '@univerjs/core': 0.25.1(react@19.2.4)(rxjs@7.8.2)
+      '@univerjs/core': 0.25.1(patch_hash=ed8a395883ce3a91a0df4a552d70bb4e7d51208337009f844b00a23efec32cb2)(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/design': 0.25.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@univerjs/engine-render': 0.25.1(react@19.2.4)(rxjs@7.8.2)
       '@univerjs/icons': 1.4.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)

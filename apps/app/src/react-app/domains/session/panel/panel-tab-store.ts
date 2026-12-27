@@ -79,6 +79,8 @@ export type ArtifactPanelTab = {
   /** A shared deliverable stays in its originating project, even in another chat's viewer. */
   source?: AssistantFileSource;
   sourcePage?: number;
+  /** LAWOSS: čas kliknutia na odkaz so stranou, aby ten istý odkaz po ručnom posune znova skočil. */
+  sourcePageAt?: number;
   searchSources?: SearchSourceReference[];
   reviewCitation?: ReviewSourceReference;
   /** A review document's recognized pages; without a page, the first page that needs review. */

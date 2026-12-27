@@ -26,6 +26,12 @@ export function savedDocxSnapshot(current: DocxSnapshot, data: ArrayBuffer, upda
   return { ...current, data, updatedAt };
 }
 
+/** LAWOSS: just after a save the new bytes have no object URL yet. An open editor does not use that URL,
+ * so it must stay mounted: the loading view would cost the lawyer the cursor, scroll position and undo. */
+export function binaryPreviewLoading(isEditor: boolean, snapshot: DocxSnapshot | null, objectUrl: string | null): boolean {
+  return isEditor ? !snapshot : !objectUrl;
+}
+
 /** Readers must receive a new editor revision while the saving view retains its
  * mounted editor. Publishing the writer's old revision leaves duplicate views stale. */
 export function publishedDocxSnapshot(saved: DocxSnapshot, revision: number): DocxSnapshot {

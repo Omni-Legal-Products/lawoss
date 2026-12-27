@@ -6,6 +6,8 @@ V **Integráciách** nájdete dostupné pripojenia, nainštalované položky, LA
 
 Bez doplnkov agent odpovedá z toho, čo sa naučil. S nimi overí aktuálny zdroj: firmu v Obchodnom registri, platné znenie zákona, súdne rozhodnutie.
 
+Počet pripojených nástrojov je dole v okne, napríklad **7 MCP pripojené**. Prejdite naň myšou a uvidíte ich zoznam aj to, ktorý nejde alebo čaká na prihlásenie.
+
 ## Zdroje integrácií
 
 Karta **Zdroje integrácií** ukazuje, odkiaľ integrácie pochádzajú:

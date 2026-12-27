@@ -125,7 +125,7 @@ export function nativeQueueTransport(config: ServerConfig, input: {
         }
         await client.session.update({ sessionID, archived: false });
       } catch (error) {
-        throw new QueuePreparationError(error instanceof Error ? error.message : "Could not prepare message delivery.");
+        throw new QueuePreparationError(error instanceof Error ? error.message : "Could not prepare message delivery.", { cause: error }); // 🟡 LAWOSS: cause
       }
       const execution = entry.execution;
       if (execution.kind === "prompt") {

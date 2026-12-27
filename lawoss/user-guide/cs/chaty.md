@@ -12,6 +12,8 @@ Když napíšete `/`, zobrazí se seznam skillů a příkazů. Přibalené skill
 
 Odpověď chatu není důkaz, že se soubor uložil. Zkontrolujte odkaz na výstup a případné chyby nástrojů.
 
+Když asistent vytvoří nový soubor, pod odpovědí je karta s tlačítkem **Otevřít**. Odkaz se stranou, například „Podklady, s. 3“, otevře PDF na této straně. Dokument Word, který nemáte otevřený v aplikaci, asistent mění v kopii s koncovkou `.redlined.docx` a originál nechá beze změny.
+
 U kroku, ve kterém agent použil podporovaný rejstřík, vidíte jeho název u ikony knihy. **Neúspěšné volání zdroje** ukazuje, který rejstřík vrátil chybu. Rejstřík uvedený pouze v textu odpovědi agent nemusel otevřít. Při rešerši si vyžádejte také odkaz na konkrétní výsledek.
 
 Pokud asistent rozdělí práci, v chatu podřízené úlohy najdete označení **Úloha od asistenta LAWOSS**. Přes **Zobrazit zadání** otevřete text úlohy.

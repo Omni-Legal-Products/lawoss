@@ -1935,7 +1935,13 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   // LAWOSS (RAM 2 GB, #367, ADR 0017): a forward that builds a location (plugins and every MCP) is admitted
   // into the MCP budget of that location first; the chat's own folder for session actions.
   const engineScope = workspaceEngineScope(input.config, workspace);
-  const admissionScope = engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionDirectory || directory) } : null;
+  // LAWOSS (#367): a client and its cases share connectors and providers. The case folder that already runs them answers
+  // the client folder's status and model reads; otherwise each read starts a second MCP set or stops the running one.
+  const clientCatalog = method === "GET" && /^\/(?:mcp|model(?:\/default)?|provider|integration)$/.test(path) && directory === await canonicalFilePath(root);
+  const resident = clientCatalog && engineScope ? engineMcpBudgetFor(input.config)?.residentWithin({ ...engineScope, directory: normalizeOpencodeDirectory(directory) }, directory) : null;
+  const catalogDirectory = resident && await allowed(resident) ? resident : directory;
+  if (catalogDirectory !== directory) target.searchParams.set("location[directory]", catalogDirectory);
+  const admissionScope = engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionID ? sessionDirectory : catalogDirectory) } : null;
   const releaseEngineMcp = await admitEngineMcp(input.config, method, path, admissionScope);
   let response: Response;
   try {
@@ -1969,7 +1975,7 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   } finally { releaseEngineMcp(); }
   if (method === "GET" && path === "/mcp" && response.ok && actor.scope !== "viewer") {
     void response.clone().json().then(result => isRecord(result) && Array.isArray(result.data)
-      ? recoverWorkspaceMcp(input.config, workspace, directory, Object.fromEntries(result.data.flatMap(server => isRecord(server) && typeof server.name === "string" ? [[server.name, server.status]] : []))) : undefined).catch(() => undefined);
+      ? recoverWorkspaceMcp(input.config, workspace, catalogDirectory, Object.fromEntries(result.data.flatMap(server => isRecord(server) && typeof server.name === "string" ? [[server.name, server.status]] : []))) : undefined).catch(() => undefined);
   }
   if (method === "POST" && response.ok && (path === "/session" || path.endsWith("/fork")) && actor.scope) {
     const result: unknown = await response.clone().json().catch(() => null);

@@ -3,7 +3,7 @@ import { readsEngineConfig, createEngineMcpBudget, engineMcpBudgetSettings, engi
 
 const scope = (directory: string): EngineScope => ({ baseUrl: "http://127.0.0.1:1", authHeader: null, directory });
 
-function fixture(options: { limit?: number; idleMs?: number; busy?: Set<string> } = {}) {
+function fixture(options: { limit?: number; idleMs?: number; drainMs?: number; busy?: Set<string> } = {}) {
   let clock = 1_000;
   const disposed: string[] = [];
   const initialized: string[] = [];
@@ -11,6 +11,7 @@ function fixture(options: { limit?: number; idleMs?: number; busy?: Set<string> 
   const budget = createEngineMcpBudget({
     limit: options.limit ?? 1,
     idleMs: options.idleMs ?? 60_000,
+    drainMs: options.drainMs,
     busy: async (s) => busy.has(s.directory),
     dispose: async (s) => { disposed.push(s.directory); },
     initialize: async (s) => { initialized.push(s.directory); },
@@ -338,4 +339,18 @@ test("late cleanup after a restart cannot forget a replacement on the same port"
   (await budget.admit(next))();
   expect(initialized).toEqual(["/a", "/a"]);
   expect(disposed).toEqual([]);
+});
+
+test("čítanie priečinka klienta zastúpi aj prípad, ktorý sa ešte len otvára; uvoľňovaný priečinok už nezastupuje", async () => {
+  const { budget, disposed } = fixture({ limit: 1, drainMs: 1_000 });
+  const reading = await budget.admit(scope("/klienti/a"));
+  // Klient ešte číta svoje modely, keď si chat prípadu otvára vlastný priečinok.
+  const opening = budget.admit(scope("/klienti/a/Spisy/M001"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(budget.residentWithin(scope("/klienti/a"), "/klienti/a")).toBe("/klienti/a/Spisy/M001");
+  reading();
+  (await opening)();
+  expect(disposed).toEqual(["/klienti/a"]);
+  expect(budget.residentWithin(scope("/klienti/a"), "/klienti/a")).toBe("/klienti/a/Spisy/M001");
+  expect(budget.residentWithin(scope("/klienti/a/Spisy/M001"), "/klienti/a")).toBeNull();
 });

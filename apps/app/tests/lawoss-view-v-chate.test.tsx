@@ -68,6 +68,14 @@ test("neúspešný view_create nevykreslí prehľad v chate a ukáže chybu", as
   }
 });
 
+test("návrh, ktorý kontrola vrátila asistentovi na opravu, v chate neostane ako zlyhaný prehľad", async () => {
+  for (const code of ["view_program_invalid", "wiki_invalid_data"]) {
+    const html = await render({ ...done(`call-oprava-${code}`), output: { ok: false, code, error: "The view program cannot render. Fix the listed issues and call the tool again." } });
+    expect(html).not.toContain("cannot render");
+    expect(html).not.toContain("<button");
+  }
+});
+
 test("v dlhom chate sa vykreslia len posledné tri prehľady, staršie ostanú kompaktnou kartou s tlačidlom", async () => {
   const messages: UIMessage[] = ["a", "b", "c", "d", "e"].map(name => ({ id: `m-${name}`, role: "assistant", parts: [{ type: "text", text: name }, done(`call-${name}`)] }));
   messages.push({ id: "m-f", role: "assistant", parts: [{ type: "dynamic-tool", toolName: "view_create", toolCallId: "call-f", state: "input-available", input }] });

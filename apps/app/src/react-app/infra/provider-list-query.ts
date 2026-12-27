@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 
 import type { Client, ModelRef, ProviderListItem } from "../../app/types";
 import { dispatchNewProviders } from "../../app/lib/provider-events";
+import { normalizeDirectoryPath } from "../../app/utils";
 import { filterProviderList } from "../../app/utils/providers";
 import { pickDefaultModel } from "../../lawoss/shell/default-model-pick";
 import { filterSubscriptionModels, nativeConnectionSource } from "../../lawoss/providers/subscription-models";
@@ -35,6 +36,8 @@ export type ConnectedProviderSnapshotChange = {
 
 const connectedProviderSnapshots = new Map<string, ConnectedProviderSnapshot>();
 const connectedProviderSnapshotChanges = new Map<string, ConnectedProviderSnapshotChange>();
+/** LAWOSS: engine folders that answered a catalog: a linked folder has another name there, a running case answers for its client. */
+const engineFolders = new Map<string, Set<string>>();
 
 export function providerListQueryKey(input: {
   baseUrl?: string | null;
@@ -65,6 +68,10 @@ export async function fetchProviderList(input: {
 }): Promise<ProviderListView> {
   const location = input.directory?.trim() ? { directory: input.directory.trim() } : undefined;
   const models = await ensureNativeCatalogReady(input.client, input.directory?.trim());
+  if (models.location?.directory) {
+    const key = connectedProviderSnapshotKey(input), folders = engineFolders.get(key) ?? new Set<string>();
+    engineFolders.set(key, folders.add(normalizeDirectoryPath(models.location.directory)));
+  }
   const [providers, modelDefault, integrations, mcp] = await Promise.all([
     input.client.provider.list({ location }),
     input.client.model.default({ location }), input.client.integration.list({ location }),
@@ -287,13 +294,29 @@ export function ensureProviderListQuery(
   });
 }
 
+type CatalogEvent = { type: string; location?: { directory: string } };
+/** What the engine publishes whenever it starts a folder, not only after a change. */
+const FOLDER_START_EVENTS = ["model.updated", "provider.updated", "integration.updated"];
+
+/**
+ * LAWOSS: the engine's event stream carries every folder, a catalog belongs to one. Re-reading it when ANOTHER folder
+ * starts would open this one, close the other (RAM budget, #367) and so on without end, restarting all MCP servers
+ * each time: a client's and its open case's catalog are on screen together. Sign-ins and reconnects concern everyone.
+ */
+export function concernsProviderCatalog(input: { baseUrl?: string | null; directory?: string | null }, event: CatalogEvent) {
+  const folder = event.location?.directory;
+  if (!folder || !FOLDER_START_EVENTS.includes(event.type)) return true;
+  const requested = normalizeDirectoryPath(input.directory), answered = engineFolders.get(connectedProviderSnapshotKey(input));
+  return (!requested && !answered) || normalizeDirectoryPath(folder) === requested || Boolean(answered?.has(normalizeDirectoryPath(folder)));
+}
+
 /** Consume live events promptly; a slow catalog read must not block chat event subscribers. */
-export async function observeProviderCatalog(client: Client, refresh: () => Promise<void>, signal: AbortSignal) {
+export async function observeProviderCatalog(client: Client, refresh: () => Promise<void>, signal: AbortSignal, concerns: (event: CatalogEvent) => boolean = () => true) {
   const schedule = createCoalescedRefresh(async () => { await refresh(); });
   while (!signal.aborted) {
     try {
       for await (const event of client.event.subscribe({ signal })) {
-        if (["server.connected", "model.updated", "provider.updated", "integration.updated", "credential.updated", "credential.switched", "models-dev.refreshed", "config.updated"].includes(event.type)) {
+        if (["server.connected", "model.updated", "provider.updated", "integration.updated", "credential.updated", "credential.switched", "models-dev.refreshed", "config.updated"].includes(event.type) && concerns(event)) {
           invalidateNativeCatalogReady(client);
           void schedule().catch(() => {});
         }
@@ -307,18 +330,18 @@ export async function observeProviderCatalog(client: Client, refresh: () => Prom
   }
 }
 
-type CatalogConsumer = { client: Client; refresh: () => Promise<void> };
+type CatalogConsumer = { client: Client; refresh: () => Promise<void>; concerns?: (event: CatalogEvent) => boolean };
 type CatalogObserver = { consumers: Map<symbol, CatalogConsumer>; owner: CatalogConsumer; controller: AbortController };
 const catalogObservers = new Map<string, CatalogObserver>();
 
 /** One engine event subscription per catalog: every open chat of a project shares it instead of opening its own. */
 export function shareProviderCatalogObserver(key: string, client: Client, refresh: () => Promise<void>,
-  observe: typeof observeProviderCatalog = observeProviderCatalog) {
-  const id = Symbol(key), consumer = { client, refresh };
+  observe: typeof observeProviderCatalog = observeProviderCatalog, concerns?: (event: CatalogEvent) => boolean) {
+  const id = Symbol(key), consumer: CatalogConsumer = { client, refresh, concerns };
   const start = (observer: CatalogObserver, owner: CatalogConsumer) => {
     observer.owner = owner;
     observer.controller = new AbortController();
-    void observe(owner.client, () => observer.owner.refresh(), observer.controller.signal);
+    void observe(owner.client, () => observer.owner.refresh(), observer.controller.signal, owner.concerns);
   };
   let observer = catalogObservers.get(key);
   if (!observer) {
@@ -352,7 +375,7 @@ export function useProviderListQuery(input: {
     return shareProviderCatalogObserver(JSON.stringify(queryKey), client, async () => {
       // A minimised window reads the changed catalog once when it is shown again.
       await queryClient.invalidateQueries({ queryKey, exact: true, refetchType: refetchWhileShown() });
-    });
+    }, undefined, event => concernsProviderCatalog({ baseUrl: input.baseUrl, directory: input.directory }, event));
   }, [input.client, input.baseUrl, input.directory, input.enabled, queryClient]);
   return useQuery({
     queryKey: providerListQueryKey(input),

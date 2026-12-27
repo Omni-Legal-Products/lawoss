@@ -8,6 +8,9 @@ import { currentUiMode, type UiMode } from "./ui-mode";
 export function plainSearchExcerpt(text: string, mode: UiMode = currentUiMode()): string {
   if (mode !== "lite") return text;
   return text
+    // Pri Worde začína text značkou časti súboru, napríklad „[word/document.xml]“. Okno ju môže aj rozseknúť.
+    .replace(/\[word\/[a-z]+\d*\.xml\]\s*/g, "")
+    .replace(/^…[a-z/]*\d*\.xml\]\s*/, "…")
     .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1")
     .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, "$1")
     .replace(/\*\*/g, "")

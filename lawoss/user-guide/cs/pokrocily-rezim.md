@@ -1,6 +1,6 @@
 # Pokročilý režim
 
-Pokročilý režim zapnete přepínačem **Pokročilé** v záhlaví nastavení. Data zůstávají stejná, přibudou jen další obrazovky a karty nastavení. LAWOSS se v něm otevírá na stránce **Domov** místo **Dnes**.
+Pokročilý režim zapnete přepínačem **Pokročilé** vpravo nahoře v okně nebo v záhlaví nastavení. Data zůstávají stejná, přibudou jen další obrazovky a karty nastavení. LAWOSS se v něm otevírá na stránce **Domov** místo **Dnes**.
 
 ## Hlavní lišta
 

@@ -35,7 +35,7 @@ import { ProjectPersonalisationProvider } from "../../workspace/project-personal
 import { EngineProjectRecovery } from "../../workspace/engine-project-approval";
 import { isFolderUnavailableMessage, workspaceErrorText } from "@/lawoss/shell/workspace-folder"; // 🟡 LAWOSS #494
 /** @jsxImportSource react */
-import { LanguageSwitcher } from "@/lawoss/shell/language-switcher";
+import { UiModeSwitch } from "@/lawoss/lite/ui-mode-switch"; // 🟡 LAWOSS: jazyk je v Nastaveniach
 import { isProjectViewHidden, isWikiHidden } from "@/lawoss/feature-flags";
 import { chatTabLabelUpdates } from "@/lawoss/shell/chat-tab-labels"; // 🟡 LAWOSS #512
 import type { CSSProperties } from "react";
@@ -760,6 +760,7 @@ export function SessionPage(props: SessionPageProps) {
       size: target.size,
       updatedAt: target.updatedAt,
       sourcePage: target.page,
+      sourcePageAt: target.page ? Date.now() : undefined,
     });
     preserveSidePanelOnPanelOpenRef.current = true;
     setCurrentSidePanel("panel");
@@ -1014,7 +1015,7 @@ export function SessionPage(props: SessionPageProps) {
   const folderUnavailable = isFolderUnavailableMessage(selectedWorkspaceErrorMessage) ? projectName : undefined;
   const reconnectNotice = props.reconnect?.error ? <ReconnectNotice error={props.reconnect.error} pending={props.reconnect.pending} onRetry={props.reconnect.onRetry} /> : null;
   const workspaceErrorNotice = !reconnectNotice && showSelectedWorkspaceError ? (
-    <div role="alert" className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
+    <div role="alert" data-lawoss-folder-error={folderUnavailable ? "" : undefined} /* 🟡 LAWOSS */ className="mx-6 mt-4 shrink-0 rounded-xl border border-red-7/35 bg-red-1/40 p-4 text-sm text-red-11">
       <p className="whitespace-pre-wrap wrap-anywhere">{selectedWorkspaceErrorText}</p>
     </div>
   ) : null;
@@ -1411,11 +1412,11 @@ export function SessionPage(props: SessionPageProps) {
                 : renderProjectTabAction(props.projectPage))}
               {/* Revert/redo moved to per-message actions */}
               {props.selectedWorkspaceId && isElectronRuntime() ? (
-                <WorkspaceWindowButton workspaceId={props.selectedWorkspaceId} showButton={!hasMainView} />
+                <WorkspaceWindowButton workspaceId={props.selectedWorkspaceId} showButton={false} /* 🟡 LAWOSS: tlačidlo je v ponuke Zobrazenie */ />
               ) : null}
               {!hasMainView && props.selectedWorkspaceId && <WorkspaceViewMenu scope={workspaceScope} />}
               {hasMainView && !page && (props.openRequestsWorkspace || !sidebarVisible) && props.selectedWorkspaceId && <Button variant="secondary" size="sm" onClick={props.openRequestsWorkspace ?? (() => navigate(workspaceSessionRoute(props.selectedWorkspaceId) + "?view=workspace"))} title={t("workspace.return_to", { name: workspaceName })}><PanelsTopLeft className="size-4" />{t("workspace.workbench")}</Button>}
-              <LanguageSwitcher />
+              <UiModeSwitch />
               <NotificationBell />
               {props.developerMode ? (
                 <Button
@@ -1526,9 +1527,10 @@ export function SessionPage(props: SessionPageProps) {
                   providerConnectedIds={props.providerConnectedIds}
                   mcpConnectedCount={props.mcpConnectedCount}
                   loading={props.statusBar?.loading ?? false}
-                  showSettingsButton={props.statusBar?.showSettingsButton}
+                  showSettingsButton={props.statusBar?.showSettingsButton ?? !shellConfig.sidebar} /* 🟡 LAWOSS: Nastavenia sú v bočnom paneli */
                   legalworkServerClient={props.legalworkServerClient} /* 🟡 LAWOSS #477 */
                   folderUnavailable={folderUnavailable}
+                  workspaceId={props.selectedWorkspaceId}
                 />
               ) : null}
             </main>
@@ -1748,9 +1750,10 @@ export function SessionPage(props: SessionPageProps) {
               providerConnectedIds={props.providerConnectedIds}
               mcpConnectedCount={props.mcpConnectedCount}
               loading={props.statusBar?.loading ?? false}
-              showSettingsButton={props.statusBar?.showSettingsButton}
+              showSettingsButton={props.statusBar?.showSettingsButton ?? !shellConfig.sidebar} /* 🟡 LAWOSS: Nastavenia sú v bočnom paneli */
               legalworkServerClient={props.legalworkServerClient} /* 🟡 LAWOSS #477 */
               folderUnavailable={folderUnavailable}
+              workspaceId={props.selectedWorkspaceId}
             />
           ) : null}
               </main>

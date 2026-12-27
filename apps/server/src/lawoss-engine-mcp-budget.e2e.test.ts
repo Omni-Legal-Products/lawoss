@@ -52,6 +52,10 @@ async function fixture() {
       return Response.json({ directory: location, project: { id: "global", directory: "/" } });
     }
     if (url.pathname === "/api/mcp") return Response.json({ location: { directory: location }, data: [] });
+    // The proxy validates the envelope of the shared catalog before it reaches the window.
+    if (/^\/api\/(?:model(?:\/default)?|provider|integration)$/.test(url.pathname)) {
+      return Response.json({ location: { directory: location, project: { id: "global", directory: "/" } }, data: url.pathname.endsWith("/default") ? null : [] });
+    }
     // Config documents of a location (connector display after a change): none beyond the app's own.
     if (url.pathname === "/api/config") return Response.json([]);
     if (/^\/api\/experimental\/mcp\/[^/]+\/disconnect$/.test(url.pathname)) return new Response(null, { status: 204 });
@@ -192,5 +196,31 @@ test("#367: otvorenie ďalšieho klienta počká na dobehnutý výpis predošlé
   // A sa uvoľnil skôr, než B dostal prvú požiadavku.
   const evicted = requests.findIndex(entry => entry.method === "DELETE" && entry.pathname === "/api/debug/location");
   expect(requests.findIndex(entry => entry.location === b)).toBeGreaterThan(evicted);
+  expect(unactivated()).toEqual([]);
+});
+
+test("#367: kým beží priečinok prípadu, čítanie stavu a modelov klienta ide z neho; druhá sada MCP nevznikne", async () => {
+  const { base, paths: [a, b], requests, openMcp, locationsBuilt, evictions, unactivated } = await fixture();
+  const matter = join(a!, "Spisy", "M001");
+  await mkdir(matter, { recursive: true });
+  const read = async (path: string, directory?: string) => {
+    const query = directory ? `?${new URLSearchParams({ "location[directory]": directory })}` : "";
+    const response = await fetch(`${base}/workspace/ws_a/opencode/api/${path}${query}`, { headers: { Authorization: "Bearer client" } });
+    await response.arrayBuffer();
+    return response.status;
+  };
+  // Okno číta klienta, potom sa otvorí chat prípadu: prípad je odteraz jediný spustený priečinok klienta.
+  expect(await read("model", a)).toBe(200);
+  expect(await read("model", matter)).toBe(200);
+  expect(evictions()).toEqual([a]);
+  requests.length = 0;
+  for (const path of ["model", "model/default", "provider", "integration", "mcp"]) expect([path, await read(path, a), await read(path)]).toEqual([path, 200, 200]);
+  expect([...new Set(requests.filter(entry => entry.location !== null).map(entry => entry.location))]).toEqual([matter]);
+  expect(evictions()).toEqual([]);
+  // Iné než spoločné čítania ostávajú v priečinku klienta a iný klient dostane vlastný.
+  expect(await read("command", a)).toBe(200);
+  expect(requests.at(-1)?.location).toBe(a);
+  expect(await openMcp("ws_b")).toBe(200);
+  expect(locationsBuilt().at(-1)).toBe(b);
   expect(unactivated()).toEqual([]);
 });

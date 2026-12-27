@@ -61,6 +61,7 @@ export const shellEn = {
   "lawoss.ai_boundaries.open_settings": "Open AI boundaries setting",
   "lawoss.queue.paused_after_restart": "The queue is paused after the app restarted. The first task was interrupted; check its result, then resume the queue.",
   "lawoss.queue.paused_after_restart_waiting": "The queue is paused after the app restarted. Resume it when you are ready.",
+  "lawoss.views.repairing": "This draft of the overview did not pass the check and the assistant is correcting it. If a new one does not appear, ask for it again in the chat.",
 
   "lawoss.practice.selected": "Selected practice",
   "lawoss.practice.single": "Only this client",
@@ -1033,10 +1034,13 @@ export const shellEn = {
   "lawoss.lite.nav_deadlines_count": "Overdue or due within 7 days: {count}",
   "lawoss.lite.nav_search": "Search",
   "lawoss.lite.nav_documents": "Documents",
-  "lawoss.lite.registers_ready": "Registers ready",
-  "lawoss.lite.registers_starting": "Registers starting",
-  "lawoss.lite.registers_failing_one": "Registers: {count} not working",
-  "lawoss.lite.registers_failing_other": "Registers: {count} not working",
+  "lawoss.lite.tools_title": "Tools the assistant uses",
+  "lawoss.lite.tools_open": "Open Integrations",
+  "lawoss.lite.tools_state_starting": "starting",
+  "lawoss.lite.tools_state_login": "sign-in needed",
+  "lawoss.lite.tools_state_failing": "not working",
+  "lawoss.lite.tools_problems_one": "{count} needs attention",
+  "lawoss.lite.tools_problems_other": "{count} need attention",
   // Alfa 14: Dnes ako pasívny prehľad (dlaždice, Čo horí, Pokračovať, pole chatu).
   "lawoss.lite.tile_nearest": "Nearest deadline",
   "lawoss.lite.tile_nearest_work": "Nearest work date",
@@ -1172,7 +1176,7 @@ export const shellEn = {
 };
 
 /** Čeština a slovenština potřebují navíc tvary few/many (Intl.PluralRules, viz `t()` v i18n/index.ts). */
-type SlavicPluralKey = "lawoss.lite.days_unit_few" | "lawoss.lite.days_unit_many" | "lawoss.lite.deadlines_unit_few" | "lawoss.lite.deadlines_unit_many" | "lawoss.lite.week_dates_few" | "lawoss.lite.week_dates_many" | "lawoss.lite.tile_reg_failing_few" | "lawoss.lite.tile_reg_failing_many" | "lawoss.lite.continue_tasks_few" | "lawoss.lite.continue_tasks_many" | "lawoss.lite.due_in_days_few" | "lawoss.lite.due_in_days_many" | "lawoss.practice.clients_few" | "lawoss.practice.clients_many" | "lawoss.lite.registers_failing_few" | "lawoss.lite.registers_failing_many" | "lawoss.lite.client_phase_missing_few" | "lawoss.lite.client_phase_missing_many";
+type SlavicPluralKey = "lawoss.lite.days_unit_few" | "lawoss.lite.days_unit_many" | "lawoss.lite.deadlines_unit_few" | "lawoss.lite.deadlines_unit_many" | "lawoss.lite.week_dates_few" | "lawoss.lite.week_dates_many" | "lawoss.lite.tile_reg_failing_few" | "lawoss.lite.tile_reg_failing_many" | "lawoss.lite.continue_tasks_few" | "lawoss.lite.continue_tasks_many" | "lawoss.lite.due_in_days_few" | "lawoss.lite.due_in_days_many" | "lawoss.practice.clients_few" | "lawoss.practice.clients_many" | "lawoss.lite.tools_problems_few" | "lawoss.lite.tools_problems_many" | "lawoss.lite.client_phase_missing_few" | "lawoss.lite.client_phase_missing_many";
 
 export const shellCs = {
   "home.new_project_hint": "Nejdřív vyberte klienta, nebo přidejte nového.",
@@ -1235,6 +1239,7 @@ export const shellCs = {
   "lawoss.ai_boundaries.open_settings": "Otevřít nastavení hranic AI",
   "lawoss.queue.paused_after_restart": "Fronta je pozastavena po restartu aplikace. První úloha byla přerušena, zkontrolujte její výsledek a frontu poté obnovte.",
   "lawoss.queue.paused_after_restart_waiting": "Fronta je pozastavena po restartu aplikace. Obnovte ji, až budete připraveni.",
+  "lawoss.views.repairing": "Návrh přehledu neprošel kontrolou a asistent ho opravuje. Pokud se nový neobjeví, požádejte o něj v chatu znovu.",
 
   "lawoss.practice.selected": "Vybraná praxe",
   "lawoss.practice.single": "Pouze tento klient",
@@ -2211,12 +2216,15 @@ export const shellCs = {
   "lawoss.lite.nav_deadlines_count": "Po lhůtě nebo do 7 dnů: {count}",
   "lawoss.lite.nav_search": "Hledat",
   "lawoss.lite.nav_documents": "Dokumenty",
-  "lawoss.lite.registers_ready": "Registry připraveny",
-  "lawoss.lite.registers_starting": "Registry se spouštějí",
-  "lawoss.lite.registers_failing_one": "Registry: {count} nefunguje",
-  "lawoss.lite.registers_failing_few": "Registry: {count} nefungují",
-  "lawoss.lite.registers_failing_many": "Registry: {count} nefunguje",
-  "lawoss.lite.registers_failing_other": "Registry: {count} nefunguje",
+  "lawoss.lite.tools_title": "Nástroje, které asistent používá",
+  "lawoss.lite.tools_open": "Otevřít Integrace",
+  "lawoss.lite.tools_state_starting": "spouští se",
+  "lawoss.lite.tools_state_login": "je třeba se přihlásit",
+  "lawoss.lite.tools_state_failing": "nefunguje",
+  "lawoss.lite.tools_problems_one": "{count} vyžaduje pozornost",
+  "lawoss.lite.tools_problems_few": "{count} vyžadují pozornost",
+  "lawoss.lite.tools_problems_many": "{count} vyžaduje pozornost",
+  "lawoss.lite.tools_problems_other": "{count} vyžaduje pozornost",
   // Alfa 14: Dnes ako pasívny prehľad (dlaždice, Čo horí, Pokračovať, pole chatu).
   "lawoss.lite.tile_nearest": "Nejbližší lhůta",
   "lawoss.lite.tile_nearest_work": "Nejbližší termín",
@@ -2424,6 +2432,7 @@ export const shellSk = {
   "lawoss.ai_boundaries.open_settings": "Otvoriť nastavenie AI hraníc",
   "lawoss.queue.paused_after_restart": "Front je pozastavený po reštarte aplikácie. Prvá úloha bola prerušená, skontrolujte jej výsledok a front potom obnovte.",
   "lawoss.queue.paused_after_restart_waiting": "Front je pozastavený po reštarte aplikácie. Obnovte ho, keď budete pripravení.",
+  "lawoss.views.repairing": "Návrh prehľadu neprešiel kontrolou a asistent ho opravuje. Ak sa nový neobjaví, požiadajte oň v chate znova.",
 
   "lawoss.practice.selected": "Vybraná prax",
   "lawoss.practice.single": "Iba tento klient",
@@ -3400,12 +3409,15 @@ export const shellSk = {
   "lawoss.lite.nav_deadlines_count": "Po lehote alebo do 7 dní: {count}",
   "lawoss.lite.nav_search": "Hľadať",
   "lawoss.lite.nav_documents": "Dokumenty",
-  "lawoss.lite.registers_ready": "Registre pripravené",
-  "lawoss.lite.registers_starting": "Registre sa spúšťajú",
-  "lawoss.lite.registers_failing_one": "Registre: {count} nejde",
-  "lawoss.lite.registers_failing_few": "Registre: {count} nejdú",
-  "lawoss.lite.registers_failing_many": "Registre: {count} nejde",
-  "lawoss.lite.registers_failing_other": "Registre: {count} nejde",
+  "lawoss.lite.tools_title": "Nástroje, ktoré asistent používa",
+  "lawoss.lite.tools_open": "Otvoriť Integrácie",
+  "lawoss.lite.tools_state_starting": "spúšťa sa",
+  "lawoss.lite.tools_state_login": "treba sa prihlásiť",
+  "lawoss.lite.tools_state_failing": "nejde",
+  "lawoss.lite.tools_problems_one": "{count} vyžaduje pozornosť",
+  "lawoss.lite.tools_problems_few": "{count} vyžadujú pozornosť",
+  "lawoss.lite.tools_problems_many": "{count} vyžaduje pozornosť",
+  "lawoss.lite.tools_problems_other": "{count} vyžaduje pozornosť",
   // Alfa 14: Dnes ako pasívny prehľad (dlaždice, Čo horí, Pokračovať, pole chatu).
   "lawoss.lite.tile_nearest": "Najbližšia lehota",
   "lawoss.lite.tile_nearest_work": "Najbližší termín",
@@ -3613,6 +3625,7 @@ export const shellDe = {
   "lawoss.ai_boundaries.open_settings": "Einstellung der KI-Grenzen öffnen",
   "lawoss.queue.paused_after_restart": "Die Warteschlange ist nach dem Neustart der App pausiert. Die erste Aufgabe wurde unterbrochen; prüfen Sie ihr Ergebnis und setzen Sie die Warteschlange dann fort.",
   "lawoss.queue.paused_after_restart_waiting": "Die Warteschlange ist nach dem Neustart der App pausiert. Setzen Sie sie fort, wenn Sie bereit sind.",
+  "lawoss.views.repairing": "Der Entwurf der Übersicht hat die Prüfung nicht bestanden und der Assistent korrigiert ihn. Erscheint kein neuer, fordern Sie ihn im Chat erneut an.",
 
   "lawoss.practice.selected": "Ausgewählte Kanzlei",
   "lawoss.practice.single": "Nur dieser Mandant",
@@ -4585,10 +4598,13 @@ export const shellDe = {
   "lawoss.lite.nav_deadlines_count": "Überfällig oder in 7 Tagen fällig: {count}",
   "lawoss.lite.nav_search": "Suchen",
   "lawoss.lite.nav_documents": "Dokumente",
-  "lawoss.lite.registers_ready": "Register bereit",
-  "lawoss.lite.registers_starting": "Register werden gestartet",
-  "lawoss.lite.registers_failing_one": "Register: {count} funktioniert nicht",
-  "lawoss.lite.registers_failing_other": "Register: {count} funktionieren nicht",
+  "lawoss.lite.tools_title": "Werkzeuge des Assistenten",
+  "lawoss.lite.tools_open": "Integrationen öffnen",
+  "lawoss.lite.tools_state_starting": "startet",
+  "lawoss.lite.tools_state_login": "Anmeldung nötig",
+  "lawoss.lite.tools_state_failing": "funktioniert nicht",
+  "lawoss.lite.tools_problems_one": "{count} braucht Aufmerksamkeit",
+  "lawoss.lite.tools_problems_other": "{count} brauchen Aufmerksamkeit",
   // Alfa 14: Dnes ako pasívny prehľad (dlaždice, Čo horí, Pokračovať, pole chatu).
   "lawoss.lite.tile_nearest": "Nächste Frist",
   "lawoss.lite.tile_nearest_work": "Nächster Arbeitstermin",

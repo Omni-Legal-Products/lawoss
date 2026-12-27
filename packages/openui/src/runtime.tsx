@@ -198,14 +198,15 @@ function RankedBars({ rows, category, value, title, currency }: { rows: Row[]; c
 
 // Query references are null until the renderer resolves them, despite the catalog's
 // final-value schema. Do not mount a data component into a permanent error boundary.
+const LOADING_DATA: Record<string, string> = { sk: "Načítavajú sa údaje…", cs: "Načítají se data…", de: "Daten werden geladen…" }; // 🟡 LAWOSS
 function RowsReady({ rows, children }: { rows: Row[] | null | undefined; children: ReactNode }) {
   const loading = useIsQueryLoading();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
-  const { streaming } = useContext(Host);
+  const { streaming, locale } = useContext(Host);
   if (rows != null) return children;
   // Queries start after the first commit; keep that initial frame recoverable.
-  if (!mounted || loading || streaming) return <p className="lw-view-query-status" role="status">Loading data…</p>;
+  if (!mounted || loading || streaming) return <p className="lw-view-query-status" role="status">{LOADING_DATA[locale ?? ""] ?? "Loading data…"}</p>;
   return <p className="lw-view-board-error" role="alert">This view's data is unavailable. Check the dataset name and rows binding.</p>;
 }
 

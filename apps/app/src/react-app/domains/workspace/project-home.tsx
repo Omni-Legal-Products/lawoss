@@ -264,7 +264,8 @@ export function ProjectHome(props: {
         <ProjectScheduledTasks client={client} workspaceId={workspaceId} active={props.active} />
         </div>
 
-        {details.error || rootFiles.error ? <Surface className="space-y-3 rounded-xl p-4">
+        {/* 🟡 LAWOSS: značku skryje client-dashboard.css, keď o tom istom hovorí karta „Nájsť presunutý priečinok“ hneď pod tým. */}
+        {details.error || rootFiles.error ? <Surface data-lawoss-folder-error={noteTaskHidden ? "" : undefined} className="space-y-3 rounded-xl p-4">
           <p role="alert" className="text-sm text-destructive">{projectErrorMessage(details.error ?? rootFiles.error)}</p>
           <ProjectFolderRecoveryAction client={client} workspaceId={workspaceId} error={details.error ?? rootFiles.error} />
           <Button variant="outline" size="sm" disabled={details.isFetching || rootFiles.isFetching} onClick={() => {

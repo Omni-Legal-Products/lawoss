@@ -73,6 +73,8 @@ patchedDependencies:
   '@eigenpal/docx-editor-core@1.8.3': patches/@eigenpal__docx-editor-core@1.8.3.patch
   '@eigenpal/docx-editor-react@1.8.3': patches/@eigenpal__docx-editor-react@1.8.3.patch
   '@openuidev/lang-core@0.4.1': patches/@openuidev__lang-core@0.4.1.patch
+  '@univerjs/core@0.25.1': patches/@univerjs__core@0.25.1.patch
+  '@univerjs/sheets-ui@0.25.1': patches/@univerjs__sheets-ui@0.25.1.patch
   electron-updater@6.8.3: patches/electron-updater@6.8.3.patch
   pptx-react-viewer@3.5.4: patches/pptx-react-viewer@3.5.4.patch
   smb3-client@0.2.0: patches/smb3-client@0.2.0.patch

@@ -20,22 +20,9 @@ export function EigenweltAccountMenu({ client, workspaceId }: {
   workspaceId: string;
 }) {
   if (isCommercialSurfaceHidden("eigenwelt-account")) {
-    return <SettingsButton workspaceId={workspaceId} />;
+    return null; // 🟡 LAWOSS: Nastavenia má už lišta (MainActionRail), druhé koliesko bolo duplicita
   }
   return <EigenweltAccountMenuContent client={client} workspaceId={workspaceId} />;
-}
-
-function SettingsButton({ workspaceId }: { workspaceId: string }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const openSettings = () => navigate(workspaceId ? workspaceSettingsRoute(workspaceId, "general") : "/settings/general", { state: location.state });
-
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-10 rounded-xl hover:bg-foreground/10" aria-label={t("settings.tab_settings")} onClick={openSettings}><Settings /></Button>} />
-      <TooltipContent side="right" sideOffset={10}>{t("settings.tab_settings")}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 function EigenweltAccountMenuContent({ client, workspaceId }: {

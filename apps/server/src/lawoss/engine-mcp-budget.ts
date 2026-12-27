@@ -74,8 +74,9 @@ export type EngineMcpBudget = {
   /** Explicitný reload priečinka: otvorí ho v rozpočte bez `initialize` (reload MCP obnoví sám). */
   adopt(scope: EngineScope): Promise<void>;
   /**
-   * Klient a jeho prípady (`root` a jeho podpriečinky) sú pre čítanie stavu MCP jedno miesto: priečinok
-   * bez MCP zastúpi priečinok klienta, ktorý ich má spustené, aby čítanie nespustilo druhú sadu procesov.
+   * Klient a jeho prípady (`root` a jeho podpriečinky) sú pre čítanie stavu MCP a modelov jedno miesto: priečinok
+   * bez MCP zastúpi priečinok klienta, ktorý ich má spustené alebo sa práve otvára, aby čítanie nespustilo druhú
+   * sadu procesov ani nevyhodilo prvú. Uvoľňovaný priečinok už nezastupuje a sám potrebuje zástupcu.
    */
   residentWithin(scope: EngineScope, root: string): string | null;
   /**
@@ -204,6 +205,8 @@ export function engineMcpBudgetSettings(env: Record<string, string | undefined> 
 export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMcpBudget {
   const now = options.now ?? Date.now;
   const active = new Map<string, Entry>();
+  /** Priečinky, ktoré čakajú na prijatie, kým sa uvoľňuje predošlý; medzi aktívnymi ešte nie sú. */
+  const opening = new Map<string, EngineScope>();
   const stale = new Set<string>();
   const staleBusy = (scope: EngineScope) => (options.staleBusy ?? options.busy)(scope).catch(() => false);
   let openings = 0;
@@ -316,7 +319,10 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
         await entry.ready;
         return release(entry);
       });
-      if (awaitReady) return enter();
+      if (awaitReady) {
+        opening.set(key, scope);
+        return enter().finally(() => { opening.delete(key); });
+      }
       // Lokalitu práve stavia engine a jej aktivácia čaká na túto odpoveď. Poradie prijímania môže držať práve tá
       // aktivácia alebo uvoľnenie inej lokality (dva prípady klienta naraz: 5 s + 30 s), preto sa len zaeviduje na pozadí.
       void enter().then((done) => done(), () => undefined);
@@ -333,12 +339,12 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
       });
     },
     residentWithin(scope, root) {
-      if (options.limit === 0 || active.has(scopeKey(scope))) return null;
+      const own = active.get(scopeKey(scope));
+      if (options.limit === 0 || (own && !own.closing)) return null;
       const server = scope.baseUrl.replace(/\/+$/, "");
-      const residents = [...active.values()]
-        .filter((entry) => entry.scope.baseUrl.replace(/\/+$/, "") === server && containsDirectory(root, entry.scope.directory))
-        .sort((a, b) => b.lastUsed - a.lastUsed);
-      return residents[0]?.scope.directory ?? null;
+      const running = [...active.values()].filter((entry) => !entry.closing).sort((a, b) => b.lastUsed - a.lastUsed);
+      return [...running.map((entry) => entry.scope), ...opening.values()].find((other) => other.baseUrl.replace(/\/+$/, "") === server
+        && other.directory !== scope.directory && containsDirectory(root, other.directory))?.directory ?? null;
     },
     reset(scope) {
       const key = scopeKey(scope);

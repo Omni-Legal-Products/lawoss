@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { readMcpStatuses } from "./native-mcp";
 import type { Client } from "../../../app/types";
 import { startRequestPolling } from "@/app/lib/request-poller";
-import { publishMcpStatuses } from "@/lawoss/lite/mcp-status-store"; // 🟡 LAWOSS: stav registrov v bočnom paneli
+import { mcpRefreshInterval, publishMcpStatuses } from "@/lawoss/lite/mcp-status-store"; // 🟡 LAWOSS: zoznam nástrojov v stavovom riadku
 
 const REFRESH_INTERVAL_MS = 60_000;
 
@@ -23,11 +23,12 @@ export function useMcpConnectedCount(client: Client | null, directory: string): 
     }
 
     let cancelled = false;
+    const interval = mcpRefreshInterval(REFRESH_INTERVAL_MS); // 🟡 LAWOSS: kým sa nástroje spúšťajú, číta častejšie
     const refresh = async (signal: AbortSignal) => {
       try {
         const status = await readMcpStatuses(client, directory, signal);
         if (cancelled) return;
-        publishMcpStatuses(status); // 🟡 LAWOSS
+        publishMcpStatuses(status); interval.seen(status); // 🟡 LAWOSS
         const values = Object.values(status);
         setCount(values.filter((entry) => entry.status === "connected").length);
       } catch (error) {
@@ -36,7 +37,7 @@ export function useMcpConnectedCount(client: Client | null, directory: string): 
       }
     };
 
-    const poller = startRequestPolling(refresh, { intervalMs: REFRESH_INTERVAL_MS });
+    const poller = startRequestPolling(refresh, { intervalMs: interval.next }); // 🟡 LAWOSS
     return () => {
       cancelled = true;
       poller.stop();

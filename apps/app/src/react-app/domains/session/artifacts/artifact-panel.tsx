@@ -24,7 +24,7 @@ import { chevron7SourceAction } from "@/lawoss/domains/integrations/chevron7-fil
 import { usePdfSigningAction } from "@/lawoss/domains/integrations/pdf-signing-action";
 import { Download, ExternalLink, FolderOpen, X } from "lucide-react";
 
-import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
+import { LegalworkServerError, type LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { getDesktopFileIcon, openDesktopPath, revealDesktopItemInDir } from "@/app/lib/desktop";
 import { isElectronRuntime } from "@/app/utils";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ import { ArtifactIcon } from "./artifact-icon";
 import type { OfficeEditorApi } from "./office-editor-state";
 import type { SpreadsheetEditorApi } from "./artifact-spreadsheet-editor";
 import type { DocxEditorApi } from "./artifact-docx-editor";
-import { artifactDocumentKey, documentIsInFront, registerDocumentShutdown, reconcileDocxSnapshot, registerUnsavedDocument, savedDocxSnapshot, publishedDocxSnapshot, type DocxSnapshot } from "./docx-document-state";
+import { artifactDocumentKey, binaryPreviewLoading, documentIsInFront, registerDocumentShutdown, reconcileDocxSnapshot, registerUnsavedDocument, savedDocxSnapshot, publishedDocxSnapshot, type DocxSnapshot } from "./docx-document-state";
 import { drainDocxRecovery } from "./docx-recovery";
 import { openUnsavedArtifact } from "./document-shutdown-navigation";
 import { type ArtifactPanelTab, usePanelTabStore } from "../panel/panel-tab-store";
@@ -47,7 +47,6 @@ import { isCollectibleArtifactTarget, type Data, type OpenTarget } from "./open-
 import { MediaPreview } from "./media-preview";
 import { type PdfPreviewApi, HTMLPreview, ImagePreview, MarkdownPreview, PlainText, PreviewError, PreviewLoading, PreviewUnavailable } from "./preview";
 import { t } from "@/i18n";
-import { Switch } from "@/components/ui/switch";
 import { DocumentAccessBanner, useDocumentOwnership } from "./use-document-ownership";
 import { FileCopyPanel } from "../../workspace/file-copy-job";
 import { useDocumentPreferences } from "./document-preferences";
@@ -55,6 +54,7 @@ import { loadMarkdownDraft, savedMarkdownDraft, type MarkdownDraft } from "./mar
 import { useTextAutosave } from "./use-text-autosave";
 import { unreadableFile } from "@/lawoss/domains/artifacts/unreadable-file"; // 🟡 LAWOSS #492
 import { UnreadableFileNotice } from "@/lawoss/domains/artifacts/unreadable-file-notice"; // 🟡 LAWOSS #492
+import { MissingFileNotice, isMissingFileError } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { fileSaveErrorMessage, localizedFileSaveError } from "@/lawoss/domains/artifacts/file-save-error"; // 🟡 LAWOSS #545
 import { loadedEditors, loadMarkdownPanel, loadSpreadsheetEditor, loadTextEditor } from "./file-editor-preload";
 
@@ -99,6 +99,7 @@ type ArtifactPanelViewProps = {
   isRemoteWorkspace?: boolean;
   target: OpenTarget;
   sourcePage?: number;
+  sourcePageAt?: number;
   loadFile?: () => Promise<{ data: ArrayBuffer; contentType: string | null }>;
   localReadOnly?: boolean;
   saveActions?: (persist: () => Promise<boolean>, busy: boolean) => ReactNode;
@@ -201,6 +202,7 @@ export function ArtifactPanelContent({ sessionId, tab, client, workspaceId, work
       target={target}
       localReadOnly={localReadOnly}
       sourcePage={tab.sourcePage}
+      sourcePageAt={tab.sourcePageAt}
       onClose={onClose}
     />
   );
@@ -215,7 +217,7 @@ function stringProperty(value: Record<string, unknown>, key: string) {
   return typeof property === "string" ? property : "";
 }
 
-export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps) {
+export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps) {
   const local = useLocal();
   const taskActive = useDocumentTaskActive();
   const documentVisible = useDocumentVisibility();
@@ -295,6 +297,7 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
     ...artifactQueryOptions({ queryClient, client, workspaceId, target, generation: runtimeEntry?.generation, localReadOnly, isReader: () => reader.current, loadFile }),
     meta: !loadFile && target.preview === "pdf" ? { pdfPath: target.value } : undefined,
   });
+  const missing = isError && isMissingFileError(error); // 🟡 LAWOSS: jedna správa namiesto dvoch
   // 🟡 LAWOSS #492: prázdny/poškodený súbor (alebo DOCX, ktorý editor nenačítal) = hláška a žiadne uloženie.
   const [failedDocument, setFailedDocument] = useState<DocxSnapshot | null>(null);
   const unreadable = useMemo(() => data?.kind === "binary" && unreadableFile(target.value, data.data), [data, target.value])
@@ -752,11 +755,8 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
             {isSaving ? t("common.saving") : automaticTextSave.error ? t("artifact.autosave_paused") : draft !== textDraft.baseline ? t("common.unsaved_changes") : t("common.saved")}
           </span>}
         </>}
+        autosave={canAutosave && access.editable && !unreadable ? { checked: autosave, onChange: (enabled) => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled) } : undefined} // 🟡 LAWOSS
         actions={<>
-          {canAutosave && access.editable && !unreadable && <label className="me-3 flex shrink-0 items-center gap-1.5 text-xs" title={t("artifact.autosave_description")}>
-            <Switch size="sm" checked={autosave} onCheckedChange={(enabled) => useDocumentPreferences.getState().setAutosave(autosaveKey, enabled)} />
-            {t("artifact.autosave")}
-          </label>}
           {saveActions && data && access.editable ? saveActions(persistWorkingCopy, isSaving || documentSaving) : null}
           {isTextContent(target) && data?.kind === "text" && !localReadOnly && access.editable && !(hasSaveActions && isTextSheet) ? (
             editing || isDirectTextEdit ? (
@@ -814,53 +814,33 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
               <TooltipContent>{t("artifact.save_changes_tooltip")}</TooltipContent>
             </Tooltip>
           ) : null}
-          {target.kind === "file" ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={(
-                  <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(download)} aria-label={t("artifact.download")}>
-                    <Download />
-                  </Button>
-                )}
-              />
-              <TooltipContent>{t("artifact.download")}</TooltipContent>
-            </Tooltip>
-          ) : null}
-          {target.kind === "file" && !isRemoteWorkspace ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={(
-                  <Button variant="ghost" size="icon-sm" onClick={() => void revealExternal()} aria-label={t("artifact.show_in_folder")}>
-                    <FolderOpen />
-                  </Button>
-                )}
-              />
-              <TooltipContent>{t("artifact.show_in_folder")}</TooltipContent>
-            </Tooltip>
-          ) : null}
           <Tooltip>
             <TooltipTrigger
               render={(
-                <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(openExternal)} disabled={documentSaving || isSaving} aria-label={isRemoteWorkspace ? "Download artifact" : "Open externally"}>
+                <Button variant="ghost" size="icon-sm" onClick={() => void runFileAction(openExternal)} disabled={documentSaving || isSaving} aria-label={isRemoteWorkspace ? t("artifact.download") : t("lawoss.file_preview.open_external")}>
                   <ExternalLink />
                 </Button>
               )}
             />
-            <TooltipContent>{isRemoteWorkspace ? "Download artifact" : "Open externally"}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(
-                <Button variant="ghost" size="icon-sm" onClick={onClose} disabled={documentSaving || isSaving} aria-label={t("artifact.close")}>
-                  <X />
-                </Button>
-              )}
-            />
-            <TooltipContent>{t("artifact.close")}</TooltipContent>
+            <TooltipContent>{isRemoteWorkspace ? t("artifact.download") : t("lawoss.file_preview.open_external")}</TooltipContent>
           </Tooltip>
         </>}
+        more={target.kind === "file" ? [ // 🟡 LAWOSS
+          { id: "download", label: t("artifact.download"), icon: <Download />, onClick: () => void runFileAction(download) },
+          ...(isRemoteWorkspace ? [] : [{ id: "reveal", label: t("artifact.show_in_folder"), icon: <FolderOpen />, onClick: () => void revealExternal() }]),
+        ] : []}
+        close={<Tooltip>
+          <TooltipTrigger
+            render={(
+              <Button variant="ghost" size="icon-sm" onClick={onClose} disabled={documentSaving || isSaving} aria-label={t("artifact.close")}>
+                <X />
+              </Button>
+            )}
+          />
+          <TooltipContent>{t("artifact.close")}</TooltipContent>
+        </Tooltip>}
       >
-      <DocumentAccessBanner access={access} />
+      {!isError && <DocumentAccessBanner access={access} />}
       {autosaveError && <div className="shrink-0 border-b border-border bg-muted px-4 py-2 text-xs" role="alert">
         {t("artifact.autosave_failed")} <span>{autosaveError}</span>
       </div>}
@@ -873,12 +853,14 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
         </div>
       ) : null}
       <div className="min-h-0 flex-1 overflow-hidden" inert={access.status === "offering" || access.status === "releasing"}>
-        {target.preview === "pdf" && target.exists === false ? (
+        {missing ? ( // 🟡 LAWOSS
+          <MissingFileNotice onRetry={() => { access.retry(); void refetch(); }} />
+        ) : target.preview === "pdf" && target.exists === false ? (
           <PreviewError message={t("artifact.file_not_found")} />
-        ) : isLoading || (!unreadable && (access.status === "checking" || (data?.kind === "binary" && (!binaryObjectUrl || (isBinaryEditor && !documentSnapshot))))) ? (
+        ) : isLoading || (!unreadable && (access.status === "checking" || (data?.kind === "binary" && binaryPreviewLoading(isBinaryEditor, documentSnapshot, binaryObjectUrl)))) ? (
           <PreviewLoading />
         ) : isError ? (
-          <PreviewError message={error instanceof Error ? error.message : t("artifact.load_failed") } />
+          <PreviewError message={error instanceof LegalworkServerError && error.code === "file_not_found" ? t("artifact.file_not_found") : error instanceof Error ? error.message : t("artifact.load_failed") } />
         ) : unreadable ? ( // 🟡 LAWOSS #492
           <UnreadableFileNotice
             onOpenExternal={target.kind === "file" ? () => void runFileAction(openExternal) : undefined}
@@ -941,7 +923,7 @@ export function ArtifactPanelView({ loadFile, sourcePage, localReadOnly = false,
           <ImagePreview src={binaryObjectUrl} alt={target.name} />
         ) : target.preview === "pdf" && data?.kind === "binary" && binaryObjectUrl ? (
           <PdfSignaturePreview key={binaryObjectUrl} bytes={data.data} visible={documentVisible} apiRef={pdfApi}
-            url={sourcePage ? `${binaryObjectUrl}#page=${sourcePage}` : binaryObjectUrl} title={target.name}
+            url={sourcePage ? `${binaryObjectUrl}#page=${sourcePage}${sourcePageAt ? `&at=${sourcePageAt}` : ""}` : binaryObjectUrl} title={target.name}
             onLoad={(url, frame) => visualSource.loaded(url.split("#")[0], frame)} />
         ) : data?.kind === "binary" && binaryObjectUrl && target.preview === "html" ? (
           <HTMLPreview type="binary" title={target.name} url={binaryObjectUrl} />

@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Posledné nálezy z testu okna alfy 50 (2026-12-27)
+
+Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/session-message-queue.ts`, `apps/server/src/native-queue-transport.ts` (+ test) | Správa odoslaná počas reštartu AI časti appky (`engine_recovery_transition`, po opätovnom pripojení priečinka klienta) ostane vo fronte a odíde sama. Predtým sa front zastavil s anglickou vetou enginu a čakal na „Obnoviť front“. `QueuePreparationError` nesie pôvodnú chybu v `cause`. Iné chyby prípravy front zastavia ako doteraz. |
+| `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/react-app/domains/session/chat/session-page.tsx` | Značka `data-lawoss-folder-error` na červenej hláške a na natívnom bloku. `lawoss/lite/pages/client-dashboard.css` ich skryje, kým je na stránke karta LAWOSS „Nájsť presunutý priečinok“, ktorá hovorí o tom istom; predtým odtlačili otázku „Prepojiť?“ pod okraj okna. Keď karta nič nenašla alebo zlyhala, natívne „Znova pripojiť priečinok klienta“ ostáva vidno. |
+| `apps/app/src/react-app/domains/connections/use-mcp-connected-count.ts` (LAWOSS `lawoss/lite/mcp-status-store.ts`, + test `tests/lawoss-okno-upratanie.test.tsx`) | Kým sa niektorý nástroj spúšťa, stav sa číta po 2 s (najviac 15× za sebou), potom znova raz za minútu. Okno predtým po otvorení klienta ešte minútu ukazovalo „spúšťa sa“, hoci boli nástroje pripojené. |
+| `apps/app/src/react-app/infra/provider-list-query.ts` (+ test `tests/provider-catalog-location.test.ts`) | Zoznam modelov klienta neprečíta znova štart iného priečinka (`model.updated`, `provider.updated`, `integration.updated` s cudzím `location`). Okno s chatom prípadu má naraz zoznam klienta aj prípadu; každé čítanie otvorilo svoj priečinok a rozpočet RAM (#367) zavrel ten druhý, takže sa všetky MCP servery reštartovali asi raz za sekundu, kým bol chat otvorený (v ukážkovej appke 27 reštartov za 35 s). Vhodné ponúknuť upstreamu. |
+| `apps/server/src/server.ts` (LAWOSS `lawoss/engine-mcp-budget.ts`, + testy `lawoss/engine-mcp-budget.test.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`) | Čítanie stavu nástrojov, modelov, poskytovateľov a integrácií priečinka klienta ide z priečinka jeho prípadu, ktorý už beží alebo sa práve otvára (`residentWithin`; po prechode na engine v2 ho nič nevolalo). Predtým popri chate prípadu vznikla druhá sada MCP procesov. |
+| `apps/app/src/lib/tool-activity.ts` (+ test `tests/tool-runs.test.tsx`) | `isToolPermissionDenied` pozná aj znenie enginu 2.x „The user declined this tool call“. Zamietnutá karta zápisu predtým hlásila „Akcia zlyhala“. Vhodné ponúknuť upstreamu. |
+| `apps/app/src/react-app/domains/views/{view-generation.ts,view-generation-sync.ts,view-tool-card.tsx}`, `packages/openui/src/runtime.tsx` (+ testy `tests/view-generation-sync.test.ts`, `tests/lawoss-view-v-chate.test.tsx`) | Návrh živého prehľadu, ktorý kontrola LAWOSS vráti asistentovi na opravu (`view_program_invalid`, `wiki_invalid_data`), neostane v chate ako zlyhaný prehľad s anglickým pokynom pre model. V paneli ho nahradí veta v jazyku appky a ďalší `view_create` pokračuje v tej istej karte. Preložený je aj názov karty počas vytvárania a „Loading data…“. |
+
 ## Inštalácia Bunu pre macOS alfu (2026-12-27)
 
 | Súbor | Zmena |
@@ -3545,6 +3559,8 @@ Asistent používa rovnaký MCP server a nástroje ako plugin Chevron7 pre Codex
 | `apps/app/src/components/chat/message-list.tsx` | +1 import a 1 riadok: skupina `chevron7` sa vykreslí ako `Chevron7ChatCard` s `origin`. `SessionMessageList`: 1 riadok `chevron7Jobs(messages)` a obal `Chevron7JobsProvider`, lebo asistent volá `chevron7_sign` a `chevron7_job_get` v rôznych krokoch: karta stavu tak pozná výstup podpisu a súbor, staršia karta tej istej úlohy sa skryje a sledovanie podpisu beží pre úlohu z posledného ťahu (po poslednej správe používateľa). |
 | `apps/app/src/react-app/shell/settings-route.tsx` | Karta Chevron7 v Integráciách dostane klienta a `runtimeWorkspaceId` (1 zmenený riadok) pre prepínače „Chevron7 pre asistenta“ a „Len overovanie“. |
 | `packages/types/src/chat-tool-results.ts` | +1 import a 2 riadky v `chatToolResult`: obálka Chevron7 API v1 (`chevron7ToolResult` v `lawoss-chat-cards.ts`) sa zaznamená aj z Code Mode (`execute`, nástroj `chevron7.chevron7_*`, výstup MCP ako `[{type:"text"}]`), takže karta sa ukáže ako pri priamom volaní. V `codeModeWidgetResults` sa názvy porovnávajú bez rozdielu `.`/`_` (Code Mode volá `chevron7.chevron7_sign`, engine zaznamená `chevron7_chevron7_sign`). |
+| `packages/types/src/chat-tool-results.ts` (27. 12.) | `codeModeWidgetResults`: zlyhané volanie (`status: "error"`) sa spáruje so záznamom, len ak je to obálka Chevron7 API v1 s `ok: false`, takže chyba (napr. `TIMEOUT`, alfa 50) je karta s pokynom namiesto prázdneho kroku. Úspešný záznam zlyhané volanie nespáruje. |
+| `apps/server/src/opencode-plugins/native-chat-tool-results.ts`, `apps/server/src/native-shared-values.ts` (27. 12.) | +4 riadky: pri chybe vnoreného nástroja `chevron7_*` sa z `error.message` zaznamená len obálka Chevron7 s `ok: false` (`chevron7FailureOf` v `lawoss-chat-cards.ts`, re-export 1 riadok, aby zabalený server nesiahal na `@legalwork/types`). Test v `native-chat-tool-results.test.ts`. |
 | `packages/types/src/desktop-ipc.ts` | `Chevron7Status.helper?` (absolútna cesta pomocníka, z ktorej sa skladá príkaz MCP), typ `Chevron7WatchResult` a kanál `chevron7WatchSigned`. |
 | `apps/desktop/electron/main.mjs` | +2 importy, inštancie `chevron7Cli` a `chevron7Watch` (natívna notifikácia po overení), `dispose()` pri `will-quit` a v `before-quit`, handler `chevron7WatchSigned` s rovnakou kontrolou okna, rámca a projektu ako `chevron7SignPdf`. `chevron7SignPdf` už nezobrazuje natívny dialóg (potvrdenie robí okno Chevron7) a podpísanú kópiu overí cez CLI a ohlási notifikáciou. |
 | `apps/desktop/electron/native-locale.mjs` | `chevron7SignedTitle`, `chevron7SignedValid`, `chevron7SignedInvalid`, `chevron7SignedUnchecked` (en, cs, sk, de). |
@@ -3627,3 +3643,44 @@ Testy: `apps/app/tests/electron-updater-state.test.ts` a jeho fixture.
 | `apps/app/src/react-app/domains/settings/pages/updates-view.tsx` | Dátum vydania novej verzie ide cez `formatUiDate`, nie surovo z updatera („2026-12-25T00:30:00.000Z“). |
 
 Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
+
+## Nálezy z testu alfy 50 (27. 12. 2026)
+
+Po Uložiť sa dokument Word aj tabuľka načítali znova, kurzor skočil na začiatok a možnosť Späť zmizla. Opakovaný klik na ten istý odkaz „s. 2“ po ručnom posune PDF nič neurobil. Asistent zmenil zmluvu, ktorú advokát nemal otvorenú, priamo v origináli.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/artifact-panel.tsx`, `docx-document-state.ts` | `binaryPreviewLoading`: otvorený editor nečaká na adresu nových bajtov, tú potrebuje len PDF a obrázok. Chýbajúci súbor hlási text v jazyku appky, nie „File not found“. |
+| `apps/app/src/react-app/domains/session/panel/panel-tab-store.ts`, `chat/session-page.tsx`, `artifacts/document-runtime-store.ts`, `document-runtime.tsx`, `artifact-panel.tsx` | `sourcePageAt`: čas kliknutia na odkaz so stranou. Nové kliknutie skočí aj na tú istú stranu, staršia karta nie. |
+| `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Krok 0, bod 4: dokument, ktorý advokát nemá otvorený, sa upravuje v kópii `.redlined.docx` vedľa originálu (`copy_to`). |
+| `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts` | Jedna veta v popise argumentu `copy_to` nástroja `inapp_documents_open` s tým istým pravidlom. Model skill načítal, ale `copy_to` poslal prázdne. |
+
+Testy: `apps/app/tests/lawoss-ulozenie-editora.test.ts`, `lawoss-case-contents-refresh.test.tsx`, `apps/server/src/lawoss/docx-agent-author.test.ts`.
+
+## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
+
+Editor tabuliek (Univer 0.25.1) čítal text po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a 12,5 % ako 125 %. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť. Bunky skopírované z Excelu s formátom čísla `Standard` (#,##0.00) alebo `Percent` sa nevložili vôbec.
+
+| Súbor | Zmena |
+|---|---|
+| nový `patches/@univerjs__core@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` číta dátum s bodkami ako deň, mesiac, rok (`en_GB`). Dátum s bodkami bez roka a číslo s desatinnou čiarkou nechá textom. Ostatné zápisy sa čítajú ako doteraz. Univer 1.x má voľbu `region`, pri prechode naň patch nahradiť touto voľbou. |
+| nový `patches/@univerjs__sheets-ui@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Jeden riadok prevzatý z Univeru 1.7.0: formát čísla z Excelu, ktorému `numfmt` nerozumie, sa pri vkladaní preskočí. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-xlsx-editor.tsx` | +2 importy a 1 riadok: pravidlo `plainCellText` má pred automatickým zoznamom Univeru prednosť. |
+
+LAWOSS súbor: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.
+
+## Upratané okno (27. 12. 2026)
+
+Každá vec má v okne jedno miesto: Nastavenia sú v bočnom paneli, stav nástrojov v stavovom riadku, jazyk v Nastaveniach a akcie dokumentu v riadku kariet. Schválil MČ 27. 12. 2026 podľa náhľadu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/chat/status-bar.tsx` | Text „{count} MCP pripojené“ otvára `McpStatusPopover` (zoznam nástrojov a stav), prop `workspaceId`. Chybové stavy #454, #477, #494 sa nemenia. |
+| `apps/app/src/react-app/domains/session/chat/session-page.tsx` | Ozubené koliesko v stavovom riadku len bez bočného panela. V hornej lište `UiModeSwitch` namiesto prepínača jazyka, `WorkspaceWindowButton` bez tlačidla. |
+| `apps/app/src/react-app/domains/session/sidebar/eigenwelt-account-menu.tsx` | Skrytý účet Eigenwelt už nenahrádza druhé koliesko Nastavení; lišta má vlastné. |
+| `apps/app/src/react-app/domains/session/panel/workspace-view-menu.tsx` | Položka „Otvoriť v novom okne“ v ponuke Zobrazenie (udalosť natívneho menu). |
+| `apps/app/src/react-app/domains/session/panel/side-panel.tsx` | V riadku kariet miesto pre akcie dokumentu, aktívna karta dokumentu sa rozšíri podľa názvu (do 18 rem). |
+| `apps/app/src/react-app/domains/session/artifacts/{artifact-frame,artifact-panel,artifact-markdown-panel}.tsx` | Akcie idú do riadku kariet, ak má aspoň 480 px; inak pôvodná hlavička. Automatické ukladanie, Stiahnuť a Ukázať v priečinku sú tam v ponuke (`more`), zavretie má karta (`close`). Chýbajúci súbor má jednu správu. |
+| `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,document-runtime-store.ts}` | Cieľ akcií (`actions`) ide s umiestnením dokumentu, lebo editor žije mimo panela. |
+
+LAWOSS súbory: `apps/app/src/lawoss/lite/{mcp-status-popover,sidebar-footer}.tsx`, `apps/app/src/lawoss/domains/artifacts/document-actions.tsx`, `connectorName` v `domains/marketplace/mcp-servers.ts`. Testy: `apps/app/tests/lawoss-okno-upratanie.test.tsx`, `lawoss-lite-shell.test.tsx`.
