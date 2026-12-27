@@ -46,6 +46,43 @@ describe("obsah spisu podľa dátumu listiny", () => {
     expect(contentsDays(docs, false)[1]?.docs.map((doc) => doc.name)).toEqual(["2026-03-01 a.pdf", "2026-03-01 b.pdf"]);
   });
 
+  test("v rovnakom dni rozhoduje slovenské číselné poradie názvov, potom cesta a pôvodné poradie", () => {
+    const dated = (name: string) => one(file(name, { written: "2026-03-01" }));
+    const first = dated("A/Príloha 2.pdf");
+    const second = { ...first, titles: ["Druhý záznam"] };
+    const docs = Object.freeze([
+      dated("Príloha 10.pdf"), one(file("Sken 10.pdf")), dated("Chata.pdf"), dated("B/Príloha 2.pdf"),
+      first, dated("Igor.pdf"), second, dated("Hrad.pdf"), one(file("Sken 2.pdf")), one(file("2025-01-01 doklad.pdf")),
+    ]);
+    for (const newest of [false, true]) {
+      const groups = contentsDays(docs, newest);
+      expect(groups.map((group) => group.day)).toEqual(newest
+        ? ["2026-03-01", "2025-01-01", undefined]
+        : ["2025-01-01", "2026-03-01", undefined]);
+      const sameDay = groups[newest ? 0 : 1]!.docs;
+      expect(sameDay.map((doc) => doc.path.slice(CASE.length + 1))).toEqual([
+        "Hrad.pdf", "Chata.pdf", "Igor.pdf", "A/Príloha 2.pdf", "A/Príloha 2.pdf", "B/Príloha 2.pdf", "Príloha 10.pdf",
+      ]);
+      expect(sameDay[3]).toBe(first);
+      expect(sameDay[4]).toBe(second);
+      expect(groups.at(-1)?.docs.map((doc) => doc.name)).toEqual(["Sken 2.pdf", "Sken 10.pdf"]);
+    }
+  });
+
+  test("pri jednom dokumente za deň netreba porovnávať názvy", () => {
+    const source = one(file("Sken.pdf"));
+    let reads = 0;
+    const docs = Array.from({ length: 365 }, (_, i) => ({
+      ...source,
+      day: new Date(Date.UTC(2025, 0, 365 - i)).toISOString().slice(0, 10),
+      get name() { reads++; return `Sken ${i}.pdf`; },
+    }));
+    const days = contentsDays(docs, false);
+    expect(days).toHaveLength(365);
+    expect(days[0]!.day).toBe("2025-01-01");
+    expect(reads).toBe(0);
+  });
+
   test("hľadanie bez diakritiky v názve, zázname aj dátume", () => {
     const docs = caseContents([file("2026-03-01 žaloba.pdf"), file("scan.pdf")], CASE, [link("scan.pdf", { title: "Znalecký posudok" })], TODAY);
     const find = (query: string) => searchContents(docs, query, (doc) => doc.day ? "1. 3. 2026" : "").map((doc) => doc.name);
