@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readdir, readFile, readlink, realpath, symlink, rm, writeFile } from "node:fs/promises";
+import fs, { mkdtemp, mkdir, readdir, readFile, readlink, realpath, symlink, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -375,7 +376,10 @@ test("selecting a server-created project persists it across desktop restart with
   await mkdir(path.dirname(metadata), { recursive: true });
   await mkdir(userData, { recursive: true });
   await writeFile(metadata, JSON.stringify({ project: { fields: [{ name: "Matter", value: "42" }] } }));
-  await writeFile(serverConfig, JSON.stringify({ workspaces: [{ id: "ws_new", path: project, name: "New project", projectOrder: 0 }] }));
+  await writeFile(serverConfig, JSON.stringify({ workspaces: [
+    { id: "ws_unrelated", path: root, name: "Unrelated" },
+    { id: "ws_new", path: project, name: "New project", projectOrder: 0 },
+  ] }));
   await writeFile(path.join(userData, "legalwork-workspaces.json"), JSON.stringify({ workspaces: [{ id: "ws_old", path: root, name: "Existing", workspaceType: "local" }], selectedId: "ws_old" }));
   const previous = process.env.LEGALWORK_SERVER_CONFIG;
   process.env.LEGALWORK_SERVER_CONFIG = serverConfig;
@@ -477,6 +481,46 @@ async function isolatedStore(t) {
   await store.writeWorkspaceState({ selectedId: "", workspaces: [] });
   return { root, userData, options, store };
 }
+
+test("ordinary registry reads skip folder I/O but still reconcile a later mixed server config", async t => {
+  const { root, store } = await isolatedStore(t);
+  const configPath = path.join(root, "server.json");
+  const previous = process.env.LEGALWORK_SERVER_CONFIG;
+  process.env.LEGALWORK_SERVER_CONFIG = configPath;
+  t.after(() => {
+    if (previous === undefined) delete process.env.LEGALWORK_SERVER_CONFIG;
+    else process.env.LEGALWORK_SERVER_CONFIG = previous;
+  });
+
+  const folder = await realpath(root);
+  const client = { id: "ws_one", path: path.join(folder, "client"), workspaceType: "local" };
+  const missing = { id: "ws_two", path: path.join(folder, "offline"), workspaceType: "local" };
+  const moved = { ...client, path: path.join(folder, "moved"), contentPath: client.path };
+  await mkdir(client.path);
+  await mkdir(moved.path);
+  await store.writeWorkspaceState({ selectedId: client.id, workspaces: [client, missing] });
+  const save = workspaces => writeFile(configPath, JSON.stringify({ workspaces }));
+  await save([client, missing, { ...moved, workspaceType: "remote" }]);
+
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const realpaths = t.mock.method(fs, "realpath");
+  const stats = t.mock.method(fs, "stat");
+  syncBuiltinESMExports();
+  assert.deepEqual((await store.readWorkspaceState()).workspaces, [client, missing]);
+  assert.equal(realpaths.mock.callCount(), 0);
+  assert.equal(stats.mock.callCount(), 0);
+
+  // A non-migrated row with the same ID must still win when it comes first.
+  await save([client, moved, missing]);
+  assert.deepEqual((await store.readWorkspaceState()).workspaces, [client, missing]);
+  await save([moved, { ...missing, contentPath: client.path }]);
+  const [updated, unchanged] = (await store.readWorkspaceState()).workspaces;
+  assert.ok(realpaths.mock.callCount() > 0);
+  assert.ok(stats.mock.callCount() > 0);
+  assert.equal(updated.path, moved.path);
+  assert.equal(updated.contentPath, client.path);
+  assert.deepEqual(unchanged, missing);
+});
 
 test("removing the last project survives reads and restart without token-store recovery", async t => {
   const { root, userData, store, options } = await isolatedStore(t);
