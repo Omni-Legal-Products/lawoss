@@ -248,6 +248,28 @@ async function loadFileConfig(configPath: string): Promise<{ fileConfig: FileCon
   return { fileConfig: config ?? {}, damage: warning };
 }
 
+function selectWorkspaceConfigs(paths: string[], saved: WorkspaceConfig[], configDir: string): WorkspaceConfig[] {
+  if (!paths.length) return saved;
+  if (!Array.isArray(saved)) throw new TypeError("Expected an array of saved workspaces.");
+  if (!saved.length) return paths.map(path => ({ path }));
+
+  // Requests are relative to cwd, saved paths to server.json. The first saved
+  // row wins even when its previous path matches a later row's current path.
+  const keys = paths.map(path => resolve(path));
+  const pending = new Set(keys);
+  const matches = new Map<string, WorkspaceConfig>();
+  for (const workspace of saved) {
+    const current = resolve(configDir, workspace.path || "");
+    if (pending.delete(current)) matches.set(current, workspace);
+    if (pending.size && workspace.previousPath) {
+      const previous = resolve(configDir, workspace.previousPath);
+      if (pending.delete(previous)) matches.set(previous, workspace);
+    }
+    if (!pending.size) break;
+  }
+  return paths.map((path, i) => matches.get(keys[i]) ?? { path });
+}
+
 export async function resolveServerConfig(
   cli: CliArgs,
   defaults: { approvalMode?: ApprovalMode } = {},
@@ -263,13 +285,8 @@ export async function resolveServerConfig(
     throw new Error("Host-generated engine plugin directories must be a JSON string array.");
   }
 
-  const envWorkspaces = parseList(process.env.LEGALWORK_WORKSPACES);
-  let workspaceConfigs: WorkspaceConfig[] =
-    cli.workspaces.length > 0
-      ? cli.workspaces.map(path => fileConfig.workspaces?.find(workspace => resolve(configDir, workspace.path || "") === resolve(path) || workspace.previousPath && resolve(configDir, workspace.previousPath) === resolve(path)) ?? { path })
-      : envWorkspaces.length > 0
-        ? envWorkspaces.map(path => fileConfig.workspaces?.find(workspace => resolve(configDir, workspace.path || "") === resolve(path) || workspace.previousPath && resolve(configDir, workspace.previousPath) === resolve(path)) ?? { path })
-        : fileConfig.workspaces ?? [];
+  const paths = cli.workspaces.length ? cli.workspaces : parseList(process.env.LEGALWORK_WORKSPACES);
+  let workspaceConfigs = selectWorkspaceConfigs(paths, fileConfig.workspaces ?? [], configDir);
 
   const envOpencodeBaseUrl = process.env.LEGALWORK_OPENCODE_BASE_URL;
   const envOpencodeDirectory = process.env.LEGALWORK_OPENCODE_DIRECTORY;
