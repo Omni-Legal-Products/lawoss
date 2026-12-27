@@ -13069,6 +13069,16 @@
 "ipc": []
 },
 {
+"path": "apps/server/src/lawoss/rust/czsk.ts",
+"lines": 51,
+"test": false,
+"domain": "LAWOSS domain (other)",
+"crate": "lawoss-domain",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
 "path": "apps/server/src/lawoss/rust/deadlines.test.ts",
 "lines": 44,
 "test": true,
@@ -13079,8 +13089,18 @@
 "ipc": []
 },
 {
+"path": "apps/server/src/lawoss/rust/czsk.test.ts",
+"lines": 57,
+"test": true,
+"domain": "LAWOSS domain (other)",
+"crate": "lawoss-domain",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
 "path": "apps/server/src/lawoss/rust/deadlines.ts",
-"lines": 106,
+"lines": 116,
 "test": false,
 "domain": "LAWOSS domain (other)",
 "crate": "lawoss-domain",
@@ -13592,7 +13612,7 @@
 },
 {
 "path": "apps/server/src/lawoss/deadlines/service.ts",
-"lines": 235,
+"lines": 240,
 "test": false,
 "domain": "Calendar, deadlines, calculations",
 "crate": "lawoss-deadlines, lawoss-calendar",

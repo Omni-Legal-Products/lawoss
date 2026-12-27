@@ -174,3 +174,9 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   Legal sources verified in e-Sbírka (o. s. ř. §§ 57, 204; 245/2000 Sb.) and Slov-Lex (CSP §§ 121, 362; 241/1993 Z. z.):
   rules match; two citation findings (CZ-1, SK-1) for the reviewing lawyer. Packs stay `synthetic_only`.
   Not yet wired into the server (the gate makes it inert); next: WP 2.2 store or wiring via WASM like WP 1.1.
+- 2026-12-27: WP 1.2 wired into the server. The WASM module gains `lawoss_czsk_select` / `lawoss_czsk_calculate`;
+  `apps/server/src/lawoss/rust/czsk.ts` replaces the `compute.js` import in `deadlines/service.ts` behind the same
+  `LAWOSS_RUST_DEADLINES` switch (off default / shadow / rust). Rule packs and holiday sets still come from the
+  checksum-verified TS catalogue; the selected rule object is always the TS one. Tests: every 2026 trigger day for
+  synthetic + CZ + SK packs identical; deadlines suite 50/50 in shadow and rust with 0 mismatch reports.
+  `gen-deadlines-wasm.sh` now mounts the whole repo (the crate embeds the rule packs).

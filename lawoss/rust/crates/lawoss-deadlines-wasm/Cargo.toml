@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 lawoss-deadlines = { path = "../lawoss-deadlines" }
+lawoss-deadlines-czsk = { path = "../lawoss-deadlines-czsk" }
 lawoss-dates.workspace = true
 serde_json.workspace = true
 

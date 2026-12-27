@@ -59,8 +59,52 @@ pub unsafe extern "C" fn lawoss_free(ptr: *mut u8, len: usize) {
 /// `ptr` must point to `len` initialised bytes allocated with `lawoss_alloc(len)`.
 #[no_mangle]
 pub unsafe extern "C" fn lawoss_calculate_deadline(ptr: *mut u8, len: usize) -> *mut u8 {
+    respond(ptr, len, calculate)
+}
+
+/// CZ/SK (`lawoss/deadlines/compute.ts`): input `{"input", "catalogue"}` → `{"ok": {"id"}}` or
+/// `{"uncertainty": …}` (same refusal as TS `selectRule`). Never decides legal validity itself:
+/// the catalogue comes from the host, already checksum-verified there.
+pub fn czsk_select(input: &[u8]) -> Value {
+    let Ok(v) = serde_json::from_slice::<Value>(input) else {
+        return json!({ "error": "invalid_input" });
+    };
+    let Some(catalogue) = v["catalogue"].as_array() else {
+        return json!({ "error": "invalid_input" });
+    };
+    match lawoss_deadlines_czsk::select_rule(&v["input"], catalogue) {
+        Ok(rule) => json!({ "ok": { "id": rule["id"] } }),
+        Err(u) => json!({ "uncertainty": u }),
+    }
+}
+
+/// CZ/SK calculation: input `{"input", "rule", "holidays"}` → `{"ok": Calculation}`.
+pub fn czsk_calculate(input: &[u8]) -> Value {
+    match serde_json::from_slice::<Value>(input) {
+        Ok(v) => {
+            json!({ "ok": lawoss_deadlines_czsk::calculate(&v["input"], &v["rule"], &v["holidays"]) })
+        }
+        Err(_) => json!({ "error": "invalid_input" }),
+    }
+}
+
+/// # Safety
+/// See `lawoss_calculate_deadline`.
+#[no_mangle]
+pub unsafe extern "C" fn lawoss_czsk_select(ptr: *mut u8, len: usize) -> *mut u8 {
+    respond(ptr, len, czsk_select)
+}
+
+/// # Safety
+/// See `lawoss_calculate_deadline`.
+#[no_mangle]
+pub unsafe extern "C" fn lawoss_czsk_calculate(ptr: *mut u8, len: usize) -> *mut u8 {
+    respond(ptr, len, czsk_calculate)
+}
+
+unsafe fn respond(ptr: *mut u8, len: usize, f: fn(&[u8]) -> Value) -> *mut u8 {
     let input = Vec::from_raw_parts(ptr, len, len.max(1));
-    let body = serde_json::to_vec(&calculate(&input)).expect("serializable outcome");
+    let body = serde_json::to_vec(&f(&input)).expect("serializable outcome");
     let mut out = Vec::with_capacity(4 + body.len());
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(&body);
