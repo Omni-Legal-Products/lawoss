@@ -11,6 +11,7 @@ export { browserPasswordRequestSchema, websiteConnectionUrl, connectedWebsiteSch
 
 export { projectMessage, projectSession } from "@legalwork/types/opencode-view";
 export { chatToolResult, codeModeWidgetResults, toolDisplayText } from "@legalwork/types/chat-tool-results";
+export { chevron7FailureOf } from "@legalwork/types/lawoss-chat-cards"; // 🟡 LAWOSS #89
 export { AssistantAttentionItemSchema, AssistantAttentionPresentSchema, AssistantAttentionRefSchema, AssistantAttentionReplySchema, AssistantReactionResultSchema, AssistantReactionEmojiSchema, AssistantShareFileSchema, AssistantAvatarIconSchema, AssistantProfileSchema, DEFAULT_ASSISTANT_PROFILE, MORNING_BRIEFING_PROMPT } from "@legalwork/types/main-assistant";
 
 export { automaticAssistantBrowserModel, hasAssistantSubscription, AssistantResourceSchema, AssistantSettingsSchema, AssistantProjectAccessSchema, DEFAULT_ASSISTANT_SETTINGS } from "@legalwork/types/main-assistant";

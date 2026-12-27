@@ -7,6 +7,7 @@ import { setLocale } from "../src/i18n";
 import { getAssistantRenderGroups } from "../src/components/chat/utils";
 import { Chevron7ChatCard, Chevron7JobsProvider, chevron7Jobs, chevron7CardOf, chevron7Job, chevron7JobId, chevron7Name, chevron7Proof, chevron7SignOutput, chevron7Time, chevron7ToolOf, chevron7WatchedJob, shouldNotifyChevron7 } from "../src/lawoss/chat/chevron7-card";
 import { chatToolResult, codeModeWidgetResults } from "@legalwork/types/chat-tool-results";
+import { chevron7FailureOf } from "@legalwork/types/lawoss-chat-cards";
 import { chevron7AssistantMode, chevron7McpCommand, isChevron7Helper, setChevron7Assistant } from "../src/lawoss/domains/integrations/chevron7-assistant";
 import { Chevron7AssistantRows } from "../src/lawoss/domains/integrations/chevron7-assistant-section";
 
@@ -194,6 +195,28 @@ describe("Chevron7 v Code Mode", () => {
     expect(chevron7SignOutput(signPart)).toBe("/k/zmluva-podpisane.pdf");
     const checkPart = tool("call:1", widgets[1]!.tool, { file: "/k/zmluva-podpisane.pdf" }, JSON.stringify(widgets[1]!.output));
     expect(chevron7CardOf(checkPart)?.tool).toBe("validate");
+  });
+
+  test("TIMEOUT z alfy 50 (27. 12.): zlyhané volanie v execute je karta s pokynom, nie prázdny krok", () => {
+    // Skutočný tvar: toolCalls so stavom error, obálka len v správe chyby.
+    const timeout = { ok: false, error: { message: "Chevron7 did not answer before the deadline. No signing request was retried.", retryable: false, code: "TIMEOUT" },
+      requestId: "F5CB", apiVersion: 1 };
+    const failure = chevron7FailureOf("chevron7_overenie_chevron7_inspect", `MCP error: ${JSON.stringify(timeout)}`);
+    expect(failure).toMatchObject({ ok: false });
+    expect(chevron7FailureOf("chevron7_overenie_chevron7_inspect", JSON.stringify({ ...timeout, ok: true }))).toBeUndefined();
+    expect(chevron7FailureOf("chevron7_overenie_chevron7_inspect", "plain error")).toBeUndefined();
+    expect(chevron7FailureOf("legalwork_assistant_react", JSON.stringify(timeout))).toBeUndefined();
+    const call = { tool: "chevron7_overenie.chevron7_inspect", status: "error", input: { file: "/k/podpisany.pdf" } };
+    const recorded = [{ tool: "chevron7_overenie_chevron7_inspect", input: { file: "/k/podpisany.pdf" }, output: failure }];
+    const [widget] = codeModeWidgetResults("call", { toolCalls: [call], legalworkToolResults: recorded }, "script output");
+    expect(widget?.tool).toBe("chevron7_overenie_chevron7_inspect");
+    const card = chevron7CardOf(tool("call", widget!.tool, { file: "/k/podpisany.pdf" }, JSON.stringify(widget!.output)));
+    expect(card).toMatchObject({ tool: "inspect", ok: false });
+    setLocale("sk");
+    expect(chevron7CardOf(tool("call", widget!.tool, {}, JSON.stringify(failure)))?.error).toContain("Ukončite a znova otvorte");
+    // Úspešný záznam nesmie spárovať zlyhané volanie.
+    const ok = [{ ...recorded[0]!, output: { ...timeout, ok: true, error: null, result: VALID } }];
+    expect(codeModeWidgetResults("call", { toolCalls: [call], legalworkToolResults: ok }, "")).toEqual([]);
   });
 
   test("notifikácia raz a len pre čerstvý výsledok", () => {
