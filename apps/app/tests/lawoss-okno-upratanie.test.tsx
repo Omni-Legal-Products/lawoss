@@ -9,6 +9,7 @@ import type { McpStatusMap } from "../src/app/types";
 import { setLocale } from "../src/i18n";
 import { MissingFileNotice, isMissingFileError } from "../src/lawoss/domains/artifacts/document-actions";
 import { McpStatusList, McpStatusPopover, mcpProblemCount, mcpRows } from "../src/lawoss/lite/mcp-status-popover";
+import { mcpRefreshInterval } from "../src/lawoss/lite/mcp-status-store";
 import { ArtifactFrame } from "../src/react-app/domains/session/artifacts/artifact-frame";
 
 const statuses: McpStatusMap = {
@@ -34,6 +35,18 @@ describe("Upratané okno (27. 12. 2026)", () => {
     expect(html).toContain("treba sa prihlásiť");
     expect(html).toContain("spúšťa sa");
   });
+  test("kým sa nástroje spúšťajú, stav sa číta po 2 s; zaseknutý nástroj neostane v rýchlom čítaní", () => {
+    const interval = mcpRefreshInterval(60_000);
+    expect(interval.next()).toBe(60_000);
+    interval.seen({ slovlex: { status: "connected" }, orsr: { status: "pending" } });
+    expect(interval.next()).toBe(2_000);
+    interval.seen({ slovlex: { status: "connected" }, orsr: { status: "connected" } });
+    expect(interval.next()).toBe(60_000);
+    interval.seen({ orsr: { status: "pending" } });
+    expect(Array.from({ length: 17 }, () => interval.next()).filter(ms => ms === 2_000)).toHaveLength(15);
+    expect(interval.next()).toBe(60_000);
+  });
+
   test("bez známych nástrojov ostáva v stavovom riadku len text", () => {
     const html = renderToStaticMarkup(<MemoryRouter><McpStatusPopover workspaceId="ws1" label="Pripravené" /></MemoryRouter>);
     expect(html).toContain("Pripravené");

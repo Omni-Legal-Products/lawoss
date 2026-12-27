@@ -1,7 +1,7 @@
 /**
  * Posledná mapa stavov MCP vybraného priečinka, ako ju už číta stavový riadok appky (`useMcpConnectedCount`,
- * raz za minútu). Riadok registrov v bočnom paneli ju len zobrazí: žiadne ďalšie čítanie MCP, ktoré by engine
- * prebudilo (rozpočet RAM, `engine-mcp-budget.ts`).
+ * raz za minútu, počas spúšťania po 2 s). Zoznam nástrojov v stavovom riadku ju len zobrazí: žiadne ďalšie čítanie
+ * MCP, ktoré by engine prebudilo (rozpočet RAM, `engine-mcp-budget.ts`).
  */
 import { useSyncExternalStore } from "react";
 import type { McpStatusMap } from "@/app/types";
@@ -20,4 +20,23 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 
 export function useMcpStatuses(): McpStatusMap | null {
   return useSyncExternalStore(subscribe, () => current, () => null);
+}
+
+const STARTING_MS = 2_000;
+/** Zaseknutý nástroj neostane v rýchlom čítaní: po 15 pokusoch za sebou (asi 30 s) znova raz za minútu. */
+const MAX_STARTING_READS = 15;
+
+/**
+ * Kedy čítať stav nabudúce. Po otvorení klienta sú nástroje pripojené do pár sekúnd, no čítanie raz za minútu
+ * ukazovalo „spúšťa sa“ ešte minútu (test alfy 27. 12. 2026). Priečinok už beží, ďalšie čítanie nič nové nespustí.
+ */
+export function mcpRefreshInterval(settledMs: number) {
+  let starting = false, reads = 0;
+  return {
+    seen(statuses: McpStatusMap) {
+      starting = Object.values(statuses).some((entry) => entry.status === "pending");
+      if (!starting) reads = 0;
+    },
+    next: () => starting && reads++ < MAX_STARTING_READS ? STARTING_MS : settledMs,
+  };
 }
