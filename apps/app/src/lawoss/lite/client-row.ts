@@ -36,6 +36,11 @@ type NavData = Pick<OkfReadResult, "clients" | "inputs">;
 /** Priečinok klienta z kľúča skupiny s kartou (`client:<cesta>`); iné skupiny kartu nemajú. */
 const cardFolder = (key: string): string | null => key.startsWith("client:") ? key.slice("client:".length) : null;
 
+function cardDirectory(scope: OkfScope, group: Group): string | null {
+  const folder = cardFolder(group.key);
+  return folder === null ? null : overviewFolder(scope, folder);
+}
+
 /**
  * Skupina klienta, ktorého priečinok je presne priečinok projektu (registrovaný klient). Koreň praxe s viacerými
  * klientmi nie je žiadny z nich, preto vlastníctvo (`ownerOf`) nestačí.
@@ -43,10 +48,18 @@ const cardFolder = (key: string): string | null => key.startsWith("client:") ? k
 export function clientGroupOfProject<G extends Group>(scope: OkfScope | null, groups: readonly G[], projectPath: string | null | undefined): G | null {
   if (!scope || !projectPath) return null;
   const root = comparable(projectPath);
-  return groups.find((g) => {
-    const folder = cardFolder(g.key);
-    return folder !== null && overviewFolder(scope, folder) === root;
-  }) ?? null;
+  return groups.find((g) => cardDirectory(scope, g) === root) ?? null;
+}
+
+/** Resolve each card folder once for the full sidebar, preserving the first exact match. */
+export function clientGroupsByProject<G extends Group>(scope: OkfScope | null, groups: readonly G[]): ReadonlyMap<string, G> {
+  const byProject = new Map<string, G>();
+  if (!scope) return byProject;
+  for (const group of groups) {
+    const dir = cardDirectory(scope, group);
+    if (dir !== null && !byProject.has(dir)) byProject.set(dir, group);
+  }
+  return byProject;
 }
 
 /** Názov z karty klienta (`title`); bez karty alebo bez názvu `undefined` (nie meno priečinka). */

@@ -19,20 +19,20 @@ function reminder(topic: string, state: string): string {
   return `<system-reminder topic="${topic}">\n${state}\n</system-reminder>`;
 }
 
-function latestState(history: History, topic: string): string | null {
-  const escapedTopic = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`<system-reminder topic="${escapedTopic}">\\n([\\s\\S]*?)\\n</system-reminder>`, "g");
-  let latest: string | null = null;
-  const inspect = (text: string) => { for (const match of text.matchAll(pattern)) latest = match[1] ?? latest; };
+// Only these texts and metadata can carry state. Keep them interleaved in
+// history order so tool and message metadata still win over their own text.
+type ReminderSource = string | object;
+
+function reminderSources(history: History): ReminderSource[] {
+  const sources: ReminderSource[] = [];
+  const inspect = (text: string) => { if (text.includes('<system-reminder topic="')) sources.push(text); };
   const marker = (metadata: unknown) => {
     if (!metadata || typeof metadata !== "object") return;
     const states: unknown = Reflect.get(metadata, "legalworkSystemReminders");
-    if (!states || typeof states !== "object") return;
-    const state: unknown = Reflect.get(states, topic);
-    if (typeof state === "string") latest = state;
+    if (states && typeof states === "object") sources.push(states);
   };
   for (const message of history) {
-    if (message.type === "compaction" && message.status === "completed") { latest = null; continue; }
+    if (message.type === "compaction" && message.status === "completed") { sources.length = 0; continue; }
     if (message.type === "user" || message.type === "synthetic" || message.type === "system") inspect(message.text);
     marker(message.metadata);
     if (message.type !== "assistant") continue;
@@ -42,7 +42,28 @@ function latestState(history: History, topic: string): string | null {
       marker(part.state.metadata);
     }
   }
+  return sources;
+}
+
+function latestState(sources: ReminderSource[], topic: string): string | null {
+  const escapedTopic = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`<system-reminder topic="${escapedTopic}">\\n([\\s\\S]*?)\\n</system-reminder>`, "g");
+  let latest: string | null = null;
+  for (const source of sources) {
+    if (typeof source === "string") {
+      for (const match of source.matchAll(pattern)) latest = match[1] ?? latest;
+    } else {
+      const state: unknown = Reflect.get(source, topic);
+      if (typeof state === "string") latest = state;
+    }
+  }
   return latest;
+}
+
+// Share only this event's history snapshot. A compaction reset needs no scan.
+function historyReader(history: History) {
+  let sources: ReminderSource[] | undefined;
+  return (topic: string) => latestState(sources ??= reminderSources(history), topic);
 }
 
 type Reader = { topic: string; read: ReminderOptions["read"]; toolResults: boolean };
@@ -97,8 +118,9 @@ export async function registerAppStateReminders(ctx: Plugin.Context, options: Re
       if (isReviewWorkerSession(session)) return;
       if (admission || !reported.has(sessionID)) {
         // Read active history after restarts and reverts; never rewrite an older message.
-        const history = await sharedEventRead(step, `reminders:history:${sessionID}`, () => ctx.session.context({ sessionID })).catch(() => []);
-        const last = reset.has(sessionID) ? null : latestState(history, options.topic);
+        const readHistory = await sharedEventRead(step, `reminders:history-reader:${sessionID}`,
+          () => ctx.session.context({ sessionID }).then(historyReader)).catch(() => null);
+        const last = reset.has(sessionID) ? null : readHistory?.(options.topic);
         reported.set(sessionID, last === options.cleared ? "" : last ?? "");
         reset.delete(sessionID);
       }

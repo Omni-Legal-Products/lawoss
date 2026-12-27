@@ -1,6 +1,6 @@
 import { parsePartialJson, type DynamicToolUIPart } from "ai";
 import { usePanelTabStore, workspacePanelKey } from "../session/panel/panel-tab-store";
-import { latestDraftId, record, viewDraftTab, viewGenerationId, viewProgramInput, viewToolOutcome, useViewGenerationStore, type ViewDraftTab, type ViewGeneration } from "./view-generation";
+import { latestDraftId, record, savedGeneration, viewDraftTab, viewGenerationId, viewProgramInput, viewToolOutcome, useViewGenerationStore, type ViewDraftTab, type ViewGeneration } from "./view-generation";
 import { viewPanelTab, type ViewPanelTab } from "./view-reference";
 
 type Context = { serverUrl: string; workspaceId: string; sessionId: string; autoOpen?: boolean };
@@ -37,8 +37,8 @@ function editSource(context: Context, value: unknown, entries: Record<string, Vi
 }
 
 /** Observe the transcript independently of collapsed tool cards or visible tabs. */
-export async function syncViewGeneration(context: Context, part: DynamicToolUIPart, open: (tab: ViewDraftTab) => void) {
-  if (part.toolName !== "view_create" && part.toolName !== "view_update") return;
+export async function syncViewGeneration(context: Context, part: DynamicToolUIPart, open: (tab: ViewDraftTab) => void, signal?: AbortSignal) {
+  if (signal?.aborted || (part.toolName !== "view_create" && part.toolName !== "view_update")) return;
   const id = viewGenerationId(context.serverUrl, context.sessionId, part.toolCallId);
   const store = useViewGenerationStore.getState();
   const previous = store.entries[id];
@@ -52,7 +52,7 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
     const metadata = part.callProviderMetadata?.opencode;
     const raw = record(metadata) && typeof metadata.rawInput === "string" ? metadata.rawInput : "";
     const args = raw ? (await parsePartialJson(raw)).value : part.input;
-    if (useViewGenerationStore.getState().entries[id] !== next) return;
+    if (signal?.aborted || useViewGenerationStore.getState().entries[id] !== next) return;
     const partial = viewProgramInput(args);
     const source = part.toolName === "view_update" ? editSource(context, args, store.entries) : {};
     const parent = source.replacesId ? store.entries[source.replacesId] : undefined;
@@ -80,14 +80,14 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
     if (outcome.preview.replacesCallId) current.replacesId = viewGenerationId(context.serverUrl, context.sessionId, outcome.preview.replacesCallId);
     const saved = store.savedResults[id];
     if (saved) {
-      store.update(id, { ...current, status: "saved", saved, preview: outcome.preview, program: outcome.preview.input.program, title: saved.title, error: undefined });
+      store.update(id, savedGeneration({ ...current, preview: outcome.preview }, saved));
       usePanelTabStore.getState().resolveViewTab(viewDraftTab(id, current).id, viewPanelTab(context.serverUrl, { owner: saved.owner, viewId: saved.id }, saved.title));
       return;
     }
     store.update(id, { ...current, status: "preview", preview: outcome.preview, program: outcome.preview.input.program, title: outcome.preview.input.title, error: undefined });
   } else if ("view" in outcome) {
     const view = outcome.view;
-    store.update(id, { ...current, status: "saved", saved: view, title: view.title, error: undefined });
+    store.update(id, savedGeneration(current, view));
     usePanelTabStore.getState().resolveViewTab(id, viewPanelTab(context.serverUrl, { owner: view.owner, viewId: view.id }, view.title));
   } else {
     store.update(id, { ...current, status: "failed", error: outcome.error });
@@ -95,8 +95,9 @@ export async function syncViewGeneration(context: Context, part: DynamicToolUIPa
   }
 }
 
-export async function reconcileViewGenerations(context: Context, parts: DynamicToolUIPart[]) {
+export async function reconcileViewGenerations(context: Context, parts: DynamicToolUIPart[], signal?: AbortSignal) {
   for (const part of parts) {
+    if (signal?.aborted) return;
     await syncViewGeneration(context, part.state === "input-streaming" || part.state === "input-available"
       ? { ...part, state: "output-error", errorText: "Generation stopped before this view was saved." } : part, () => {});
   }

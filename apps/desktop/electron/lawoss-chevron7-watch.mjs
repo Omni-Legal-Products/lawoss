@@ -12,8 +12,14 @@ const MAX_WATCHES = 4;
 
 const inside = (root, file) => file.startsWith(`${root}${path.sep}`);
 const wait = (ms, signal) => new Promise(resolve => {
-  const timer = setTimeout(resolve, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  if (signal.aborted) return resolve();
+  const finish = () => {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", finish);
+    resolve();
+  };
+  const timer = setTimeout(finish, ms);
+  signal.addEventListener("abort", finish, { once: true });
 });
 
 /** The named output as an absolute PDF path under the client root (it may not exist yet), else null. */
@@ -46,14 +52,17 @@ export function createChevron7Watch({ validate, notify = () => {}, interval = IN
         const info = await stat(file);
         // A finished copy keeps its size across two looks; a copy still being written does not.
         if (inside(target.root, file) && info.isFile() && previous === info.size && await isSigningPdf(file)) {
+          if (signal.aborted) return { status: "cancelled" };
           let validation = await validate(file, target.root);
           // The CLI runs one request at a time; wait for a turn instead of reporting busy.
           for (let tries = 0; validation.status === "busy" && tries < 15 && !signal.aborted; tries++) {
             await wait(interval, signal);
+            if (signal.aborted) return { status: "cancelled" };
             validation = await validate(file, target.root);
           }
+          if (signal.aborted) return { status: "cancelled" };
           const result = { status: "signed", output: path.relative(target.root, file), validation };
-          if (!signal.aborted) notify(result);
+          notify(result);
           return result;
         }
         previous = info.size;

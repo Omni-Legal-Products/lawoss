@@ -440,11 +440,12 @@ function UserMessageBubble({ children }: { children: React.ReactNode }) {
   >{children}</MessageContent>;
 }
 
-function AssistantMessageBubble({ text, markdown = false }: { text: string; markdown?: boolean }) {
+function AssistantMessageBubble({ text, markdown = false, isStreaming }: { text: string; markdown?: boolean; isStreaming?: boolean }) {
   return <MessageContent
     data-assistant-message-bubble=""
     className={cn("text-foreground prose w-full min-w-0 flex-1 rounded-lg bg-transparent p-0 [&>:last-child]:mb-0", !markdown && "whitespace-pre-wrap")}
     markdown={markdown}
+    isStreaming={isStreaming}
   >{text}</MessageContent>;
 }
 
@@ -462,7 +463,7 @@ const AssistantMessage = React.memo(
           {assistantRenderGroups.map((group, index) => {
             if (group.kind === "text") {
               return (
-                <AssistantMessageBubble key={`text-${index}`} text={group.text} markdown />
+                <AssistantMessageBubble key={`text-${index}`} text={group.text} markdown isStreaming={isStreaming && index === assistantRenderGroups.length - 1} />
               )
             }
 

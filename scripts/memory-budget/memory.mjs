@@ -103,6 +103,22 @@ export function summarize(samples, budgetMb) {
     medianMb: Math.round(pick(0.5)),
     p95Mb: Math.round(pick(0.95)),
     maxProcesses: Math.max(0, ...samples.map((sample) => sample.processes)),
-    withinBudget: (peak?.totalMb ?? 0) <= budgetMb,
+    withinBudget: peak !== null && peak.totalMb > 0 && peak.totalMb <= budgetMb,
   };
+}
+
+/** Require one unambiguous registration for every fixture before exercising the scenario. */
+export function planClientVisits(workspaces, paths, clients, open) {
+  const wanted = new Set(paths);
+  if (!Number.isSafeInteger(clients) || !Number.isSafeInteger(open) || open < 1 || open > clients ||
+      paths.length !== clients || wanted.size !== clients) throw new Error("Invalid client scenario");
+  const matches = workspaces.filter(({ path }) => wanted.has(path));
+  const ids = matches.map(({ id }) => id);
+  const selectedIds = new Set(ids);
+  if (matches.length !== clients || new Set(matches.map(({ path }) => path)).size !== clients ||
+      selectedIds.size !== clients || ids.some((id) => typeof id !== "string" || !id.trim()) ||
+      workspaces.some(({ path, id }) => !wanted.has(path) && selectedIds.has(id))) {
+    throw new Error("Missing or ambiguous synthetic registration");
+  }
+  return [...ids.slice(0, open), ids[0]];
 }

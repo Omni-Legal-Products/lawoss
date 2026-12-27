@@ -32,6 +32,9 @@ const LEAVES = new Set(["memory", "Office", "_kancelaria", ".lawoss"]);
 /** Karty, evidencia vstupov, stav a profil; v `memory/` každý záznam. */
 const CARDS = new Set(["matter.md", "spis.md", "project.md", "projekt.md", "client.md", "klient.md", "lawoss-title.md", "vstupy.md", "_status.md", "pracovny-profil.md", "okf.config"]);
 
+// Match RESERVED in the OKF read model. Keep metadata in lists, skip generated bodies.
+const RESERVED_MEMORY_FILES = new Set(["index.md", "log.md", "INDEX.md"]);
+
 export type MemorySnapshotEntry = { name: string; path: string; kind: "file" | "dir"; size?: number; updatedAt?: number };
 export type MemorySnapshot = {
   lists: Record<string, MemorySnapshotEntry[]>;
@@ -71,6 +74,7 @@ export async function readMemorySnapshot(root: string, known: Readonly<Record<st
     const name = path.slice(path.lastIndexOf("/") + 1);
     for (const entry of entries) {
       if (entry.kind !== "file" || !(name === "memory" ? entry.name.endsWith(".md") : CARDS.has(entry.name.toLowerCase()))) continue;
+      if (name === "memory" && RESERVED_MEMORY_FILES.has(entry.name)) continue;
       const size = entry.size ?? 0, have = known[entry.path];
       if (have && have[0] === size && have[1] === entry.updatedAt) continue;
       if (size > MAX_FILE_BYTES || total + size > maxBytes) continue;

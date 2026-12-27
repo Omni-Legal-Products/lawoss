@@ -179,6 +179,7 @@ export function sessionCostLedger(session: SessionInfo, messages: readonly Sessi
   const users = new Set(messages.filter(message => message.type === "user").map(message => message.id));
   const models = new Map<string, NonNullable<UsageCharge["model"]>>();
   const owners = new Map<string, string | null>();
+  const responseIds = new Map<string, string | undefined>();
   const links = new Map<string, UsageLedger["links"][number]>();
   const toolStarts = new Map<string, number>();
   const stepStarts = new Map<string, number>();
@@ -187,7 +188,15 @@ export function sessionCostLedger(session: SessionInfo, messages: readonly Sessi
   // Saved messages provide lineage for migrated history and still-running tools.
   for (const message of messages) {
     if (message.type === "user") promptId = message.id;
-    if (message.type === "assistant") { owners.set(message.id, promptId); models.set(message.id, message.model); }
+    if (message.type === "assistant") {
+      owners.set(message.id, promptId);
+      models.set(message.id, message.model);
+      // The first saved assistant wins even if it had no response ID.
+      if (!responseIds.has(message.id)) {
+        const responseId = message.native?.responseId;
+        responseIds.set(message.id, typeof responseId === "string" ? responseId : undefined);
+      }
+    }
   }
   promptId = null;
   for (const event of events) {
@@ -233,8 +242,9 @@ export function sessionCostLedger(session: SessionInfo, messages: readonly Sessi
     }
   }
   for (const charge of charges.values()) {
-    const message = messages.find(message => message.type === "assistant" && message.id === charge.assistantMessageId);
-    if (message?.type === "assistant" && typeof message.native?.responseId === "string") charge.responseId = message.native.responseId;
+    if (charge.assistantMessageId === undefined) continue;
+    const responseId = responseIds.get(charge.assistantMessageId);
+    if (responseId !== undefined) charge.responseId = responseId;
   }
   return { assistantStarts: messages.filter(message => message.type === "assistant").map(message => ({ id: message.id, createdAt: message.time.created })), promptStarts: messages.filter(message => message.type === "user").map(message => ({ id: message.id, createdAt: message.time.created })), id: session.id, parentId: session.parentID, costUsd: count(session.cost), tokens: session.tokens,
     charges: [...charges.values()], links: [...links.values()] };

@@ -86,6 +86,40 @@ describe("N-A5-4: úlohy aplikácie na Dnes", () => {
     expect(appTodayTasks([app({ dueDate: "2026-10-26" })])[0]?.due).toBe("2026-10-26");
   });
 
+  test("pri veľkom počte úloh prechádza karty klientov len raz a v pôvodnom poradí", () => {
+    const root = { id: "prax", path: "/AK", workspaceType: "local" as const, name: "AK", displayNameResolved: "AK" };
+    const scope: OkfScope = { anchor: root, members: [{ workspace: root, prefix: "" }] };
+    let cardReads = 0;
+    let pathReads = 0;
+    const workspaces = Array.from({ length: 64 }, (_, i) => ({ id: String(i), get path() { pathReads++; return `/AK/C${i}`; } }));
+    const cards = workspaces.map((_, i) => ({ get path() { cardReads++; return `C${i}`; }, title: `Klient ${i}` }));
+    const belongs = inPractice(workspaces, scope);
+    const client = appTaskClient(workspaces, scope, cards);
+    expect(client("0")).toBe("Klient 0");
+    expect(cardReads).toBe(1);
+    const tasks = Array.from({ length: 512 }, (_, i) => app({ projectId: String(63 - i % 64) }));
+    const resolved = appTodayTasks(tasks.filter(belongs), client);
+    expect(resolved.map(t => t.app?.client)).toEqual(tasks.map(t => `Klient ${t.projectId}`));
+    expect(cardReads).toBe(cards.length);
+    expect(pathReads).toBeLessThan(3 * workspaces.length);
+  });
+
+  test("prvá zhoda aj bez názvu vyhrá, nový výpočet rešpektuje zmenu praxe aj názvu", () => {
+    const root = { id: "prax", path: "/AK", workspaceType: "local" as const, name: "AK", displayNameResolved: "AK" };
+    const scope: OkfScope = { anchor: root, members: [{ workspace: root, prefix: "" }] };
+    const workspaces = [{ id: "a", path: "/AK/Šíp", name: "Pôvodný" }, { id: "a", path: "/AK/B" }, { id: "b", path: "/AK/B" }];
+    const cards = [{ path: "Šíp".normalize("NFD"), title: "" }, { path: "Šíp", title: "Druhá" }, { path: "B", title: "Beta" }];
+    const resolve = appTaskClient(workspaces, scope, cards);
+    expect(resolve("b")).toBe("Beta");
+    expect(resolve("a")).toBe("Pôvodný");
+    expect(inPractice(workspaces, scope)({ projectId: "a" })).toBe(true);
+    cards[0].title = "Nový";
+    expect(appTaskClient(workspaces, scope, cards)("a")).toBe("Nový");
+    const moved = [{ id: "a", path: "/AK2/Šíp" }];
+    expect(inPractice(moved, scope)({ projectId: "a" })).toBe(false);
+    expect(appTaskClient(moved, scope, cards)("a")).toBeUndefined();
+  });
+
   test("review: len úlohy klientov praxe (a bez projektu), meno z karty klienta", () => {
     const ROOT = "/Users/advokat/AK/Klienti";
     const workspaces = [

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ApiError } from "./errors.js";
-import { TaskStore, type RemoteTask, type TaskActor } from "./task-store.js";
+import { TASK_PAGE_MAX, TaskStore, type RemoteTask, type TaskActor } from "./task-store.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -521,6 +521,44 @@ describe("task-store: signing out of a firm", () => {
 });
 
 describe("task-store: project links", () => {
+  test("scoped pages and search keep visibility and tie order on both sides of the project size cutoff", async () => {
+    const { store, dir } = await makeStore();
+    const db = new Database(join(dir, "runtime.sqlite"));
+    try {
+      // Insert in reverse ID order to distinguish a timestamp tie from ID ordering.
+      db.exec(`
+        INSERT INTO tasks(id, title, created_at, updated_at, origin, remote_org_id, status, deleted_at) VALUES
+          ('z', 'Revízia Z', 1, 1, 'desktop', NULL, 'open', NULL),
+          ('a', 'Revízia A', 1, 1, 'intake', 'mine', 'open', NULL),
+          ('done', 'Revízia Done', 2, 2, 'desktop', NULL, 'done', NULL),
+          ('foreign', 'Revízia Foreign', 3, 3, 'intake', 'other', 'open', NULL),
+          ('deleted', 'Revízia Deleted', 4, 4, 'desktop', NULL, 'open', 5),
+          ('elsewhere', 'Revízia Elsewhere', 6, 6, 'desktop', NULL, 'open', NULL);
+        INSERT INTO task_projects(task_id, project_id)
+          SELECT id, CASE WHEN id = 'elsewhere' THEN 'other' ELSE 'target' END FROM tasks;
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ${TASK_PAGE_MAX - 5})
+          INSERT INTO tasks(id,title,created_at,updated_at,deleted_at) SELECT 'old_'||i, 'Past', 1, 1, 2 FROM n;
+        INSERT INTO task_projects(task_id,project_id) SELECT id, 'target' FROM tasks WHERE title = 'Past';
+      `);
+      const check = () => {
+        const scope = { projectId: "target", limit: 2 };
+        const first = store.listTasks(scope, "mine");
+        expect(first.tasks.map(task => task.id)).toEqual(["done", "z"]);
+        expect(first.nextCursor).toBe("z");
+        expect(store.listTasks({ ...scope, cursor: "z" }, "mine").tasks.map(task => task.id)).toEqual(["a"]);
+        expect(store.listTasks({ ...scope, cursor: "unknown" }, "mine").tasks).toEqual([]);
+        expect(store.searchTasks("revízia", "mine", "target", true).map(task => task.id)).toEqual(["z", "a", "done"]);
+        expect(store.searchTasks("revízia", "mine", "missing", true)).toEqual([]);
+        expect(store.searchTasks("revízia", "mine", "target").map(task => task.id)).toEqual(["elsewhere", "z", "a", "done"]);
+      };
+      check();
+      db.exec("INSERT INTO tasks(id,title,created_at,updated_at,deleted_at) VALUES ('extra','Past',1,1,2); INSERT INTO task_projects VALUES ('extra','target')");
+      check();
+    } finally {
+      db.close(true);
+    }
+  });
+
   test("creates, reassigns and unlinks tasks; links survive reopening and pagination filters correctly", async () => {
     const { store, dir } = await makeStore();
     const first = store.createTask({ title: "First", projectId: "project-a" }, ANON, 1000);

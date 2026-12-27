@@ -139,10 +139,35 @@ export type CaseDocuments = { count: number; kinds: KindCount[]; latest?: Folder
 export function caseDocuments(docs: readonly FolderDoc[], folder: string): CaseDocuments | undefined {
   if (!folder) return undefined;
   const root = `${folder.normalize("NFC")}/`;
-  const own = docs.filter((doc) => doc.path.normalize("NFC").startsWith(root));
+  return summarizeDocuments(docs.filter((doc) => doc.path.normalize("NFC").startsWith(root)));
+}
+
+function summarizeDocuments(own: readonly FolderDoc[]): CaseDocuments | undefined {
   if (!own.length) return undefined;
   const latest = own.find((doc) => doc.day);
   return { count: own.length, kinds: kindCounts(own), ...(latest ? { latest } : {}) };
+}
+
+export function caseDocumentsByPath(docs: readonly FolderDoc[], folders: readonly { path: string; folder: string }[]): Record<string, CaseDocuments> {
+  if (!folders.length || !docs.length) return {};
+  if (folders.length === 1) {
+    const { path, folder } = folders[0]!;
+    const own = caseDocuments(docs, folder);
+    return own ? { [path]: own } : {};
+  }
+  const groups = new Map<string, FolderDoc[]>();
+  for (const { folder } of folders) if (folder) groups.set(folder.normalize("NFC"), []);
+  // Visit every matching ancestor in document order, including nested cases.
+  for (const doc of docs) {
+    const path = doc.path.normalize("NFC");
+    for (let end = path.indexOf("/"); end >= 0; end = path.indexOf("/", end + 1)) {
+      groups.get(path.slice(0, end))?.push(doc);
+    }
+  }
+  return Object.fromEntries(folders.flatMap(({ path, folder }) => {
+    const own = summarizeDocuments(groups.get(folder.normalize("NFC")) ?? []);
+    return own ? [[path, own]] : [];
+  }));
 }
 
 /** Cesta od priečinka k prehľadu: čo je hotové a čo je ďalší krok. Bez údaja o priečinku ostane prvý krok neznámy. */
