@@ -18,7 +18,14 @@ test("ostatné zápisy sa čítajú ako doteraz", () => {
   expect(getNumfmtParseValueFilter("02/01/2025")).toEqual({ v: firstFebruary2025, z: "mm/dd/yyyy" });
   expect(getNumfmtParseValueFilter("2025-02-01")).toEqual({ v: firstFebruary2025, z: "yyyy-mm-dd" });
   expect(getNumfmtParseValueFilter("12.5")).toEqual({ v: 12.5 });
+  expect(getNumfmtParseValueFilter("12.5%")).toEqual({ v: 0.125, z: "0.00%" });
+  expect(getNumfmtParseValueFilter("1,234.50")?.v).toBe(1234.5);
   for (const text of ["1. splátka", "12.5.1", "5 Cdo 12/2025"]) expect(getNumfmtParseValueFilter(text)).toBeNull();
+});
+
+// Inak by „1. 2.“ bol 2. január, „12,5 %“ 125 % a „0,125“ číslo 125.
+test("dátum bez roka a číslo s desatinnou čiarkou ostanú textom", () => {
+  for (const text of ["1. 2.", "1. 2", "1. 2. 14:30", "12,5 %", "8,05 %", "0,125", "966,09", "3 087,27"]) expect(getNumfmtParseValueFilter(text)).toBeNull();
 });
 
 test("text v bunke sa po medzere nezmení na zoznam", () => {

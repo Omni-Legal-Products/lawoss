@@ -3630,11 +3630,12 @@ Test: `apps/app/tests/lawoss-updates-date.test.tsx`.
 
 ## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
 
-Editor tabuliek (Univer 0.25.1) čítal dátum s bodkami po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a dni od 13. ostali textom. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť.
+Editor tabuliek (Univer 0.25.1) čítal text po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a 12,5 % ako 125 %. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť. Bunky skopírované z Excelu s formátom čísla `Standard` (#,##0.00) alebo `Percent` sa nevložili vôbec.
 
 | Súbor | Zmena |
 |---|---|
-| nový `patches/@univerjs__core@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` číta dátum s bodkami ako deň, mesiac, rok (`en_GB`). Dátum s lomkami, pomlčkami a čísla sa čítajú ako doteraz. Pri verzii Univeru s voľbou `region` patch nahradiť touto voľbou. |
+| nový `patches/@univerjs__core@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` číta dátum s bodkami ako deň, mesiac, rok (`en_GB`). Dátum s bodkami bez roka a číslo s desatinnou čiarkou nechá textom. Ostatné zápisy sa čítajú ako doteraz. Univer 1.x má voľbu `region`, pri prechode naň patch nahradiť touto voľbou. |
+| nový `patches/@univerjs__sheets-ui@0.25.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Jeden riadok prevzatý z Univeru 1.7.0: formát čísla z Excelu, ktorému `numfmt` nerozumie, sa pri vkladaní preskočí. |
 | `apps/app/src/react-app/domains/session/artifacts/artifact-xlsx-editor.tsx` | +2 importy a 1 riadok: pravidlo `plainCellText` má pred automatickým zoznamom Univeru prednosť. |
 
 LAWOSS súbor: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.
