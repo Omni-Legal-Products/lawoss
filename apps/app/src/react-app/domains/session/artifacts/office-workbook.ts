@@ -283,6 +283,8 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
         row.setAttribute("ht", String(height * 3 / 4)); row.setAttribute("customHeight", "1");
         sheetChanged = true;
       }
+      // Edits only touch the copy. Scan the original sheet once, on its first cell edit.
+      let arrayFormulas: El[] | undefined;
       const rows = new Set([...Object.keys(before.cellData ?? {}), ...Object.keys(sheet.cellData ?? {})]);
       for (const rowKey of rows) {
         const r = Number(rowKey);
@@ -295,8 +297,8 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
           if (cell?.p) throw new Error(t("workbook.rich_text_unsupported"));
           const address = XLSX.utils.encode_cell({ r, c });
           let el = cells.get(address);
-          const arrayFormula = all(original.xml, "f").find((formula) => {
-            if (formula.getAttribute("t") !== "array") return false;
+          arrayFormulas ??= all(original.xml, "f").filter((formula) => formula.getAttribute("t") === "array");
+          const arrayFormula = arrayFormulas.find((formula) => {
             const reference = formula.getAttribute("ref");
             if (!reference) return false;
             const range = XLSX.utils.decode_range(reference);
