@@ -615,14 +615,22 @@ export function okfScopeKey(scope: OkfScope): string {
   return JSON.stringify([scope.practiceRoot ? pathIdentity(scope.practiceRoot) : null, scope.members.map(m => [m.workspace.id, pathIdentity(m.workspace.path), m.prefix.normalize("NFC"), m.workspace.workspaceType ?? "local", ...(m.nested?.length ? [[...m.nested].sort()] : [])]).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))]);
 }
 export function excludedWorkspaceIds(workspaces: readonly RouteWorkspace[], scope: OkfScope | null): string[] {
-  return workspaces.filter(w => !scope?.members.some(m => m.workspace.id === w.id || (!isRetiredRemoteWorkspace(w) && within(m.workspace.path, w.path)))).map(w => w.id).sort();
+  if (!scope?.members.length) return workspaces.map(w => w.id).sort();
+  const ids = new Set(scope.members.map(m => m.workspace.id));
+  const paths = scope.members.map(m => pathIdentity(m.workspace.path));
+  return workspaces.filter(w => {
+    if (ids.has(w.id)) return false;
+    if (isRetiredRemoteWorkspace(w)) return true;
+    const key = pathIdentity(w.path);
+    return !paths.some(path => withinIdentity(path, key));
+  }).map(w => w.id).sort();
 }
-/** `inner` je `outer` alebo leží v ňom; veľkosť písmen podľa platformy ako `officeOf`. */
-const within = (outer: string, inner: string): boolean => {
-  const a = pathIdentity(outer);
-  const b = pathIdentity(inner);
-  return Boolean(a && b) && (a === b || b.startsWith(a.endsWith("/") ? a : `${a}/`));
-};
+/** Compare precomputed identities only, preserving drive roots and directory boundaries. */
+const isDescendant = (outer: string, inner: string): boolean =>
+  outer.length > 0 && inner.length > outer.length &&
+  (inner[outer.length] === "/" || outer.endsWith("/")) && inner.startsWith(outer);
+const withinIdentity = (outer: string, inner: string): boolean =>
+  outer === inner ? Boolean(outer) : isDescendant(outer, inner);
 const joinPath = (prefix: string, path: string): string => !prefix ? path : !path ? prefix : `${prefix}/${path}`;
 
 /**
@@ -633,32 +641,38 @@ const joinPath = (prefix: string, path: string): string => !prefix ? path : !pat
 export function okfScope(workspaces: readonly RouteWorkspace[], anchor: RouteWorkspace | null, practiceRoot?: string | null): OkfScope | null {
   if (!anchor) return null;
   const local = (w: RouteWorkspace) => !isRetiredRemoteWorkspace(w) && Boolean(w.path);
+  if (!local(anchor)) return { anchor, members: [{ workspace: anchor, prefix: "" }] };
+  // Keep the normalized paths local to this snapshot. Revalidation must read the new membership.
+  const paths = workspaces.filter(local).map(workspace => ({ workspace, key: pathIdentity(workspace.path) }));
   const member = (workspace: RouteWorkspace, prefix: string): OkfScopeMember => {
-    const nested = local(workspace) ? nestedPaths(workspaces.filter(local), workspace) : [];
+    const nested = nestedPaths(paths, workspace);
     return { workspace, prefix, ...(nested.length ? { nested } : {}) };
   };
-  const single: OkfScope = { anchor, members: [member(anchor, "")] };
-  if (!practiceRoot || !local(anchor) || !within(practiceRoot, anchor.path)) return single;
+  const single = (): OkfScope => ({ anchor, members: [member(anchor, "")] });
+  if (!practiceRoot) return single();
+  const practiceKey = pathIdentity(practiceRoot);
+  if (!withinIdentity(practiceKey, pathIdentity(anchor.path))) return single();
   if (!safeAbsolute(practiceRoot)) return null;
-  const inside = workspaces.filter((w) => local(w) && within(practiceRoot, w.path));
-  if (inside.some(w => !safeAbsolute(w.path)) || new Set(inside.map(w => pathIdentity(w.path))).size !== inside.length) return null;
-  const top = inside.filter((w) => !inside.some((other) => other.id !== w.id && within(other.path, w.path) && !within(w.path, other.path)));
-  const root = top.find((w) => within(w.path, practiceRoot));
-  if (root) return { anchor, members: [member(root, "")] };
-  // Predpona z NFC na oboch stranách: `within` porovnáva v NFC, koreň a klient môžu prísť v rôznom tvare (NFD z macOS).
+  const inside = paths.filter(w => withinIdentity(practiceKey, w.key));
+  if (inside.some(w => !safeAbsolute(w.workspace.path)) || new Set(inside.map(w => w.key)).size !== inside.length) return null;
+  const top = inside.filter(w => !inside.some(other => isDescendant(other.key, w.key) && other.workspace.id !== w.workspace.id));
+  const root = top.find(w => withinIdentity(w.key, practiceKey));
+  if (root) return { anchor, members: [member(root.workspace, "")] };
+  // Predpona z NFC na oboch stranách: koreň a klient môžu prísť v rôznom tvare (NFD z macOS).
   const base = queryPath(practiceRoot).normalize("NFC");
   const members = top
-    .map((workspace) => member(workspace, queryPath(workspace.path).normalize("NFC").slice(base.length).replace(/^\/+/, "")))
+    .map(({ workspace }) => member(workspace, queryPath(workspace.path).normalize("NFC").slice(base.length).replace(/^\/+/, "")))
     .sort((a, b) => a.prefix.localeCompare(b.prefix));
-  return members.length ? { anchor, members, practiceRoot } : single;
+  return members.length ? { anchor, members, practiceRoot } : single();
 }
 
 /** Relatívne cesty (NFC) zaregistrovaných priečinkov, ktoré ležia vo vnútri `outer` (nie on sám). */
-function nestedPaths(workspaces: readonly RouteWorkspace[], outer: RouteWorkspace): string[] {
+function nestedPaths(paths: readonly { workspace: RouteWorkspace; key: string }[], outer: RouteWorkspace): string[] {
   const base = queryPath(outer.path).normalize("NFC").replace(/\/+$/, "");
-  return workspaces
-    .filter((w) => w.id !== outer.id && within(outer.path, w.path) && pathIdentity(w.path) !== pathIdentity(outer.path))
-    .map((w) => queryPath(w.path).normalize("NFC").slice(base.length).replace(/^\/+/, ""))
+  const key = pathIdentity(outer.path);
+  return paths
+    .filter(w => isDescendant(key, w.key) && w.workspace.id !== outer.id)
+    .map(w => queryPath(w.workspace.path).normalize("NFC").slice(base.length).replace(/^\/+/, ""))
     .filter(Boolean).sort();
 }
 
