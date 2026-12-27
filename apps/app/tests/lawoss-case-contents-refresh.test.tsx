@@ -69,8 +69,8 @@ test("súbor, ktorý zapísal asistent, sa v Obsahu spisu ukáže bez kliknutia;
 
 test("odkaz na stranu zmení stranu aj v už otvorenom PDF a dokument pritom ostáva", () => {
   const runtime = createDocumentRuntime(() => ({ className: "" }) as unknown as HTMLDivElement);
-  const props = (sourcePage?: number): ArtifactPanelProps => ({ client: null, workspaceId: "w", workspaceRoot: "/k", sessionId: "workspace:w", onClose: () => {},
-    tab: { id: "file:spisy/m001/x.pdf", type: "artifact", label: "x.pdf", preview: "pdf", value: "Spisy/M001/x.pdf", sourcePage } });
+  const props = (sourcePage?: number, sourcePageAt?: number): ArtifactPanelProps => ({ client: null, workspaceId: "w", workspaceRoot: "/k", sessionId: "workspace:w", onClose: () => {},
+    tab: { id: "file:spisy/m001/x.pdf", type: "artifact", label: "x.pdf", preview: "pdf", value: "Spisy/M001/x.pdf", sourcePage, sourcePageAt } });
   const entry = runtime.ensure(props());
   expect(entry.props.tab.sourcePage).toBeUndefined();
   const before = runtime.version();
@@ -85,4 +85,11 @@ test("odkaz na stranu zmení stranu aj v už otvorenom PDF a dokument pritom ost
   expect(runtime.version()).toBe(jumped);
   runtime.ensure(props(2));
   expect(entry.props.tab.sourcePage).toBe(2);
+  // Test alfy 50: po ručnom posune má nové kliknutie na ten istý odkaz znova skočiť, staršia karta nie.
+  runtime.ensure(props(2, 200));
+  expect(entry.props.tab.sourcePageAt).toBe(200);
+  const clicked = runtime.version();
+  runtime.ensure(props(2, 100));
+  runtime.ensure(props(2));
+  expect(runtime.version()).toBe(clicked);
 });

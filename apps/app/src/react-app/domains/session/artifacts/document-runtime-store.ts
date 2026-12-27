@@ -78,10 +78,10 @@ export function createDocumentRuntime(createHost = () => document.createElement(
     const key = documentKey(props);
     const existing = entries.get(key);
     if (existing) {
-      // LAWOSS: odkaz na stranu už otvoreného PDF; dokument ostáva otvorený, zmení sa len strana.
-      const page = props.tab.sourcePage;
-      if (page && page !== existing.props.tab.sourcePage) {
-        existing.props = { ...existing.props, tab: { ...existing.props.tab, sourcePage: page } };
+      // LAWOSS: odkaz na stranu už otvoreného PDF; dokument ostáva otvorený, zmení sa len strana (nové kliknutie skočí aj na tú istú).
+      const { sourcePage, sourcePageAt } = props.tab, shown = existing.props.tab;
+      if (sourcePage && (sourcePage !== shown.sourcePage || (sourcePageAt ?? 0) > (shown.sourcePageAt ?? 0))) {
+        existing.props = { ...existing.props, tab: { ...shown, sourcePage, sourcePageAt } };
         changed();
       }
       return existing;
