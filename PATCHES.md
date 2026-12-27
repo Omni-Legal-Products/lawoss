@@ -3637,6 +3637,7 @@ Po Uložiť sa dokument Word aj tabuľka načítali znova, kurzor skočil na za�
 | `apps/app/src/react-app/domains/session/artifacts/artifact-panel.tsx`, `docx-document-state.ts` | `binaryPreviewLoading`: otvorený editor nečaká na adresu nových bajtov, tú potrebuje len PDF a obrázok. Chýbajúci súbor hlási text v jazyku appky, nie „File not found“. |
 | `apps/app/src/react-app/domains/session/panel/panel-tab-store.ts`, `chat/session-page.tsx`, `artifacts/document-runtime-store.ts`, `document-runtime.tsx`, `artifact-panel.tsx` | `sourcePageAt`: čas kliknutia na odkaz so stranou. Nové kliknutie skočí aj na tú istú stranu, staršia karta nie. |
 | `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Krok 0, bod 4: dokument, ktorý advokát nemá otvorený, sa upravuje v kópii `.redlined.docx` vedľa originálu (`copy_to`). |
+| `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts` | Jedna veta v popise argumentu `copy_to` nástroja `inapp_documents_open` s tým istým pravidlom. Model skill načítal, ale `copy_to` poslal prázdne. |
 
 Testy: `apps/app/tests/lawoss-ulozenie-editora.test.ts`, `lawoss-case-contents-refresh.test.tsx`, `apps/server/src/lawoss/docx-agent-author.test.ts`.
 

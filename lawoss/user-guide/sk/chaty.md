@@ -12,6 +12,8 @@ Ak napíšete `/`, zobrazí sa zoznam skillov a príkazov. Pribalené skilly OKF
 
 Odpoveď chatu nie je dôkaz, že sa súbor uložil. Skontrolujte odkaz na výstup a prípadné chyby nástrojov.
 
+Keď asistent vytvorí nový súbor, pod odpoveďou je karta s tlačidlom **Otvoriť**. Odkaz so stranou, napríklad „Podklady, s. 3“, otvorí PDF na tejto strane. Dokument Word, ktorý nemáte otvorený v appke, asistent mení v kópii s koncovkou `.redlined.docx` a originál nechá bez zmeny.
+
 Pri kroku, v ktorom agent použil podporovaný register, vidíte jeho názov pri ikone knihy. **Neúspešné volanie zdroja** ukazuje, ktorý register vrátil chybu. Register uvedený iba v texte odpovede agent nemusel otvoriť. Pri rešerši si vypýtajte aj odkaz na konkrétny výsledok.
 
 Ak asistent rozdelí prácu, v chate podriadenej úlohy nájdete označenie **Úloha od asistenta LAWOSS**. Cez **Zobraziť zadanie** otvoríte text úlohy.

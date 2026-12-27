@@ -137,6 +137,9 @@ describe("6. úryvok hľadania", () => {
     expect(plainSearchExcerpt("…lehota do **27. novembra 2026** podľa", "lite")).toBe("…lehota do 27. novembra 2026 podľa");
     expect(plainSearchExcerpt("…novembra 2026** podľa *pokynu* a `_STATUS.md`", "lite")).toBe("…novembra 2026 podľa pokynu a _STATUS.md");
     expect(plainSearchExcerpt("## Stav [rozsudok](https://x.invalid/a) v 00_Na_zatriedenie, 5 * 3", "lite")).toBe("Stav rozsudok v 00_Na_zatriedenie, 5 * 3");
+    expect(plainSearchExcerpt("[word/document.xml]\nZmluva o dielo", "lite")).toBe("Zmluva o dielo");
+    expect(plainSearchExcerpt("…podpis [word/footer1.xml]\nStrana", "lite")).toBe("…podpis Strana");
+    expect(plainSearchExcerpt("…cument.xml]\nZmluva o dielo", "lite")).toBe("…Zmluva o dielo");
     expect(plainSearchExcerpt("**tučné**", "pro")).toBe("**tučné**");
   });
 });

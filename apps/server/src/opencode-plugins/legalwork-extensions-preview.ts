@@ -84,7 +84,7 @@ const inAppDocumentsOpenArgsSchema = z.object({
   userRequested: explicitUiRequest,
   path: z.string().min(1).max(4096).describe("A project-relative path or exact absolute project-file address. With connection_id, use a relative path inside that storage root (at most 4096 characters)."),
   connection_id: z.string().max(200).nullish().describe("For connected files, the ID from storage_list_connections (at most 200 characters). For workspace files, omit this field or use null or an empty string."),
-  copy_to: z.string().max(4096).nullish().describe("For a new deliverable, copy the source to this new workspace-relative filename (same extension, at most 4096 characters), then open the copy without changing the original. Omit, null or an empty string opens the source without copying."),
+  copy_to: z.string().max(4096).nullish().describe("For a new deliverable, copy the source to this new workspace-relative filename (same extension, at most 4096 characters), then open the copy without changing the original. Omit, null or an empty string opens the source without copying. To change a Word document the user does not have open, set it to \"<same folder>/<name>.redlined.docx\" and edit that copy."),
   show: z.boolean().nullish().describe("Also open the file beside the chat so the user sees it. Set true only when the user explicitly asks to see or open the file. Omit, null or false prepares the task draft in the background."),
 });
 
