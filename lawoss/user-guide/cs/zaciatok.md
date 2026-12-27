@@ -16,7 +16,7 @@ Dalšího klienta později přidáte v postranním panelu přes **Přidat klient
 
 ## Přepínač Pokročilé
 
-V záhlaví nastavení je přepínač **Pokročilé**. Přidá další nástroje a podrobnosti; data zůstávají stejná a přepnutím nic neztratíte. Nová instalace začíná s vypnutým přepínačem, kdo LAWOSS už používal, zůstává v pokročilém režimu.
+Přepínač **Pokročilé** je vpravo nahoře v okně i v záhlaví nastavení. Přidá další nástroje a podrobnosti; data zůstávají stejná a přepnutím nic neztratíte. Nová instalace začíná s vypnutým přepínačem, kdo LAWOSS už používal, zůstává v pokročilém režimu.
 
 Bez pokročilého režimu jsou v nastavení jen karty **Nastavení**, **Poskytovatelé AI**, **Integrace**, **Přístup ke složkám**, **Kancelář a styl**, **Jazyk** a **Aktualizace**. Co přibude v pokročilém režimu, popisuje [Pokročilý režim](pokrocily-rezim.md).
 

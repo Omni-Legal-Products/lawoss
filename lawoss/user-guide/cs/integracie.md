@@ -6,6 +6,8 @@ V **Integracích** najdete dostupná připojení, nainstalované položky, LAWOS
 
 Bez doplňků agent odpovídá z toho, co se naučil. S nimi ověří aktuální zdroj: firmu v obchodním rejstříku, platné znění zákona, soudní rozhodnutí.
 
+Počet připojených nástrojů je dole v okně, například **Připojeno MCP: 7**. Najeďte na něj myší a uvidíte jejich seznam i to, který nefunguje nebo čeká na přihlášení.
+
 ## Zdroje integrací
 
 Karta **Zdroje integrací** ukazuje, odkud integrace pocházejí:
