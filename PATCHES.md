@@ -269,6 +269,13 @@ Testy v `apps/app/tests/lawoss-root-card-hints.test.ts` a `apps/server/src/lawos
 
 Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.test.ts src/lawoss/matter-memory-davka.test.ts src/opencode-plugins/lawoss-memory-tools.test.ts`, `cd apps/app && bun test tests/lawoss-okf-file-content-cache.test.ts tests/lawoss-memory-write-card.test.ts tests/lawoss-okf-obnova-460.test.ts && bun scripts/i18n-check.ts`.
 
+## Pripomienky aplikácie pri odoslaní správy (2026-12-26)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/opencode-plugins/native-app-state-reminders.ts` | Pre jednu správu alebo výsledok nástroja vyberie z histórie texty a metadáta s možnými pripomienkami len raz pre všetky témy. Zachovať poradie údajov a hranicu dokončenej kompakcie. Pri ďalšej správe načíta históriu znova. |
+| `apps/server/src/opencode-plugins/native-app-state-reminders.test.ts` | Jedno prehľadanie, zmena v rovnakej histórii, poradie textov a metadát, doslovné názvy tém a opakovanie čítania po výpadku. |
+
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 
 [oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible) sa správa ako Ollama: engine 2.1.4 deteguje vlastným pluginom len Ollamu a LM Studio, preto nový plugin `apps/server/src/opencode-plugins/lawoss-omlx.ts` (len macOS arm64) zo `settings.json` oMLX (súbor `base-path` aplikácie, inak `~/.omlx`) vezme port a kľúč API, na `127.0.0.1` načíta `GET /v1/models` a pridá poskytovateľa `omlx` s modelmi `owned_by: "omlx"` typu `llm`/`vlm` (vLLM na porte 8000 sa nepridá). Jedna požiadavka s limitom 1 s najviac raz za 30 s pre celý proces enginu, časovač `unref`. Poskytovateľa `omlx`, ktorého si používateľ nastavil sám, plugin nemení. Kľúč ide len na loopback do tej istej aplikácie, neukladá sa. Šablóna „oMLX“ v Lokálny model ostáva pre oMLX na inom počítači.
