@@ -35,7 +35,7 @@ import { useUiMode, type UiMode } from "./ui-mode";
 import { ClientDashboardView } from "./client-dashboard";
 import { CaseProposal, useFolderIntake } from "./client-folder-panel";
 import { ClientJourney } from "./client-journey";
-import { caseDocuments, clientJourney, folderDocs } from "./folder-map-model";
+import { caseDocumentsByPath, clientJourney, folderDocs } from "./folder-map-model";
 import { clientInitials } from "./client-cards";
 import { MissingFolder } from "../domains/missing-folder";
 import { unavailableWorkspaceIds } from "../okf/missing-folder";
@@ -116,11 +116,11 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const documents = useMemo(() => {
     if (!derived || !scope || !intake.ready) return {};
     const docs = folderDocs(intake.ready.sources, todayIso);
-    return Object.fromEntries(derived.own.matters.flatMap((matter) => {
+    const folders = derived.own.matters.flatMap((matter) => {
       const at = locateInScope(scope, matter.path);
-      const own = at?.workspace.id === workspaceId ? caseDocuments(docs, at.path) : undefined;
-      return own ? [[matter.path, own] as const] : [];
-    }));
+      return at?.workspace.id === workspaceId && at.path ? [{ path: matter.path, folder: at.path }] : [];
+    });
+    return caseDocumentsByPath(docs, folders);
   }, [derived, scope, intake.ready, todayIso, workspaceId]);
   // #494: priečinok tohto klienta chýba: nad prehľadom (vstupy „nenačítané“) tá istá karta ako na ostatných stránkach
   // („Nájsť presunutý priečinok“, N-A7-1); ostatní klienti ju nedostanú.
