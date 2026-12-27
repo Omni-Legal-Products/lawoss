@@ -62,24 +62,43 @@ export function currentTasks<T>(data: OpenTasks<T> | undefined, failed: boolean)
   return failed ? { tasks: data.tasks, complete: false } : data;
 }
 
+// These resolvers live for one synchronous projection. A new task list or scope starts fresh.
+function perProject<T>(workspaces: readonly Workspace[], resolve: (workspace: Workspace) => T) {
+  const values = new Map<string, T | undefined>();
+  return (projectId: string): T | undefined => {
+    if (!values.has(projectId)) {
+      const workspace = workspaces.find(w => w.id === projectId);
+      values.set(projectId, workspace && resolve(workspace));
+    }
+    return values.get(projectId);
+  };
+}
+
 /** Úloha patrí do praxe: bez projektu, alebo jej projekt leží v niektorom priečinku rozsahu. */
 export function inPractice(workspaces: readonly Workspace[], scope: Pick<OkfScope, "members">): (task: Pick<AppTask, "projectId">) => boolean {
   const members = scope.members.map((member) => comparable(member.workspace.path));
-  return (task) => {
-    if (!task.projectId) return true;
-    const workspace = workspaces.find((w) => w.id === task.projectId);
-    return workspace !== undefined && members.some((member) => within(member, comparable(workspace.path)));
-  };
+  const belongs = perProject(workspaces, workspace => {
+    const path = comparable(workspace.path);
+    return members.some(member => within(member, path));
+  });
+  return task => !task.projectId || belongs(task.projectId) === true;
 }
 
 /** Meno klienta úlohy z karty klienta (client.md), inak meno priečinka. */
 export function appTaskClient(workspaces: readonly Workspace[], scope: OkfScope | null, clients: readonly Pick<OkfClient, "path" | "title">[]): (projectId: string) => string | undefined {
-  return (projectId) => {
-    const workspace = workspaces.find((w) => w.id === projectId);
-    if (!workspace) return undefined;
-    const card = scope ? clients.find((client) => overviewFolder(scope, client.path) === comparable(workspace.path))?.title : undefined;
-    return card || workspace.displayNameResolved || workspace.name || undefined;
-  };
+  const titles = new Map<string, string | undefined>();
+  let next = 0;
+  return perProject(workspaces, workspace => {
+    const path = comparable(workspace.path);
+    // Stop at the first matching card even when its title is empty. A single-client page
+    // need not resolve all the remaining folders in the practice.
+    while (scope && !titles.has(path) && next < clients.length) {
+      const client = clients[next++]!;
+      const folder = overviewFolder(scope, client.path);
+      if (folder !== null && !titles.has(folder)) titles.set(folder, client.title);
+    }
+    return titles.get(path) || workspace.displayNameResolved || workspace.name || undefined;
+  });
 }
 
 /** Klik na odkaz úlohy aplikácie: panel Úlohy otvorí túto úlohu (odkaz sám vedie na `/tasks`). */

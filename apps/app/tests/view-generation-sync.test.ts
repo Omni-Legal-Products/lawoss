@@ -33,7 +33,7 @@ test("partial arguments render progressively and completion replaces the existin
   await syncViewGeneration(context, done, open);
   await late;
   expect(opened).toHaveLength(1);
-  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", saved });
+  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", program: "", saved: { id: saved.id, title: saved.title, revision: saved.revision, owner: saved.owner } });
   expect(usePanelTabStore.getState().sessions["workspace:wiki"].tabs).toMatchObject([{ type: "view", viewId: saved.id }]);
 });
 test("history never auto-opens and manual closure is respected while streaming", async () => {
@@ -53,11 +53,11 @@ test("saved report JSON with runtime reminders resolves the preview and repairs 
   expect(part).not.toBeNull();
   await syncViewGeneration(context, pending, open);
   await syncViewGeneration(context, part!, open);
-  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", saved: report });
+  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", saved: { id: report.id, title: report.title, mode: report.mode, owner: report.owner } });
   expect(usePanelTabStore.getState().sessions["workspace:wiki"].tabs).toMatchObject([{ type: "view", viewId: report.id }]);
   useViewGenerationStore.getState().update(id, { ...useViewGenerationStore.getState().entries[id], saved: undefined, status: "failed", error: "The agent did not return a saved view." });
   await reconcileViewGenerations(context, [part!]);
-  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", saved: report });
+  expect(useViewGenerationStore.getState().entries[id]).toMatchObject({ status: "saved", saved: { id: report.id, title: report.title, mode: report.mode, owner: report.owner } });
   expect(useViewGenerationStore.getState().entries[id].error).toBeUndefined();
   expect(opened).toHaveLength(1);
 });

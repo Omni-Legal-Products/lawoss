@@ -23,8 +23,24 @@ export function unreadSession(state: Pick<InboxState, "entries" | "readAt" | "tr
     (state.entries[sessionId]?.status === undefined || state.entries[sessionId]?.status === "idle") &&
     activityAt(state.entries[sessionId]) > Math.max(state.trackingStartedAt, state.readAt[sessionId] ?? 0);
 }
+// One membership index per live inbox snapshot. receive and rehydration replace
+// entries, while opening a chat changes readAt without changing membership.
+const byWorkspace = new WeakMap<InboxState["entries"], Map<string, SessionInboxEntry[]>>();
+function workspaceEntries(entries: InboxState["entries"], workspaceId: string) {
+  let groups = byWorkspace.get(entries);
+  if (!groups) {
+    groups = new Map<string, SessionInboxEntry[]>();
+    for (const entry of Object.values(entries)) {
+      const group = groups.get(entry.workspaceId);
+      if (group) group.push(entry);
+      else groups.set(entry.workspaceId, [entry]);
+    }
+    byWorkspace.set(entries, groups);
+  }
+  return groups.get(workspaceId);
+}
 export function unreadWorkspace(state: Pick<InboxState, "entries" | "readAt" | "trackingStartedAt">, workspaceId?: string) {
-  return Boolean(workspaceId) && Object.values(state.entries).some(entry => entry.workspaceId === workspaceId && unreadSession(state, entry.sessionId));
+  return Boolean(workspaceId && workspaceEntries(state.entries, workspaceId)?.some(entry => unreadSession(state, entry.sessionId)));
 }
 /** A project's unread state: from its loaded chat list, or from the inbox while its list is not loaded. */
 export function projectChatsUnread(state: Pick<InboxState, "entries" | "readAt" | "trackingStartedAt">, visibleSessions: Array<{ id: string }>, workspaceId?: string) {
@@ -33,7 +49,7 @@ export function projectChatsUnread(state: Pick<InboxState, "entries" | "readAt" 
     : unreadWorkspace(state, workspaceId);
 }
 export function runningWorkspace(state: Pick<InboxState, "entries">, workspaceId: string) {
-  return Object.values(state.entries).some(entry => entry.workspaceId === workspaceId && (entry.status === "busy" || entry.status === "retry"));
+  return workspaceEntries(state.entries, workspaceId)?.some(entry => entry.status === "busy" || entry.status === "retry") ?? false;
 }
 
 export const createSessionInboxStore = (storage: () => StateStorage = () => localStorage) => create<InboxState & {

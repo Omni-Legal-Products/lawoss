@@ -1316,13 +1316,18 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     }
 
     const dirents = await readdir(scopedPath, { withFileTypes: true });
+    // LAWOSS: only inspect requested root names if the full listing cannot be truncated.
+    // Otherwise keep the original page so a card outside the first page stays invisible.
+    const hints = !relativePath && dirents.length <= FILE_LIST_MAX_ENTRIES
+      ? new Set(ctx.url.searchParams.getAll("rootNameHint")) : undefined;
+    const candidates = hints?.size ? dirents.filter(entry => hints.has(entry.name)) : dirents;
     // Windows showing this folder hear when it changes instead of re-reading it on a timer.
     // Scoped like the live-subscription folder watch (live-subscriptions.ts), so both coalesce into one event.
     watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
     type DirectoryEntry = { name: string; path: string; kind: "file" | "dir"; empty?: boolean; size?: number; updatedAt?: number };
     const entries = (
       await Promise.all(
-        dirents.map(async (dirent): Promise<DirectoryEntry | null> => {
+        candidates.map(async (dirent): Promise<DirectoryEntry | null> => {
           const entryPath = relativePath ? `${relativePath}/${dirent.name}` : dirent.name;
           try {
             const entryAbsolute = await resolveWithinRoot(workspace.path, entryPath);

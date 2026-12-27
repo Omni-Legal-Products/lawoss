@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { finished } from "node:stream/promises";
 
 const require = createRequire(import.meta.url);
 const { alignAsarData, asarLayout } = require("../scripts/asar-layout.cjs");
@@ -19,7 +20,9 @@ async function archive(root, files) {
     await writeFile(path.join(source, name), content);
   }
   const file = path.join(root, "app.asar");
-  await asar.createPackageWithOptions(source, file, {});
+  // @electron/asar 3.4 returns the output stream before its last write has flushed.
+  const output = await asar.createPackageWithOptions(source, file, {});
+  await finished(output);
   return file;
 }
 

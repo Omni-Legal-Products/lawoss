@@ -27,6 +27,7 @@ import { FileBrowserRow } from "@/react-app/design-system/file-browser-row";
 import { PanelEmptyState, PanelHeader } from "@/react-app/design-system/panel-chrome";
 
 import { filePinKey, useFilePins, type FilePin } from "./file-pins";
+import { workspaceFilesQuery } from "./workspace-files-query";
 import { WorkspaceEntryMenu, WorkspaceUploadButton } from "./workspace-entry-menu";
 
 
@@ -47,6 +48,7 @@ import { LiteDocumentsDisclosure } from "@/lawoss/lite/documents-disclosure"; //
 import { documentClientIdentity, readDocumentSelection, persistDocumentSelection, type DocumentGenerationCallback } from "./document-processing";
 import { FileSelectionProvider, useFileSelectionCollection, useHasFileSelection, type FileSelectionItem } from "../../workspace/file-selection";
 import { useFilesRefreshInterval } from "../../workspace/files-refresh";
+import { readWorkspaceFolder } from "../../workspace/workspace-folder-reads";
 import { WorkspaceFileMoveTarget } from "../../workspace/workspace-file-move-target";
 import { writeWorkspaceFileMove } from "@/app/lib/workspace-file-move";
 
@@ -184,6 +186,10 @@ function WorkspaceFilesPanelContent({
   const entriesRef = React.useRef<HTMLDivElement>(null);
   const refreshInterval = useFilesRefreshInterval(client?.baseUrl, active);
 
+  const folderQuery = React.useMemo(
+    () => workspaceFilesQuery(workspaceId, client, workspaceRoot, path),
+    [workspaceId, client, workspaceRoot, path],
+  );
   // The server watches this project's folder while the panel is shown and announces changes ("files").
   const watching = useLiveWatch(active && client && workspaceId ? { kind: "files", workspaceId } : null);
   const live = useSyncEventsLive(state => state.live);
@@ -196,18 +202,18 @@ function WorkspaceFilesPanelContent({
       // Reconnected: one catch-up read of what is shown.
       // Hidden window: read once when it is shown again, not on every change.
       const refetchType = refetchWhileShown();
-      if (poke.resync || shown) void cache.invalidateQueries({ queryKey: ["workspace-files", workspaceId, path], refetchType });
+      if (poke.resync || shown) void cache.invalidateQueries({ ...folderQuery, refetchType });
       if (poke.resync || poke.views || shown) void cache.invalidateQueries({ queryKey: ["workspace-view-files", client?.baseUrl, workspaceId], refetchType });
     });
-  }, [active, workspaceId, path, client?.baseUrl]);
+  }, [active, workspaceId, path, client?.baseUrl, folderQuery]);
 
   const { data, error, isError, isLoading, isFetching, refetch } = useQuery<LegalworkWorkspaceDirectoryList>({
-    queryKey: ["workspace-files", workspaceId, client?.baseUrl, client ? documentClientIdentity(client) : null, workspaceRoot, path] as const,
-    queryFn: async () => {
+    queryKey: folderQuery.queryKey,
+    queryFn: async (context) => {
       if (!client || !workspaceId) {
         throw new Error(t("workspace_files.not_connected"));
       }
-      return client.listWorkspaceDirectory(workspaceId, path);
+      return readWorkspaceFolder(client, workspaceId, path, context);
     },
     enabled: Boolean(active && client && workspaceId),
     staleTime: 15_000,

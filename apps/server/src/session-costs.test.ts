@@ -101,6 +101,34 @@ describe("session cost accounting", () => {
     expect(amount(buildSessionCostSummary("ses_root", [result]).prompts[0])).toBe(0.1);
   });
 
+  test("duplicate assistant IDs keep the first response and the latest saved owner and model", () => {
+    const assistant = messages[1];
+    if (assistant?.type !== "assistant") throw new Error("Missing test assistant");
+    const later = { ...assistant, native: { responseId: "later" }, model: { ...assistant.model, id: "later" } };
+    for (const responseId of ["first", "", 42, null, undefined]) {
+      const history = [messages[0]!, { ...assistant, native: responseId === undefined ? undefined : { responseId } }, messages[2]!, later];
+      for (const events of [stepEvents.slice(-1), []]) {
+        const { charges } = sessionCostLedger(session({ cost: 0.1 }), history, events, new Set());
+        expect(charges).toHaveLength(1);
+        expect(charges[0]).toMatchObject({ promptId: "msg_two", model: later.model });
+        expect(charges[0]?.responseId).toBe(typeof responseId === "string" ? responseId : undefined);
+        expect(Object.hasOwn(charges[0]!, "responseId")).toBe(typeof responseId === "string");
+      }
+    }
+  });
+
+  test("imported charges read assistant IDs a bounded number of times per message", () => {
+    const assistant = messages[1];
+    if (assistant?.type !== "assistant") throw new Error("Missing test assistant");
+    let reads = 0;
+    const history = Array.from({ length: 64 }, (_, i) => ({
+      ...assistant, get id() { reads++; return `msg_${i}`; }, native: { responseId: `response_${i}` },
+    }));
+    const { charges } = sessionCostLedger(session({ cost: 6.4 }), history, [], new Set());
+    expect(charges.map(charge => charge.responseId)).toEqual(history.map(message => message.native.responseId));
+    expect(reads).toBeLessThan(12 * history.length);
+  });
+
   test("resuming the same child in a later prompt does not move its earlier spend", () => {
     const root = ledger("root", [charge("root-one", 0.1, "msg_first"), charge("root-two", 0.1, "msg_second")]);
     root.links = [{ sessionId: "child", promptId: "msg_first", createdAt: 10 }, { sessionId: "child", promptId: "msg_second", createdAt: 30 }];

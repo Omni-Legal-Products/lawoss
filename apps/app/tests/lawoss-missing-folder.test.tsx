@@ -40,6 +40,34 @@ describe("chýbajúci priečinok aktívneho pracovného priestoru (MČ 19. 10.)"
     expect(unavailableWorkspace(workspaces, empty, new Error("iné"), workspaces[0]!)).toBeNull();
   });
 
+  test("náhradné priečinky čítajú každú cestu len raz a zachovajú poradie a pôvodné objekty", () => {
+    let reads = 0;
+    const siblings = Array.from({ length: 64 }, (_, i) => ({
+      id: String(i),
+      get path() { reads++; return `/office/client-${i}`; },
+    }));
+    const alternatives = missingFolderAlternatives(siblings, { id: "gone", path: "/gone" }, "0");
+    expect(reads).toBe(siblings.length);
+    expect(alternatives).toHaveLength(63);
+    alternatives.forEach((item, index) => expect(item).toBe(siblings[index + 1]));
+  });
+
+  test("hranice priečinkov sa určia aj po zmene miestnej cesty, pri aliasoch a oddelených diskoch", () => {
+    const missing = ws("old", "  C:\\firma\\ ");
+    const active = ws("active", "/praxis/");
+    const candidate = ws("new", "C:/firma2/");
+    const list = [
+      active, ws("child", "/praxis/vnútri"), ws("gone", "\\\\?\\C:\\firma\\spis"),
+      candidate, ws("alias", "C:\\firma2"), ws("remote", "D:/", { workspaceType: "remote" }),
+      ws("other", "D:/ďalší"), ws("unavailable", "/"), ws("same", "F:/"), ws("same", "F:/spis"),
+    ];
+    const ids = () => missingFolderAlternatives(list, missing, active.id, new Set(["unavailable"])).map(item => item.id);
+    expect(ids()).toEqual(["new", "alias", "other", "same", "same"]);
+    candidate.path = "C:/firma/vec";
+    expect(ids()).toEqual(["alias", "other", "same", "same"]);
+    expect(missingFolderAlternatives(list, ws("root", "/")).some(item => item.id === "child")).toBe(false);
+  });
+
   test("náhradné priečinky: iné lokálne, bez podpriečinkov chýbajúceho a bez klientov vnútri inej kancelárie", () => {
     const workspaces = [
       ws("missing", "/Users/a/Stará"), ws("inside-missing", "/Users/a/Stará/Klient"),

@@ -1,19 +1,103 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ApprovalService } from "../../approvals.js";
 import { DocumentPreparation } from "../../document-preparation/service.js";
 import { OcrManager } from "../../ocr/manager.js";
 import { closeOrgPolicyRuntime } from "../../org-policy.js";
-import { GLOBAL_PROVIDERS_ID, writeRuntimeOpencodeConfig } from "../../runtime-opencode-config-store.js";
+import { GLOBAL_PROVIDERS_ID, runtimeStorageDir, writeRuntimeOpencodeConfig } from "../../runtime-opencode-config-store.js";
 import { LawossDocuments } from "../documents/service.js";
 import { syntheticHostConfig } from "../test-support/host-config.js";
 import { ProtectedDocumentRuntime } from "./runtime.js";
+import { ProtectedSessionStore } from "./persisted-state.js";
 import type { ProtectedVmOpen } from "./vm-engine.js";
 import { nativeRow } from "../test-support/native-config.js";
-import { fakeProtectedGuest, guestSession } from "../test-support/protected-guest.js";
+import { fakeProtectedGuest, guestSession, GUEST_DIRECTORY } from "../test-support/protected-guest.js";
+
+test.each(["different client", "same client", "running turn", "fresh session", "newer activity", "busy guest", "probe failure", "cancelled probe"])(
+  "second admission retires only a finished worker from another project (%s)", async scenario => {
+  const { config, root } = await syntheticHostConfig();
+  const project = (id: string) => ({ id, name: id, path: join(root, id), preset: "", workspaceType: "local" as const });
+  const first = project("first"), other = project("other");
+  config.workspaces = [first, other];
+  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr), documents = new LawossDocuments(config, preparation);
+  const approvals = new ApprovalService({ mode: "auto", timeoutMs: 1000 }, async () => "allow");
+  const measurements = { engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64) };
+  const database = new Database(join(root, "checkpoint.sqlite")); database.exec("CREATE TABLE protocol_fixture(id TEXT)"); database.close();
+  const bytes = await readFile(join(root, "checkpoint.sqlite"));
+  const checkpoint = { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+  const events: string[] = [];
+  const waiting = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const owner = Promise.withResolvers<ProtectedVmOpen>();
+  let probe: () => Record<string, unknown> = () => ({});
+  const guest = fakeProtectedGuest({ sessionId: "ses_first", checkpoint, onStop: () => { events.push("stop first"); },
+    active: () => probe(),
+    beforeTerminal: async () => { waiting.resolve(); await finish.promise; } });
+  const runtime = new ProtectedDocumentRuntime({ config, approvals, documents,
+    getGuestBundle: async () => ({ directory: root, emptyDirectory: root, measurements, currentBinding: async () => measurements }),
+    openEngine: async input => {
+      if (!events.length) { events.push("start first"); owner.resolve(input); return guest.engine; }
+      events.push("start second");
+      return fakeProtectedGuest({ sessionId: "ses_second", checkpoint }).engine;
+    } });
+  try {
+    await writeRuntimeOpencodeConfig(config, GLOBAL_PROVIDERS_ID, () => nativeRow({ provider: { fixture: { npm: "@ai-sdk/openai-compatible", options: { baseURL: "http://127.0.0.1:47831/v1" }, models: { fixture: {} } } } }));
+    const prepare = async (workspace: typeof first) => {
+      await mkdir(workspace.path);
+      await writeFile(join(workspace.path, "selected.txt"), `SYNTHETIC-${workspace.id}`);
+      const [source] = await documents.prepare(workspace, ["selected.txt"]);
+      for (let i = 0; i < 200 && (await documents.list(workspace))[0]?.status !== "readable"; i++) await Bun.sleep(10);
+      return { workspaceId: workspace.id, providerId: "fixture", modelId: "fixture", sources: [{ id: source.id, hash: source.hash }] };
+    };
+    const input = await prepare(first), next = scenario === "same client" ? input : await prepare(other);
+    const { session } = await runtime.open(input, AbortSignal.timeout(3000));
+    if (scenario === "fresh session") {
+      await runtime.open(next, AbortSignal.timeout(3000));
+      expect(events).toEqual(["start first", "start second"]);
+      return;
+    }
+    const turn = runtime.submitQueued({ workspaceId: first.id, sessionId: session.id, id: "0f1d6a51-8d0e-4d4c-9d2b-3b1f6a0c2e11",
+      execution: { kind: "prompt", text: "Selected synthetic evidence only", model: { providerID: "fixture", id: "fixture" } } });
+    await Promise.race([waiting.promise, turn]);
+    if (scenario !== "running turn") {
+      finish.resolve();
+      expect(await turn).toMatchObject({ outcome: "succeeded" });
+      guest.emit({ id: "evt_idle", type: "session.idle", location: { directory: GUEST_DIRECTORY }, data: { sessionID: session.id } });
+      // Wait until the entire checkpoint and its history can be verified independently.
+      const store = new ProtectedSessionStore(join(runtimeStorageDir(config), "protected-document-sessions"));
+      let saved = await store.read(first.id, session.id);
+      for (let i = 0; !saved && i < 200; i++) { await Bun.sleep(5); saved = await store.read(first.id, session.id); }
+      expect(saved?.messages).toEqual(guest.history);
+    }
+    if (scenario === "newer activity") {
+      const callback = await owner.promise;
+      await callback.handleTool({ name: "lawoss_documents_list", arguments: {}, sessionId: session.id }, AbortSignal.timeout(3000));
+    }
+    if (scenario === "busy guest") probe = () => ({ [session.id]: { type: "busy" } });
+    if (scenario === "probe failure") probe = () => { throw new Error("Status unavailable"); };
+    if (scenario === "cancelled probe") {
+      const controller = new AbortController(), reason = new Error("Cancel the new project");
+      probe = () => { controller.abort(reason); return {}; };
+      await expect(runtime.open(next, controller.signal)).rejects.toBe(reason);
+      expect(events).toEqual(["start first"]);
+      probe = () => ({});
+    }
+    await runtime.open(next, AbortSignal.timeout(3000));
+    const retired = scenario === "different client" || scenario === "cancelled probe";
+    expect(events).toEqual(retired ? ["start first", "stop first", "start second"] : ["start first", "start second"]);
+    finish.resolve();
+    expect(await turn).toMatchObject({ outcome: "succeeded" });
+    const read = (suffix: string) => runtime.proxy({ workspaceId: first.id, sessionId: session.id, request: new Request(`http://host/session/${session.id}/${suffix}`) });
+    expect(await (await read("protected-transport")).json()).toMatchObject({ runtimeState: retired ? "captured" : "ready" });
+    expect(await (await read("message?order=asc")).json()).toMatchObject({ data: guest.history });
+    expect(events.filter(event => event.startsWith("start"))).toHaveLength(2);
+  } finally {
+    probe = () => ({}); finish.resolve(); await runtime.close(); approvals.dispose(); await documents.stop(); preparation.stop(); ocr.stop();
+    await closeOrgPolicyRuntime(config); await rm(root, { recursive: true, force: true });
+  }
+});
 
 test.each(["session", "message"])("a third operation drains the held %s body naturally before idle eviction without disturbing busy workers", async readKind => {
   const { config, root } = await syntheticHostConfig();

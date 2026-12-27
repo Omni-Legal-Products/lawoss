@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nativePostResponse, until } from './cdp.mjs';
+import { nativeAttachmentUploadResponse, nativePostResponse, until } from './cdp.mjs';
 import { errorMetadata } from './diagnostics.mjs';
 
 test('until own expiry keeps the Error and adds only the fixed diagnostic code',async()=>{
@@ -64,9 +64,56 @@ test('CDP classifies only exact Runtime.evaluate navigation and preserves origin
 
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { connectRenderer } from './cdp.mjs';
+import { connectRenderer, nextNativeCdpPort } from './cdp.mjs';
 
 const { WebSocketServer } = createRequire(new URL('../../../../apps/desktop/package.json', import.meta.url))('ws');
+
+test('native CDP allocation excludes the preview and the previous launch without retrying forever', async () => {
+  const available = [5312, 5313, 5314];
+  assert.equal(await nextNativeCdpPort(async () => available.shift(), 5312, 5313), 5314);
+  assert.equal(await nextNativeCdpPort(async () => 5315, 5312), 5315);
+  let attempts = 0;
+  await assert.rejects(nextNativeCdpPort(async () => { attempts++; return 5313; }, 5312, 5313), /distinct CDP port/);
+  assert.equal(attempts, 4);
+  await assert.rejects(nextNativeCdpPort(async () => 0, 5312), /Invalid CDP port/);
+  const failure = new Error('allocation failed');
+  await assert.rejects(nextNativeCdpPort(async () => { throw failure; }, 5312, 5313), error => error === failure);
+});
+
+test('native CDP binds the preview page and its socket to this launch before sending commands', async t => {
+  const paths = [];
+  const previous = createServer((_request, response) => response.writeHead(409).end());
+  await new Promise(resolve => previous.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => previous.close(resolve)));
+  const server = createServer((_request, response) => {
+    const port = server.address().port;
+    const target = id => ({ id, type: 'page', url: 'http://127.0.0.1:5312/recovery',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}` });
+    response.end(JSON.stringify([
+      { ...target('foreign'), url: 'http://127.0.0.1:53120/other' },
+      { ...target('stale'), webSocketDebuggerUrl: `ws://127.0.0.1:${previous.address().port}/devtools/page/stale` },
+      { ...target('credentials'), url: 'http://127.0.0.1:5312@127.0.0.1:5312/' },
+      { ...target('wrong-id'), id: 'mismatched' },
+      { ...target('malformed'), webSocketDebuggerUrl: 'invalid' },
+      target('owned'),
+    ]));
+  });
+  const sockets = new WebSocketServer({ server });
+  sockets.on('connection', (socket, request) => {
+    paths.push(request.url);
+    socket.on('message', data => socket.send(JSON.stringify({ id: JSON.parse(String(data)).id, result: {} })));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let renderer;
+  try {
+    renderer = await connectRenderer(`http://127.0.0.1:${server.address().port}`, fetch, undefined, 'http://127.0.0.1:5312');
+    assert.deepEqual(paths, ['/devtools/page/owned']);
+  } finally {
+    renderer?.close();
+    await new Promise(resolve => sockets.close(resolve));
+    await new Promise(resolve => server.close(resolve));
+  }
+});
 
 test('owned renderer connection keeps the page active for foreground-only UI polling', async () => {
   const commands = [],observed=[];
@@ -103,4 +150,47 @@ test('native folder transaction reports the real POST status after a successful 
   const actual = response('current', 422);
   events.push(actual);
   assert.equal(nativePostResponse(events, 2, url), actual);
+});
+
+test('native attachment requires the streamed File POST and its own 200 before the queued prompt', () => {
+  const workspace = 'ws_native_10', origin = 'http://127.0.0.1:6500';
+  const id = '27aa9952-d908-4347-afd3-5de09c05813b';
+  const path = `.legalwork/attachments/${id}/synthetic.pdf`;
+  // uploadWorkspaceAttachment passes a File and no optional write flags.
+  const url = `${origin}/workspace/${workspace}/files/raw?path=.legalwork%2Fattachments%2F${id}%2Fsynthetic.pdf`;
+  const request = (target = url, method = 'POST', requestId = 'file') => ({
+    method: 'Network.requestWillBeSent', params: { requestId, request: {
+      method, url: target, headers: { 'Content-Type': 'application/octet-stream' },
+    } },
+  });
+  const response = (target = url, status = 200, requestId = 'file') => ({
+    method: 'Network.responseReceived', params: { requestId, response: { url: target, status } },
+  });
+  const chat = request(`${origin}/workspace/${workspace}/sessions/ses_1/queue`, 'POST', 'queue');
+  const match = (events, start = 0) => nativeAttachmentUploadResponse(events, start, chat, workspace, path);
+  const ok = response();
+  const preflight = [request(url, 'OPTIONS', 'preflight'), response(url, 200, 'preflight')];
+  assert.equal(match([...preflight, request(), ok, chat]), ok);
+  assert.equal(match([...preflight, chat]), undefined);
+  assert.equal(match([request(), ok, chat], 1), undefined);
+  assert.equal(match([request(), chat, ok]), undefined);
+  assert.equal(match([ok, request(), chat]), undefined);
+  assert.equal(match([request(), response(url, 200, 'other'), chat]), undefined);
+  assert.equal(match([request(url, 'POST', ''), response(url, 200, ''), chat]), undefined);
+  assert.equal(match([request(), { method: 'Network.loadingFailed', params: { requestId: 'file' } }, ok, chat]), undefined);
+  assert.equal(match([request(), ok]), undefined);
+  assert.equal(match([request(), response(url, 403), chat]), undefined);
+  assert.equal(match([request(), response(url + '&force=true'), chat]), undefined);
+  assert.equal(match([request(url, 'GET'), ok, chat]), undefined);
+  const redirected = request();
+  redirected.params.redirectResponse = { status: 307 };
+  assert.equal(match([redirected, ok, chat]), undefined);
+  assert.equal(match([request(), request(url, 'GET'), ok, chat]), undefined);
+  const json = request();
+  json.params.request.headers['Content-Type'] = 'application/json';
+  assert.equal(match([json, ok, chat]), undefined);
+  for (const other of [
+    url.replace(':6500', ':6501'), url.replace(workspace, 'ws_native_1'), url.replace('/workspace/', '/other/workspace/'),
+    url.split('?')[0], url.replace(id, '17aa9952-d908-4347-afd3-5de09c05813b'), url + '&path=foreign', url + '&createOnly=true',
+  ]) assert.equal(match([request(other), response(other), chat]), undefined, other);
 });

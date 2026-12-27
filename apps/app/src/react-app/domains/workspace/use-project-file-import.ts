@@ -6,6 +6,7 @@ import { isElectronRuntime } from "@/app/lib/runtime-env";
 import { toast } from "@/components/ui/sonner";
 import { t } from "@/i18n";
 import { startFileCopy } from "./file-copy-job";
+import { refreshImportedWorkspaceFiles } from "./workspace-folder-reads";
 import { useRequestPanelTab } from "../session/panel/panel-tab-destination";
 
 type FileImporter = (projectId: string, files: File[], folder: string) => Promise<WorkspaceCopyFilesResult>;
@@ -36,7 +37,8 @@ export function useProjectFileImport({ projectId, workspaceId, isRemoteWorkspace
         const result = await copy(projectId, [file], destinationPath);
         const entry = result.files.find(entry => entry.status === "failed") ?? result.files[0];
         if (!entry || entry.status === "failed" || !entry.path) throw new Error(t(entry?.error === "dashboard" ? "views.import_failed" : entry?.error === "file_only" ? "projects.files_only" : entry?.error === "recursive" ? "projects.folder_recursive" : entry?.error === "changed" ? "projects.file_changed" : entry?.error === "unavailable" ? "projects.file_unavailable" : "projects.files_copy_error"));
-        for (const key of ["workspace-files", "project-files", "project-notes"]) void queryClient.invalidateQueries({ queryKey: [key, workspaceId] });
+        void refreshImportedWorkspaceFiles(queryClient, workspaceId);
+        for (const key of ["project-files", "project-notes"]) void queryClient.invalidateQueries({ queryKey: [key, workspaceId] });
         for (const key of ["workspace-view-files", "ui-views", "view-file"]) void queryClient.invalidateQueries({ queryKey: [key] });
         return { path: entry.path };
       })));

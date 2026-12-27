@@ -55,3 +55,18 @@ export function nativeEngineFetchRecords(output) {
   }
   return records;
 }
+
+// A failed HTTP call alone cannot distinguish an engine exit from a refused
+// request. Only count supervisor markers, never copy stderr or child output.
+export function nativeEngineLifecycle(output) {
+  const counts={exits:0,code3Exits:0,restarts:0,slowRetries:0};
+  for(const line of output.split(/\r?\n/)){
+    if(line.startsWith('[managed-opencode] engine exited after startup (code ')){
+      counts.exits++;
+      if(line.startsWith('[managed-opencode] engine exited after startup (code 3, signal null)'))counts.code3Exits++;
+    }
+    if(line.startsWith('[managed-opencode] restarting the engine (attempt '))counts.restarts++;
+    if(line.startsWith('[managed-opencode] engine restart failed ')&&line.includes('retrying every '))counts.slowRetries++;
+  }
+  return counts;
+}

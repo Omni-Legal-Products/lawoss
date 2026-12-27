@@ -2,6 +2,32 @@ import http from "node:http";
 import { createRequire } from "node:module";
 const { z } = createRequire(new URL("../../../../apps/server/package.json", import.meta.url))("zod");
 
+// A provider receipt records the next planned call, never its execution or success.
+function plannedTool(call) {
+  if (!call) return "no-tool";
+  if (call.name === "lawoss_documents_list") return "list";
+  if (call.name === "lawoss_documents_read") return "read";
+  if (call.name === "lawoss_documents_validate") return "validate";
+  if (call.name === "lawoss_documents_export" && call.args?.kind === "registry") return "export-registry";
+  if (call.name === "lawoss_documents_export" && call.args?.kind === "summary") return "export-summary";
+  return "unknown";
+}
+
+/** Closed failure projection. Exclude title requests, absolute timestamps, arguments and results. */
+export function nativeProviderFailureProgress(mode, receipts, startedAtMs, observedAtMs) {
+  if (mode !== "synthetic") return undefined;
+  const elapsed = observedAtMs - startedAtMs;
+  const validClock = Number.isSafeInteger(startedAtMs) && Number.isSafeInteger(observedAtMs) && elapsed >= 0 && elapsed <= 3_600_000;
+  const requests = receipts.filter(item => Array.isArray(item?.sources) && item.sources.length).slice(-8).map(item => {
+    const time = item.receivedAtMs;
+    const receivedElapsedMs = validClock && Number.isSafeInteger(time) && time >= startedAtMs && time <= observedAtMs
+      ? time - startedAtMs : null;
+    return { plannedTool: plannedTool(item.call), receivedElapsedMs };
+  });
+  const last = requests.at(-1)?.receivedElapsedMs;
+  return { requests, sinceLastRequestMs: last == null ? null : elapsed - last };
+}
+
 export function decodeNativeToolOutput(content) {
   const text=typeof content === 'string' ? content : content.map(part=>part.text??'').join('\n');
   // app-state-reminders.ts appends complete, named reminder frames to plugin

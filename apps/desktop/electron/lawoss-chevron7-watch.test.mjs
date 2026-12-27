@@ -1,5 +1,6 @@
 // LAWOSS spec 89 (MČ 19. 12. 2026): hostiteľ sleduje podpísanú kópiu, o ktorú asistent požiadal Chevron7.
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile, appendFile, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -72,4 +73,65 @@ test("najviac štyri sledovania naraz a zrušenie pri ukončení", async () => {
     watch.dispose();
     for (const result of await Promise.all(running)) assert.deepEqual(result, { status: "cancelled" });
   } finally { await done(); }
+});
+
+test("completed polls release their abort listeners before a later disposal", async t => {
+  const { root, done } = await client();
+  const signals = t.mock.getter(AbortController.prototype, "signal");
+  let tick = 0;
+  const watch = createChevron7Watch({ interval: 1, timeout: 5, now: () => tick++, validate: async () => VALID });
+  try {
+    assert.deepEqual(await watch.watch(path.join(root, "missing.pdf"), root), { status: "timeout" });
+    const signal = signals.mock.calls[0].result;
+    assert.equal(signal.aborted, false);
+    assert.equal(getEventListeners(signal, "abort").length, 0);
+    watch.dispose();
+    assert.equal(signal.aborted, true);
+  } finally { watch.dispose(); await done(); }
+});
+
+test("disposal during a file probe does not subscribe to an already aborted signal", async t => {
+  const { root, done } = await client();
+  const signals = t.mock.getter(AbortController.prototype, "signal");
+  let tick = 0;
+  const watch = createChevron7Watch({ interval: 1, timeout: 5, validate: async () => VALID, now: () => {
+    if (++tick === 2) watch.dispose();
+    return tick;
+  } });
+  try {
+    assert.deepEqual(await watch.watch(path.join(root, "missing.pdf"), root), { status: "cancelled" });
+    assert.equal(getEventListeners(signals.mock.calls[0].result, "abort").length, 0);
+  } finally { watch.dispose(); await done(); }
+});
+
+test("disposal during a busy retry cancels the timer without another validation", async t => {
+  const { root, done } = await client();
+  const file = path.join(root, "signed.pdf");
+  let calls = 0;
+  const watch = createChevron7Watch({ interval: 1, validate: async () => (++calls === 1 ? { status: "busy" } : VALID) });
+  const add = AbortSignal.prototype.addEventListener;
+  t.mock.method(AbortSignal.prototype, "addEventListener", function (type, listener, options) {
+    add.call(this, type, listener, options);
+    if (type === "abort" && calls === 1) queueMicrotask(() => watch.dispose());
+  });
+  try {
+    await writeFile(file, "%PDF-1.7\n%%EOF\n");
+    assert.deepEqual(await watch.watch(file, root), { status: "cancelled" });
+    assert.equal(calls, 1);
+  } finally { watch.dispose(); await done(); }
+});
+
+test("late validation after disposal cannot report a signed result", async () => {
+  const { root, done } = await client();
+  const file = path.join(root, "signed.pdf");
+  const notices = [];
+  const watch = createChevron7Watch({ interval: 1, validate: async () => {
+    watch.dispose();
+    return VALID;
+  }, notify: result => notices.push(result) });
+  try {
+    await writeFile(file, "%PDF-1.7\n%%EOF\n");
+    assert.deepEqual(await watch.watch(file, root), { status: "cancelled" });
+    assert.deepEqual(notices, []);
+  } finally { watch.dispose(); await done(); }
 });

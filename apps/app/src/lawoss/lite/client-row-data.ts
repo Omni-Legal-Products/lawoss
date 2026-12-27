@@ -13,7 +13,7 @@ import type { OkfConnection } from "../okf/connection";
 import { OKF_IDLE_REFRESH_MS } from "../okf/overview-refresh";
 import type { OkfReadResult, OkfScope } from "../okf/read-model";
 import type { ClientNavModel } from "./client-projects";
-import { cardTitle, clientGroupOfProject, matterSourceFresh, rowDeadline, type RowDeadline } from "./client-row";
+import { cardTitle, clientGroupsByProject, matterSourceFresh, rowDeadline, type RowDeadline } from "./client-row";
 import { comparable, within } from "./matter-conversations";
 import type { ClientGroup } from "./today-model";
 
@@ -38,7 +38,7 @@ export async function readRootCards(client: CardClient, workspaces: readonly Pic
     while (next < workspaces.length) {
       const { id } = workspaces[next++];
       try {
-        const listing = await client.listWorkspaceDirectory(id, "", { signal });
+        const listing = await client.listWorkspaceDirectory(id, "", { signal, rootNameHints: CLIENT_CARDS });
         const card = listing.entries.find((e) => e.kind === "file" && CLIENT_CARDS.includes(e.name));
         if (!card) { out.set(id, { card: false }); continue; }
         if (card.size !== undefined && card.size > MAX_CARD_BYTES) { out.set(id, { card: true }); continue; }
@@ -120,16 +120,17 @@ type RowInputs = {
   reading?: boolean;
 };
 
-/** Fakty všetkých riadkov naraz (jedno prejdenie skupín na projekt; lehoty len zo skupiny presného klienta). */
+/** Only an exact client folder match can supply a deadline for the row. */
 export function buildClientRows(input: RowInputs): ReadonlyMap<string, ClientRowFacts> {
   const { scope, data, groups, model, todayIso } = input;
   const excluded = new Set(input.excludedWorkspaceIds);
   const practice = scope?.practiceRoot ? comparable(scope.practiceRoot) : null;
+  const byProject = clientGroupsByProject(scope, groups);
   const rows = new Map<string, ClientRowFacts>();
   for (const w of input.workspaces) {
     const path = w.path || null;
     const root = input.rootCards.get(w.id);
-    const group = !excluded.has(w.id) ? clientGroupOfProject(scope, groups, path) : null;
+    const group = path && !excluded.has(w.id) ? byProject.get(comparable(path)) ?? null : null;
     const member = Boolean(practice && path && !excluded.has(w.id) && model.clients.has(w.id) && within(practice, comparable(path)));
     const title = (group ? cardTitle(data, group.key) : undefined) ?? root?.title;
     const fresh = group !== null && group.matters.every((m) => matterSourceFresh(data, scope, m.path));

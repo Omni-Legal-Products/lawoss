@@ -380,7 +380,9 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
       if (entry) entry.lastUsed = now();
     },
     forget(scope) {
-      active.delete(scopeKey(scope));
+      // A replacement may reuse the same listener with fresh credentials.
+      const key = scopeKey(scope);
+      if (active.get(key)?.scope.authHeader === scope.authHeader) active.delete(key);
     },
     sweep() {
       return serialized(async () => {

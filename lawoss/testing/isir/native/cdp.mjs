@@ -20,12 +20,52 @@ export function nativePostResponse(events, start, url) {
     && event.params.requestId === request.params.requestId);
 }
 
-export async function connectRenderer(url, request = fetch, observeEvent) {
+/** The composer streams a File before it queues the prompt. Bind both sides
+ * of that POST to the exact saved path and reject redirected request IDs. */
+export function nativeAttachmentUploadResponse(events, start, chatRequest, workspaceId, attachmentPath) {
+  const end = events.indexOf(chatRequest, start);
+  if (end < 0) return undefined;
+  const url = new URL(`/workspace/${encodeURIComponent(workspaceId)}/files/raw`, chatRequest.params.request.url);
+  url.searchParams.set("path", attachmentPath);
+  const recent = events.slice(start, end);
+  const upload = recent.find(event => event.method === "Network.requestWillBeSent"
+    && event.params.request.method === "POST" && event.params.request.url === url.href);
+  if (!upload?.params.requestId || upload.params.redirectResponse) return undefined;
+  const binary = Object.entries(upload.params.request.headers ?? {}).some(([name, value]) =>
+    name.toLowerCase() === "content-type" && value === "application/octet-stream");
+  if (!binary) return undefined;
+  const transaction = recent.filter(event => event.params?.requestId === upload.params.requestId
+    && ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed"].includes(event.method));
+  const [request, response] = transaction;
+  if (transaction.length !== 2 || request !== upload || response.method !== "Network.responseReceived") return undefined;
+  return response.params.response.url === url.href && response.params.response.status === 200 ? response : undefined;
+}
+
+// A previous Chromium listener or pooled connection may outlive its leader.
+// Only repeat OS port selection on a collision, never the application launch.
+export async function nextNativeCdpPort(allocate, uiPort, previousPort) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const port = await allocate();
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid CDP port");
+    if (port !== uiPort && port !== previousPort) return port;
+  }
+  throw new Error("Could not allocate a distinct CDP port");
+}
+
+export async function connectRenderer(url, request = fetch, observeEvent, previewOrigin) {
   const parsed = new URL(url);
   if (parsed.hostname !== "127.0.0.1" || parsed.protocol !== "http:" || !parsed.port) throw new Error("Explicit loopback CDP URL required");
+  if (previewOrigin !== undefined && !/^http:\/\/127\.0\.0\.1:\d+$/.test(previewOrigin)) throw new Error("Explicit loopback preview origin required");
   const target = await until(async () => {
-    const targets = await (await request(`${url}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-    return targets.find(t => t.type === "page" && /^http:\/\/127\.0\.0\.1:/.test(t.url));
+    const targets = await (await request(`${url}/json/list`, { signal: AbortSignal.timeout(5000), redirect: "error" })).json();
+    return targets.find(t => {
+      if (t?.type !== "page" || !/^http:\/\/127\.0\.0\.1:/.test(t.url)) return false;
+      if (previewOrigin === undefined) return true;
+      const page = URL.parse(t.url);
+      if (!page || page.username || page.password || page.origin !== previewOrigin) return false;
+      return typeof t.id === "string" && /^[A-Za-z0-9_-]+$/.test(t.id)
+        && t.webSocketDebuggerUrl === `ws://${parsed.host}/devtools/page/${t.id}`;
+    });
   }, "owned renderer CDP target");
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }); });

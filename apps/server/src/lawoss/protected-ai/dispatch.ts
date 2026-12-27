@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
+import type { OpenCodeClient } from "@opencode/client";
 import type { ServerConfig } from "../../types.js";
 import { activeProtectedRuntime, type ProtectedDocumentRuntime } from "./runtime.js";
 
@@ -63,18 +64,37 @@ function mergeEvents(responses: Response[], signal: AbortSignal): Response {
   return new Response(body, {headers, status: responses[0]?.status ?? 200});
 }
 
+export type EngineEventSource = "ordinary" | OpenCodeClient;
+
+/** Adapt the shared SDK subscription to the existing bounded SSE multiplexer.
+ * Cancelling a window releases its subscription, never another window's. */
+function sharedEventResponse(client: OpenCodeClient, signal: AbortSignal) {
+  const events = client.event.subscribe({ signal })[Symbol.asyncIterator]();
+  const encoder = new TextEncoder();
+  return new Response(new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const item = await events.next();
+      if (item.done) controller.close();
+      else controller.enqueue(encoder.encode(`data: ${JSON.stringify(item.value)}\n\n`));
+    },
+    async cancel() { await events.return?.(); },
+  }), { headers: { "content-type": "text/event-stream" } });
+}
+
 /** Add actual confined sessions to the existing SDK read model without granting
  * ordinary engine execution any of the confined transport's capabilities. */
-export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch): typeof fetch {
+export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch, eventSource?: EngineEventSource): typeof fetch {
   return Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const request = new Request(input, init);
     const direct = await protectedSessionResponse(config, workspaceId, request);
     if (direct) return direct;
     const runtimes = [...owners.get(config) ?? []];
-    if (!runtimes.length || request.method !== "GET") return fallback(request);
+    if (request.method !== "GET") return fallback(request);
     const path = new URL(request.url).pathname.replace(/^\/api(?=\/)/, "");
-    const response = await fallback(request);
-    if (!response.ok) return response;
+    const source = path === "/event" ? eventSource : undefined;
+    if (source === "ordinary") return fallback(request);
+    const response = source ? sharedEventResponse(source, request.signal) : await fallback(request);
+    if (!runtimes.length || !response.ok) return response;
     if (path === "/event") return mergeEvents([response, ...runtimes.map(runtime => runtime.events(workspaceId, request.signal))], request.signal);
     if (!runtimes.some(runtime => runtime.sessionIds(workspaceId).length)) return response;
     if (path === "/session/active") {

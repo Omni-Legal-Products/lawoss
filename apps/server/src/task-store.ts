@@ -320,6 +320,9 @@ export const TASK_TAGS_MAX = 20;
 export const TASK_PAGE_DEFAULT = 50;
 export const TASK_PAGE_MAX = 200;
 
+const PROJECT_TASK_IDS = "t.id IN (SELECT task_id FROM task_projects WHERE project_id = ?)";
+const PROJECT_TASK_EXISTS = "EXISTS (SELECT 1 FROM task_projects p WHERE p.task_id = t.id AND p.project_id = ?)";
+
 // ---------------------------------------------------------------------------
 // Schema
 // ---------------------------------------------------------------------------
@@ -897,6 +900,14 @@ export class TaskStore {
     return this.getDetail(taskId);
   }
 
+  // For a small project, look up its task IDs instead of scanning the firm's tasks.
+  // For a large one, keep the ordered index walk so a page can stop at LIMIT.
+  // The bounded, index-only probe chooses a plan only. The query checks membership
+  // again, including when another connection changes the links between statements.
+  private projectFitsOnePage(projectId: string): boolean {
+    return !this.db.get("SELECT 1 FROM task_projects WHERE project_id = ? LIMIT 1 OFFSET ?", [projectId, TASK_PAGE_MAX]);
+  }
+
   /**
    * A page of tasks, newest first by default. Keyset paging: the cursor is the
    * last row's id, and the bound is read back from that row inside the query
@@ -914,7 +925,7 @@ export class TaskStore {
     const values: SqlValue[] = [];
 
     if (params.projectId) {
-      where.push("EXISTS (SELECT 1 FROM task_projects p WHERE p.task_id = t.id AND p.project_id = ?)");
+      where.push(this.projectFitsOnePage(params.projectId) ? PROJECT_TASK_IDS : PROJECT_TASK_EXISTS);
       values.push(params.projectId);
     }
     if (params.deleted === "only") where.push("t.deleted_at IS NOT NULL");
@@ -979,13 +990,17 @@ export class TaskStore {
   }
 
   searchTasks(query: string, orgId: string | null, workspaceId: string, projectOnly = false): ContentSearchResult[] {
+    const byId = projectOnly && this.projectFitsOnePage(workspaceId);
+    // ID lookups visit tasks in ID order. Keep the table scan's row order on timestamp ties.
     const rows = this.db.all(
       `SELECT t.id, t.title, t.description, t.updated_at, t.status,
         (SELECT p.project_id FROM task_projects p WHERE p.task_id = t.id LIMIT 1) AS project_id
        FROM tasks t WHERE t.deleted_at IS NULL
         AND (? IS NULL OR t.origin = 'desktop' OR t.remote_org_id IS NULL OR t.remote_org_id = ?)
-        AND (? = 0 OR EXISTS (SELECT 1 FROM task_projects p WHERE p.task_id = t.id AND p.project_id = ?))
-       ORDER BY (t.status = 'done') ASC, t.updated_at DESC`, [orgId, orgId, projectOnly ? 1 : 0, workspaceId]);
+        AND ${byId ? PROJECT_TASK_IDS : `(? = 0 OR ${PROJECT_TASK_EXISTS})`}
+       ORDER BY (t.status = 'done') ASC, t.updated_at DESC${byId ? ", t.rowid ASC" : ""}`,
+      byId ? [orgId, orgId, workspaceId] : [orgId, orgId, projectOnly ? 1 : 0, workspaceId],
+    );
     return rows.filter(row => matchesSearch(`${text(row.title)} ${text(row.description)}`, query)).slice(0, 61).map(row => ({
       kind: "tasks", id: text(row.id), workspaceId: projectOnly ? workspaceId : nullableText(row.project_id) ?? "",
       title: text(row.title), excerpt: searchExcerpt(text(row.description), query), updatedAt: Number(row.updated_at),

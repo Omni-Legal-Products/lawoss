@@ -26,6 +26,8 @@ function assertIntegratedHarness(source,startup) {
   assert.ok(!/liveEngine\.(?:opencodeUsername|opencodePassword)/.test(source));
   // Engine identity is the instance-free /api/info; no location-bound probe before the provider bootstrap.
   assert.equal((source.match(/engineRequest\('\/info'\)/g)??[]).length,2);
+  assert.ok(source.indexOf('await awaitNativeStartup({engineRequest') < source.indexOf("engineRequest('/info')"),
+    'Cold startup must finish before the shorter identity request');
   assert.ok(!/engineRequest\('\/(?:global\/health|mcp|path)/.test(source));
   assert.ok(startup.includes('await engineRequest.ready();'));
   assert.ok(startup.indexOf('await engineRequest.ready();')<startup.indexOf('deadline = Date.now() + 90_000'));
@@ -39,8 +41,16 @@ test('integrated harness keeps the selected-engine identity and cold-to-selected
   assertIntegratedHarness(source,startup);
   assert.throws(()=>assertIntegratedHarness(source.replace('await awaitNativeStartup({engineRequest','await awaitNativeStartup({wrongRequest'),startup));
   assert.throws(()=>assertIntegratedHarness(source.replace("engineRequest('/info')","engineRequest('/global/health')"),startup));
+  assert.throws(()=>assertIntegratedHarness(source.replace("engineRequest('/info')","earlyResult")
+    .replace("const startupReceipt=", "const earlyResult = await engineRequest('/info'); const startupReceipt="),startup));
   assert.throws(()=>assertIntegratedHarness(source,startup.replace('await engineRequest.ready();','')));
   assert.throws(()=>assertIntegratedHarness(source,startup.replace('`${baseUrl}/info`','`${baseUrl}/path?directory=${encodeURIComponent(directory)}`')));
+});
+
+test('integrated harness binds the streamed upload to the queued chat and saved attachment', async () => {
+  const source = await read('scripts/test-isir-native.mjs');
+  assert.ok(source.includes('assert.equal(new URL(chatRequest.params.request.url).origin,new URL(serverInfo.baseUrl).origin,'));
+  assert.match(source, /const uploaded=nativeAttachmentUploadResponse\(cdp\.events,attachStart,chatRequest,chatWorkspace\.id,attachmentPath\);\s*assert\.ok\(uploaded,/);
 });
 
 test('removed frozen engine experiments leave no job, module or workflow reference while native packaging stays active',async()=>{

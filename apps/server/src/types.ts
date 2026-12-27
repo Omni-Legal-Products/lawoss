@@ -205,6 +205,8 @@ export interface ServerConfig {
   managedEnginePluginDirectories?: string[];
   managedEngineStarting?: boolean;
   managedEngineStatus?: "starting" | "migrating" | "ready" | "error";
+  /** Host-only liveness of the published managed process. Absent for an external engine. */
+  managedEngineAvailable?: () => boolean;
   waitForManagedEngineEndpoint?: () => Promise<void>;
   /** Host-only: settles when the managed engine this process starts is published (or failed to start). */
   managedEngineStartup?: Promise<void>;

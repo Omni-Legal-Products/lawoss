@@ -2,7 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { stopNativeChild } from './owned-process.mjs';
+import { nativeChildState, stopNativeChild } from './owned-process.mjs';
+
+test('native child diagnostics distinguish exit observations without publishing child data', () => {
+  const child = { pid: 12345, exitCode: null, signalCode: null, spawnargs: ['private'] };
+  assert.equal(nativeChildState(child), 'exit-unobserved');
+  assert.equal(nativeChildState({ ...child, exitCode: 0 }), 'exited-zero');
+  assert.equal(nativeChildState({ ...child, exitCode: 3 }), 'exited-nonzero');
+  assert.equal(nativeChildState({ ...child, exitCode: 3221225477 }), 'exited-nonzero');
+  assert.equal(nativeChildState({ ...child, signalCode: 'SIGTERM' }), 'signalled');
+  assert.equal(nativeChildState({ ...child, pid: undefined }), 'unknown');
+  assert.equal(nativeChildState(undefined), 'unknown');
+});
 
 // A terminated orphan may await init's reap on Linux; a zombie cannot execute
 // or hold the inherited pipes. Inspect only the PID this fixture created.

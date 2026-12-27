@@ -4,7 +4,7 @@ import { createLegalworkServerClient } from "../src/app/lib/legalwork-server";
 
 // Generic callers (document operations, model context) keep complete history.
 // Only display callers explicitly select the smaller representation.
-test("history file references are opt-in for both shared history client methods", async () => {
+test("file references and history-only snapshots require explicit opt-in", async () => {
   const urls: URL[] = [];
   const spy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
     urls.push(new URL(input instanceof Request ? input.url : input));
@@ -18,6 +18,10 @@ test("history file references are opt-in for both shared history client methods"
       await expect(method("ws_1", "ses_1", { limit: 140, fileReferences: true })).rejects.toThrow();
     }
     expect(urls.map(url => url.search)).toEqual(["", "?files=references&limit=140", "", "?files=references&limit=140"]);
+    await expect(client.getSessionSnapshot("ws_1", "ses_1", { page: true })).rejects.toThrow();
+    await expect(client.getSessionSnapshot("ws_1", "ses_1", { omitTodos: true })).rejects.toThrow();
+    await expect(client.getSessionSnapshot("ws_1", "ses_1", { page: true, omitTodos: true, cursor: "older" })).rejects.toThrow();
+    expect(urls.slice(4).map(url => url.search)).toEqual(["?page=true", "", "?page=true&todos=omit&cursor=older"]);
   } finally { spy.mockRestore(); warn.mockRestore(); }
 });
 

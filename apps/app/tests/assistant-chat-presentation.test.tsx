@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { Marked } from "marked";
 import type { ToolPart } from "@legalwork/types/opencode-view";
 import type { DynamicToolUIPart, UIMessage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -42,6 +43,26 @@ test("an explicitly linked briefing gets one card, without promoting reads, bare
   expect(linkedAssistantFiles([linked, response], [])).toEqual([]);
   const cards = renderToStaticMarkup(<OpenTargetProvider onOpenTarget={() => {}}><AssistantLinkedFileCards messages={[user, linked]} /></OpenTargetProvider>);
   expect(cards.match(/data-assistant-file-card/g)).toHaveLength(1);
+});
+
+test("only parts that can link a local file need the Markdown lexer for cards", () => {
+  const reply: UIMessage = { ...response, parts: [
+    { type: "text", text: "Read briefings/today.md or C:\\Cases\\report.view.json." },
+    { type: "text", text: "<file:///briefings/today.md> www.host.sk/open.view.json team@host.sk" },
+    { type: "text", text: '<a href="briefings/today.md">Daily</a> &#91;Report](briefings/today.md)' },
+    { type: "text", text: "[Ráno][day]\n\n[day]: briefings/R%C3%A1no.md#today" },
+    { type: "text", text: "[Report](report.view.json)" },
+  ] };
+  const lexer = spyOn(Marked.prototype, "lexer");
+  try {
+    expect(linkedAssistantFiles([reply], [])).toEqual([
+      { path: "briefings/Ráno.md", title: "Ráno" },
+      { path: "report.view.json", title: "Report" },
+    ]);
+    expect(lexer).toHaveBeenCalledTimes(2);
+  } finally {
+    lexer.mockRestore();
+  }
 });
 
 test("an Assistant reply can cite project files inline without adding file cards", () => {
