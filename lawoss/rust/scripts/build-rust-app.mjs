@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the separate "LAWOSS Rust" test app (macOS arm64, ad-hoc signed, unpacked .app) from the
 // current checkout. It installs side by side with LAWOSS: own bundle ID, data and projects folder.
-//   node lawoss/rust/scripts/build-rust-app.mjs [--skip-build]
+//   [LAWOSS_RUST_APP_VERSION=0.0.1] node lawoss/rust/scripts/build-rust-app.mjs [--skip-build]
 // Output: apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
@@ -22,7 +22,7 @@ if (!process.argv.includes("--skip-build")) run("pnpm", ["--filter", "@legalwork
 
 const config = YAML.parse(readFileSync(path.join(desktop, "electron-builder.yml"), "utf8"));
 config.productName = "LAWOSS Rust";
-config.extraMetadata = { ...(config.extraMetadata ?? {}), lawossVariant: "rust" };
+config.extraMetadata = { ...(config.extraMetadata ?? {}), lawossVariant: "rust", ...(process.env.LAWOSS_RUST_APP_VERSION ? { version: process.env.LAWOSS_RUST_APP_VERSION } : {}) };
 config.publish = null;
 config.protocols = [];
 config.mac.appId = "app.lawoss.desktop.rust";

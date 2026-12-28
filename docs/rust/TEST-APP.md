@@ -46,3 +46,14 @@ ditto "apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app" "/Applications/LAWO
 Po ukončení procesu Rust se okno přepojilo na Node. Po restartu serveru znovu použilo Rust a obnovilo odběr událostí SSE. Ověření používá oddělený profil, testovací klíčenku a syntetická data.
 
 [Výsledky měření paměti, postup a omezení](benchmarks/2026-12-28.md)
+
+## Sestavení v CI
+
+Workflow `.github/workflows/alpha-rust-macos.yml` (runner `macos-15`):
+
+- push do `rust/test-app`: sestavení, test startu, kontrola ID/verze/Rust vrstvy/podpisu, zip jako artefakt workflow (14 dní);
+- push tagu `alpha-rust-v<verze>` (např. `alpha-rust-v0.0.1`): totéž a navíc GitHub prerelease se zipem a SHA-256.
+  Nikdy se neoznačí jako „latest“ a nemění alfa kanály aktualizací LAWOSS.
+
+Engine i chráněný runtime sandboxu staví stejné znovupoužitelné workflow jako alfa LAWOSS (`ci-opencode-derivative.yml`,
+`sandbox-runtime.yml`), takže lokální kopie runtime není potřeba.
