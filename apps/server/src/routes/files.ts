@@ -64,6 +64,7 @@ type ReadJsonBody = (request: Request) => Promise<Record<string, unknown>>;
 interface RegisterFileRoutesOptions {
   routes: Route[];
   config: ServerConfig;
+  beforeLargeWorkbook?: (signal: AbortSignal) => Promise<void>;
   jsonResponse: JsonResponse;
   readJsonBody: ReadJsonBody;
   ensureWritable: (config: ServerConfig) => void;
@@ -1318,9 +1319,10 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const hints = !relativePath && dirents.length <= FILE_LIST_MAX_ENTRIES
       ? new Set(ctx.url.searchParams.getAll("rootNameHint")) : undefined;
     const candidates = hints?.size ? dirents.filter(entry => hints.has(entry.name)) : dirents;
-    // Windows showing this folder hear when it changes instead of re-reading it on a timer.
-    // Scoped like the live-subscription folder watch (live-subscriptions.ts), so both coalesce into one event.
-    watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
+    // Background scans must not evict visible folders or repeatedly rebuild macOS FSEvents streams.
+    if (ctx.url.searchParams.get("watch") !== "false") {
+      watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
+    }
     type DirectoryEntry = { name: string; path: string; kind: "file" | "dir"; empty?: boolean; size?: number; updatedAt?: number };
     const entries = (
       await Promise.all(
@@ -1370,13 +1372,22 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const fromWorkspace = isAbsolute(requested) ? relative(workspace.path, requested) : requested;
     const insideWorkspace = fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace);
     const relativePath = normalizeWorkspaceRelativePath(insideWorkspace ? fromWorkspace : requested, { allowSubdirs: true });
-    const absPath = await readable(ctx, workspace.path, relativePath);
-    if (!(await exists(absPath))) {
-      throw new ApiError(404, "file_not_found", "File not found");
-    }
-    const info = await stat(absPath);
-    if (!info.isFile()) {
-      throw new ApiError(404, "file_not_found", "File not found");
+    const source = async (root: string) => {
+      const absPath = await readable(ctx, root, relativePath);
+      const info = (await exists(absPath)) ? await stat(absPath) : null;
+      if (!info?.isFile()) throw new ApiError(404, "file_not_found", "File not found");
+      return { absPath, info };
+    };
+    let { absPath, info } = await source(workspace.path);
+    // The XLSX editor expands a compressed workbook into several in-memory representations.
+    if (options.beforeLargeWorkbook && /\.xlsx$/i.test(relativePath) && info.size >= 1024 * 1024) {
+      const { signal } = ctx.request;
+      await options.beforeLargeWorkbook(signal).catch(() => { /* Memory relief is best effort. */ });
+      signal.throwIfAborted();
+      // Recheck authorisation and stream metadata after the engine's bounded idle probe.
+      const current = await source((await resolveWorkspace(config, ctx.params.id)).path);
+      if (current.absPath !== absPath) throw new ApiError(409, "conflict", "File location changed before download");
+      info = current.info;
     }
 
     const headers = new Headers();

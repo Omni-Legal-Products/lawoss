@@ -30,8 +30,11 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) awai
 const sessionSchema = z.object({ id: z.string(), title: z.string().optional(), location: z.object({ directory: z.string() }) }).passthrough();
 const listSchema = z.object({ data: z.array(sessionSchema), cursor: z.object({ next: z.string().nullish() }).passthrough() }).passthrough();
 
-async function office() {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "lawoss-session-list-")));
+async function office(engineBinary?: string) {
+  // Keep synthetic client discovery under the small scratch parent created by
+  // the test preload. The real engine still gets a root outside the checkout.
+  const parent = engineBinary ? tmpdir() : join(import.meta.dir, "../../../../.legalwork/scratch");
+  const base = await realpath(await mkdtemp(join(parent, "lawoss-session-list-")));
   cleanups.push(() => removeTestDir(base));
   const clientA = join(base, "prax", "Klient_A"), matterA = join(clientA, "Spisy", "Úhrada");
   const clientB = join(base, "prax", "Klient-A"), matterB = join(clientB, "Spis");
@@ -71,7 +74,7 @@ async function serve(folders: Office, engine: Engine, extra: Record<string, stri
     ...(engine.auth ? { opencodeUsername: engine.auth.username, opencodePassword: engine.auth.password } : {}) });
   const workspaces = { "klient-a": folders.clientA, "klient-b": folders.clientB, "vnoreny": folders.nested, ...extra };
   const config: ServerConfig = {
-    host: "127.0.0.1", port: 0, configPath: join(folders.base, "server.json"), token: "client", hostToken: "host",
+    host: "127.0.0.1", port: 0, configPath: join(folders.base, "server.json"), engineProjectsOnDemand: true, token: "client", hostToken: "host",
     approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: [],
     workspaces: Object.entries(workspaces).map(([id, path]) => workspace(id, path)),
     authorizedRoots: Object.values(workspaces), readOnly: false, startedAt: Date.now(), tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false,
@@ -82,8 +85,9 @@ async function serve(folders: Office, engine: Engine, extra: Record<string, stri
     for (const [key, value] of Object.entries({ LEGALWORK_DATA_DIR: previous.data, LEGALWORK_TOKEN_STORE: previous.tokens }))
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
   });
-  const server = await startServer(config);
-  cleanups.push(() => server.stop());
+  const startup = startServer(config);
+  cleanups.push(async () => (await startup.catch(() => undefined))?.stop());
+  const server = await startup;
   const get = async (path: string, init: RequestInit = {}) => {
     const response = await fetch(`http://127.0.0.1:${server.port}${path}`, { ...init, headers: { authorization: "Bearer client", ...(init.body ? { "content-type": "application/json" } : {}), ...Object.fromEntries(new Headers(init.headers)) } });
     const body: unknown = await response.json().catch(() => null);
@@ -104,9 +108,25 @@ const cursor = (filters: Record<string, unknown>) => Buffer.from(JSON.stringify(
 const engines = [["falošný engine v2", undefined], ...(binary ? [["skutočný engine v2", binary] as const] : [])] as const;
 const start = (bin: string | undefined, folders: Office) => bin ? real(bin, folders) : Promise.resolve(fake(folders));
 
+test("passive MCP reads do not wake inactive locations and still enforce directory ownership", async () => {
+  const folders = await office();
+  const { get } = await serve(folders, fake(folders));
+  const route = "/workspace/klient-a/opencode/api/mcp";
+  const passive = { headers: { "X-Lawoss-Resident-Only": "1" } };
+  expect(await get(route, passive)).toMatchObject({ status: 409, body: { code: "mcp_inactive" } });
+  expect((await get(route)).status).toBe(200);
+  expect((await get(route, passive)).status).toBe(200);
+  const nested = new URLSearchParams({ "location[directory]": folders.nested });
+  expect((await get(`${route}?${nested}`, passive)).status).toBe(404);
+  const other = new URLSearchParams({ "location[directory]": folders.matterA });
+  // Same-client matters share the resident catalog. Other clients remain inactive.
+  expect((await get(`${route}?${other}`, passive)).status).toBe(200);
+  expect((await get("/workspace/klient-b/opencode/api/mcp", passive)).status).toBe(409);
+}, 60_000);
+
 for (const [name, bin] of engines) {
   test(`${name}: klient A cez proxy nevypíše chaty klienta B, vnoreného klienta ani cudzieho priečinka`, async () => {
-    const folders = await office();
+    const folders = await office(bin);
     const engine = await start(bin, folders);
     const list = await serve(folders, engine);
 
@@ -170,7 +190,7 @@ for (const [name, bin] of engines) {
 
 for (const [name, bin] of engines) {
   test(`${name}: klient A cez proxy ani server neprečíta, neriadi a nepresunie chat klienta B ani vnoreného klienta`, async () => {
-    const folders = await office();
+    const folders = await office(bin);
     const engine = await start(bin, folders);
     // Ten istý priečinok zapísaný cez odkaz (symlink, na Windows junction). Zaregistrovaný priečinok
     // prípadu by bol vnorený klient (#264), preto sa NFD overuje v dotaze zoznamu.
@@ -246,7 +266,7 @@ for (const [name, bin] of engines) {
 
 for (const [name, bin] of engines) {
   test(`${name}: klient A cez proxy nesiaha na súbory, terminály ani udalosti cudzích priečinkov`, async () => {
-    const folders = await office();
+    const folders = await office(bin);
     const engine = await start(bin, folders);
     const { get, base } = await serve(folders, engine);
     const a = "/workspace/klient-a/opencode";
@@ -295,7 +315,7 @@ for (const [name, bin] of engines) {
 
 for (const [name, bin] of engines) {
   test(`${name}: chat prípadu klienta A prijme a doručí správu cez front; chaty klienta B a vnoreného klienta nie`, async () => {
-    const folders = await office();
+    const folders = await office(bin);
     const engine = await start(bin, folders);
     const { get, config, base } = await serve(folders, engine);
     const id = engine.ids;
@@ -373,7 +393,7 @@ for (const [name, bin] of engines) {
 
 for (const [name, bin] of engines) {
   test(`${name}: samostatne registrovaný spis klienta A ostáva klientovi A, vnorený klient s vlastnou kartou nie (#264, #295)`, async () => {
-    const folders = await office();
+    const folders = await office(bin);
     // Karty klienta (OKF): klient A a vnorený klient majú každý svoju; spis A kartu nemá, patrí ku karte A.
     await writeFile(join(folders.clientA, "klient.md"), "# Klient A\n");
     await writeFile(join(folders.nested, "klient.md"), "# Vnorený klient\n");

@@ -8,7 +8,7 @@ ADR 0011 (PR review by MČ). This file tracks execution, not the decision.
 
 ### Acceptance still required
 
-The [decision record](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) describes napi-rs. The implementation uses WebAssembly for the portable calculations. Record that substitution with MČ. Link the upstream LegalWork discussion before replacing server behavior. Require two weeks of green alpha parity, end-to-end coverage through each native path and MČ confirmation for each phase. Check marks in this log describe individual implementations only. A successful proxy comparison verifies forwarding. It cannot certify native handling of a proxied route or legal correctness.
+The [decision record](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) describes napi-rs. The implementation uses WebAssembly for the portable calculations and layout resize. Record that substitution with MČ. Link the upstream LegalWork discussion before replacing server behavior. Require two weeks of green alpha parity, end-to-end coverage through each native path and MČ confirmation for each phase. Check marks in this log describe individual implementations only. A successful proxy comparison verifies forwarding. It cannot certify native handling of a proxied route or legal correctness.
 
 ## 1. Goal
 
@@ -94,7 +94,7 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
       `apps/server/src/lawoss/rust/deadlines-wasm.generated.ts` and SHA-256-checked before it is loaded.
       **Why WASM, not napi-rs:** deadlines run inside the hash-verified skill call (`calendar/skills.ts`), and the
       server is a Bun-compiled binary for 5 targets. One portable `.wasm` avoids a native-addon build matrix and signing.
-      Future native bindings need a separate evaluation.
+      Future native bindings need a separate evaluation. The [layout worker](../../lawoss/ocr/README.md) already uses a bounded Wasm kernel.
 - [x] Hook `withRustDeadline` in `calendar/skills.ts` (+1 import, +1 wrapper, recorded in `PATCHES.md`). Modes come from
       `LAWOSS_RUST_DEADLINES`: `off` (default), `shadow` (TS answers, Rust compared, mismatches logged), `rust`.
 - [x] Server tests pass in all three modes (calendar, skills, skill composition: 176/176). Parity also runs against the shipped WASM.
@@ -204,6 +204,6 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   current by merging `dev` into it, never the other way without review.
 
 
-- 2026-12-28. The server front consumes the corrected TypeScript storage baseline from #850. The [route ledger](PORTING.md#5-route-ledger-served-natively-by-rust) describes the native surface. Desktop integration is reviewed separately.
-- The front supports private stdin credentials and an ephemeral loopback port. The client must verify readiness before publishing that endpoint.
-- Shadow uses the TS result or original TS error even if the verified deadline module cannot initialize.
+- 2026-12-28. The [desktop test build](TEST-APP.md) depends on #847, which includes #844, #846 and the #850 reference fixes. See the [packaged benchmarks](benchmarks/2026-12-28.md). The [route ledger](PORTING.md#5-route-ledger-served-natively-by-rust) describes the native surface.
+- Desktop credentials travel through a private pipe. The front announces its own loopback port and must pass a bounded health probe before publication. The renderer follows replacement and fallback via desktop IPC. The separately packaged macOS Rust app defaults to shadow and keeps live file notifications. It rechecks active project configuration fingerprints three seconds after the previous check finishes, with at most two fingerprint reads globally. Set `LAWOSS_RUST_POLL_RELOAD=0` to use native reload watchers. Set `OPENCODE_FILEWATCHER_DISABLE=0` to restore the engine's own live reload. The normal application keeps its existing defaults.
+- Shadow uses the TS result or original TS error even if the verified deadline module cannot initialize. The layout worker separately verifies the resize module and recomputes a complete tensor in JS on failure. Packaging requires a working Wasm path.

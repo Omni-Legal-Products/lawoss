@@ -22,10 +22,11 @@ export function lowerPriority(child: ChildProcess) {
 
 // Local model requests (OCR, layout) run one at a time across all workers of this server.
 let turn: Promise<unknown> = Promise.resolve();
+let resident: WorkerProcess | undefined;
 const shared = new Map<string, WorkerProcess>();
 
 /** One worker per command for the whole server, so its model stays loaded between jobs and requests
- * until it has been idle. Callers do not close it; cancelling a request still restarts it. */
+ * until idle or a different model takes the slot. Cancelling a request still restarts it. */
 export function sharedWorker(command: Command) {
   const key = JSON.stringify([command.executable, command.args]);
   let worker = shared.get(key);
@@ -42,9 +43,10 @@ export function sharedWorker(command: Command) {
  *
  * Every request belongs to a background-work job: the caller's current job, or else one of its own for the work
  * of a running chat turn. The job's checkpoint comes before the request queues, and the process runs at the
- * job's priority while it serves the request. Thread count and idle time come from `backgroundBudgets.ocr`. */
+ * job's priority while it serves the request. Thread count comes from `backgroundBudgets.ocr`. */
 export class WorkerProcess {
   private child?: ChildProcess;
+  private released = Promise.resolve();
   private idle?: ReturnType<typeof setTimeout>;
   private next = 0;
 
@@ -56,7 +58,16 @@ export class WorkerProcess {
     if (!job) return work.run({ kind: "ocr", origin: "interactive", label: "OCR", signal }, () => this.request(payload, signal));
     // Held back here, before the queue, so a paused job never blocks the request of work that may run.
     await job.checkpoint(signal);
-    const run = turn.then(() => this.send(payload, signal, job));
+    const run = turn.then(async () => {
+      signal.throwIfAborted();
+      // Serial requests can still overlap two resident ONNX models. Release the
+      // previous process before loading another, keeping same-model pages warm.
+      if (resident && resident !== this) resident.close();
+      if (resident && !resident.child) await resident.waitForRelease(signal);
+      signal.throwIfAborted();
+      resident = this;
+      return this.send(payload, signal, job);
+    });
     turn = run.catch(() => undefined);
     return run;
   }
@@ -67,15 +78,38 @@ export class WorkerProcess {
     this.child = undefined;
   }
 
+  private async waitForRelease(signal: AbortSignal) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abort: (() => void) | undefined;
+    try {
+      await Promise.race([this.released, new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+        timer = setTimeout(() => reject(new OcrError("local-failed", this.command.failed)), 5000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal.removeEventListener("abort", abort);
+    }
+  }
+
   private start() {
+    // macOS can cache freed ONNX tensors even with the CPU arena disabled.
+    // Disable that large-allocation cache only inside these model workers.
+    const env = { ...this.command.env, LEGALWORK_OCR_THREADS: String(backgroundBudgets.ocr.threads),
+      ...(process.platform === "darwin" ? { MallocLargeCache: "0" } : {}) };
     const child = spawn(this.command.executable, this.command.args, {
-      env: { ...this.command.env, LEGALWORK_OCR_THREADS: String(backgroundBudgets.ocr.threads) }, stdio: ["pipe", "pipe", "ignore"] });
+      env, stdio: ["pipe", "pipe", "ignore"] });
     // Never forward stderr: it may contain document text, paths, or runtime environment details.
     child.stdin?.on("error", () => { /* The exit handler reports a worker that died. */ });
     child.stdout?.setEncoding("utf8");
     const forget = () => { if (this.child === child) this.child = undefined; };
     child.on("exit", forget);
     child.on("error", forget);
+    this.released = new Promise(resolve => child.once("close", () => {
+      if (resident === this && !this.child) resident = undefined;
+      resolve();
+    }));
     lowerPriority(child);
     this.child = child;
     return child;

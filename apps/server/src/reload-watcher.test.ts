@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -421,6 +422,143 @@ async function buildWorkspaces(root: string, count: number) {
 }
 
 const reconcilesOnThisPlatform = process.platform === "darwin";
+
+describe("reload polling", () => {
+  test.skipIf(process.platform !== "darwin")("desktop opt-in registers no native watches and detects a real edit on its first sweep", async () => {
+    await withWorkspace(async root => {
+      const { config, workspace } = buildConfig(root);
+      const events = new ReloadEventStore();
+      const previous = process.env.LAWOSS_RUST_POLL_RELOAD;
+      const nativeWatch = spyOn(fs, "watch").mockImplementation(() => { throw new Error("unexpected native watch"); });
+      let watcher: ReturnType<typeof startReloadWatchers> | undefined;
+      try {
+        process.env.LAWOSS_RUST_POLL_RELOAD = "1";
+        watcher = startReloadWatchers({ config, reloadEvents: events });
+        await watcher.refreshWorkspace(workspace.id, []);
+        const path = join(root, "opencode.jsonc");
+        await writeFile(path, "{}");
+        await sleep(3_000);
+        expect(await waitForEvent(events, workspace.id)).toMatchObject({
+          reason: "config", trigger: { type: "config", name: "opencode.jsonc", path },
+        });
+        expect(nativeWatch).not.toHaveBeenCalled();
+      } finally {
+        watcher?.close();
+        nativeWatch.mockRestore();
+        if (previous === undefined) delete process.env.LAWOSS_RUST_POLL_RELOAD;
+        else process.env.LAWOSS_RUST_POLL_RELOAD = previous;
+      }
+    });
+  }, 8_000);
+
+  test("does not report bundled bootstrap writes, miss unrelated edits or repeat unchanged events", async () => {
+    await withWorkspace(async root => {
+      const { config, workspace } = buildConfig(root);
+      const events = new ReloadEventStore();
+      const watcher = startReloadWatchers({ config, reloadEvents: events, pollIntervalMs: 20, debounceMs: 0 });
+      const agents = join(root, "AGENTS.md");
+      try {
+        await watcher.refreshWorkspace(workspace.id, []);
+        await watcher.withWorkspaceBootstrap(workspace.id, async () => {
+          await writeFile(agents, "bundled");
+          await mkdir(join(root, ".opencode", "plugins"), { recursive: true });
+          await writeFile(join(root, ".opencode", "plugins", "new.js"), "export default 1");
+          expect((await waitForEvent(events, workspace.id))?.reason).toBe("plugins");
+        });
+        await sleep(100);
+        expect(events.list(workspace.id).map(event => event.reason)).toEqual(["plugins"]);
+        const cursor = events.cursor();
+        await writeFile(agents, "external");
+        expect(await waitForEvent(events, workspace.id, cursor)).toMatchObject({
+          reason: "agents", trigger: { type: "agent", path: agents },
+        });
+        await sleep(100);
+        expect(events.list(workspace.id, cursor)).toHaveLength(1);
+      } finally { watcher.close(); }
+    });
+  });
+
+  test("a replacement client root gets a fresh baseline and a retired poll cannot emit", async () => {
+    await withWorkspace(async root => {
+      const { config, workspace } = buildConfig(root);
+      const events = new ReloadEventStore();
+      const replacement = join(root, "replacement");
+      await mkdir(replacement);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      let configReads = 0;
+      const fingerprint = async (path: string, reason: ReloadReason) => {
+        if (path === root && reason === "config" && ++configReads === 2) {
+          entered.resolve();
+          await release.promise;
+          return "late retired result";
+        }
+        return computeReloadFingerprint(path, reason);
+      };
+      const watcher = startReloadWatchers({ config, reloadEvents: events, pollIntervalMs: 20, debounceMs: 0, fingerprint });
+      try {
+        await entered.promise;
+        config.workspaces = [{ ...workspace, path: replacement }];
+        watcher.syncWorkspaces();
+        await watcher.refreshWorkspace(workspace.id, []);
+        release.resolve();
+        const path = join(replacement, "opencode.json");
+        await writeFile(path, "{}");
+        expect(await waitForEvent(events, workspace.id)).toMatchObject({ reason: "config", trigger: { path } });
+        await sleep(100);
+        expect(events.list(workspace.id)).toHaveLength(1);
+        expect(configReads).toBe(2);
+      } finally { release.resolve(); watcher.close(); }
+    });
+  });
+
+  test("serializes slow sweeps per active client, limits global reads and ignores completions after close", async () => {
+    await withWorkspace(async root => {
+      const { config, roots } = await buildWorkspaces(root, 12);
+      config.engineProjectsOnDemand = true;
+      const events = new ReloadEventStore();
+      const held = Promise.withResolvers<void>();
+      const calls = new Map<string, number>();
+      const active = new Set<string>();
+      let peak = 0, overlap = false;
+      const fingerprint = async (path: string, reason: ReloadReason) => {
+        const count = (calls.get(path) ?? 0) + 1;
+        calls.set(path, count);
+        if (active.has(path)) overlap = true;
+        active.add(path);
+        peak = Math.max(peak, active.size);
+        try {
+          if (path === roots[0] && reason === "config" && count > 1) {
+            await held.promise;
+            return "external edit";
+          }
+          await sleep(2);
+          return "unchanged";
+        } finally { active.delete(path); }
+      };
+      const watcher = startReloadWatchers({ config, reloadEvents: events, pollIntervalMs: 10, fingerprint });
+      try {
+        await sleep(50);
+        expect(calls.size).toBe(0);
+        config.engineProjectsOnDemand = false;
+        watcher.syncWorkspaces();
+        // Six baseline reasons, followed by two five-reason sweeps for every unblocked client.
+        for (let n = 0; n < 160 && roots.slice(1).some(path => (calls.get(path) ?? 0) < 16); n++) await sleep(20);
+        expect(roots.slice(1).every(path => (calls.get(path) ?? 0) >= 16)).toBe(true);
+        expect(calls.get(roots[0]!)).toBe(7);
+        expect(peak).toBe(2);
+        expect(overlap).toBe(false);
+        watcher.close();
+        const stopped = [...calls];
+        watcher.syncWorkspaces();
+        held.resolve();
+        await sleep(80);
+        expect(active.size).toBe(0);
+        expect([...calls]).toEqual(stopped);
+        expect(events.cursor()).toBe(0);
+      } finally { held.resolve(); watcher.close(); }
+    });
+  }, 8_000);
+});
 
 describe("reload watcher reconcile after a new fs.watch", () => {
   test("a burst of registrations across workspaces runs one reconcile pass", async () => {

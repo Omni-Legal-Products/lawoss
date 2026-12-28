@@ -9,6 +9,7 @@ import { pickDefaultModel } from "../../lawoss/shell/default-model-pick";
 import { filterSubscriptionModels, nativeConnectionSource } from "../../lawoss/providers/subscription-models";
 import type { ProviderListView } from "../../app/types";
 import { ensureNativeCatalogReady, invalidateNativeCatalogReady } from "../../app/lib/opencode-catalog-ready";
+import { resolveLegalworkWorkspaceMount } from "../../app/lib/opencode";
 import { createCoalescedRefresh } from "../shell/coalesced-refresh";
 import { refetchWhileShown } from "../kernel/sync-events";
 import { RETIRED_FREE_PROVIDER_IDS as UPSTREAM_RETIRED_FREE_PROVIDER_IDS, type NativeProviderDisplay } from "@legalwork/types/native-model-display";
@@ -61,21 +62,23 @@ export async function refreshProviderListQueries(queryClient: QueryClient) {
   await queryClient.invalidateQueries({ queryKey: PROVIDER_LIST_QUERY_ROOT });
 }
 
-export async function fetchProviderList(input: {
+type CatalogInput = {
   client: Client;
   baseUrl?: string | null;
   directory?: string | null;
-}): Promise<ProviderListView> {
+};
+export async function fetchProviderList(input: CatalogInput, options?: { residentOnly?: boolean; signal?: AbortSignal }): Promise<ProviderListView> {
+  const request = options?.residentOnly ? { headers: { "X-Lawoss-Resident-Only": "1" }, signal: options.signal } : undefined;
   const location = input.directory?.trim() ? { directory: input.directory.trim() } : undefined;
-  const models = await ensureNativeCatalogReady(input.client, input.directory?.trim());
+  const models = await ensureNativeCatalogReady(input.client, input.directory?.trim(), options);
   if (models.location?.directory) {
     const key = connectedProviderSnapshotKey(input), folders = engineFolders.get(key) ?? new Set<string>();
     engineFolders.set(key, folders.add(normalizeDirectoryPath(models.location.directory)));
   }
   const [providers, modelDefault, integrations, mcp] = await Promise.all([
-    input.client.provider.list({ location }),
-    input.client.model.default({ location }), input.client.integration.list({ location }),
-    input.client.mcp.list({ location }),
+    input.client.provider.list({ location }, request),
+    input.client.model.default({ location }, request), input.client.integration.list({ location }, request),
+    input.client.mcp.list({ location }, request),
   ]);
   const connectorIntegrations = new Set(mcp.data.flatMap(server => server.integrationID ? [server.integrationID] : []));
   const byIntegration = new Map(integrations.data.map(integration => [integration.id, integration]));
@@ -106,7 +109,7 @@ export async function fetchProviderList(input: {
     default: nativeDefault && all.some(provider => provider.id === nativeDefault.providerID && provider.models[nativeDefault.id])
       ? { [nativeDefault.providerID]: nativeDefault.id } : {},
   });
-  recordConnectedProviderSnapshot(input, value);
+  if (!options?.residentOnly) recordConnectedProviderSnapshot(input, value);
   return value;
 }
 
@@ -310,13 +313,43 @@ export function concernsProviderCatalog(input: { baseUrl?: string | null; direct
   return (!requested && !answered) || normalizeDirectoryPath(folder) === requested || Boolean(answered?.has(normalizeDirectoryPath(folder)));
 }
 
+// Location-start events and the initial subscription replay can arrive after
+// a workbook or OCR job retired this client. Reuse an existing snapshot until
+// its engine is running again. Sign-in, explicit reload and reconnect keep the
+// normal active query path. Never publish over a foreground refresh.
+export async function refreshObservedCatalog(queryClient: QueryClient, input: CatalogInput, passive: boolean, signal: AbortSignal) {
+  const queryKey = providerListQueryKey(input);
+  const state = queryClient.getQueryState<ProviderListView>(queryKey);
+  const refetchType = refetchWhileShown();
+  if (passive && state?.data && refetchType === "active" && resolveLegalworkWorkspaceMount(input.baseUrl ?? "")) {
+    if (signal.aborted || state.fetchStatus !== "idle") return;
+    const value = await fetchProviderList(input, { residentOnly: true, signal });
+    if (signal.aborted || queryClient.getQueryState(queryKey) !== state) return;
+    recordConnectedProviderSnapshot(input, value);
+    queryClient.setQueryData(queryKey, value);
+    return;
+  }
+  if (!signal.aborted) await queryClient.invalidateQueries({ queryKey, exact: true, refetchType });
+}
+
+type CatalogRefresh = (passive?: boolean, signal?: AbortSignal) => Promise<void>;
+
 /** Consume live events promptly; a slow catalog read must not block chat event subscribers. */
-export async function observeProviderCatalog(client: Client, refresh: () => Promise<void>, signal: AbortSignal, concerns: (event: CatalogEvent) => boolean = () => true) {
-  const schedule = createCoalescedRefresh(async () => { await refresh(); });
+export async function observeProviderCatalog(client: Client, refresh: CatalogRefresh, signal: AbortSignal, concerns: (event: CatalogEvent) => boolean = () => true) {
+  let needsActivation = false, connected = false;
+  const schedule = createCoalescedRefresh(async () => {
+    const passive = !needsActivation;
+    needsActivation = false;
+    // A refused passive read must not discard a sign-in queued during the request.
+    await refresh(passive, signal).catch(() => {});
+  });
   while (!signal.aborted) {
     try {
       for await (const event of client.event.subscribe({ signal })) {
         if (["server.connected", "model.updated", "provider.updated", "integration.updated", "credential.updated", "credential.switched", "models-dev.refreshed", "config.updated"].includes(event.type) && concerns(event)) {
+          const firstConnection = event.type === "server.connected" && !connected;
+          if (event.type === "server.connected") connected = true;
+          if (!firstConnection && !FOLDER_START_EVENTS.includes(event.type)) needsActivation = true;
           invalidateNativeCatalogReady(client);
           void schedule().catch(() => {});
         }
@@ -330,18 +363,18 @@ export async function observeProviderCatalog(client: Client, refresh: () => Prom
   }
 }
 
-type CatalogConsumer = { client: Client; refresh: () => Promise<void>; concerns?: (event: CatalogEvent) => boolean };
+type CatalogConsumer = { client: Client; refresh: CatalogRefresh; concerns?: (event: CatalogEvent) => boolean };
 type CatalogObserver = { consumers: Map<symbol, CatalogConsumer>; owner: CatalogConsumer; controller: AbortController };
 const catalogObservers = new Map<string, CatalogObserver>();
 
 /** One engine event subscription per catalog: every open chat of a project shares it instead of opening its own. */
-export function shareProviderCatalogObserver(key: string, client: Client, refresh: () => Promise<void>,
+export function shareProviderCatalogObserver(key: string, client: Client, refresh: CatalogRefresh,
   observe: typeof observeProviderCatalog = observeProviderCatalog, concerns?: (event: CatalogEvent) => boolean) {
   const id = Symbol(key), consumer: CatalogConsumer = { client, refresh, concerns };
   const start = (observer: CatalogObserver, owner: CatalogConsumer) => {
     observer.owner = owner;
     observer.controller = new AbortController();
-    void observe(owner.client, () => observer.owner.refresh(), observer.controller.signal, owner.concerns);
+    void observe(owner.client, owner.refresh, observer.controller.signal, owner.concerns);
   };
   let observer = catalogObservers.get(key);
   if (!observer) {
@@ -372,10 +405,10 @@ export function useProviderListQuery(input: {
     const client = input.client;
     if (!client || input.enabled === false) return;
     const queryKey = providerListQueryKey(input);
-    return shareProviderCatalogObserver(JSON.stringify(queryKey), client, async () => {
-      // A minimised window reads the changed catalog once when it is shown again.
-      await queryClient.invalidateQueries({ queryKey, exact: true, refetchType: refetchWhileShown() });
-    }, undefined, event => concernsProviderCatalog({ baseUrl: input.baseUrl, directory: input.directory }, event));
+    const catalog = { client, baseUrl: input.baseUrl, directory: input.directory };
+    return shareProviderCatalogObserver(JSON.stringify(queryKey), client, async (passive, signal) => {
+      if (signal) await refreshObservedCatalog(queryClient, catalog, !!passive, signal);
+    }, undefined, event => concernsProviderCatalog(catalog, event));
   }, [input.client, input.baseUrl, input.directory, input.enabled, queryClient]);
   return useQuery({
     queryKey: providerListQueryKey(input),

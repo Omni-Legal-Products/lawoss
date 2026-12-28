@@ -75,16 +75,22 @@ export function startReloadWatchers(input: {
   debounceMs?: number;
   reconcileDelayMs?: number;
   fingerprint?: typeof computeReloadFingerprint;
+  /** Explicit polling cadence for isolated tests. The desktop opt-in uses three seconds. */
+  pollIntervalMs?: number;
 }) {
   const { config, reloadEvents } = input;
   const logger = input.logger ?? null;
   const debounceMs = typeof input.debounceMs === "number" ? input.debounceMs : 750;
   const reconcileDelayMs = input.reconcileDelayMs ?? debounceMs;
   const fingerprint = input.fingerprint ?? computeReloadFingerprint;
+  const pollIntervalMs = input.pollIntervalMs ??
+    (process.platform === "darwin" && process.env.LAWOSS_RUST_POLL_RELOAD === "1" ? 3_000 : undefined);
 
   const workspaceWatchers = new Map<string, WorkspaceReloadWatcher>();
+  let stopped = false;
 
   function syncWorkspaces() {
+    if (stopped) return;
     // On demand, only projects in use are watched; a project gets its watcher
     // when it is first used (onEngineProjectActivated).
     const watched = activeEngineProjects(config);
@@ -97,7 +103,7 @@ export function startReloadWatchers(input: {
     for (const workspace of watched) {
       if (workspaceWatchers.has(workspace.id)) continue;
       try {
-        const watcher = startWorkspaceReloadWatcher({ workspace, reloadEvents, logger, debounceMs, reconcileDelayMs, fingerprint, bootstrap: workspaceBootstrapScope(config, workspace) });
+        const watcher = startWorkspaceReloadWatcher({ workspace, reloadEvents, logger, debounceMs, reconcileDelayMs, fingerprint, pollIntervalMs, bootstrap: workspaceBootstrapScope(config, workspace) });
         workspaceWatchers.set(workspace.id, watcher);
       } catch (error) {
         logger?.log("warn", "Reload watcher failed to start", {
@@ -119,6 +125,7 @@ export function startReloadWatchers(input: {
   return {
     syncWorkspaces,
     close: () => {
+      stopped = true;
       for (const watcher of workspaceWatchers.values()) {
         try {
           watcher.close();
@@ -165,6 +172,7 @@ function startWorkspaceReloadWatcher(input: {
   logger: Logger | null;
   debounceMs: number;
   reconcileDelayMs: number;
+  pollIntervalMs?: number;
   fingerprint: typeof computeReloadFingerprint;
   bootstrap: ReturnType<typeof workspaceBootstrapScope>;
 }): WorkspaceReloadWatcher {
@@ -180,9 +188,11 @@ function startWorkspaceReloadWatcher(input: {
   let closed = false;
   let rootWatcher: FSWatcher | null = null;
   let opencodeRootWatcher: FSWatcher | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const closeAll = () => {
     closed = true;
+    clearTimeout(pollTimer);
     for (const pending of pendingChecks.values()) {
       clearTimeout(pending.timer);
     }
@@ -202,6 +212,7 @@ function startWorkspaceReloadWatcher(input: {
 
   const refreshBaseline = async (reasons: ReloadReason[] = fingerprintedReloadReasons) => {
     for (const reason of reasons) {
+      if (closed) return;
       if (!fingerprintedReloadReasons.includes(reason)) continue;
       const revision = (baselineRevisions.get(reason) ?? 0) + 1;
       baselineRevisions.set(reason, revision);
@@ -213,6 +224,12 @@ function startWorkspaceReloadWatcher(input: {
   const refreshBootstrapBaseline = () => refreshBaseline(bootstrapReasons);
   bootstrap.scope.refreshers.add(refreshBootstrapBaseline);
   const reconcile = () => { for (const reason of watchedReasons) scheduleReasonCheck(reason); };
+  let initialized: Promise<void>;
+  // An explicit refresh must wait for the initial scan to avoid stale baselines.
+  const watcher: WorkspaceReloadWatcher = {
+    root, close: closeAll,
+    refreshBaseline: async reasons => { await initialized; await refreshBaseline(reasons); },
+  };
 
   // Best-known named trigger per reason. fs.watch event order and filename
   // presence are platform-dependent (macOS often omits filenames or fires a
@@ -266,6 +283,29 @@ function startWorkspaceReloadWatcher(input: {
     if (previous === undefined || previous === current) return;
     reloadEvents.recordDebounced(workspace.id, reason, resolveTrigger(reason, trigger), debounceMs);
   };
+
+  // macOS can block the desktop main thread in FSEvents registration or close.
+  // In the opt-in build, reuse the bounded fingerprint queue without opening
+  // any native watchers. Schedule the next sweep only once this one settles.
+  if (input.pollIntervalMs !== undefined) {
+    const report = (error: unknown) => logger?.log("warn", "Reload fingerprint failed", {
+      workspaceId: workspace.id, error: error instanceof Error ? error.message : String(error),
+    });
+    const schedulePoll = () => {
+      if (closed) return;
+      pollTimer = setTimeout(async () => {
+        for (const reason of watchedReasons) {
+          if (closed) return;
+          await checkReason(reason).catch(report);
+        }
+        schedulePoll();
+      }, input.pollIntervalMs);
+      pollTimer.unref();
+    };
+    initialized = refreshBaseline().catch(report);
+    void initialized.then(schedulePoll);
+    return watcher;
+  }
 
   const scheduleReasonCheck = (reason: ReloadReason, trigger?: ReloadTrigger) => {
     if (closed) return;
@@ -484,15 +524,13 @@ function startWorkspaceReloadWatcher(input: {
   for (const tree of trees) {
     tree.scheduleRescan();
   }
-  const initialized = refreshBaseline();
+  initialized = refreshBaseline();
 
   // Triggerless checks keep any pending named trigger; fingerprints gate emission.
   watcherReconcilers.add(reconcile);
   reconcileAfterWatcherRegistration(reconcileDelayMs);
 
-  // An explicit refresh is a readiness barrier: the initial background scan
-  // must not overwrite a fingerprint after its caller starts changing files.
-  return { root, close: closeAll, refreshBaseline: async (reasons?: ReloadReason[]) => { await initialized; await refreshBaseline(reasons); } };
+  return watcher;
 }
 
 function createDirectoryTreeWatcher(input: {

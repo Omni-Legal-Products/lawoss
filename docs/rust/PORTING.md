@@ -11,39 +11,39 @@ python3 lawoss/rust/scripts/inventory.py --check  # compare without writing
 Decision: [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). Status in this repo (2026-12-27):
 **accepted per VŘ, who reports MČ's positive decision; MČ's confirmation is not yet recorded in the ADR PR.**
 
-## 1. Scope (server integration, 2026-12-28)
+## 1. Scope (desktop integration, 2026-12-28)
 
 Source paths come from Git, including new non-ignored files. Build output is excluded.
 
 | Phase | Domain | Target crate | Files | Lines | Test files | Routes | IPC | Strategy |
 |---|---|---|---:|---:|---:|---:|---:|---|
 | 1 | Datové schránky (ISDS) | lawoss-isds | 31 | 5,760 | 16 | 23 | 0 | SOAP client, parity on recorded fixtures |
-| 1 | Core utilities, wiki text | lawoss-core | 43 | 5,679 | 34 | 0 | 0 | pure, property-tested |
+| 1 | Core utilities, wiki text | lawoss-core | 43 | 5,681 | 34 | 0 | 0 | pure, property-tested |
 | 1 | Approvals, audit, AI governance | lawoss-governance | 32 | 3,996 | 37 | 12 | 0 | hash-chained ledger; human gate |
 | 1 | Calendar, deadlines, calculations | lawoss-deadlines, lawoss-calendar | 37 | 2,581 | 22 | 7 | 0 | pure logic first, store in phase 2 |
-| 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,146 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
-| 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,756 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
+| 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,188 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
+| 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,794 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
 | 2 | Data service | lawoss-data-service | 170 | 20,591 | 36 | 0 | 0 | axum service |
 | 2 | Back office, time capture, firm data | lawoss-backoffice | 84 | 17,360 | 61 | 36 | 0 | schemas from zod JSON Schema |
 | 2 | Providers, models, platform, research | lawoss-platform | 71 | 12,930 | 50 | 5 | 0 | HTTP clients (reqwest+rustls) |
-| 2 | Views, reviews, scheduling, misc services | lawoss-services | 70 | 11,380 | 55 | 17 | 0 | port per route group |
+| 2 | Views, reviews, scheduling, misc services | lawoss-services | 70 | 11,391 | 55 | 17 | 0 | port per route group |
 | 2 | Sessions, assistant, events | lawoss-sessions | 63 | 8,793 | 50 | 1 | 0 | SSE relay; queue semantics tested e2e |
-| 2 | Engine supervisor (opencode) | lawoss-engine | 69 | 8,371 | 87 | 0 | 0 | spawn/health/restart; config generation |
+| 2 | Engine supervisor (opencode) | lawoss-engine | 69 | 8,487 | 87 | 0 | 0 | spawn/health/restart; config generation |
+| 2 | Documents, OCR, PDF, Office | lawoss-documents | 54 | 8,207 | 40 | 4 | 0 | pdf/ocr via native libs; napi-rs if needed |
 | 2 | Skills, plugins, marketplace | lawoss-skills | 44 | 8,092 | 32 | 7 | 0 | package format unchanged |
-| 2 | Documents, OCR, PDF, Office | lawoss-documents | 54 | 8,092 | 40 | 4 | 0 | pdf/ocr via native libs; napi-rs if needed |
 | 2 | Orchestrator CLI | lawoss-cli | 6 | 6,437 | 3 | 0 | 0 | clap + ratatui |
 | 2 | MCP and connectors | lawoss-connectors | 40 | 5,054 | 33 | 0 | 0 | rmcp crate; OAuth |
-| 2 | LAWOSS domain (other) | lawoss-domain | 21 | 1,401 | 23 | 0 | 0 | review individually |
+| 2 | LAWOSS domain (other) | lawoss-domain | 21 | 1,401 | 24 | 0 | 0 | review individually |
 | 2 | Server (unclassified) | lawoss-services | 12 | 979 | 56 | 0 | 0 | classify |
-| 3 | Desktop shell (Electron main/preload) | lawoss-desktop (Tauri 2) | 111 | 20,740 | 115 | 0 | 61 | IPC → Tauri commands + window.* shim |
+| 3 | Desktop shell (Electron main/preload) | lawoss-desktop (Tauri 2) | 112 | 20,939 | 115 | 0 | 61 | IPC → Tauri commands + window.* shim |
 | 3 | Desktop audio capture | lawoss-audio (cpal) | 35 | 8,233 | 0 | 0 | 3 | native capture; ScreenCaptureKit on macOS |
 | 3 | Desktop browser bridge | lawoss-desktop | 15 | 4,253 | 0 | 0 | 0 | Tauri plugin |
 | 4 | Agent sandbox, browser automation | lawoss-sandbox | 34 | 3,282 | 30 | 0 | 0 | capability sandbox; separate ADR |
-| — | UI (React, Word task pane) | — (stays TypeScript) | 1578 | 299,176 | 0 | 0 | 0 | keep; served by Tauri webview |
+| — | UI (React, Word task pane) | — (stays TypeScript) | 1578 | 299,262 | 0 | 0 | 0 | keep; served by Tauri webview |
 | — | Shared UI/types packages | — (stays TypeScript); types via ts-rs | 127 | 16,528 | 6 | 0 | 0 | generate TS types from Rust |
 | — | Engine plugins (run inside opencode) | — (stays TypeScript) | 101 | 13,031 | 89 | 0 | 0 | keep; opencode plugin API is JS |
 | — | Engine release tooling | — (build tooling) | 8 | 755 | 6 | 0 | 0 | keep |
-| | **Total** | | 3072 | 535,396 | 1015 | 671 | 64 | **to port: 205,906 lines** |
+| | **Total** | | 3073 | 536,005 | 1016 | 671 | 64 | **to port: 206,429 lines** |
 
 The React UI (≈299 k lines), the opencode engine plugins and the shared UI packages **stay TypeScript**: Tauri hosts the
 same UI build, and opencode loads JS plugins. Rust types are exported to TS with `ts-rs` so the UI keeps its contracts.
@@ -140,11 +140,11 @@ Agent sandbox and browser automation (`lawoss-sandbox`), WASM for the Word add-i
 | `GET /lawoss/rust/whoami` | 2026-12-27 | — (new, LAWOSS-only, client auth) | `lawoss-auth` matrix |
 | `GET /lawoss/rust/auth-probe` | 2026-12-27 | — (test-only, `LAWOSS_RUST_AUTH_PROBE=1`) | used by `parity/auth.sh` |
 
-The front supports `--desktop-stdio` with private stdin credentials, an ephemeral loopback port and shutdown on EOF. The standalone front can take its configuration from `server.json` or the environment. Keep real credentials out of command arguments.
+The desktop uses `--desktop-stdio` with private stdin credentials, an ephemeral loopback port and shutdown on EOF. The standalone front can take its configuration from `server.json` or the environment. Keep real credentials out of command arguments.
 Without them the front defers every authenticated route to Node. Engine/wiki agent tokens and Office `office_…` tokens always
 defer to Node until the wiki-agent runtime (WP 2.6) and the Office connection (WP 2.9) are ported.
 
-Every other route, including storage, is proxied to Node. The default desktop has no Rust listener. Desktop fallback and restart are reviewed separately.
+Every other route, including storage, is proxied to Node. The fallback endpoint is the same embedded Node generation. Restarting creates a new front. The default desktop has no Rust listener.
 
 ## 6. Resume here
 

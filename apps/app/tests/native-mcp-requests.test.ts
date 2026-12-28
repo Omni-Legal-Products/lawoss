@@ -1,6 +1,23 @@
 import { expect, test } from "bun:test";
 import { createClient } from "../src/app/lib/opencode";
-import { readMcpStatuses } from "../src/react-app/domains/connections/native-mcp";
+import { pollMcpStatuses, readMcpStatuses } from "../src/react-app/domains/connections/native-mcp";
+
+test("a passive status refresh never starts a workspace catalog or changes explicit reads", async () => {
+  const seen: [string, string | null][] = [];
+  const server = Bun.serve({ port: 0, fetch(request) {
+    const url = new URL(request.url);
+    seen.push([url.pathname, request.headers.get("x-lawoss-resident-only")]);
+    return Response.json({ location: { directory: "/fixture" }, data: [] });
+  } });
+  try {
+    const prefix = "/workspace/client/opencode";
+    const client = createClient(new URL(prefix, server.url).href);
+    await pollMcpStatuses(client, "/fixture", new AbortController().signal);
+    expect(seen).toEqual([[`${prefix}/api/mcp`, "1"]]);
+    await readMcpStatuses(client, "/fixture");
+    expect(seen.slice(1)).toEqual([[`${prefix}/api/model`, null], [`${prefix}/api/mcp`, null]]);
+  } finally { server.stop(true); }
+});
 
 test("cancelled MCP polling preserves shared native readiness without starting another read", async () => {
   const paths: string[] = [];

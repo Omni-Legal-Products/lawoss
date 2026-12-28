@@ -53,7 +53,8 @@ import { isRetiredRemoteWorkspace } from "./native-shared-values.js";
 import { requestResourceChange } from "./request-resource-change.js";
 import { inspectSkillPackage, readSkillPackageFile } from "./skill-package.js";
 // LAWOSS: rozpočet RAM 2 GB – MCP len pre otvorených klientov (lawoss/engine-mcp-budget.ts, issue #367, ADR 0017).
-import { createEngineDirectoryLanes, createEngineMcpBudget, engineMcpBudgetSettings, engineSessionAction, initializesEngineMcp, readsEngineConfig, type EngineMcpBudget, type EngineScope } from "./lawoss/engine-mcp-budget.js";
+import { createEngineDirectoryLanes, createEngineMcpBudget, engineMcpBudgetSettings, engineSessionAction, initializesEngineMcp, readsEngineConfig, type EngineMcpBudget, type EngineMcpRelease, type EngineScope } from "./lawoss/engine-mcp-budget.js";
+import { backgroundWork } from "./background-work/scheduler.js";
 import { startSandboxSettingsSync } from "./agent-sandbox/sync.js";
 import { registeredMessageQueue, stopMessageQueue } from "./session-message-queue.js";
 import { dispatchQueueAction } from "./session-dispatch.js";
@@ -1077,7 +1078,10 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   // LAWOSS: OCR models download only after the lawyer turns OCR on (lawoss/ocr-opt-in.ts).
   const ocr = new LawossOcrManager(join(config.configPath ? dirname(resolve(config.configPath)) : join(homedir(), ".config", "legalwork"), "ocr"), () => orgOcr(config), governedOcrTransport(config), runtimeOptions.modelDownloadFetch);
   cleanups.push(() => { benchmarkRunner.dispose(); ocr.stop(); });
-  const preparation = new DocumentPreparation(ocr, { layout: runtimeOptions.documentLayout });
+  const preparation = new DocumentPreparation(ocr, {
+    layout: runtimeOptions.documentLayout,
+    beforeLayout: runtimeOptions.documentLayout ? undefined : signal => releaseIdleForDocument(config, signal, "layout"),
+  });
   cleanups.push(() => preparation.stop());
   // LAWOSS: príprava dokumentov číta aj z pripojených priečinkov klienta, overených pri každom čítaní (alfa2 A3);
   // klient zaregistrovaný vnútri tohto klienta je cudzí (N-A3-1).
@@ -1913,6 +1917,10 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   // LAWOSS: the chat's own folder (a case subfolder), the directory its tools claim.
   if (sessionID && method === "POST" && /\/(?:prompt|command|synthetic|fork)$/.test(path) && actor.scope) await grantWikiAgentSession(input.config, { sessionId: sessionID, workspaceId: workspace.id, directory: sessionDirectory, scope: actor.scope });
   const headers = new Headers(input.request.headers);
+  const clientCatalog = method === "GET" && /^\/(?:mcp|model(?:\/default)?|provider|integration)$/.test(path);
+  // Background catalog refreshes may borrow a live location, but must not reopen one released for a document.
+  const passiveCatalog = clientCatalog && headers.get("x-lawoss-resident-only") === "1";
+  headers.delete("x-lawoss-resident-only");
   for (const header of ["authorization", "x-legalwork-host-token", "x-legalwork-client-id", "x-opencode-directory", "host", "origin", "content-length"]) headers.delete(header);
   if (connection.authHeader) headers.set("Authorization", connection.authHeader);
   assertManagedHistoryReadable(input.config, method, `/api${path}`);
@@ -1938,13 +1946,17 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   // LAWOSS (#367): a client and its cases share connectors and providers. The folder that already runs them answers the
   // status and model reads of the client and of its other cases; otherwise two open chats would stop each other's MCP set
   // with every read, without end. A folder starts its own set with the first message, never with a status read.
-  const clientCatalog = method === "GET" && /^\/(?:mcp|model(?:\/default)?|provider|integration)$/.test(path);
   const resident = clientCatalog && engineScope ? engineMcpBudgetFor(input.config)?.residentWithin({ ...engineScope, directory: normalizeOpencodeDirectory(directory) }, await canonicalFilePath(root)) : null;
   const catalogDirectory = resident && await allowed(resident) ? resident : directory;
   if (catalogDirectory !== directory) target.searchParams.set("location[directory]", catalogDirectory);
   const admissionScope = engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionID ? sessionDirectory : catalogDirectory) } : null;
-  const releaseEngineMcp = await admitEngineMcp(input.config, method, path, admissionScope);
+  const budget = engineMcpBudgetFor(input.config);
+  const releaseEngineMcp = passiveCatalog && budget?.limit
+    ? admissionScope && budget.tryBorrow(admissionScope)
+    : await admitEngineMcp(input.config, method, path, admissionScope);
+  if (!releaseEngineMcp) throw new ApiError(409, "mcp_inactive", "Connector status unavailable while the location is inactive.");
   let response: Response;
+  let confirmed = false;
   try {
     const admissionSessionID = sessionID && method === "POST" && /\/(?:prompt|command|synthetic|shell|compact|fork|generate)$/.test(path) ? sessionID : "";
     if (sessionID && method === "POST" && /\/(?:prompt|command)$/.test(path)) {
@@ -1973,8 +1985,9 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
     }
     response = input.config.withManagedEngineAdmission && !["GET", "HEAD"].includes(method)
       ? await input.config.withManagedEngineAdmission(admissionSessionID, perform) : await perform();
-  } finally { releaseEngineMcp(); }
-  if (method === "GET" && path === "/mcp" && response.ok && actor.scope !== "viewer") {
+    confirmed = !passiveCatalog && method === "GET" && (path === "/model" || path === "/mcp") && response.ok;
+  } finally { releaseEngineMcp(confirmed ? "active" : undefined); }
+  if (!passiveCatalog && method === "GET" && path === "/mcp" && response.ok && actor.scope !== "viewer") {
     void response.clone().json().then(result => isRecord(result) && Array.isArray(result.data)
       ? recoverWorkspaceMcp(input.config, workspace, catalogDirectory, Object.fromEntries(result.data.flatMap(server => isRecord(server) && typeof server.name === "string" ? [[server.name, server.status]] : []))) : undefined).catch(() => undefined);
   }
@@ -5150,6 +5163,7 @@ function createRoutes(
   registerFileRoutes({
     routes,
     config,
+    beforeLargeWorkbook: signal => releaseIdleForDocument(config, signal, "workbook"),
     jsonResponse,
     readJsonBody,
     ensureWritable,
@@ -6433,12 +6447,16 @@ async function refreshManagedEngineLocation(config: ServerConfig, workspace: Wor
 async function reloadOpencodeEngine(config: ServerConfig, workspace: WorkspaceInfo): Promise<void> {
   // Our configuration write and the engine's answer, apart: logged when a reload is slow.
   const started = Date.now();
-  await writeLegalworkRuntimeConfigFile(config, workspace.id);
-  const published = Date.now();
+  const scope = workspaceEngineScope(config, workspace);
+  const finish = scope && engineMcpBudgetFor(config)?.beginReload(scope.baseUrl);
+  let published: number | undefined;
   try {
+    await writeLegalworkRuntimeConfigFile(config, workspace.id);
+    published = Date.now();
     await refreshManagedEngineLocation(config, workspace, undefined, true);
   } finally {
-    if (Date.now() - started >= SLOW_ENGINE_RELOAD_MS) console.warn(`[legalwork-server] Slow engine reload (${Date.now() - started}ms): configuration ${published - started}ms, engine ${Date.now() - published}ms`);
+    finish?.();
+    if (published !== undefined && Date.now() - started >= SLOW_ENGINE_RELOAD_MS) console.warn(`[legalwork-server] Slow engine reload (${Date.now() - started}ms): configuration ${published - started}ms, engine ${Date.now() - published}ms`);
   }
 }
 
@@ -6545,6 +6563,16 @@ const inEngineDirectoryLane = createEngineDirectoryLanes();
 
 function engineMcpBudgetFor(config: ServerConfig): EngineMcpBudget | null {
   return engineMcpBudgets.get(config) ?? null;
+}
+
+async function releaseIdleForDocument(config: ServerConfig, signal: AbortSignal, reason: "layout" | "workbook") {
+  const base = config.opencodeBaseUrl, budget = engineMcpBudgetFor(config);
+  if (!base || !budget) return;
+  const allowed = () => {
+    const { turn, interactive } = backgroundWork().activity();
+    return !turn && !interactive && config.canReleaseIdleLocations?.(base) === true;
+  };
+  await budget.releaseIdleForDocument(base, allowed, signal, reason);
 }
 
 function workspaceEngineScope(config: ServerConfig, workspace: WorkspaceInfo): EngineScope | null {
@@ -6655,6 +6683,9 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
     // Beží v poradí prijímania po uvoľnení nad limitom, takže limit drží. Platí aj bez limitu (uvoľnenie pre nečinnosť).
     initialize: scope => activateEngineDirectory(scope).catch(error => {
       logger.log("warn", "Engine location activation failed", { "engine.directory": scope.directory, "error.message": error instanceof Error ? error.message : String(error) });
+      // The budget still allows the explicit request, but cannot promise a
+      // passive reader that this location finished activation.
+      throw error;
     }),
     log: (message, fields) => logger.log("info", message, fields),
   });
@@ -6681,7 +6712,7 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
   };
 }
 
-async function admitEngineMcp(config: ServerConfig, method: string, path: string, scope: EngineScope | null, { sessionID, duringActivation, sending }: { sessionID?: string; duringActivation?: boolean; sending?: boolean } = {}): Promise<() => void> {
+async function admitEngineMcp(config: ServerConfig, method: string, path: string, scope: EngineScope | null, { sessionID, duringActivation, sending }: { sessionID?: string; duringActivation?: boolean; sending?: boolean } = {}): Promise<EngineMcpRelease> {
   const budget = engineMcpBudgetFor(config);
   if (!budget || !scope) return () => undefined;
   if (!initializesEngineMcp(method, path)) return () => undefined;

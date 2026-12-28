@@ -1,6 +1,5 @@
 // Serves pages until stdin closes: one JSON request per line, one JSON reply per line; the model stays loaded.
 // The host prepares a pinned model; inference is offline.
-const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 // Compute threads: set by the server from its background-work budget (apps/server/src/background-work/budgets.ts).
@@ -15,40 +14,7 @@ console.error = () => {};
 
 const labels = ["abstract", "algorithm", "aside_text", "chart", "content", "display_formula", "doc_title", "figure_title", "footer", "footer_image", "footnote", "formula_number", "header", "header_image", "image", "inline_formula", "number", "paragraph_title", "reference", "reference_content", "seal", "table", "text", "vertical_text", "vision_footnote"];
 const side = 800;
-function cubic(x) {
-  const a = -0.75, distance = Math.abs(x);
-  if (distance <= 1) return (a + 2) * distance ** 3 - (a + 3) * distance ** 2 + 1;
-  if (distance < 2) return a * distance ** 3 - 5 * a * distance ** 2 + 8 * a * distance - 4 * a;
-  return 0;
-}
-
-// OpenCV INTER_CUBIC: half-pixel centers, edge replication, 8-bit output before /255.
-function axis(length) {
-  return Array.from({ length: side }, (_, output) => {
-    const source = (output + 0.5) * length / side - 0.5;
-    const base = Math.floor(source);
-    return Array.from({ length: 4 }, (_, index) => ({
-      position: Math.max(0, Math.min(length - 1, base + index - 1)),
-      weight: cubic(source - (base + index - 1)),
-    }));
-  });
-}
-
-function resizeRgb(pixels, width, height) {
-  const xs = axis(width), ys = axis(height);
-  const plane = side * side, output = new Float32Array(3 * plane);
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-    const channels = [0, 0, 0];
-    for (const sy of ys[y]) for (const sx of xs[x]) {
-      const offset = (sy.position * width + sx.position) * 4;
-      const weight = sy.weight * sx.weight;
-      for (let channel = 0; channel < 3; channel++) channels[channel] += pixels[offset + channel] * weight;
-    }
-    const index = y * side + x;
-    for (let channel = 0; channel < 3; channel++) output[channel * plane + index] = Math.max(0, Math.min(255, Math.round(channels[channel]))) / 255;
-  }
-  return output;
-}
+const { resizeRgb } = require("./layout-resize.cjs").createLayoutResizer();
 
 let session;
 async function detect(request) {
@@ -71,7 +37,8 @@ async function detect(request) {
   if (!session) {
     const directory = process.argv[process.argv.indexOf("--model-dir") + 1];
     if (!directory) throw new Error("Missing model directory");
-    const model = readFileSync(join(directory, "pp-doclayout-v3-onnx", "inference.onnx"));
+    // Let ONNX load the pinned local file directly. A JS Buffer retains another 124 MiB.
+    const model = join(directory, "pp-doclayout-v3-onnx", "inference.onnx");
     session = await ort.InferenceSession.create(model, { executionProviders: ["cpu"], intraOpNumThreads: threads, interOpNumThreads: 1,
       // LAWOSS (RAM 2 GB, #367): bez CPU arény vráti ONNX Runtime pamäť po každej strane (layout 1,2 GB → 0,3 GB medzi stranami).
       enableCpuMemArena: false, enableMemPattern: false });
@@ -137,4 +104,5 @@ process.stdin.on("data", chunk => {
   size += chunk.length - start;
   if (size > 30 * 1024 * 1024) process.exit(4);
 });
-process.stdin.on("end", () => { void queue.then(() => session?.release()).finally(() => process.exit(0)); });
+// Let Node drain stdout and native cleanup hooks before the process exits.
+process.stdin.on("end", () => { void queue.then(() => session?.release()); });

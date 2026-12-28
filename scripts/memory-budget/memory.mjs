@@ -60,6 +60,9 @@ export function parseSmapsRollup(text) {
 /** Druh procesu pre prehľad (nie pre limit). */
 export function processKind(command) {
   const c = command.toLowerCase();
+  if (c.includes("lawoss-server")) return "rust";
+  if (c.includes("layout-worker.cjs")) return "layout";
+  if (/\b(?:ocr|native)-worker\.cjs/.test(c) || c.includes("llama-server")) return "ocr";
   if (c.includes("lawoss-engine-watchdog")) return "watchdog";
   if (c.includes("--type=gpu")) return "gpu";
   if (c.includes("--type=renderer")) return "renderer";
@@ -90,20 +93,66 @@ export function measureFootprints(pids, platform = process.platform) {
   throw new Error(`Memory budget measurement is not implemented for ${platform}`);
 }
 
-export function summarize(samples, budgetMb) {
-  const totals = samples.map((sample) => sample.totalMb).sort((a, b) => a - b);
-  const pick = (q) => totals.length ? totals[Math.min(totals.length - 1, Math.floor(q * totals.length))] : 0;
-  const peak = samples.reduce((best, sample) => (sample.totalMb > (best?.totalMb ?? -1) ? sample : best), null);
+export function parseFootprints(text) {
+  const rows = [], footprints = new Map();
+  for (const line of text.trimEnd().split("\n")) {
+    const [pid, ppid, bytes, command] = line.split("\t");
+    if (!command || !/^\d+$/.test(pid) || !/^\d+$/.test(ppid) || !/^\d+$/.test(bytes) || footprints.has(Number(pid))) {
+      throw new Error("Invalid footprint data");
+    }
+    rows.push({ pid: Number(pid), ppid: Number(ppid), command });
+    footprints.set(Number(pid), Number(bytes) / 1048576);
+  }
+  return { rows, footprints };
+}
+
+export function treeSample(rows, footprints, rootPid, phase, t) {
+  let totalMb = 0, missing = 0;
+  const byKind = {};
+  for (const row of rows) {
+    const mb = footprints.get(row.pid);
+    if (!Number.isFinite(mb) || mb <= 0) { missing++; continue; }
+    const kind = row.pid === rootPid ? "main" : processKind(row.command);
+    byKind[kind] = (byKind[kind] ?? 0) + mb;
+    totalMb += mb;
+  }
+  for (const kind of Object.keys(byKind)) byKind[kind] = Math.round(byKind[kind]);
+  return { t, phase, processes: rows.length, byKind, totalMb, missing, rootPresent: rows.some(row => row.pid === rootPid) };
+}
+
+function complete(sample) {
+  return sample.rootPresent === true && sample.missing === 0 && Number.isInteger(sample.processes) && sample.processes > 0
+    && Number.isFinite(sample.totalMb) && sample.totalMb > 0 && Number.isFinite(sample.t);
+}
+
+export function summarize(samples, budgetMb, requiredPhases = []) {
+  const valid = samples.filter(complete);
+  const totals = valid.map(sample => sample.totalMb).sort((a, b) => a - b);
+  const pick = q => totals.length ? Math.round(totals[Math.floor(q * totals.length)]) : null;
+  // Even an incomplete reading is a lower bound. Never drop a known overrun.
+  const peak = samples.reduce((best, sample) => Number.isFinite(sample.totalMb) && sample.totalMb > (best?.totalMb ?? 0) ? sample : best, null);
+  const phaseCounts = {};
+  let maxGapSeconds = 0;
+  for (const [index, sample] of valid.entries()) {
+    phaseCounts[sample.phase] = (phaseCounts[sample.phase] ?? 0) + 1;
+    if (index) maxGapSeconds = Math.max(maxGapSeconds, sample.t - valid[index - 1].t);
+  }
+  const missingPhases = requiredPhases.filter(phase => !phaseCounts[phase]);
   return {
     budgetMb,
-    samples: samples.length,
-    peakMb: Math.round(peak?.totalMb ?? 0),
+    samples: valid.length,
+    incompleteSamples: samples.length - valid.length,
+    phaseCounts, missingPhases, maxGapSeconds: Number(maxGapSeconds.toFixed(3)),
+    peakMb: peak ? Math.ceil(peak.totalMb) : null,
+    peakBytes: peak ? Math.ceil(peak.totalMb * 1024 * 1024) : null,
     peakAtSeconds: peak?.t ?? null,
+    peakPhase: peak?.phase ?? null,
     peakByKind: peak?.byKind ?? {},
-    medianMb: Math.round(pick(0.5)),
-    p95Mb: Math.round(pick(0.95)),
-    maxProcesses: Math.max(0, ...samples.map((sample) => sample.processes)),
-    withinBudget: peak !== null && peak.totalMb > 0 && peak.totalMb <= budgetMb,
+    medianMb: pick(0.5),
+    p95Mb: pick(0.95),
+    maxProcesses: valid.reduce((max, sample) => Math.max(max, sample.processes), 0),
+    withinBudget: Number.isFinite(budgetMb) && budgetMb > 0 && valid.length > 0 && missingPhases.length === 0
+      && peak.totalMb <= budgetMb,
   };
 }
 
@@ -121,4 +170,11 @@ export function planClientVisits(workspaces, paths, clients, open) {
     throw new Error("Missing or ambiguous synthetic registration");
   }
   return [...ids.slice(0, open), ids[0]];
+}
+
+
+/** A failed shutdown cannot certify that the complete scenario stayed within budget. */
+export function cleanExit(shutdown, orphans) {
+  return shutdown.rootExited && shutdown.exitCode === 0 && shutdown.signal === null
+    && !shutdown.forcedCleanupLogged && orphans === 0;
 }

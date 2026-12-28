@@ -266,24 +266,88 @@ test("automatic preparation reads scans with text OCR only and never invokes lay
 }, 10_000);
 
 test("an explicit layout request adds the page layout and reuses recognized text", async () => {
-  const root = await fixture(); let layoutCalls = 0, calls = 0;
+  const root = await fixture(); let layoutCalls = 0, calls = 0, preflights = 0;
   const service = new DocumentPreparation(new OcrManager(join(root, "ocr")), {
+    async beforeLayout() { preflights++; },
     layout: { fingerprint: "counted-layout", async detect(page, signal) { layoutCalls++; return layout.detect(page, signal); } },
     snapshot: async () => ({ fingerprint: "A", service: new OcrService([{ info, async recognize() { calls++; return content; } }], "test") }),
   });
   const first = await done(service, root, (await service.start(root, { files: ["contract.pdf"] })).id);
-  expect(layoutCalls).toBe(0);
+  expect(layoutCalls).toBe(0); expect(preflights).toBe(0);
   const second = await done(service, root, (await service.start(root, { files: ["contract.pdf"], layout: true })).id);
   // The same prepared file gains layout; OCR is not repeated.
   expect(second.documents[0]!.preparationPath).toBe(first.documents[0]!.preparationPath!);
   expect(second.status).toBe("complete"); expect(layoutCalls).toBe(2); expect(calls).toBe(2);
+  expect(preflights).toBe(1);
   const doc = preparedSchema.parse(JSON.parse(await readFile(join(root, second.documents[0]!.preparationPath!), "utf8")));
   expect(doc.pages.every(page => page.structure?.status === "complete" && page.structure.regions[0]?.text === content.text)).toBe(true);
   // Pages with layout stay as they are for later automatic runs and for another request.
   await done(service, root, (await service.start(root, { files: ["contract.pdf"] })).id);
   await done(service, root, (await service.start(root, { files: ["contract.pdf"], layout: true })).id);
   expect(layoutCalls).toBe(2); expect(calls).toBe(2);
+  expect(preflights).toBe(1);
 }, 10_000);
+
+test("concurrent pages and later documents await one layout preflight only for a user job", async () => {
+  const root = await fixture();
+  await copyFile(join(root, "contract.pdf"), join(root, "copy.pdf"));
+  const events: string[] = [];
+  let nativeText = "A page with its own usable text. ".repeat(5);
+  const service = new DocumentPreparation(new OcrManager(join(root, "ocr")), {
+    async open() {
+      return { pageCount: 2, async close() {}, async page(pageNumber) {
+        return { nativeText, image: { pageNumber, mimeType: "image/png", width: 100, height: 100, data: Uint8Array.of(1) } };
+      } };
+    },
+    async beforeLayout() {
+      events.push("start");
+      // Both immediately rendered pages reach the hook before the next event loop turn.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      events.push("ready");
+    },
+    layout: { ...layout, async detect(page, signal) { events.push("detect"); return layout.detect(page, signal); } },
+    snapshot: async () => ({ fingerprint: "ocr", service: new OcrService([{ info, async recognize() { return content; } }], "test") }),
+  });
+  const input = { files: ["contract.pdf", "copy.pdf"], layout: true, force: true };
+  const native = await service.start(root, { ...input, ocr: "missing-text" });
+  expect((await done(service, root, native.id)).status).toBe("complete");
+  expect(events).toEqual([]);
+  nativeText = "";
+  const run = await service.start(root, input);
+  expect((await done(service, root, run.id)).status).toBe("complete");
+  expect(events).toEqual(["start", "ready", "detect", "detect", "detect", "detect"]);
+  for (const origin of ["interactive", "background"] as const) {
+    events.length = 0;
+    const other = await service.start(root, input, root, origin);
+    expect((await done(service, root, other.id)).status).toBe("complete");
+    expect(events).toEqual(["detect", "detect", "detect", "detect"]);
+  }
+});
+
+test("cancellation during layout preflight stops detection and a failed preflight on retry preserves layout", async () => {
+  const root = await fixture();
+  let preflights = 0, detections = 0;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { entered = resolve; });
+  const service = new DocumentPreparation(new OcrManager(join(root, "ocr")), {
+    async beforeLayout(signal) {
+      if (++preflights > 1) throw new OcrError("runtime-unavailable", "memory relief unavailable");
+      entered();
+      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    },
+    layout: { ...layout, async detect(page, signal) { detections++; return layout.detect(page, signal); } },
+    snapshot: async () => ({ fingerprint: "ocr", service: new OcrService([{ info, async recognize() { return content; } }], "test") }),
+  });
+  const input = { files: ["contract.pdf"], layout: true };
+  const run = await service.start(root, input);
+  await gate;
+  expect((await service.cancel(root, run.id)).status).toBe("cancelled");
+  const retry = await done(service, root, (await service.start(root, input)).id);
+  expect(retry.status).toBe("complete");
+  expect(preflights).toBe(2);
+  expect(detections).toBe(2);
+}, 10_000);
+
 test("explicit engine sources and connected documents keep distinct identities through preparation reads", async () => {
   const root = await fixture(), contentPath = await fixture();
   await mkdir(join(root, ".legalwork", "attachments"), { recursive: true });

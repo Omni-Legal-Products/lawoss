@@ -4,8 +4,13 @@ import type { Client } from "../types";
 let catalogs = new WeakMap<Client, Map<string, Promise<ModelListOutput>>>();
 /** A released-host model catalog read activates external native plugins. Other
  * metadata endpoints alone do not establish that their registrations exist. */
-export function ensureNativeCatalogReady(client: Client, directory?: string): Promise<ModelListOutput> {
+export function ensureNativeCatalogReady(client: Client, directory?: string, options?: { residentOnly?: boolean; signal?: AbortSignal }): Promise<ModelListOutput> {
   const key = directory?.trim() ?? "";
+  // A passive refresh may be refused or cancelled. It must never own the
+  // initialization promise shared by foreground actions.
+  if (options?.residentOnly) return client.model.list({ location: key ? { directory: key } : undefined }, {
+    headers: { "X-Lawoss-Resident-Only": "1" }, signal: options.signal,
+  });
   const locations = catalogs.get(client) ?? new Map<string, Promise<ModelListOutput>>();
   catalogs.set(client, locations);
   const current = locations.get(key);

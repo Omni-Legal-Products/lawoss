@@ -333,7 +333,7 @@
 },
 {
 "path": "apps/app/src/app/lib/legalwork-server.ts",
-"lines": 3885,
+"lines": 3887,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -383,7 +383,7 @@
 },
 {
 "path": "apps/app/src/app/lib/opencode-catalog-ready.ts",
-"lines": 26,
+"lines": 31,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -7903,7 +7903,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/connections/native-mcp.ts",
-"lines": 46,
+"lines": 58,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -8203,7 +8203,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/connections/use-mcp-connected-count.ts",
-"lines": 50,
+"lines": 53,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9123,7 +9123,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/document-runtime.tsx",
-"lines": 221,
+"lines": 226,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9593,7 +9593,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/office-workbook.ts",
-"lines": 392,
+"lines": 399,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9603,7 +9603,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/office-workbook.worker.ts",
-"lines": 30,
+"lines": 33,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -14543,7 +14543,7 @@
 },
 {
 "path": "apps/app/src/react-app/infra/provider-list-query.ts",
-"lines": 401,
+"lines": 434,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -14923,7 +14923,7 @@
 },
 {
 "path": "apps/app/src/react-app/shell/desktop-runtime-boot.ts",
-"lines": 388,
+"lines": 404,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -17391,6 +17391,16 @@
 "ipc": []
 },
 {
+"path": "apps/desktop/electron/lawoss-rust-variant.mjs",
+"lines": 164,
+"test": false,
+"domain": "Desktop shell (Electron main/preload)",
+"crate": "lawoss-desktop (Tauri 2)",
+"phase": "3",
+"routes": [],
+"ipc": []
+},
+{
 "path": "apps/desktop/electron/lawoss-skill-roots.mjs",
 "lines": 36,
 "test": false,
@@ -17472,7 +17482,7 @@
 },
 {
 "path": "apps/desktop/electron/main.mjs",
-"lines": 3846,
+"lines": 3855,
 "test": false,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -17779,7 +17789,7 @@
 },
 {
 "path": "apps/desktop/electron/packaged-ocr.test.mjs",
-"lines": 243,
+"lines": 339,
 "test": true,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -17869,7 +17879,7 @@
 },
 {
 "path": "apps/desktop/electron/preload.cjs",
-"lines": 336,
+"lines": 340,
 "test": false,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -18019,7 +18029,7 @@
 },
 {
 "path": "apps/desktop/electron/runtime.mjs",
-"lines": 2061,
+"lines": 2083,
 "test": false,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -18029,7 +18039,7 @@
 },
 {
 "path": "apps/desktop/electron/runtime.test.mjs",
-"lines": 505,
+"lines": 640,
 "test": true,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -22108,7 +22118,7 @@
 },
 {
 "path": "apps/server/src/content-search.test.ts",
-"lines": 269,
+"lines": 284,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -22438,7 +22448,7 @@
 },
 {
 "path": "apps/server/src/document-preparation/service.test.ts",
-"lines": 301,
+"lines": 365,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -22448,7 +22458,7 @@
 },
 {
 "path": "apps/server/src/document-preparation/service.ts",
-"lines": 310,
+"lines": 323,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -24128,7 +24138,7 @@
 },
 {
 "path": "apps/server/src/lawoss-engine-mcp-budget.e2e.test.ts",
-"lines": 259,
+"lines": 326,
 "test": true,
 "domain": "Server (unclassified)",
 "crate": "lawoss-services",
@@ -24539,6 +24549,16 @@
 "path": "apps/server/src/lawoss/atomic-write.ts",
 "lines": 41,
 "test": false,
+"domain": "LAWOSS domain (other)",
+"crate": "lawoss-domain",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/background-folder-watch.e2e.test.ts",
+"lines": 56,
+"test": true,
 "domain": "LAWOSS domain (other)",
 "crate": "lawoss-domain",
 "phase": "2",
@@ -25629,7 +25649,7 @@
 },
 {
 "path": "apps/server/src/lawoss/engine-mcp-budget.test.ts",
-"lines": 374,
+"lines": 688,
 "test": true,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -25639,7 +25659,7 @@
 },
 {
 "path": "apps/server/src/lawoss/engine-mcp-budget.ts",
-"lines": 421,
+"lines": 533,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -27460,7 +27480,7 @@
 },
 {
 "path": "apps/server/src/lawoss/session-list-isolation.e2e.test.ts",
-"lines": 395,
+"lines": 415,
 "test": true,
 "domain": "LAWOSS domain (other)",
 "crate": "lawoss-domain",
@@ -28488,7 +28508,7 @@
 },
 {
 "path": "apps/server/src/managed-engine-lifecycle.test.ts",
-"lines": 313,
+"lines": 325,
 "test": true,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -28498,7 +28518,7 @@
 },
 {
 "path": "apps/server/src/managed-engine-lifecycle.ts",
-"lines": 434,
+"lines": 438,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -29668,7 +29688,7 @@
 },
 {
 "path": "apps/server/src/ocr/local.ts",
-"lines": 120,
+"lines": 115,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -29718,7 +29738,7 @@
 },
 {
 "path": "apps/server/src/ocr/native.test.ts",
-"lines": 114,
+"lines": 117,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -29818,7 +29838,7 @@
 },
 {
 "path": "apps/server/src/ocr/vl-blocks.test.ts",
-"lines": 94,
+"lines": 172,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -29828,7 +29848,7 @@
 },
 {
 "path": "apps/server/src/ocr/vl-blocks.ts",
-"lines": 532,
+"lines": 605,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -29848,7 +29868,7 @@
 },
 {
 "path": "apps/server/src/ocr/worker-process.test.ts",
-"lines": 84,
+"lines": 91,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -29858,7 +29878,7 @@
 },
 {
 "path": "apps/server/src/ocr/worker-process.ts",
-"lines": 133,
+"lines": 167,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -33003,7 +33023,7 @@
 },
 {
 "path": "apps/server/src/reload-watcher.test.ts",
-"lines": 565,
+"lines": 703,
 "test": true,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -33013,7 +33033,7 @@
 },
 {
 "path": "apps/server/src/reload-watcher.ts",
-"lines": 703,
+"lines": 741,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -33163,7 +33183,7 @@
 },
 {
 "path": "apps/server/src/reviews/chunks.test.ts",
-"lines": 104,
+"lines": 141,
 "test": true,
 "domain": "Views, reviews, scheduling, misc services",
 "crate": "lawoss-services",
@@ -33173,7 +33193,7 @@
 },
 {
 "path": "apps/server/src/reviews/chunks.ts",
-"lines": 168,
+"lines": 179,
 "test": false,
 "domain": "Views, reviews, scheduling, misc services",
 "crate": "lawoss-services",
@@ -34286,7 +34306,7 @@
 },
 {
 "path": "apps/server/src/routes/files.ts",
-"lines": 1597,
+"lines": 1608,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",
@@ -35140,7 +35160,7 @@
 },
 {
 "path": "apps/server/src/server.ts",
-"lines": 7037,
+"lines": 7068,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",
@@ -36937,7 +36957,7 @@
 },
 {
 "path": "apps/server/src/types.ts",
-"lines": 400,
+"lines": 402,
 "test": false,
 "domain": "Core utilities, wiki text",
 "crate": "lawoss-core",

@@ -49,9 +49,19 @@ function slicePage(page: EvidencePage, start: number, end: number): EvidencePage
     .filter(table => table.cells.length || blocks?.some(block => block.id === table.regionId));
   return { ...page, text: page.text.slice(start, end), blocks, tables, links: undefined };
 }
-function materialize(spans: Span[], intervals: Interval[]): EvidencePage[] {
-  return spans.flatMap(span => intervals.flatMap(interval => interval.start < span.end && interval.end > span.start
-    ? [slicePage(span.page, Math.max(0, interval.start - span.start), Math.min(span.page.text.length, interval.end - span.start))] : []));
+/** Window starts never move backwards. Only retire pages before the start,
+ * since overlapping chunks and budget probes can revisit the same pages. */
+function orderedPageReader(spans: Span[]) {
+  let first = 0;
+  return (start: number, end: number): EvidencePage[] => {
+    while (first < spans.length && spans[first].end <= start) first++;
+    const pages: EvidencePage[] = [];
+    for (let i = first; i < spans.length && spans[i].start < end; i++) {
+      const span = spans[i];
+      pages.push(slicePage(span.page, Math.max(0, start - span.start), Math.min(span.page.text.length, end - span.start)));
+    }
+    return pages;
+  };
 }
 function mergeIntervals(intervals: Interval[]): Interval[] {
   const merged: Interval[] = [];
@@ -69,7 +79,7 @@ function overlaps(intervals: Interval[], span: Interval): boolean {
 /** The JEV demo's paragraph/sentence boundary strategy, retaining exact source offsets. */
 export function splitReviewEvidence(pages: EvidencePage[], maxChars = 104_000, overlapChars = 2000, strictSerialized = false): EvidenceChunk[] {
   if (maxChars < 100 || overlapChars < 0 || overlapChars >= maxChars) throw new Error("Invalid review context budget.");
-  const spans = spansFor(pages);
+  const readPages = orderedPageReader(spansFor(pages));
   const text = pages.map(page => page.text).join("\n\n");
   const chunks: EvidenceChunk[] = [];
   let start = 0;
@@ -86,13 +96,13 @@ export function splitReviewEvidence(pages: EvidencePage[], maxChars = 104_000, o
       let low = start + 1, high = end, fit = start;
       while (low <= high) {
         const middle = Math.floor((low + high) / 2);
-        if (serializedEvidenceLength(materialize(spans, [{ start, end: middle }])) <= maxChars) { fit = middle; low = middle + 1; }
+        if (serializedEvidenceLength(readPages(start, middle)) <= maxChars) { fit = middle; low = middle + 1; }
         else high = middle - 1;
       }
       if (fit === start) return [];
       end = fit;
     }
-    chunks.push({ index: chunks.length, start, end, pages: materialize(spans, [{ start, end }]) });
+    chunks.push({ index: chunks.length, start, end, pages: readPages(start, end) });
     if (end >= text.length) break;
     const next = Math.max(0, end - overlapChars);
     start = next > start ? next : end;
@@ -154,7 +164,8 @@ export function combineReviewChunks(chunks: EvidenceChunk[], allPages: EvidenceP
   }
   const intervals = mergeIntervals([...selected, ...added]);
   if (intervals.reduce((size, interval) => size + interval.end - interval.start, 0) > maxChars) return null;
-  const pages = materialize(spans, intervals);
+  const readPages = orderedPageReader(spans);
+  const pages = intervals.flatMap(({ start, end }) => readPages(start, end));
   if (relations?.length && pages.length) {
     const present = (endpoint: DocumentRelation["source"]): boolean => pages.some(page => page.page === endpoint.page
       && page.blocks?.some(block => block.id === endpoint.regionId));

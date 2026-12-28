@@ -374,6 +374,9 @@ export async function startManagedEngineLifecycle(options: {
       .catch(error => { if (!closed) console.warn(`[managed-engine] declined chat was not released: ${error instanceof Error ? error.message : String(error)}`); })
       .finally(() => { admissions--; });
   };
+  config.canReleaseIdleLocations = baseUrl => !closed && !starting && !restarting && !checking && !catalogReloading
+    && endpointLive && mode === "service" && engine.url === baseUrl && !supervisor.isDead(engine)
+    && !admissions && !attempts.size && !config.projectStorageMigrating;
   config.observeManagedEngineResponse = async (request, response) => {
     if (!response.ok) return;
     const match = request.path.match(/^\/api\/integration\/([^/]+)\/connect\/(oauth|command)(?:\/([^/]+)(?:\/(complete))?)?$/);
@@ -394,6 +397,7 @@ export async function startManagedEngineLifecycle(options: {
     refresh,
     reloadCatalog,
     async close() {
+      delete config.canReleaseIdleLocations;
       if (config.managedEngineAvailable === available) config.managedEngineAvailable = unavailable;
       closed = true; supervisor.close(); delete config.refreshManagedEngineProjectStops; delete config.releaseDeclinedChat; const stopsSettled = projectStops.close(); endpointLive = false; imageAffinity.disconnect(); delete config.managedImageAffinity; events?.abort(); if (retryTimer) clearTimeout(retryTimer);
       await restarting; await checking; await stopsSettled; await engine.close();
