@@ -124,6 +124,7 @@ export const docxEditOperationSchema = z.discriminatedUnion("operation", [
     placement: z.enum(["start", "end", "before", "after", "replace_empty"]).describe("start/end inserts in the MAIN text flow. before/after/replace_empty requires a paragraph handle; replace_empty fills an empty template paragraph."),
     paraId: paraId.optional(), area: docxArea.default("main"),
     paragraphs: z.array(z.object({ text: z.string().max(100000), styleId: z.string().min(1).optional(), alignment: z.enum(["left", "center", "right", "both"]).optional() }).strict()).min(1).max(500).describe("One object per real Word paragraph. Single newlines within text are manual line breaks. For a letter, supply separate date, subject, salutation, body and closing paragraphs."),
+    tracked: z.boolean().default(true).describe("Default true: the new paragraphs are a tracked insertion the user can accept or reject. Use false only while composing a new document or filling a blank template, never in an existing contract or other document the user asked you to change."),
   }).strict(),
   z.object({ operation: z.enum(["insert_break"]), paraId, type: z.enum(["page", "sectionNextPage", "sectionContinuous"]) }).strict(),
   z.object({ operation: z.enum(["set_page_numbering"]), sectionIndex: z.number().int().min(0), format: z.enum(["decimal", "decimalZero", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter"]), start: z.number().int().min(1).max(32767).nullable().describe("Restart at this number; null continues numbering.") }).strict(),
@@ -134,7 +135,7 @@ export const DOCX_EDIT_OPERATIONS = docxEditOperationSchema.options.map(option =
 export const docxEditSchema = z.object({
   path: path.optional(), ...docxIdentity,
   action: z.enum(["apply", "save"]).optional().describe("Default apply. save retries persistence of the current draft without repeating any edit."),
-  operations: z.array(docxEditOperationSchema).min(1).max(50).optional().describe("Sequential direct native edits; save once. Stops on failure, reports earlier applied edits. Note edits reload paragraph handles: put them last, then read again."),
+  operations: z.array(docxEditOperationSchema).min(1).max(50).optional().describe("Sequential native edits; save once. Direct, except insert_paragraphs, which is tracked by default. Stops on failure, reports earlier applied edits. Note edits reload paragraph handles: put them last, then read again."),
 }).refine(value => value.action === "save" ? value.operations === undefined : value.operations !== undefined, "Apply requires operations; save must omit operations.").superRefine((value, context) => {
   value.operations?.forEach((operation, index) => {
     if (operation.operation !== "insert_cross_reference" && operation.operation !== "edit_cross_reference") return;

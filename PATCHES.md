@@ -3702,3 +3702,18 @@ Každá vec má v okne jedno miesto: Nastavenia sú v bočnom paneli, stav nást
 | `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,document-runtime-store.ts}` | Cieľ akcií (`actions`) ide s umiestnením dokumentu, lebo editor žije mimo panela. |
 
 LAWOSS súbory: `apps/app/src/lawoss/lite/{mcp-status-popover,sidebar-footer}.tsx`, `apps/app/src/lawoss/domains/artifacts/document-actions.tsx`, `connectorName` v `domains/marketplace/mcp-servers.ts`. Testy: `apps/app/tests/lawoss-okno-upratanie.test.tsx`, `lawoss-lite-shell.test.tsx`.
+
+## Nový odsek vo Worde ako sledovaná zmena (28. 12. 2026)
+
+Test alfy 52: asistent vložil do zmluvy celý nový odsek cez `insert_paragraphs` bez sledovania a neupozornil na to. Advokát ho v náhľade zmien nevidel.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/docx-insert-paragraphs.ts` | Text dostane značku `insertion` a odsek `pPrIns`, celé vloženie je jedna revízia autora `LAWOSS AI`. |
+| `apps/app/src/react-app/domains/session/artifacts/docx-agent-structure.ts` | `commit` vracia skutočnú hodnotu `tracked`. |
+| `apps/app/src/react-app/domains/session/artifacts/docx-agent-locations.ts` | Vložený odsek čakajúci na prijatie sa asistentovi nečíta ako prázdny, aby ho nenapísal druhýkrát. |
+| `packages/types/src/office-editor.ts` | `insert_paragraphs` má `tracked`, predvolene `true`. `false` len pri písaní nového dokumentu alebo prázdnej predlohy. |
+| `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts`, `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Rovnaké pravidlo v popise nástroja a v skille. |
+| `apps/app/scripts/docx-review.tsx`, `apps/app/tests/docx-writing-locations.test.ts` | Vzorový list sa píše s `tracked: false`; testy prijatia, odmietnutia, exportu a prázdneho odseku. |
+
+Odmietnutie odseku na úplnom konci dokumentu alebo bunky, prípadne pred tabuľkou, nechá jeden prázdny riadok.

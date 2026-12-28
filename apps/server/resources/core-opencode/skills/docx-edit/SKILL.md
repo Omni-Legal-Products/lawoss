@@ -99,8 +99,10 @@ For a named reference document that is not already open, inspect its saved file 
   `area`; `replace_empty` fills a blank template paragraph without deleting text.
   Example: `{operation: "insert_paragraphs", placement: "replace_empty",
   paraId: emptyMainParagraphId, area: "main", paragraphs: [{text: "Subject"},
-  {text: "Dear recipient,"}, {text: "Letter content"}]}`. These are direct native
-  edits and enforce protection. Do not compose an entire letter as one multiline
+  {text: "Dear recipient,"}, {text: "Letter content"}], tracked: false}`.
+  New paragraphs are tracked insertions by default, so a new clause in an existing
+  document stays visible for review. Pass `tracked: false` only while composing a new
+  document or filling a blank template. Protection is enforced. Do not compose an entire letter as one multiline
   `suggest_change` inside an arbitrary paragraph.
 - For a new multi-paragraph draft, write in coherent sections of about 3 to 6
   paragraphs per native edit call. Start with the address, date and subject, then
@@ -122,7 +124,7 @@ For a named reference document that is not already open, inspect its saved file 
 - Use `tools.inapp_docx_edit` inside `execute` for typed `operations` batches: formatting, paragraph styles,
   bookmarks, linked cross-references, footnotes/endnotes, breaks, section numbering,
   protection and field/TOC refresh. These are direct native edits, not tracked
-  proposals. Require `documentId`/`draftRevision` from a fresh live read. Operations
+  proposals; only `insert_paragraphs` is tracked by default. Require `documentId`/`draftRevision` from a fresh live read. Operations
   run sequentially and save once; on failure inspect `appliedOperations`/`failedIndex`.
   Never replay applied edits. Re-read and use `action: "save"` without operations to
   retry a failed save. Note edits reload handles; put them last and read again.
