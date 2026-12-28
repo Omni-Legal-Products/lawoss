@@ -51,6 +51,9 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+      - name: WebAssembly module is fresh (apps/server/src/lawoss/rust)
+        run: CHECK=1 ./scripts/gen-deadlines-wasm.sh
+
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
@@ -72,3 +75,10 @@ jobs:
 
       - name: TS ↔ Rust parity (deadlines)
         run: ./parity/run.sh 12
+
+
+      - name: Exercise the WASM adapter through the calendar
+        working-directory: .
+        env:
+          LAWOSS_RUST_DEADLINES: rust
+        run: pnpm --filter legalwork-server exec bun test src/lawoss/rust src/calendar/skills.test.ts

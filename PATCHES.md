@@ -1,5 +1,20 @@
 # LAWOSS downstream patches
 
+## Adaptér termínov Rust (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/rust/{deadlines.ts,deadlines.test.ts}`, `.github/workflows/ci-rust.yml` | Jedna súbežná inicializácia overeného Wasm. Zlyhanie v režime shadow zachová odpoveď aj chybu pôvodného výpočtu. |
+
+## Rust jadro, fáza 1: lehoty cez WebAssembly (2026-12-27)
+
+Návrh [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) (zatiaľ neschválený), plán `docs/rust/PLAN.md`. Predvolene vypnuté; zapína sa premennou `LAWOSS_RUST_DEADLINES` (`shadow` alebo `rust`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/calendar/skills.ts` | +1 import, +1 obal: `calculator.calculate(input)` ide cez `withRustDeadline` z `lawoss/rust/deadlines.ts`. Bez premennej sa správa ako upstream. Kontrola hashu `calculate.mjs` ostáva vo všetkých režimoch. |
+
+
 ## Základ jadra Rust (2026-12-28)
 
 | Súbory | Zmena |

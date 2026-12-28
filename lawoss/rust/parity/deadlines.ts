@@ -1,6 +1,6 @@
 /**
  * Parity harness: TypeScript deadline-rules.ts (oracle) vs. the Rust port.
- * Run through `lawoss/rust/parity/run.sh`; install the locked server dependencies first.
+ * Run through `lawoss/rust/parity/run.sh` after installing the locked server dependencies.
  * Deterministic corpus (seeded LCG) over every day of 2020–2035 plus out-of-range probes.
  */
 import { spawnSync } from "node:child_process";
@@ -77,10 +77,18 @@ const started = performance.now();
 const expected = inputs.map(ts);
 const tsMs = performance.now() - started;
 const rustStart = performance.now();
-const run = spawnSync(rustBin, { input: inputs.map(i => JSON.stringify(i)).join("\n"), maxBuffer: 1 << 30 });
+let actual: Outcome[];
+if (rustBin === "--wasm") {
+  // The exact artifact the server ships (apps/server/src/lawoss/rust/deadlines-wasm.generated.ts).
+  const { calculateDeadlineRust, loadRustDeadlines } = await import("../../../apps/server/src/lawoss/rust/deadlines.ts");
+  await loadRustDeadlines();
+  actual = inputs.map(i => calculateDeadlineRust(i) as Outcome);
+} else {
+  const run = spawnSync(rustBin, { input: inputs.map(i => JSON.stringify(i)).join("\n"), maxBuffer: 1 << 30 });
+  if (run.status !== 0) throw new Error(`Rust binary failed: ${run.stderr}`);
+  actual = run.stdout.toString().trim().split("\n").map(l => JSON.parse(l));
+}
 const rustMs = performance.now() - rustStart;
-if (run.status !== 0) throw new Error(`Rust binary failed: ${run.stderr}`);
-const actual: Outcome[] = run.stdout.toString().trim().split("\n").map(l => JSON.parse(l));
 if (actual.length !== inputs.length) throw new Error(`Rust returned ${actual.length} lines for ${inputs.length} inputs`);
 
 const tally = { ok: 0, refused: 0, invalid: 0, date: 0 };
@@ -93,6 +101,6 @@ inputs.forEach((input, i) => {
   tally[(e.ok ? "ok" : e.error!.kind) as keyof typeof tally]++;
   if (describe(e) !== describe(a)) diffs.push(`#${i} ${JSON.stringify(input)}\n  ts:   ${describe(e)}\n  rust: ${describe(a)}`);
 });
-console.log(`cases=${inputs.length} ${JSON.stringify(tally)} ts=${tsMs.toFixed(0)}ms rust(process incl. JSON)=${rustMs.toFixed(0)}ms`);
+console.log(`cases=${inputs.length} ${JSON.stringify(tally)} ts=${tsMs.toFixed(0)}ms rust(${rustBin === "--wasm" ? "wasm" : "native process"} incl. JSON)=${rustMs.toFixed(0)}ms`);
 if (diffs.length) { console.log(`DIFFERENCES: ${diffs.length}\n${diffs.slice(0, 5).join("\n")}`); process.exit(1); }
 console.log("PARITY OK: Rust output is identical to the TypeScript oracle for every case.");
