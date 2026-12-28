@@ -1,6 +1,7 @@
 //! LAWOSS file-store core, WP 2.2 (docs/rust/PORTING.md). POSIX hosts only for now; Windows
 //! (`win32` path rules, share roots in `canonical-path.ts`) is tracked as a follow-up in PORTING.md.
 pub mod path;
+pub mod write;
 
 use path::{basename, dirname, is_path_within, relative, resolve};
 use serde_json::{json, Value};
@@ -34,6 +35,9 @@ pub fn errno_name(e: &io::Error) -> String {
         Some(libc::EACCES) => "EACCES",
         Some(libc::ENAMETOOLONG) => "ENAMETOOLONG",
         Some(libc::EPERM) => "EPERM",
+        Some(libc::EISDIR) => "EISDIR",
+        Some(libc::EEXIST) => "EEXIST",
+        Some(libc::ENOTEMPTY) => "ENOTEMPTY",
         Some(n) => return format!("errno{n}"),
         // Node rejects NUL bytes before the syscall (ERR_INVALID_ARG_VALUE).
         None => "ERR_INVALID_ARG_VALUE",

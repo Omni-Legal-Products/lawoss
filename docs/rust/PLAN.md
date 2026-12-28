@@ -186,3 +186,10 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   `resolveReadableWorkspaceFilePath`, `resolveWorkspaceFile` and `isPathWithin`. Parity on a real tree with
   symlinks (in/out/dangling/cycle/aliased root and config): 50 000 cases, 0 differences; in CI (20 000).
   POSIX only; Windows rules are a follow-up. Not yet used by any route.
+- 2026-12-28: WP 2.2 atomic writes and locks: `lawoss-store::write` (canonicalFilePath, FileLocks with sorted
+  multi-path locking and pruning, fileRevision, statWithAdvancedMtime, atomic_replace with O_EXCL temp + fsync +
+  rename + cleanup, file-session write, PUT /files/content core, writeConditionalText incl. no-symlink rule and
+  mode preservation). Tests: 32 concurrent If-Match writers → exactly one winner; 200 opposite-direction lock pairs
+  without deadlock; no leaked lock entries or temp files. Parity: 10 000-op scripted session, outcomes identical and
+  trees byte-identical (content, mode, links). Findings F-2.2-1 (revision collision) and F-2.2-2 (TS temp-file leak)
+  in PORTING.md.

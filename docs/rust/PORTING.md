@@ -89,7 +89,7 @@ route served by Rust, and a route-ledger update (section 5).
 |---|---|---|---|
 | 2.0 ✅ | `lawoss-server` front, streamed proxy, health | all (proxy) | 69/69 GET identical, SSE live |
 | 2.1 ✅ | Auth: bearer/host tokens, scopes, CORS, native OPTIONS (`lawoss-auth`) | every route | 52 auth decisions + 8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`) |
-| 2.2 🔨 | Store: projects, files, storage paths, atomic writes, watcher. **Done:** path boundary, viewer guard, root selection (`lawoss-store`, 50 000 cases identical, `parity/store.ts`). **Open:** atomic writes/locks, project store, watcher, Windows path rules, native routes | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
+| 2.2 🔨 | Store: projects, files, storage paths, atomic writes, watcher. **Done:** path boundary, viewer guard, root selection (`lawoss-store`, 50 000 cases identical, `parity/store.ts`); atomic writes + per-file locks (`lawoss-store::write`: file-session write, `PUT /files/content`, `writeConditionalText`; scripted sessions of 10 000 ops leave byte-identical trees, `parity/store-write.ts`). **Open:** project store, watcher, Windows path rules, native routes | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
 | 2.3 | Calendar + deadlines routes natively | `/workspace/:id/calendar…` | Node vs. Rust route parity |
 | 2.4 | Back office, time capture, tasks | back-office routes (36) | parity + e2e suites already in TS |
 | 2.5 | Engine supervisor: spawn/health/restart of opencode, generated config | engine/runtime modules | restart and crash-recovery e2e |
@@ -143,3 +143,16 @@ Everything else is proxied to Node.
 
 1. `cd lawoss/rust && cargo test --workspace && ./parity/run.sh 6` (deadlines) and `./parity/server-front.sh` (front).
 2. Open the first unchecked work package above; the log at the end of `PLAN.md` says what happened last.
+
+## Findings from WP 2.2 (TS behaviour, reproduced for parity unless noted)
+
+- **F-2.2-1 (revision collision):** `fileRevision` is `floor(mtimeMs):size`. `statWithAdvancedMtime` only advances
+  the mtime when it did not grow at all, so a same-size rewrite within one millisecond keeps the same revision and
+  an `If-Match` client can miss it. Proposed fix (needs a decision, changes the revision format or the advance rule):
+  advance to `floor(before)+1` whenever `floor(after) <= floor(before)`. Rust reproduces TS until decided.
+- **F-2.2-2 (temp file leak):** the file-session write in `routes/files.ts` has no `finally { rm(tmp) }`; when `rename`
+  fails (e.g. the target is a directory, `EISDIR`) a `*.tmp-<uuid>` file stays in the matter folder. `PUT /files/content`
+  and `writeConditionalText` clean up. **Rust always cleans up** (deliberate divergence; the tree parity ignores TS temp
+  leftovers and fails if Rust leaves any).
+- **Durability:** Rust `fsync`s the temporary file before `rename`; TS does not. Same bytes on disk, safer on power loss.
+- **Not yet ported:** `okf.config` BOM/UTF-16 decoding in the conditional-write comparison (Rust compares UTF-8 text).
