@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type StartedServer } from "./server.js";
@@ -112,6 +112,37 @@ test("file-session batch writes serialize revision checks for concurrent editors
   const items = results.flatMap(result => result.items);
   expect(items.filter(item => item.ok)).toHaveLength(1);
   expect(items.filter(item => item.code === "conflict")).toHaveLength(7);
+});
+
+test("failed file-session write leaves no temporary file in the project folder (F-2.2-2)", async () => {
+  const { target, request, base, token } = await serve();
+  const session = (await (await request("sessions", { write: true })).json()).session;
+  // "Folder" is a directory: rename(tmp, Folder) fails after the temporary file was written.
+  const result = await fetch(`${base}/files/sessions/${session.id}/write-batch`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ writes: [{ path: "Folder", contentBase64: Buffer.from("x").toString("base64"), force: true }] }),
+  }).then(response => response.json());
+  expect(result.items[0]).toMatchObject({ ok: false });
+  expect((await readdir(target)).filter(name => name.includes(".tmp-"))).toEqual([]);
+});
+
+test("same-size concurrent batch writes with one revision still have one winner (F-2.2-1)", async () => {
+  const { target, request, base, token } = await serve();
+  await writeFile(join(target, "same.md"), "v0");
+  const session = (await (await request("sessions", { write: true })).json()).session;
+  const batch = (body: object) => fetch(`${base}/files/sessions/${session.id}/write-batch`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).then(response => response.json());
+  const before = (await fetch(`${base}/files/sessions/${session.id}/read-batch`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ paths: ["same.md"] }),
+  }).then(response => response.json())).items[0];
+  for (let round = 0; round < 5; round++) {
+    const current = round === 0 ? before.revision : (await fetch(`${base}/files/sessions/${session.id}/read-batch`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ paths: ["same.md"] }),
+    }).then(response => response.json())).items[0].revision;
+    const results = await Promise.all(Array.from({ length: 8 }, (_, index) => batch({ writes: [{ path: "same.md", contentBase64: Buffer.from(`v${index}`).toString("base64"), ifMatchRevision: current }] })));
+    expect(results.flatMap(result => result.items).filter(item => item.ok)).toHaveLength(1);
+  }
 });
 
 test("concurrent no-overwrite moves to one destination preserve the other source files", async () => {

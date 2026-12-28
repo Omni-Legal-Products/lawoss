@@ -28,3 +28,15 @@ test("novší mtime ani nový súbor sa nemenia", async () => {
   expect((await statWithAdvancedMtime(path, current - 10_000)).mtimeMs).toBe(current);
   expect((await statWithAdvancedMtime(path, null)).mtimeMs).toBe(current);
 });
+
+test("posun o zlomok milisekundy nestačí: revízia floor(mtimeMs):size sa musí zmeniť (F-2.2-1)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lawoss-mtime-")); roots.push(root);
+  const path = join(root, "c.txt");
+  await writeFile(path, "v1");
+  await utimes(path, new Date(1_800_000_000_000), 1_800_000_000.0002); // 1_800_000_000_000.2 ms
+  const before = (await stat(path)).mtimeMs;
+  await writeFile(path, "v2"); // rovnaká veľkosť
+  await utimes(path, new Date(1_800_000_000_000), 1_800_000_000.0007); // ten istý milisekundový tik, o 0,5 ms neskôr
+  const after = await statWithAdvancedMtime(path, before);
+  expect(Math.floor(after.mtimeMs)).toBeGreaterThan(Math.floor(before));
+});

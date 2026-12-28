@@ -724,8 +724,8 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     await ensureDir(dirname(dest));
     const bytes = Buffer.from(await file.arrayBuffer());
     const tmp = `${dest}.tmp-${shortId()}`;
-    await writeFile(tmp, bytes, { flag: "wx" });
-    await rename(tmp, dest);
+    try { await writeFile(tmp, bytes, { flag: "wx" }); await rename(tmp, dest); }
+    finally { await rm(tmp, { force: true }); } // 🟡 LAWOSS F-2.2-2: dočasný súbor nezostane v spise
 
     await recordAudit(workspace.path, {
       id: shortId(),
@@ -1013,8 +1013,8 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
 
           await ensureDir(dirname(entry.absPath));
           const tmp = `${entry.absPath}.tmp-${shortId()}`;
-          await writeFile(tmp, entry.bytes, { flag: "wx" });
-          await rename(tmp, entry.absPath);
+          try { await writeFile(tmp, entry.bytes, { flag: "wx" }); await rename(tmp, entry.absPath); }
+          finally { await rm(tmp, { force: true }); } // 🟡 LAWOSS F-2.2-2: dočasný súbor nezostane v spise
           const after = await statWithAdvancedMtime(entry.absPath, before ? before.mtimeMs : null); // 🟡 LAWOSS: Windows granularita času
           const revision = fileRevision(after);
 
