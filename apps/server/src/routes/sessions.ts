@@ -157,7 +157,11 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       const protectedRuntime = protectedRuntimeForSession(config, workspaceId, sessionID);
       if (!protectedRuntime) {
         await requireGovernedEngineDispatch(config, workspaceId, "POST", `/session/${sessionID}/message`);
-        return nativeQueue.send(workspaceId, sessionID, entry);
+        // LAWOSS (#367): the chat's folder counts as running from its first step (agent, model) until the engine accepts the
+        // message; two cases of one client sent at once would otherwise release each other's tools between the steps.
+        const release = await config.lawossEngineMcpAdmission?.({ method: "POST", path: `/api/session/${sessionID}/prompt`, sessionID, sending: true,
+          directory: workspaceEngineLocation(await resolveWorkspace(config, workspaceId)).directory });
+        try { return await nativeQueue.send(workspaceId, sessionID, entry); } finally { release?.(); }
       }
       return withSessionExecution(config, sessionID, async () => {
         ensureWritable(config);

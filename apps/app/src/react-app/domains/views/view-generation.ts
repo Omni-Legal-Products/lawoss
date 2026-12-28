@@ -39,8 +39,8 @@ export function viewProgramInput(value: unknown) {
   const input = record(value) && record(value.input) ? value.input : value;
   return record(input) ? { program: typeof input.program === "string" ? input.program : "", title: typeof input.title === "string" ? input.title : untitledView() } : { program: "", title: untitledView() };
 }
-/** 🟡 LAWOSS: kontrola vrátila návrh asistentovi na opravu (`lawoss-view-tools.ts`), nástroj hneď zavolá znova. */
-const REPAIR_CODES: readonly unknown[] = ["view_program_invalid", "wiki_invalid_data"];
+/** 🟡 LAWOSS: kontrola vrátila návrh asistentovi na opravu (`lawoss-view-tools.ts`, server `program-validation.ts`), nástroj hneď zavolá znova. */
+const REPAIR_CODES: readonly unknown[] = ["view_program_invalid", "wiki_invalid_data", "invalid_view_program"];
 export function viewToolOutcome(output: unknown): { view: ViewRecord } | { preview: ViewPreview } | { error: string; repair?: boolean } {
   let value = output;
   if (typeof output === "string") {
