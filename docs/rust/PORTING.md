@@ -148,7 +148,7 @@ Everything else is proxied to Node.
 
 - **F-2.2-1 (revision collision):** `fileRevision` is `floor(mtimeMs):size`. `statWithAdvancedMtime` only advances
   the mtime when it did not grow at all, so a same-size rewrite within one millisecond keeps the same revision and
-  an `If-Match` client can miss it. Proposed fix (needs a decision, changes the revision format or the advance rule):
+  an `If-Match` client can miss it. **Confirmed on Linux CI (2026-12-28):** two writers holding the same revision both succeeded one after the other under the lock → lost update. Proposed fix (needs a decision, changes the revision format or the advance rule):
   advance to `floor(before)+1` whenever `floor(after) <= floor(before)`. Rust reproduces TS until decided.
 - **F-2.2-2 (temp file leak):** the file-session write in `routes/files.ts` has no `finally { rm(tmp) }`; when `rename`
   fails (e.g. the target is a directory, `EISDIR`) a `*.tmp-<uuid>` file stays in the matter folder. `PUT /files/content`
