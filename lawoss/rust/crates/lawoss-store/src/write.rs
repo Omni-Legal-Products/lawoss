@@ -1,6 +1,6 @@
 //! Atomic writes and per-file write locks (WP 2.2), ported from `file-write-lock.ts`,
 //! `lawoss/advance-mtime.ts`, `lawoss/conditional-text-write.ts` and the write protocol of
-//! `routes/files.ts` (`PUT /files/content`, file-session writes).
+//! `routes/files.ts` (`POST /files/raw`, file-session writes).
 //!
 //! Filesystem calls are synchronous (`std::fs`); async hosts run them in `spawn_blocking` while
 //! holding a [`FileLocks`] guard. One deliberate difference: the temporary file is `fsync`ed before
@@ -60,8 +60,14 @@ impl FileLocks {
             .map(|p| canonical_file_path(p))
             .collect::<Result<_, _>>()?;
         let keys: Vec<String> = keys.into_iter().collect();
-        let mut guards = Vec::with_capacity(keys.len());
-        for key in &keys {
+        // A cancelled waiter may already hold earlier paths. Keep the pruning
+        // guard alive across every await, including the first one.
+        let mut guard = FileWriteGuard {
+            locks: self.clone(),
+            guards: Vec::with_capacity(keys.len()),
+            keys,
+        };
+        for key in &guard.keys {
             let m = self
                 .map
                 .lock()
@@ -69,13 +75,9 @@ impl FileLocks {
                 .entry(key.clone())
                 .or_default()
                 .clone();
-            guards.push(m.lock_owned().await);
+            guard.guards.push(m.lock_owned().await);
         }
-        Ok(FileWriteGuard {
-            locks: self.clone(),
-            keys,
-            guards,
-        })
+        Ok(guard)
     }
     /// Number of live lock entries (tests: entries never leak).
     pub fn len(&self) -> usize {
@@ -124,7 +126,7 @@ pub fn stat_with_advanced_mtime(
     let Some(before) = before_mtime_ms else {
         return Ok(after);
     };
-    if mtime_ms(&after) > before {
+    if mtime_ms(&after).floor() > before.floor() {
         return Ok(after);
     }
     let target = UNIX_EPOCH + Duration::from_millis(before.floor() as u64 + 1);
@@ -159,36 +161,47 @@ pub fn atomic_replace(
     mode: ModePolicy,
     check: impl FnOnce() -> Result<(), StoreError>,
 ) -> Result<(), StoreError> {
-    let tmp = temp_name(target);
+    replace_via(target, &temp_name(target), bytes, mode, check)
+}
+
+fn replace_via(
+    target: &str,
+    tmp: &str,
+    bytes: &[u8],
+    mode: ModePolicy,
+    check: impl FnOnce() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    if let ModePolicy::Fixed(m) = mode {
+        opts.mode(m);
+    }
+    // A failed exclusive create gives us no ownership of the existing path.
+    let mut f = opts.open(tmp).map_err(io_err)?;
     let result = (|| {
-        let mut opts = OpenOptions::new();
-        opts.write(true).create_new(true);
-        if let ModePolicy::Fixed(m) = mode {
-            opts.mode(m);
-        }
-        let mut f = opts.open(&tmp).map_err(io_err)?;
         f.write_all(bytes).map_err(io_err)?;
         if let ModePolicy::Fixed(m) = mode {
             // `mode` at creation is masked by umask; the TS code chmods explicitly.
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(m)).map_err(io_err)?;
+            f.set_permissions(fs::Permissions::from_mode(m))
+                .map_err(io_err)?;
         }
         f.sync_all().map_err(io_err)?;
         drop(f);
         check()?;
-        fs::rename(&tmp, target).map_err(io_err)
+        fs::rename(tmp, target).map_err(io_err)
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(tmp);
     }
     result
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WriteOutcome {
     Written {
         revision: String,
         bytes: u64,
-        updated_at_ms: i64,
+        updated_at_ms: f64,
     },
     Conflict {
         current_revision: Option<String>,
@@ -224,11 +237,11 @@ pub fn write_file_session_entry(
     Ok(WriteOutcome::Written {
         revision: file_revision(&after),
         bytes: after.len(),
-        updated_at_ms: mtime_ms(&after).floor() as i64,
+        updated_at_ms: mtime_ms(&after),
     })
 }
 
-/// `PUT /workspace/:id/files/content` core: same as above, but the conflict test is on
+/// `POST /workspace/:id/files/raw` core: same as above, but the conflict test is on
 /// `baseUpdatedAt` (exact mtimeMs), a directory target is invalid, and `createOnly` refuses.
 pub fn write_file_content(
     root: &str,
@@ -268,7 +281,7 @@ pub fn write_file_content(
     Ok(WriteOutcome::Written {
         revision: file_revision(&after),
         bytes: after.len(),
-        updated_at_ms: mtime_ms(&after).floor() as i64,
+        updated_at_ms: mtime_ms(&after),
     })
 }
 
@@ -378,9 +391,7 @@ mod tests {
                     &root,
                     "spis.md",
                     &file,
-                    // Distinct sizes: an equal-size rewrite within one millisecond keeps the
-                    // revision (finding F-2.2-1, same in TS) – that is not a locking failure.
-                    "x".repeat(3 + i).as_bytes(),
+                    format!("{i:02}").as_bytes(),
                     Some(&rev0),
                     false,
                 )
@@ -401,6 +412,7 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
             .collect();
         assert!(leftovers.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -425,6 +437,74 @@ mod tests {
         .await
         .expect("deadlock");
         assert!(locks.is_empty());
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_partial_lock_releases_and_prunes_acquired_paths() {
+        let root = tmpdir("cancel");
+        let (a, b) = (format!("{root}/a"), format!("{root}/b"));
+        let locks = FileLocks::default();
+        let held = locks.lock(&[&b]).await.unwrap();
+        let paths = [a.as_str(), b.as_str()];
+        tokio::select! {
+            biased;
+            _ = locks.lock(&paths) => panic!("second lock must block"),
+            _ = async { assert_eq!(locks.len(), 2) } => (),
+        }
+        assert_eq!(locks.len(), 1);
+        drop(held);
+        assert!(locks.is_empty());
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn fractional_mtime_advance_still_changes_equal_size_revision() {
+        let root = tmpdir("fractional");
+        let file = format!("{root}/a.txt");
+        let tick = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let write_at = |bytes: &[u8], micros| {
+            let mut f = File::create(&file).unwrap();
+            f.write_all(bytes).unwrap();
+            f.set_times(fs::FileTimes::new().set_modified(tick + Duration::from_micros(micros)))
+                .unwrap();
+        };
+        write_at(b"v1", 200);
+        let before = fs::metadata(&file).unwrap();
+        write_at(b"v2", 700);
+        let after = stat_with_advanced_mtime(&file, Some(mtime_ms(&before))).unwrap();
+        assert!(mtime_ms(&after).floor() > mtime_ms(&before).floor());
+        assert_ne!(file_revision(&after), file_revision(&before));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn content_save_timestamp_is_a_valid_next_precondition() {
+        let root = tmpdir("roundtrip");
+        let file = format!("{root}/a.txt");
+        let save = |base| write_file_content(&root, "a.txt", &file, b"x", base, false, false);
+        let WriteOutcome::Written { updated_at_ms, .. } = save(None).unwrap() else {
+            panic!("first save failed")
+        };
+        assert_eq!(updated_at_ms, mtime_ms(&fs::metadata(&file).unwrap()));
+        save(Some(updated_at_ms)).unwrap();
+        assert!(matches!(
+            save(Some(updated_at_ms)),
+            Err(StoreError::Api { status: 409, .. })
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_exclusive_create_preserves_the_other_writers_temp() {
+        let root = tmpdir("collision");
+        let file = format!("{root}/a.txt");
+        let tmp = temp_name(&file);
+        fs::write(&tmp, b"owned").unwrap();
+        assert!(replace_via(&file, &tmp, b"new", ModePolicy::Default, || Ok(())).is_err());
+        assert_eq!(fs::read(&tmp).unwrap(), b"owned");
+        assert!(!std::path::Path::new(&file).exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -435,9 +515,10 @@ mod tests {
         let before = fs::metadata(&file).unwrap();
         let out = write_file_session_entry(&root, "a.txt", &file, b"abcd", None, false).unwrap();
         assert!(matches!(out, WriteOutcome::Written { .. }));
-        // Same as TS: mtime always moves forward. Finding F-2.2-1 (PORTING.md): within one
-        // millisecond and with the same size the floored revision can stay equal, in TS as well.
-        assert!(mtime_ms(&fs::metadata(&file).unwrap()) > mtime_ms(&before));
+        assert_ne!(
+            file_revision(&fs::metadata(&file).unwrap()),
+            file_revision(&before)
+        );
         let err = atomic_replace(&file, b"zzz", ModePolicy::Default, || {
             Err(StoreError::Api {
                 status: 409,
@@ -447,5 +528,6 @@ mod tests {
         assert!(err.is_err());
         assert_eq!(fs::read(&file).unwrap(), b"abcd");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 }

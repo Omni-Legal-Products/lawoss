@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Inventory of the TypeScript code base for the Rust port (docs/rust/PORTING.md).
 
-Every non-test source file maps to exactly one domain → target crate → phase. Re-run after upstream
-syncs; `--check` fails if a file maps to nothing (so new upstream modules cannot slip through).
-Writes docs/rust/inventory.json (per file) and prints the summary table used in PORTING.md.
+Re-run after upstream syncs. Without arguments, write docs/rust/inventory.json and print the
+summary used in PORTING.md. --check rejects unmapped files and a stale inventory without writing.
 """
-import json, os, re, sys
+import argparse
+import json
+import re
+import subprocess
 from collections import defaultdict
+from pathlib import Path
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+ROOT = Path(__file__).resolve().parents[3]
+INVENTORY = ROOT / "docs/rust/inventory.json"
 # (glob-ish regex on repo-relative path, domain, crate, phase, strategy). First match wins.
 RULES = [
     (r"^apps/app/", "UI (React, Word task pane)", "— (stays TypeScript)", "—", "keep; served by Tauri webview"),
@@ -51,24 +55,43 @@ def classify(rel):
             return rest
     return None
 
+def source_paths():
+    # Include source edits before staging, but never a generated build tree or an ignored cache.
+    listed = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *SOURCES],
+        cwd=ROOT,
+    )
+    for rel in sorted(set(listed.decode("utf-8").split("\0"))):
+        if not rel.endswith(EXT) or rel.endswith((".d.ts", "-code.ts")) or ".generated." in rel:
+            continue
+        path = ROOT / rel
+        if not SKIP_DIRS.isdisjoint(rel.split("/")[:-1]) or path.is_symlink() or not path.is_file():
+            continue
+        yield rel
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify the inventory without changing it")
+    args = parser.parse_args()
     files, unmapped = [], []
-    for base in SOURCES:
-        for dp, dn, fn in os.walk(os.path.join(ROOT, base)):
-            dn[:] = [d for d in dn if d not in SKIP_DIRS]
-            for f in fn:
-                if not f.endswith(EXT) or f.endswith(".d.ts") or ".generated." in f or f.endswith("-code.ts"):
-                    continue
-                p = os.path.join(dp, f); rel = os.path.relpath(p, ROOT)
-                text = open(p, errors="ignore").read()
-                test = bool(re.search(r"\.(test|e2e|spec|integration|native|released)\.", f)) or "/tests/" in rel
-                c = classify(rel)
-                if c is None:
-                    unmapped.append(rel); continue
-                files.append({"path": rel, "lines": text.count("\n") + 1, "test": test, "domain": c[0], "crate": c[1], "phase": c[2],
-                              "routes": [f"{m} {p_}" for m, p_ in ROUTE.findall(text)] + [f"{m} (local) {p_}" for m, p_ in LOCAL_ROUTE.findall(text)],
-                              "ipc": IPC.findall(text)})
-    json.dump({"generatedBy": "lawoss/rust/scripts/inventory.py", "files": files}, open(os.path.join(ROOT, "docs/rust/inventory.json"), "w"), indent=0)
+    for rel in source_paths():
+        c = classify(rel)
+        if c is None:
+            unmapped.append(rel)
+            continue
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        test = bool(re.search(r"\.(test|e2e|spec|integration|native|released)\.", Path(rel).name)) or "/tests/" in rel
+        files.append({"path": rel, "lines": text.count("\n") + 1, "test": test, "domain": c[0], "crate": c[1], "phase": c[2],
+                      "routes": [f"{m} {p_}" for m, p_ in ROUTE.findall(text)] + [f"{m} (local) {p_}" for m, p_ in LOCAL_ROUTE.findall(text)],
+                      "ipc": IPC.findall(text)})
+    if unmapped:
+        raise SystemExit(f"UNMAPPED ({len(unmapped)}):\n  " + "\n  ".join(unmapped[:30]))
+    payload = json.dumps({"generatedBy": "lawoss/rust/scripts/inventory.py", "files": files}, indent=0) + "\n"
+    if args.check:
+        if not INVENTORY.is_file() or INVENTORY.read_text(encoding="utf-8") != payload:
+            raise SystemExit("Stale Rust inventory. Run python3 lawoss/rust/scripts/inventory.py")
+    else:
+        INVENTORY.write_bytes(payload.encode("utf-8"))
     agg = defaultdict(lambda: {"crate": "", "phase": "", "strategy": "", "files": 0, "lines": 0, "tests": 0, "testLines": 0, "routes": 0, "ipc": 0})
     for f in files:
         a = agg[f["domain"]]; c = classify(f["path"]); a["crate"], a["phase"], a["strategy"] = c[1], c[2], c[3]
@@ -84,8 +107,6 @@ def main():
         for k in ("files", "lines", "tests", "routes", "ipc"): tot[k] += a[k]
         if a["phase"] != "—": tot["portLines"] += a["lines"]
     print(f"| | **Total** | | {tot['files']} | {tot['lines']:,} | {tot['tests']} | {tot['routes']} | {tot['ipc']} | **to port: {tot['portLines']:,} lines** |")
-    if unmapped:
-        print(f"\nUNMAPPED ({len(unmapped)}):", *unmapped[:30], sep="\n  ")
-        if "--check" in sys.argv: sys.exit(1)
 
-main()
+if __name__ == "__main__":
+    main()

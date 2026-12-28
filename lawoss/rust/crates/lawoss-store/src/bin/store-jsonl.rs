@@ -31,9 +31,19 @@ fn current_mtime(p: &str) -> Option<f64> {
         .ok()?;
     Some(d.as_secs() as f64 * 1000.0 + f64::from(d.subsec_nanos()) / 1e6)
 }
-fn written(o: write::WriteOutcome) -> Value {
+fn written(path: &str, before: Option<f64>, o: write::WriteOutcome) -> Value {
     match o {
-        write::WriteOutcome::Written { bytes, .. } => json!({ "written": bytes }),
+        write::WriteOutcome::Written {
+            bytes,
+            revision,
+            updated_at_ms,
+        } => {
+            // The trees have independent clocks. Validate each result against its own file.
+            assert_eq!(current_mtime(path), Some(updated_at_ms));
+            assert_eq!(current_revision(path), Some(revision));
+            assert!(before.is_none_or(|b| updated_at_ms.floor() > b.floor()));
+            json!({ "written": bytes })
+        }
         write::WriteOutcome::Conflict { current_revision } => {
             json!({ "conflict": current_revision.is_some() })
         }
@@ -68,6 +78,7 @@ fn write_op(c: &Value) -> Value {
     };
     let bytes = s(&c["content"]).as_bytes();
     let force = c["force"] == true;
+    let before = current_mtime(&approved);
     if c["op"] == "sessionWrite" {
         let if_match = match s(&c["ifMatch"]) {
             "$current" => current_revision(&approved),
@@ -82,10 +93,10 @@ fn write_op(c: &Value) -> Value {
             if_match.as_deref(),
             force,
         )
-        .map(written))
+        .map(|r| written(&approved, before, r)))
     } else {
         let base = match &c["baseUpdatedAt"] {
-            Value::String(x) if x == "$current" => current_mtime(&approved),
+            Value::String(x) if x == "$current" => before,
             Value::Number(n) => n.as_f64(),
             _ => None,
         };
@@ -98,7 +109,7 @@ fn write_op(c: &Value) -> Value {
             force,
             c["createOnly"] == true,
         )
-        .map(written))
+        .map(|r| written(&approved, before, r)))
     }
 }
 

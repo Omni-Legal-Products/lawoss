@@ -6,7 +6,10 @@ import { proposedHolidaySet, proposedRulePacks } from "../deadlines/rules.js";
 import { calculate, prepareRustCzsk, selectRule, setCzskMismatchReporter, setCzskMode, type CzskMismatch } from "./czsk.js";
 import { rustDeadlinesLoaded } from "./deadlines.js";
 
-afterEach(() => setCzskMode(null));
+afterEach(() => {
+  setCzskMode(null);
+  setCzskMismatchReporter();
+});
 
 function days2026(): string[] {
   const out: string[] = [];
@@ -17,11 +20,17 @@ function days2026(): string[] {
 test("rust mode: CZ/SK packs and synthetic profile match TypeScript for every 2026 trigger day", async () => {
   setCzskMode("rust"); await prepareRustCzsk(); expect(rustDeadlinesLoaded()).toBe(true);
   const mismatches: CzskMismatch[] = []; setCzskMismatchReporter(m => mismatches.push(m));
-  const cases = [{ rule: fixtureRule(), holidays: fixtureHolidays(), zone: "Europe/Prague" as const, jurisdiction: "cz" as const },
-    ...(["cz", "sk"] as const).map(j => ({ rule: proposedRulePacks.find(r => r.jurisdiction === j)!, holidays: proposedHolidaySet(j), zone: (j === "cz" ? "Europe/Prague" : "Europe/Bratislava") as "Europe/Prague" | "Europe/Bratislava", jurisdiction: j }))];
+  const cases = [
+    { rule: fixtureRule(), holidays: fixtureHolidays() },
+    ...proposedRulePacks.map(rule => ({ rule, holidays: proposedHolidaySet(rule.jurisdiction) })),
+  ];
   let determinate = 0;
   for (const c of cases) for (const day of days2026()) {
-    const input = fixtureInput(day); input.jurisdiction = c.jurisdiction; input.ruleId = c.rule.id; input.ruleVersion = c.rule.version; input.delivery!.timeZone = c.zone;
+    const input = fixtureInput(day);
+    input.jurisdiction = c.rule.jurisdiction;
+    input.ruleId = c.rule.id;
+    input.ruleVersion = c.rule.version;
+    input.delivery!.timeZone = c.rule.jurisdiction === "cz" ? "Europe/Prague" : "Europe/Bratislava";
     const rust = calculate(input, c.rule, c.holidays), ts = calculateTs(input, c.rule, c.holidays);
     expect(fingerprint(rust)).toBe(fingerprint(ts)); if (ts.kind === "determinate") determinate++;
     expect(selectRule(input, proposedRulePacks)).toEqual(selectRuleTs(input, proposedRulePacks));

@@ -39,7 +39,7 @@ let loading: Promise<void> | null = null;
  * import time. Measured: a static import slowed calendar/skills.test.ts past its 5 s timeout.
  */
 export function loadRustDeadlines(): Promise<void> {
-  // Concurrent requests share the same cold start. Allow retry after a transient failure.
+  // Calendar and CZ/SK requests share the same cold start. Allow retry after a transient failure.
   return loading ??= initializeRustDeadlines().catch(error => {
     loading = null;
     throw error;
@@ -74,9 +74,11 @@ export function callWasm(entry: "lawoss_calculate_deadline" | "lawoss_czsk_selec
   new Uint8Array(w.memory.buffer, ptr, data.length).set(data);
   const out = w[entry](ptr, data.length);
   const len = new DataView(w.memory.buffer).getUint32(out, true);
-  const text = Buffer.from(new Uint8Array(w.memory.buffer, out + 4, len)).toString("utf8");
-  w.lawoss_free(out, len + 4);
-  return JSON.parse(text);
+  try {
+    return JSON.parse(Buffer.from(w.memory.buffer, out + 4, len).toString("utf8"));
+  } finally {
+    w.lawoss_free(out, len + 4);
+  }
 }
 
 type Comparable = { kind: "ok"; value: unknown } | { kind: "error"; value: unknown };

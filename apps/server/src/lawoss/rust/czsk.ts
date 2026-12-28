@@ -12,10 +12,11 @@ import { fingerprint } from "../deadlines/hash.js";
 import type { Calculation, CalculationInput, HolidaySet, RulePack, Uncertainty } from "../deadlines/types.js";
 import { callWasm, loadRustDeadlines, rustDeadlineMode, rustDeadlinesLoaded, type RustDeadlineMode } from "./deadlines.js";
 
-export type CzskMismatch = { fn: "selectRule" | "calculate"; ruleId?: unknown; ts: unknown; rust: unknown };
-let report: (m: CzskMismatch) => void = m => console.warn(`[lawoss-rust] czsk mismatch ${JSON.stringify(m)}`);
+export type CzskMismatch = { fn: "load" | "selectRule" | "calculate"; ruleId?: unknown; ts: unknown; rust: unknown };
+const warn = (m: CzskMismatch) => console.warn(`[lawoss-rust] czsk mismatch ${JSON.stringify(m)}`);
+let report = warn;
 /** Tests can capture mismatch reports. */
-export function setCzskMismatchReporter(fn: (m: CzskMismatch) => void) { report = fn; }
+export function setCzskMismatchReporter(fn = warn) { report = fn; }
 let modeOverride: RustDeadlineMode | null = null;
 /** Tests only. */
 export function setCzskMode(mode: RustDeadlineMode | null) { modeOverride = mode; }
@@ -23,7 +24,16 @@ const mode = () => modeOverride ?? rustDeadlineMode();
 const safeReport = (m: CzskMismatch) => { try { report(m); } catch { /* never breaks a calculation */ } };
 
 /** Await before synchronous use so the Rust engine is active from the first call (no-op when off). */
-export async function prepareRustCzsk(): Promise<void> { if (mode() !== "off") await loadRustDeadlines(); }
+export async function prepareRustCzsk(): Promise<void> {
+  const selected = mode();
+  if (selected === "off") return;
+  try {
+    await loadRustDeadlines();
+  } catch (error) {
+    if (selected === "rust") throw error;
+    safeReport({ fn: "load", ts: null, rust: { crash: String(error) } });
+  }
+}
 
 type Selected = { ok: { id: string } } | { uncertainty: Uncertainty };
 export function selectRule(input: CalculationInput, catalogue: readonly RulePack[]): RulePack | Uncertainty {

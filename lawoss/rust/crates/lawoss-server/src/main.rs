@@ -2,15 +2,62 @@
 //! (or LAWOSS_RUST_LISTEN / LAWOSS_NODE_UPSTREAM). Binds loopback only by default.
 use lawoss_auth::{resolve_config, AuthConfig};
 use lawoss_server::{router, AppState};
+use std::io::Write;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+/// Desktop launch uses one bounded frame on an inherited pipe. Keeping that pipe
+/// open ties this stateless proxy's lifetime to Electron even after a hard crash.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopAuth {
+    client_token: String,
+    host_token: String,
+}
+
+async fn run_desktop(upstream: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let address: std::net::SocketAddrV4 = upstream
+        .strip_prefix("http://")
+        .ok_or("expected loopback upstream")?
+        .parse()?;
+    if !address.ip().is_loopback() || address.port() == 0 {
+        return Err("expected loopback upstream".into());
+    }
+    let mut input = BufReader::new(tokio::io::stdin().take(8192));
+    let mut line = Vec::new();
+    input.read_until(b'\n', &mut line).await?;
+    if line.last() != Some(&b'\n') {
+        return Err("missing or oversized desktop configuration".into());
+    }
+    let credentials: DesktopAuth =
+        serde_json::from_slice(&line).map_err(|_| "invalid desktop configuration")?;
+    if credentials.client_token.trim().is_empty() || credentials.host_token.trim().is_empty() {
+        return Err("missing desktop credentials".into());
+    }
+    let state = AppState::new(upstream.parse()?).with_auth(AuthConfig {
+        token: credentials.client_token,
+        host_token: credentials.host_token,
+        cors_origins: vec!["*".into()],
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    println!("{}", listener.local_addr()?.port());
+    std::io::stdout().flush()?;
+    tokio::select! {
+        result = async { axum::serve(listener, router(state)).await } => result?,
+        _ = input.read_u8() => {}
+    }
+    Ok(())
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
     let mut args = std::env::args().skip(1);
+    let mut desktop = false;
     let (mut token, mut host_token, mut cors, mut config_path) =
         (None, None, None, std::env::var("LAWOSS_SERVER_CONFIG").ok());
     let mut listen =
@@ -19,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("LAWOSS_NODE_UPSTREAM").unwrap_or_else(|_| "http://127.0.0.1:4096".into());
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--desktop-stdio" => desktop = true,
             "--listen" => listen = args.next().ok_or("--listen needs ADDR:PORT")?,
             "--upstream" => upstream = args.next().ok_or("--upstream needs a URL")?,
             "--token" => token = Some(args.next().ok_or("--token needs a value")?),
@@ -40,6 +88,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             other => return Err(format!("unknown argument {other}").into()),
         }
+    }
+    if desktop {
+        return run_desktop(&upstream).await;
     }
     let file = match &config_path {
         Some(path) => Some(serde_json::from_str::<serde_json::Value>(

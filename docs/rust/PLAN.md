@@ -1,10 +1,14 @@
 # LAWOSS in Rust — migration plan
 
-Status: **phases 0–1 done, phase 2 started**; full work breakdown in [`PORTING.md`](PORTING.md) (started 2026-12-27, branch `rust/foundation-deadlines`).
+**Implementation in progress.** The workspace, deadline adapters, HTTP front and POSIX write primitives are implemented. Phase acceptance is pending. See [`PORTING.md`](PORTING.md) (started 2026-12-27, branch `rust/foundation-deadlines`).
 Decision: per VŘ (2026-12-27), MČ decided ADR 0029 positively; MČ's confirmation is not yet recorded in the ADR PR.
 Record: [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
 under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). Merging to `dev` still follows
 ADR 0011 (PR review by MČ). This file tracks execution, not the decision.
+
+### Acceptance still required
+
+The [decision record](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) describes napi-rs. The implementation uses WebAssembly for the portable calculations. Record that substitution with MČ. Link the upstream LegalWork discussion before replacing server behavior. Require two weeks of green alpha parity, end-to-end coverage through each native path and MČ confirmation for each phase. Check marks in this log describe individual implementations only. A successful proxy comparison verifies forwarding. It cannot certify native handling of a proxied route or legal correctness.
 
 ## 1. Goal
 
@@ -83,14 +87,14 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
       rules, random facts) runs through TS and Rust and diffs day, cutoff, zone, skill, trace, echoed input and refusals.
 - [x] CI workflow `.github/workflows/ci-rust.yml` (fmt, clippy `-D warnings`, tests, parity).
 - [ ] Generate `DeadlineInput` from the zod schema (JSON Schema → Rust) instead of hand-mirroring it.
-- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision. **The ADR stays a proposal until MČ responds.**
+- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), written confirmation by MČ pending.
 
 ### Phase 1: Rust inside the existing app (WebAssembly, then napi-rs where needed)
 - [x] `lawoss-deadlines-wasm` (a JSON ABI with no JS glue) is embedded by `scripts/gen-deadlines-wasm.sh` into
       `apps/server/src/lawoss/rust/deadlines-wasm.generated.ts` and SHA-256-checked before it is loaded.
       **Why WASM, not napi-rs:** deadlines run inside the hash-verified skill call (`calendar/skills.ts`), and the
       server is a Bun-compiled binary for 5 targets. One portable `.wasm` avoids a native-addon build matrix and signing.
-      napi-rs is kept for I/O-heavy modules (store, OCR) in later steps.
+      Future native bindings need a separate evaluation.
 - [x] Hook `withRustDeadline` in `calendar/skills.ts` (+1 import, +1 wrapper, recorded in `PATCHES.md`). Modes come from
       `LAWOSS_RUST_DEADLINES`: `off` (default), `shadow` (TS answers, Rust compared, mismatches logged), `rust`.
 - [x] Server tests pass in all three modes (calendar, skills, skill composition: 176/176). Parity also runs against the shipped WASM.
@@ -144,8 +148,8 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 
 ```sh
 cd lawoss/rust
-cargo test --workspace          # all Rust tests incl. deadline fixtures
-cargo clippy --workspace -- -D warnings
+cargo test --locked --workspace          # all Rust tests incl. deadline fixtures
+cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
 Read the **Log** below for the latest state, then pick the first unchecked item in the current phase.
@@ -198,3 +202,8 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   `dev` stays untouched until MČ approves merging `rust/main` into `dev` as one reviewed step (ADR 0011).
   New Rust work: branch from `rust/main` (or the top of the stack), PR into `rust/main`. Keep `rust/main`
   current by merging `dev` into it, never the other way without review.
+
+
+- 2026-12-28. The server front consumes the corrected TypeScript storage baseline from #850. The [route ledger](PORTING.md#5-route-ledger-served-natively-by-rust) describes the native surface. Desktop integration is reviewed separately.
+- The front supports private stdin credentials and an ephemeral loopback port. The client must verify readiness before publishing that endpoint.
+- Shadow uses the TS result or original TS error even if the verified deadline module cannot initialize.

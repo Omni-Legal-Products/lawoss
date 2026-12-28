@@ -4,14 +4,15 @@
  * (paths, types, contents, permission bits, link targets). Run from the repo root:
  *   bun lawoss/rust/parity/store-write.ts lawoss/rust/target/release/store-jsonl [ops]
  * TS reference for the two route protocols mirrors routes/files.ts (file-session write and
- * PUT /files/content) using the real helpers; writeConditionalText is called directly.
+ * POST /files/raw) using the real helpers; writeConditionalText is called directly.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { withFileWriteLock } from "../../../apps/server/src/file-write-lock.js";
 import { statWithAdvancedMtime } from "../../../apps/server/src/lawoss/advance-mtime.js";
+import { atomicWrite } from "../../../apps/server/src/lawoss/atomic-write.js";
 import { writeConditionalText } from "../../../apps/server/src/lawoss/conditional-text-write.js";
 import { recheckWorkspaceFilePath, resolveWorkspaceFilePath } from "../../../apps/server/src/lawoss/filesystem-boundary.js";
 
@@ -61,6 +62,17 @@ async function tsOp(c: Record<string, unknown>): Promise<unknown> {
     }
     const absPath = await resolveWorkspaceFilePath(root, child);
     const current = existsSync(absPath) ? await stat(absPath) : null;
+    const save = async (before: number | null) => {
+      await mkdir(dirname(absPath), { recursive: true });
+      await atomicWrite(absPath, file => file.writeFile(bytes));
+      const after = await statWithAdvancedMtime(absPath, before);
+      const actual = await stat(absPath);
+      if (after.mtimeMs !== actual.mtimeMs || revision(actual) !== revision(after)
+          || (before !== null && Math.floor(after.mtimeMs) <= Math.floor(before))) {
+        throw new Error("Write returned a stale revision or timestamp");
+      }
+      return { ok: { written: after.size } };
+    };
     if (c.op === "sessionWrite") {
       const ifMatch = c.ifMatch === "$current" ? (current ? revision(current) : null) : (c.ifMatch as string) || null;
       return await withFileWriteLock(absPath, async () => {
@@ -68,12 +80,7 @@ async function tsOp(c: Record<string, unknown>): Promise<unknown> {
         const before = existsSync(absPath) ? await stat(absPath) : null;
         const currentRevision = before ? revision(before) : null;
         if (!c.force && ifMatch && currentRevision !== ifMatch) return { ok: { conflict: currentRevision !== null } };
-        await mkdir(dirname(absPath), { recursive: true });
-        const tmp = `${absPath}.tmp-${crypto.randomUUID()}`;
-        await writeFile(tmp, bytes, { flag: "wx" });
-        await rename(tmp, absPath);
-        const after = await statWithAdvancedMtime(absPath, before ? before.mtimeMs : null);
-        return { ok: { written: after.size } };
+        return save(before?.mtimeMs ?? null);
       });
     }
     const baseUpdatedAt = c.baseUpdatedAt === "$current" ? (current ? current.mtimeMs : null) : c.baseUpdatedAt as number | null;
@@ -84,11 +91,7 @@ async function tsOp(c: Record<string, unknown>): Promise<unknown> {
       if (c.createOnly === true && before) throw Object.assign(new Error(), { status: 409, code: "file_exists" });
       const beforeUpdatedAt = before ? before.mtimeMs : null;
       if (!c.force && beforeUpdatedAt !== null && baseUpdatedAt !== null && beforeUpdatedAt !== baseUpdatedAt) throw Object.assign(new Error(), { status: 409, code: "conflict" });
-      await mkdir(dirname(absPath), { recursive: true });
-      const tmp = `${absPath}.tmp-${crypto.randomUUID()}`;
-      try { await writeFile(tmp, bytes, { flag: "wx" }); await rename(tmp, absPath); } finally { await rm(tmp, { force: true }); }
-      const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt);
-      return { ok: { written: after.size } };
+      return save(beforeUpdatedAt);
     });
   } catch (e) { return errOf(e); }
 }
@@ -135,6 +138,6 @@ if (!treeEqual) { diffs++; const sa = new Set(snapA), sb = new Set(snapB); conso
 rmSync(base, { recursive: true, force: true });
 console.log(`ops=${opsA.length} entries=${snapA.length} tmp-leftovers ts=${leftA.length} rust=${leftB.length}`);
 console.log(JSON.stringify(tally));
-if (leftB.length) { console.error("Rust left temporary files behind"); process.exit(1); }
+if (leftA.length || leftB.length) { console.error("Temporary files left behind", { ts: leftA, rust: leftB }); process.exit(1); }
 if (diffs) { console.error(`STORE WRITE PARITY FAILED: ${diffs} differences`); process.exit(1); }
 console.log("STORE WRITE PARITY OK: outcomes identical and both trees byte-identical after the session.");

@@ -1,5 +1,12 @@
 # LAWOSS downstream patches
 
+## Server Rust a zhoda s TypeScriptom (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/rust/{czsk.ts,czsk.test.ts,deadlines.ts,deadlines.test.ts}`, `apps/server/src/lawoss/deadlines/service.ts` | Zdieľané načítanie, bezpečný návrat k výpočtu TypeScript pri chybe v režime shadow a testy výberu pravidiel. |
+| `apps/server/src/server.ts`, `.github/workflows/ci-rust.yml` | Rust aj Node umožňujú hlavičku `X-Lawoss-Resident-Only` pre pasívne požiadavky. CI porovnáva odpovede oboch serverov, prístupové pravidlá, SSE aj zápisy. |
+
 ## Adaptér termínov Rust (2026-12-28)
 
 | Súbory | Zmena |

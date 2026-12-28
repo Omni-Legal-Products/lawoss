@@ -201,7 +201,7 @@ pub fn require_scope(actor: Option<&Actor>, required: TokenScope) -> Result<(), 
     Ok(())
 }
 
-pub const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type, X-LegalWork-Host-Token, X-LegalWork-Client-Id, X-OpenCode-Directory, X-Opencode-Directory, x-opencode-directory";
+pub const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type, X-LegalWork-Host-Token, X-LegalWork-Client-Id, X-OpenCode-Directory, X-Opencode-Directory, x-opencode-directory, X-Lawoss-Resident-Only";
 
 /// `withCors`: adds CORS headers for allowed origins (or `*`).
 pub fn apply_cors(
