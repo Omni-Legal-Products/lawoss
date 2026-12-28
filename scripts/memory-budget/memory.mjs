@@ -2,6 +2,17 @@
 // stromu procesov aplikácie. Čisté funkcie sú tu, aby sa dali testovať bez appky.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Compile outside the bundle, from an MSVC developer prompt targeting the native host. */
+export function buildWindowsSampler(root) {
+  const file = join(root, "footprint.exe");
+  execFileSync("cl.exe", [
+    "/nologo", "/O2", "/W4", "/WX", "/std:c11", "/Fe:footprint.exe",
+    join(import.meta.dirname, "footprint-win32.c"), "ntdll.lib", "user32.lib", "shell32.lib",
+  ], { cwd: root, timeout: 60_000, windowsHide: true, stdio: "inherit" });
+  return file;
+}
 
 /** `ps -Ao pid=,ppid=,command=` → záznamy procesov (macOS, Linux). */
 export function parseProcessTable(text) {
@@ -67,7 +78,7 @@ export function processKind(command) {
   if (c.includes("--type=gpu")) return "gpu";
   if (c.includes("--type=renderer")) return "renderer";
   if (c.includes("--type=utility")) return "utility";
-  if (/sidecars[\\/]opencode/.test(c) || /\bopencode(-[a-z0-9_-]+)?\s+serve\b/.test(c)) return "engine";
+  if (/sidecars[\\/]opencode/.test(c) || /\bopencode(-[a-z0-9_-]+)?(\.exe)?\s+serve\b/.test(c)) return "engine";
   if (/\bnpm(-cli)?\b/.test(c)) return "npm";
   if (c.includes("run.mjs") || c.includes(".cache/lawoss/")) return "mcp";
   if (/(^|[\\/])node(\.exe)?\s/.test(c)) return "node";
@@ -95,7 +106,7 @@ export function measureFootprints(pids, platform = process.platform) {
 
 export function parseFootprints(text) {
   const rows = [], footprints = new Map();
-  for (const line of text.trimEnd().split("\n")) {
+  for (const line of text.trimEnd().split(/\r?\n/)) {
     const [pid, ppid, bytes, command] = line.split("\t");
     if (!command || !/^\d+$/.test(pid) || !/^\d+$/.test(ppid) || !/^\d+$/.test(bytes) || footprints.has(Number(pid))) {
       throw new Error("Invalid footprint data");

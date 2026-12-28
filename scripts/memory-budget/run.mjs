@@ -4,7 +4,7 @@
 // Spustí zabalenú aplikáciu s izolovaným profilom a syntetickými klientmi
 // (SYNTHETIC_DATA.md), nainštaluje balík LAWOSS Marketplace cez rovnaké API
 // ako okno, postupne otvorí niekoľko klientov a priebežne zmeria fyzickú
-// pamäť celého stromu procesov (macOS physical footprint, Linux PSS).
+// pamäť celého stromu procesov (macOS physical footprint, Linux PSS, Windows private working set).
 // Skončí chybou, keď špička prekročí rozpočet alebo po ukončení ostanú siroty.
 //
 //   node scripts/memory-budget/run.mjs --app <executable> --dataset <LAWOSS-SK-synthetic-v1>
@@ -128,8 +128,15 @@ if (options.marketplaceRepo) {
 const mirrorBase = mirror ? `http://127.0.0.1:${mirror.address().port}` : null;
 
 // --- spustenie aplikácie -----------------------------------------------------
-const inherited = Object.fromEntries(["PATH", "TMPDIR", "LANG", "TERM", "USER", "LOGNAME", "DISPLAY", "XAUTHORITY"].filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
+const windows = process.platform === "win32";
+const inherited = Object.fromEntries(["PATH", ...(windows ? ["SystemRoot", "COMSPEC", "WINDIR", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "USERNAME"] : []), "TMPDIR", "LANG", "TERM", "USER", "LOGNAME", "DISPLAY", "XAUTHORITY"].filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
 const env = {
+  ...(windows ? {
+    USERPROFILE: dirs.home, APPDATA: dirs.config, LOCALAPPDATA: dirs.data, TEMP: dirs.cache, TMP: dirs.cache,
+    XDG_STATE_HOME: join(dirs.home, "state"), LEGALWORK_ENGINE_STORAGE_DIR: dirs.runtime,
+    LEGALWORK_DESKTOP_BOOTSTRAP_PATH: join(dirs.runtime, "desktop-bootstrap.json"),
+    LEGALWORK_ELECTRON_APP_IDENTIFIER: "app.lawoss.memory-test", LEGALWORK_ELECTRON_APP_NAME: "LAWOSS Memory Test",
+  } : {}),
   ...inherited, HOME: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache,
   LEGALWORK_OCR_AUTO_DOWNLOAD: "0", NODE_OPTIONS: "", ELECTRON_RUN_AS_NODE: "", LEGALWORK_DEV_MODE: "0", LEGALWORK_ELECTRON_USERDATA: dirs.userdata,
   LEGALWORK_PROJECT_DATA_DIR: join(dirs.home, "Projects"), LEGALWORK_DATA_DIR: dirs.runtime, LEGALWORK_SERVER_CONFIG: join(dirs.runtime, "server.json"), LEGALWORK_RUNTIME_DB: join(dirs.runtime, "runtime.db"),
@@ -137,10 +144,14 @@ const env = {
   ...(mirrorBase ? { LEGALWORK_GITHUB_API_BASE: `${mirrorBase}/api`, LEGALWORK_GITHUB_RAW_BASE: `${mirrorBase}/raw` } : {}),
 };
 const launchArgs = process.platform === "darwin" ? ["--use-mock-keychain"] : process.platform === "linux" ? ["--no-sandbox"] : [];
-const child = spawn(executable, launchArgs, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 let output = "";
-child.stdout.on("data", (chunk) => { output = (output + chunk).slice(-200_000); });
-child.stderr.on("data", (chunk) => { output = (output + chunk).slice(-200_000); });
+const capture = (chunk) => { output = (output + chunk).slice(-200_000); };
+const job = windows ? await (await import("./windows.mjs")).launchWindows(root, executable, env, capture) : null;
+const child = job?.app ?? spawn(executable, launchArgs, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+if (!job) {
+  child.stdout.on("data", capture);
+  child.stderr.on("data", capture);
+}
 const bundleRoot = process.platform === "darwin" ? executable.replace(/\/Contents\/MacOS\/[^/]+$/, "") : dirname(executable);
 const processTable = () => parseProcessTable(execFileSync("ps", ["-Ao", "pid=,ppid=,command="],
   { encoding: "utf8", timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }));
@@ -151,8 +162,8 @@ const requiredPhases = ["ready", "server", ...(mirror ? ["marketplace"] : []),
   ...(search ? ["search"] : []), ...(ocr ? ["layout", "recovery"] : []), "open", ...(workbook ? ["xlsx"] : []), "settle"];
 const samples = [];
 const workloads = {};
-const intervalMs = samplerPath ? 100 : 1000;
-const burstIntervalMs = samplerPath ? 20 : intervalMs;
+const intervalMs = samplerPath || job ? 100 : 1000;
+const burstIntervalMs = samplerPath || job ? 20 : intervalMs;
 let readFailures = 0;
 const observed = new Set();
 const helper = samplerPath ? spawn(samplerPath, [String(child.pid)], { stdio: ["pipe", "pipe", "inherit"], env: {} }) : null;
@@ -160,6 +171,7 @@ const lines = helper ? createInterface({ input: helper.stdout })[Symbol.asyncIte
 helper?.on("error", () => { readFailures++; });
 helper?.stdin.on("error", () => { /* An incomplete response fails the measurement. */ });
 async function readTree() {
+  if (job) return job.readTree();
   if (!helper) {
     const rows = selectTree(processTable(), child.pid, [root]);
     return { rows, footprints: measureFootprints(rows.map(row => row.pid)) };
@@ -344,13 +356,23 @@ try {
 // --- ukončenie, siroty, výsledok ---------------------------------------------
 clearInterval(sampler);
 await inFlight;
-helper?.stdin.end();
-try { child.kill("SIGTERM"); } catch { /* gone */ }
-for (let waited = 0; waited < 30_000 && child.exitCode === null && child.signalCode === null; waited += 200) await delay(200);
-await delay(5000);
-// Never target another copy of this app or the shell that invoked the runner.
-const orphans = processTable().filter(row => row.pid !== process.pid &&
-  (row.command.includes(root) || (observed.has(row.pid) && row.command.startsWith(bundleRoot + "/"))));
+async function shutdownPosix() {
+  helper?.stdin.end();
+  try { child.kill("SIGTERM"); } catch { /* gone */ }
+  for (let waited = 0; waited < 30_000 && child.exitCode === null && child.signalCode === null; waited += 200) await delay(200);
+  await delay(5000);
+  // Never target another copy of this app or the shell that invoked the runner.
+  return processTable().filter(row => row.pid !== process.pid &&
+    (row.command.includes(root) || (observed.has(row.pid) && row.command.startsWith(bundleRoot + "/"))));
+}
+let orphans = [];
+try {
+  orphans = job ? await job.shutdown() : await shutdownPosix();
+} catch (error) {
+  failure ??= "Unverified shutdown";
+  phase = "shutdown";
+  log("shutdown failed: " + error.message);
+}
 const shutdown = {
   rootExited: child.exitCode !== null || child.signalCode !== null, exitCode: child.exitCode, signal: child.signalCode,
   forcedCleanupLogged: output.includes("[shutdown] Graceful shutdown exceeded"), remainingByKind: {},
@@ -359,14 +381,16 @@ for (const row of orphans) {
   const kind = row.pid === child.pid ? "main" : processKind(row.command);
   shutdown.remainingByKind[kind] = (shutdown.remainingByKind[kind] ?? 0) + 1;
 }
-for (const orphan of orphans) { try { process.kill(orphan.pid, "SIGKILL"); } catch { /* gone */ } }
+if (!job) for (const orphan of orphans) { try { process.kill(orphan.pid, "SIGKILL"); } catch { /* gone */ } }
 mirror?.close();
 
-const result = { ...summarize(samples, options.budgetMb, requiredPhases), workloads, readFailures, intervalMs, layoutIntervalMs: burstIntervalMs, workbookIntervalMs: burstIntervalMs, shutdown, orphansAfterQuit: orphans.length,
+const metric = windows ? "privateWorkingSet" : process.platform === "darwin" ? "physicalFootprint" : "pss";
+const result = { metric, ...summarize(samples, options.budgetMb, requiredPhases), workloads, readFailures, intervalMs, layoutIntervalMs: burstIntervalMs, workbookIntervalMs: burstIntervalMs, shutdown, orphansAfterQuit: orphans.length,
   scenario: { clients: clientPaths.length, bundle: mirrorBase ? options.bundle : null, opened: openedClients.size, requested: options.open, successfulVisits, platform: `${process.platform}-${process.arch}`,
     openEverySeconds: options.openEvery, settleSeconds: options.settle, search: options.search, layout: !!options.ocrModels, xlsx: options.xlsx },
   // Bez surových chýb, ciest, tokenov a tiel odpovedí.
   failedPhase: failure ? phase : null };
+if (windows && (!result.peakBytes || result.peakBytes >= 2_000_000_000)) result.withinBudget = false;
 if (successfulVisits !== options.open + 1 || openedClients.size !== options.open || failure || readFailures || !cleanExit(shutdown, orphans.length)) result.withinBudget = false;
 mkdirSync(options.out, { recursive: true });
 writeFileSync(join(options.out, "memory-budget.json"), JSON.stringify({ result, samples }, null, 2));
@@ -374,6 +398,7 @@ writeFileSync(join(options.out, "app-output.log"), output);
 const peakLabel = result.samples ? `**${result.peakMb} MiB** (t=${result.peakAtSeconds}s)` : "bez vzoriek";
 const summaryLines = [
   `### Rozpočet RAM ${options.budgetMb} MiB (#367)`, "",
+  ...(windows ? [`Windows ${process.arch} · private working set · ${result.peakBytes} B (limit < 2 000 000 000 B)`, ""] : []),
   result.withinBudget ? "**Meranie prešlo.**" : "**Meranie neprešlo.**",
   ...(!shutdown.rootExited ? ["Ukončenie hlavného procesu sa v časovom limite nepotvrdilo."] : []),
   ...(shutdown.rootExited && shutdown.exitCode !== 0 ? [`Neočakávané ukončenie aplikácie (${shutdown.signal ?? shutdown.exitCode}).`] : []),

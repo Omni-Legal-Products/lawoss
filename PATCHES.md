@@ -1,5 +1,12 @@
 # LAWOSS downstream patches
 
+## Windows ARM64 a meranie pamäte balíka (#367, #851)
+
+| Súbory | Zmena |
+|---|---|
+| `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Na oboch architektúrach Windows overiť ukončenie inštancie enginu po zmene priečinka a rozpočet RAM skutočnej aplikácie. Kontrola izolácie náhľadu sa spustí raz. |
+| `scripts/memory-budget/{run.mjs,memory.mjs,memory.test.mjs,windows.mjs,windows-ci.cmd,windows-ci.mjs,footprint-win32.c}` | Windows Job Object pokrýva aj potomkov oddelených procesov. Meria sa súčet súkromných rezidentných bajtov v jednej snímke. Overuje sa bežné ukončenie aj stav pred vynúteným uprataním. |
+
 ## Meranie RAM, vyhľadávanie a spracovanie dokumentov (2026-12-28)
 
 | Súbory | Zmena |

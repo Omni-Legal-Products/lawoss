@@ -130,3 +130,115 @@ test("forced shutdown, crashes and leftover processes cannot certify a memory ru
   assert.equal(cleanExit({ ...clean, signal: "SIGKILL", exitCode: null }, 0), false);
   assert.equal(cleanExit({ ...clean, rootExited: false }, 0), false);
 });
+
+test("Windows role markers classify packaged components independently from the total", () => {
+  const { rows, footprints } = parseFootprints([
+    "100\t1\t10485760\tapp",
+    "104\t100\t1048576\tapp --type=renderer",
+    "108\t100\t2097152\topencode.exe serve",
+    "112\t108\t3145728\tnode.exe run.mjs",
+    "116\t100\t4194304\tnode.exe layout-worker.cjs",
+    "120\t100\t5242880\tnode.exe native-worker.cjs",
+  ].join("\r\n"));
+  const sample = treeSample(rows, footprints, 100, "open", 1);
+  assert.deepEqual(sample.byKind, { main: 10, renderer: 1, engine: 2, mcp: 3, layout: 4, ocr: 5 });
+  assert.equal(sample.totalMb, 25);
+});
+
+test("Windows job captures detached grandchildren after parent exit and reaps them on EOF", {
+  skip: process.platform !== "win32" || !process.env.VCToolsInstallDir,
+  timeout: 90_000,
+}, async () => {
+  const { spawn } = await import("node:child_process");
+  const { once } = await import("node:events");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createInterface } = await import("node:readline");
+  const { setTimeout: delay } = await import("node:timers/promises");
+  const { buildWindowsSampler } = await import("./memory.mjs");
+  const root = mkdtempSync(join(tmpdir(), "footprint test "));
+  let helper;
+  try {
+    writeFileSync(join(root, "layout-worker.cjs"), `
+      global.fixture = Buffer.alloc(20 * 1024 * 1024, 42);
+      const fs = require("node:fs");
+      fs.writeFileSync("pid.tmp", String(process.pid));
+      fs.renameSync("pid.tmp", "ready");
+      setTimeout(() => process.exit(1), 30000);
+    `);
+    writeFileSync(join(root, "parent.cjs"), `
+      const worker = require("node:child_process").spawn(process.execPath, ["layout-worker.cjs", "private-argument"], {
+        detached: true, stdio: "ignore", windowsHide: true,
+      });
+      worker.unref();
+    `);
+    const main = join(root, "main.cjs");
+    writeFileSync(main, `
+      delete process.env.NODE_OPTIONS;
+      require("node:child_process").execFileSync(process.execPath, ["parent.cjs"], { timeout: 10000 });
+      const fs = require("node:fs");
+      let reported = false;
+      setInterval(() => {
+        if (fs.existsSync("quit")) process.exit(0);
+        if (!reported && fs.existsSync("ready")) {
+          process.stderr.write(fs.readFileSync("ready", "utf8") + "\\n");
+          reported = true;
+        }
+      }, 20);
+    `);
+    helper = spawn(buildWindowsSampler(root), [process.execPath], {
+      cwd: root, windowsHide: true, timeout: 30_000,
+      env: { ...process.env, NODE_OPTIONS: '--require="' + main.replaceAll("\\", "/") + '"' },
+    });
+    const closed = once(helper, "close");
+    const lines = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
+    const errors = createInterface({ input: helper.stderr })[Symbol.asyncIterator]();
+    const line = async () => {
+      const row = await lines.next();
+      assert.equal(row.done, false);
+      return row.value;
+    };
+    const pid = Number(await line());
+    const worker = Number((await errors.next()).value);
+    assert.ok(pid > 0 && worker > 0);
+    const snapshot = async () => {
+      helper.stdin.write("?");
+      const frame = [];
+      for (let row = await line(); row; row = await line()) frame.push(row);
+      assert.ok(!frame.some(row => row.includes("private-argument")));
+      return parseFootprints(frame.join("\n"));
+    };
+    helper.stdin.write("e");
+    assert.equal(await line(), "running");
+    const { rows, footprints } = await snapshot();
+    // A native console host can be another valid member of the test job.
+    assert.ok(!footprints.has(process.pid) && !footprints.has(helper.pid));
+    assert.ok(footprints.get(pid) > 0 && footprints.get(worker) >= 16);
+    assert.equal(processKind(rows.find(row => row.pid === worker).command), "layout");
+    writeFileSync(join(root, "quit"), "");
+    let status;
+    for (let i = 0; i < 100; i++) {
+      helper.stdin.write("e");
+      status = await line();
+      if (status !== "running") break;
+      await delay(50);
+    }
+    assert.equal(status, "0");
+    const survivors = await snapshot();
+    assert.ok(!survivors.footprints.has(pid) && survivors.footprints.get(worker) > 0);
+    helper.stdin.end();
+    assert.deepEqual(await closed, [0, null]);
+    for (let i = 0; i < 100; i++) {
+      try { process.kill(worker, 0); } catch (error) {
+        assert.equal(error.code, "ESRCH");
+        return;
+      }
+      await delay(50);
+    }
+    assert.fail("Detached worker survived job cleanup");
+  } finally {
+    helper?.kill();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  }
+});
