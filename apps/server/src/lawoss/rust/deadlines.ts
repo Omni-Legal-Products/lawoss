@@ -33,17 +33,26 @@ type Exports = {
   lawoss_czsk_calculate(ptr: number, len: number): number;
 };
 let instance: Exports | null = null;
+let loading: Promise<void> | null = null;
 /**
  * Loads the ~0.9 MB embedded module on first use only, so `off` mode (the default) costs nothing at
  * import time. Measured: a static import slowed calendar/skills.test.ts past its 5 s timeout.
  */
-export async function loadRustDeadlines(): Promise<void> {
-  if (instance) return;
+export function loadRustDeadlines(): Promise<void> {
+  // Concurrent requests share the same cold start. Allow retry after a transient failure.
+  return loading ??= initializeRustDeadlines().catch(error => {
+    loading = null;
+    throw error;
+  });
+}
+
+async function initializeRustDeadlines(): Promise<void> {
   const { DEADLINE_WASM_BASE64, DEADLINE_WASM_SHA256 } = await import("./deadlines-wasm.generated.js");
   const bytes = Buffer.from(DEADLINE_WASM_BASE64, "base64");
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (hash !== DEADLINE_WASM_SHA256) throw new Error(`LAWOSS Rust deadlines: WebAssembly hash mismatch (${hash}).`);
-  instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as Exports;
+  const module = await WebAssembly.compile(bytes);
+  instance = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
 }
 function wasm(): Exports {
   if (!instance) throw new Error("LAWOSS Rust deadlines: call loadRustDeadlines() first.");
@@ -88,28 +97,32 @@ function comparableRust(o: RustOutcome): Comparable {
 }
 
 export type ShadowReport = { rule?: unknown; ts: Comparable; rust: Comparable | { kind: "crash"; value: string } };
-let report: (r: ShadowReport) => void = r => console.warn(`[lawoss-rust] deadline mismatch ${JSON.stringify(r)}`);
+const warn = (r: ShadowReport) => console.warn(`[lawoss-rust] deadline mismatch ${JSON.stringify(r)}`);
+let report = warn;
 /** Tests can capture mismatch reports. */
-export function setShadowReporter(fn: (r: ShadowReport) => void) { report = fn; }
+export function setShadowReporter(fn = warn) { report = fn; }
 
 /**
  * Wraps the TypeScript calculation. `input` must already be schema-parsed (defaults applied).
  */
 export async function withRustDeadline(input: unknown, typescript: () => unknown, mode: RustDeadlineMode = rustDeadlineMode()): Promise<unknown> {
   if (mode === "off") return typescript();
-  await loadRustDeadlines();
   if (mode === "rust") {
+    await loadRustDeadlines();
     const outcome = calculateDeadlineRust(input);
     if ("ok" in outcome) return outcome.ok;
     throw new ApiError(outcome.error.status, outcome.error.code, outcome.error.message);
   }
   const ts = comparableTs(typescript);
   let rust: ShadowReport["rust"];
-  try { rust = comparableRust(calculateDeadlineRust(input)); }
+  try {
+    await loadRustDeadlines();
+    rust = comparableRust(calculateDeadlineRust(input));
+  }
   catch (error) { rust = { kind: "crash", value: String(error) }; }
   if (JSON.stringify(ts.outcome) !== JSON.stringify(rust)) {
     try { report({ rule: (input as { rule?: unknown })?.rule, ts: ts.outcome, rust }); } catch { /* Reporting never breaks a calculation. */ }
   }
-  if ("error" in ts && ts.error !== undefined) throw ts.error;
+  if ("error" in ts) throw ts.error;
   return ts.result;
 }

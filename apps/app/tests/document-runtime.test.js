@@ -90,6 +90,28 @@ describe("task document runtime", () => {
     expect((await runtime.list({ sessionId: "right" })).activeSurface.path).toBe("two.docx");
   });
 
+  test("LAWOSS: the task learns whether the user has its document open or only the assistant does", async () => {
+    const previous = usePanelTabStore.getState().sessions;
+    usePanelTabStore.setState({ sessions: {} });
+    try {
+      const { runtime, document } = fixture();
+      const entry = document("a", "Zmluva.docx");
+      const openForUser = async () => (await runtime.list({ sessionId: "left" })).activeSurface.openForUser;
+      await runtime.select({ sessionId: "left", path: "Zmluva.docx" });
+      expect(await openForUser()).toBe(false);
+      // Visible beside the chat.
+      const pane = { isConnected: true };
+      entry.destinations.set(pane, { active: false, visible: true });
+      expect(await openForUser()).toBe(true);
+      entry.destinations.delete(pane);
+      expect(await openForUser()).toBe(false);
+      // A tab behind another one, also when a link opened it under a different tab id.
+      usePanelTabStore.getState().openTab("workspace:a", { ...entry.props.tab, id: "file:zmluva.docx" }, "main", "right");
+      expect(await openForUser()).toBe(true);
+      expect((await runtime.list({ sessionId: "left" })).surfaces.map(surface => surface.openForUser)).toEqual([true]);
+    } finally { usePanelTabStore.setState({ sessions: previous }); }
+  });
+
   test("same filenames in other projects cannot redirect a task", async () => {
     const { runtime, document } = fixture();
     document("a", "contract.docx", async () => "a");

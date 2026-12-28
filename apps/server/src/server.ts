@@ -1935,10 +1935,11 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   // LAWOSS (RAM 2 GB, #367, ADR 0017): a forward that builds a location (plugins and every MCP) is admitted
   // into the MCP budget of that location first; the chat's own folder for session actions.
   const engineScope = workspaceEngineScope(input.config, workspace);
-  // LAWOSS (#367): a client and its cases share connectors and providers. The case folder that already runs them answers
-  // the client folder's status and model reads; otherwise each read starts a second MCP set or stops the running one.
-  const clientCatalog = method === "GET" && /^\/(?:mcp|model(?:\/default)?|provider|integration)$/.test(path) && directory === await canonicalFilePath(root);
-  const resident = clientCatalog && engineScope ? engineMcpBudgetFor(input.config)?.residentWithin({ ...engineScope, directory: normalizeOpencodeDirectory(directory) }, directory) : null;
+  // LAWOSS (#367): a client and its cases share connectors and providers. The folder that already runs them answers the
+  // status and model reads of the client and of its other cases; otherwise two open chats would stop each other's MCP set
+  // with every read, without end. A folder starts its own set with the first message, never with a status read.
+  const clientCatalog = method === "GET" && /^\/(?:mcp|model(?:\/default)?|provider|integration)$/.test(path);
+  const resident = clientCatalog && engineScope ? engineMcpBudgetFor(input.config)?.residentWithin({ ...engineScope, directory: normalizeOpencodeDirectory(directory) }, await canonicalFilePath(root)) : null;
   const catalogDirectory = resident && await allowed(resident) ? resident : directory;
   if (catalogDirectory !== directory) target.searchParams.set("location[directory]", catalogDirectory);
   const admissionScope = engineScope ? { ...engineScope, directory: normalizeOpencodeDirectory(sessionID ? sessionDirectory : catalogDirectory) } : null;
@@ -6659,7 +6660,7 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
   });
   engineMcpBudgets.set(config, budget);
   const previousAdmission = config.lawossEngineMcpAdmission;
-  config.lawossEngineMcpAdmission = async ({ method, path, directory, sessionID, duringActivation }) => {
+  config.lawossEngineMcpAdmission = async ({ method, path, directory, sessionID, duringActivation, sending }) => {
     // Inbox polling asks each project for active sessions. A location-free request needs no workspace scan.
     if (!initializesEngineMcp(method, path)) return () => undefined;
     const workspace = config.workspaces.find(candidate => {
@@ -6668,7 +6669,7 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
     });
     const connection = workspace ? resolveWorkspaceOpencodeConnection(config, workspace) : null;
     const baseUrl = connection?.baseUrl?.trim() ?? "";
-    return admitEngineMcp(config, method, path, baseUrl ? { baseUrl, authHeader: connection?.authHeader ?? null, directory: normalizeOpencodeDirectory(directory) } : null, sessionID, duringActivation === true);
+    return admitEngineMcp(config, method, path, baseUrl ? { baseUrl, authHeader: connection?.authHeader ?? null, directory: normalizeOpencodeDirectory(directory) } : null, { sessionID, duringActivation, sending });
   };
   const sweep = setInterval(() => { void budget.sweep().catch(() => undefined); }, Math.min(60_000, Math.max(1_000, settings.idleMs / 4 || 60_000)));
   sweep.unref?.();
@@ -6680,7 +6681,7 @@ function installEngineMcpBudget(config: ServerConfig): () => void {
   };
 }
 
-async function admitEngineMcp(config: ServerConfig, method: string, path: string, scope: EngineScope | null, sessionID?: string, duringActivation = false): Promise<() => void> {
+async function admitEngineMcp(config: ServerConfig, method: string, path: string, scope: EngineScope | null, { sessionID, duringActivation, sending }: { sessionID?: string; duringActivation?: boolean; sending?: boolean } = {}): Promise<() => void> {
   const budget = engineMcpBudgetFor(config);
   if (!budget || !scope) return () => undefined;
   if (!initializesEngineMcp(method, path)) return () => undefined;
@@ -6689,7 +6690,7 @@ async function admitEngineMcp(config: ServerConfig, method: string, path: string
   // Plugin počas aktivácie na poradie prijímania nečaká, zastaranú lokalitu vybaví prijatie na pozadí.
   if (!duringActivation && readsEngineConfig(path)) await budget.refreshIfStale(scope);
   const session = sessionID ?? (budget.limit > 0 ? engineSessionAction(method, path) : null);
-  return budget.admit(session ? await engineSessionScope(scope, session) : scope, { awaitReady: !duringActivation });
+  return budget.admit(session ? await engineSessionScope(scope, session) : scope, { awaitReady: !duringActivation, sending });
 }
 
 // Publish changed shared definitions and refresh the native location after a

@@ -41,6 +41,13 @@ export function visibleDocumentDestination(entry: Entry) {
   return visible;
 }
 
+/** 🟡 LAWOSS: dokument má otvorený advokát (viditeľný alebo v karte panela). Inak ho asistent pripravil len na pozadí a originál Wordu nemení. */
+function openForUser(entry: Entry) {
+  const { id, value } = entry.props.tab;
+  return Boolean(visibleDocumentDestination(entry)) || Boolean(usePanelTabStore.getState().sessions[entry.props.sessionId]?.tabs.some(tab =>
+    tab.id === id || (tab.type === "artifact" && !tab.storage && value !== undefined && tab.value === value)));
+}
+
 export function documentPreviewVisible(entry: Entry, sessionId: string) {
   return entry.tasks.has(sessionId) && !entry.dismissed.has(sessionId) && !visibleDocumentDestination(entry);
 }
@@ -347,7 +354,7 @@ export function createDocumentRuntime(createHost = () => document.createElement(
       try { active = current(sessionId, project); } catch { /* No selected document yet. */ }
       const available = [...entries.values()].filter(entry => belongs(entry, project) && !entry.fileEditing);
       const owned = available.filter(entry => entry.sessions.has(sessionId) || entry === active);
-      const surface = (entry: Entry) => ({ ...entry.registration!.surface, sessionId, sessionIds: [sessionId] });
+      const surface = (entry: Entry) => ({ ...entry.registration!.surface, sessionId, sessionIds: [sessionId], openForUser: openForUser(entry) }); // 🟡 LAWOSS: openForUser
       const files = owned.map(entry => ({
         name: entry.props.tab.label, path: entry.registration?.surface.path ?? entry.props.tab.value,
         sessionId, active: entry === active,

@@ -1,10 +1,10 @@
 /**
  * Parity harness: TypeScript deadline-rules.ts (oracle) vs. the Rust port.
- * Run through `lawoss/rust/parity/run.sh`; it prepares zod and builds the Rust binary.
+ * Run through `lawoss/rust/parity/run.sh` after installing the locked server dependencies.
  * Deterministic corpus (seeded LCG) over every day of 2020–2035 plus out-of-range probes.
  */
 import { spawnSync } from "node:child_process";
-import { calculateDeadline } from "./src/calendar/deadline-rules.ts";
+import { calculateDeadline } from "../../../apps/server/src/calendar/deadline-rules.ts";
 
 const [rustBin, perDayArg] = process.argv.slice(2);
 const perDay = Number(perDayArg ?? 6);
@@ -80,7 +80,7 @@ const rustStart = performance.now();
 let actual: Outcome[];
 if (rustBin === "--wasm") {
   // The exact artifact the server ships (apps/server/src/lawoss/rust/deadlines-wasm.generated.ts).
-  const { calculateDeadlineRust, loadRustDeadlines } = await import("./src/lawoss/rust/deadlines.ts");
+  const { calculateDeadlineRust, loadRustDeadlines } = await import("../../../apps/server/src/lawoss/rust/deadlines.ts");
   await loadRustDeadlines();
   actual = inputs.map(i => calculateDeadlineRust(i) as Outcome);
 } else {

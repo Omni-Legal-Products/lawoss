@@ -52,9 +52,10 @@ test("rejects directories and disguised PDFs; signature verification failure doe
   const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-syn-"));
   const file = path.join(dir, "SYN.pdf");
   let ran = false;
+  let refusal = Error("invalid signature");
   const bridge = createChevron7Signing({}, {
     find: async () => ({ available: true, bundle: "bundle", helper: "helper" }),
-    verify: async () => { throw Error("invalid signature"); },
+    verify: async () => { throw refusal; },
     run: async () => { ran = true; },
   });
   try {
@@ -65,6 +66,9 @@ test("rejects directories and disguised PDFs; signature verification failure doe
     assert.equal(await isSigningPdf(file), false);
     await writeFile(file, "%PDF-1.4");
     assert.deepEqual(await bridge.sign({ relativePath: "SYN.pdf", resolveWorkspace: async () => dir, confirmFile: async () => true }), { status: "failed" });
+    // codesign exits 3 for an intact app whose publisher is outside CHEVRON7_REQUIREMENT.
+    refusal = Object.assign(Error("requirement not satisfied"), { code: 3 });
+    assert.deepEqual(await bridge.sign({ relativePath: "SYN.pdf", resolveWorkspace: async () => dir, confirmFile: async () => true }), { status: "untrusted" });
     assert.equal(ran, false);
   } finally { bridge.dispose(); await rm(dir, { recursive: true, force: true }); }
 });

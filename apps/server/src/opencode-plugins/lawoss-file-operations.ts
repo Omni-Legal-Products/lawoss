@@ -20,6 +20,7 @@ import { CREATE_FILE_RULE, EXACT_NAME_RULE, FILE_REPORT_RULE, fileOperationToolT
 import { listWorkspaces, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
 import { hideEngineEnvFromShell } from "./wiki-agent-secret.js";
 import { nativeTool } from "./native-tool.js";
+import { allowWordOriginal } from "./lawoss-word-original.js";
 import { directTool } from "./lawoss-direct-tool.js";
 import { registerPrimaryContext } from "./native-review-worker.js";
 
@@ -145,6 +146,8 @@ async function execute(input: z.output<typeof args>, context: OpenCodeContext): 
     metadata: { lawossFiles: plan.operations, ...(input.description ? { description: input.description } : {}) } }), visiblePaths(plan).join(", "));
   if (declined) return declined;
   const result = await post(context, workspace, "apply", { operations, approved: plan.operations, revision: plan.revision, sessionID: context.sessionID });
+  // Dokument, ktorý založil tento chat, smie potom meniť priamo (lawoss-word-original.ts).
+  for (const item of input.operations) if (item.operation === "create_file" && item.path) allowWordOriginal(context.sessionID, absolute(item.path));
   return fileOperationToolText(result);
 }
 

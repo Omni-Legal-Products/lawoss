@@ -187,12 +187,29 @@ test("explicitný reload otvorí priečinok bez inicializácie a uvoľní predo�
   expect(disposed).toEqual(["/a"]);
 });
 
-test("akcia chatu sa rozpozná; ostatné engine cesty nie", () => {
-  expect(engineSessionAction("POST", "/session/ses_1/command")).toBe("ses_1");
-  expect(engineSessionAction("post", "/api/session/ses_1/prompt")).toBe("ses_1");
-  expect(engineSessionAction("GET", "/session/ses_1/message")).toBeNull();
-  expect(engineSessionAction("POST", "/session")).toBeNull();
-  expect(engineSessionAction("GET", "/mcp")).toBeNull();
+test("požiadavka, ktorú engine vykoná v priečinku chatu, sa rozpozná; ostatné engine cesty nie", () => {
+  for (const [method, path] of [["POST", "/session/ses_1/command"], ["post", "/api/session/ses_1/prompt"], ["POST", "/api/session/ses_1/agent"],
+    ["POST", "/api/session/ses_1/model"], ["PATCH", "/api/session/ses_1"], ["GET", "/session/ses_1/permission"], ["POST", "/session/ses_1/permission/per_1/reply"]]) {
+    expect([method, path, engineSessionAction(method!, path!)]).toEqual([method, path, "ses_1"]);
+  }
+  for (const [method, path] of [["GET", "/session/ses_1"], ["GET", "/session/ses_1/message"], ["POST", "/session/ses_1/interrupt"], ["GET", "/session/active"], ["POST", "/session"], ["GET", "/mcp"]]) {
+    expect([method, path, engineSessionAction(method!, path!)]).toEqual([method, path, null]);
+  }
+});
+
+test("dva prípady odoslané naraz: priečinok odosielanej správy sa medzi krokmi neuvoľní ani naň nikto nečaká", async () => {
+  const { budget, disposed, initialized } = fixture({ limit: 1, drainMs: 60_000 });
+  const first = await budget.admit(scope("/a/M001"), { sending: true });
+  const second = await budget.admit(scope("/a/M002"), { sending: true });
+  // Kroky odoslania (agent, model, prijatie) prídu striedavo; ani jeden nepostaví priečinok znova.
+  for (const directory of ["/a/M001", "/a/M002", "/a/M001", "/a/M002"]) (await budget.admit(scope(directory)))();
+  expect(initialized).toEqual(["/a/M001", "/a/M002"]);
+  expect(disposed).toEqual([]);
+  first(); first();
+  second();
+  // Odoslané a chat už nebeží: ďalší priečinok ich uvoľní ako inokedy.
+  (await budget.admit(scope("/b")))();
+  expect(disposed.sort()).toEqual(["/a/M001", "/a/M002"]);
 });
 
 test("priečinok klienta so spustenými MCP: bežiaci prípad zastúpi koreň a naopak, iný klient nie", async () => {

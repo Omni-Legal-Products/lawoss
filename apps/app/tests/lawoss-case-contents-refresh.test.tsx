@@ -23,9 +23,9 @@ function installGlobals() {
 installGlobals();
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider, useQuery } = await import("@tanstack/react-query");
 const { CaseContentsPanel } = await import("../src/lawoss/lite/case-contents");
-const { revalidateOkfAfterAgentTurn, revalidateOkfOnFocus } = await import("../src/lawoss/okf/overview-refresh");
+const { revalidateOkfAfterAgentTurn, revalidateOkfOnFocus, useOkfRevalidateOnMissingFolder } = await import("../src/lawoss/okf/overview-refresh");
 const { createDocumentRuntime } = await import("../src/react-app/domains/session/artifacts/document-runtime-store");
 restoreGlobals();
 
@@ -63,6 +63,29 @@ test("súbor, ktorý zapísal asistent, sa v Obsahu spisu ukáže bez kliknutia;
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();
+    queries.clear();
+  }
+});
+
+test("keď priečinok otvoreného klienta zmizne, prehľad sa prečíta hneď a len raz", async () => {
+  let reads = 0;
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Page = ({ missing }: { missing: boolean }) => {
+    useOkfRevalidateOnMissingFolder(missing, "w");
+    useQuery({ queryKey: ["okf-overview", "synthetic"], queryFn: async () => ++reads, staleTime: Infinity });
+    return null;
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const show = async (missing: boolean) => {
+    await act(async () => { root.render(<QueryClientProvider client={queries}><Page missing={missing} /></QueryClientProvider>); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    return reads;
+  };
+  try {
+    expect([await show(false), await show(false), await show(true), await show(true), await show(false)]).toEqual([1, 1, 2, 2, 2]);
+  } finally {
+    await act(async () => { root.unmount(); });
     queries.clear();
   }
 });
