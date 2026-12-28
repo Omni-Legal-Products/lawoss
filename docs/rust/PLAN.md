@@ -193,3 +193,8 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   without deadlock; no leaked lock entries or temp files. Parity: 10 000-op scripted session, outcomes identical and
   trees byte-identical (content, mode, links). Findings F-2.2-1 (revision collision) and F-2.2-2 (TS temp-file leak)
   in PORTING.md.
+- 2026-12-28: Integration branch `rust/main` (from `dev` at that time). All Rust-port PRs target it:
+  #844 → `rust/main`, stacked #846 → #844, #847 → #846; #850 (TS fixes F-2.2-1/F-2.2-2) → `rust/main`.
+  `dev` stays untouched until MČ approves merging `rust/main` into `dev` as one reviewed step (ADR 0011).
+  New Rust work: branch from `rust/main` (or the top of the stack), PR into `rust/main`. Keep `rust/main`
+  current by merging `dev` into it, never the other way without review.
