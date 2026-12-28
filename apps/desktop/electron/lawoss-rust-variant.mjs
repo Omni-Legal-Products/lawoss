@@ -29,7 +29,7 @@ if (isRustVariant) {
 let front = null;
 const freePort = () => new Promise((resolve, reject) => {
   const s = createServer(); s.once("error", reject);
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  s.listen(0, "127.0.0.1", () => { const address = s.address(); const port = typeof address === "object" && address ? address.port : 0; s.close(() => resolve(port)); });
 });
 
 function frontBinary(resourcesPath) {
@@ -48,6 +48,10 @@ export async function reserveRustFrontPort() {
  * Synchronous hook for `publishServerConnection`: spawns the front for the Node URL that was just
  * published and replaces the published URL at once, so no client ever caches the Node address.
  * Health is checked afterwards; on failure the state falls back to Node.
+ */
+/**
+ * @param {Record<string, any>} state legalworkServerState from runtime.mjs
+ * @param {{ resourcesPath?: string, log?: Pick<Console, "info" | "warn"> }} [options]
  */
 export function attachRustFront(state, { resourcesPath, log = console } = {}) {
   if (!isRustVariant || process.env.LAWOSS_RUST_FRONT === "off") return null;
