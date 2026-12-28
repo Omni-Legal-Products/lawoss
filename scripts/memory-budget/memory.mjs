@@ -136,6 +136,23 @@ function complete(sample) {
     && Number.isFinite(sample.totalMb) && sample.totalMb > 0 && Number.isFinite(sample.t);
 }
 
+// A worker can exit between the job query and the system snapshot. Record
+// every lower bound, but never let one certify a peak or hide either endpoint.
+export function windowsCoverage(samples) {
+  if (!samples.length || !complete(samples[0]) || !complete(samples.at(-1))) return false;
+  let partial = 0, partialPeak = 0, completePeak = 0;
+  for (const sample of samples) {
+    if (complete(sample)) completePeak = Math.max(completePeak, sample.totalMb);
+    else {
+      if (sample.rootPresent !== true || !Number.isInteger(sample.missing) || sample.missing <= 0 ||
+          sample.missing >= sample.processes || !Number.isFinite(sample.t) || !(sample.totalMb > 0)) return false;
+      partial++;
+      partialPeak = Math.max(partialPeak, sample.totalMb);
+    }
+  }
+  return partial * 100 <= samples.length && partialPeak < completePeak;
+}
+
 export function summarize(samples, budgetMb, requiredPhases = []) {
   const valid = samples.filter(complete);
   const totals = valid.map(sample => sample.totalMb).sort((a, b) => a - b);

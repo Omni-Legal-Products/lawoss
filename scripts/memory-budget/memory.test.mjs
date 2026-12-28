@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanExit, parseFootprints, treeSample, parseProcessTable, planClientVisits, parseSmapsRollup, parseTopMemory, parseTopOutput, processKind, selectTree, summarize } from "./memory.mjs";
+import { windowsCoverage, cleanExit, parseFootprints, treeSample, parseProcessTable, planClientVisits, parseSmapsRollup, parseTopMemory, parseTopOutput, processKind, selectTree, summarize } from "./memory.mjs";
 
 test("strom procesov: potomkovia aj osirelé procesy s cestou appky", () => {
   const rows = parseProcessTable([
@@ -91,6 +91,26 @@ test("the budget requires a live root, valid totals and coverage of every reques
   const over = treeSample(rows, new Map([[10, 2048.01]]), 10, "open", 2);
   assert.equal(summarize([ready, open, over], 2048).withinBudget, false);
   assert.equal(summarize([ready, open, over], 2048).peakMb, 2049);
+});
+
+test("Windows requires complete endpoints, a complete peak and at least 99% complete samples", () => {
+  const valid = Array.from({ length: 100 }, (_, i) => ({
+    t: i / 10, phase: "open", rootPresent: true, missing: 0, processes: 2, totalMb: 512,
+  }));
+  const partial = { ...valid[1], missing: 1, totalMb: 400 };
+  const middle = valid.with(1, partial);
+  assert.equal(windowsCoverage([]), false);
+  assert.equal(windowsCoverage(valid), true);
+  assert.equal(windowsCoverage(middle), true);
+  assert.equal(windowsCoverage(valid.with(0, partial)), false);
+  assert.equal(windowsCoverage(valid.with(-1, partial)), false);
+  assert.equal(windowsCoverage(middle.with(2, partial)), false);
+  assert.equal(windowsCoverage(valid.with(1, { ...partial, rootPresent: false })), false);
+  for (const totalMb of [512, 600, 2049]) {
+    const incompletePeak = valid.with(1, { ...partial, totalMb });
+    assert.equal(windowsCoverage(incompletePeak), false);
+    assert.equal(summarize(incompletePeak, 2048).peakMb, totalMb);
+  }
 });
 
 test("malformed or missing native measurements never become zero-cost children", () => {

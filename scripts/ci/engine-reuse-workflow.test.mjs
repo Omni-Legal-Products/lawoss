@@ -33,6 +33,24 @@ test('shared cache producer covers current fingerprint inputs but ignores ordina
   for (const name of ['apps/server/src/connectors/mail.ts', 'apps/app/src/components/ui/button.tsx', 'docs/user-guide/email.md']) assert.equal(matches(name), false, name);
 });
 
+test('the two PR callers share one producer lock before cache lookup, scoped to one merge commit', () => {
+  const producer = workflow('ci-opencode-derivative');
+  assert.deepEqual(producer.concurrency, {
+    group: "opencode-producer-${{ github.event_name == 'pull_request' && inputs.build-mode == 'development' && inputs.reuse-run-id == '' && github.sha || github.run_id }}",
+    'cancel-in-progress': false,
+  });
+  for (const [file, job] of [['ci-tests', 'opencode-derivative'], ['ci-desktop-packaging', 'opencode-engine']]) {
+    const caller = workflow(file);
+    const call = caller.jobs[job];
+    assert.equal(call.uses, './.github/workflows/ci-opencode-derivative.yml');
+    assert.equal(call.with['build-mode'], 'development');
+    assert.equal(call.with.ref, undefined);
+    assert.notEqual(caller.concurrency?.group, producer.concurrency.group);
+  }
+  assert.equal(producer.jobs.runner.steps.find(step => step.id === 'cache').with['lookup-only'], true);
+  assert.equal(producer.jobs.build.needs, 'runner');
+});
+
 test('normal PR reuse still verifies cache bytes and production still rejects development cache reuse', () => {
   const build = workflow('ci-opencode-derivative').jobs.build;
   const restore = build.steps.findIndex(step => step.uses === 'actions/cache/restore@v4');

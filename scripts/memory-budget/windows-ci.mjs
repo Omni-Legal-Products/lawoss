@@ -60,6 +60,7 @@ for (const scenario of ["rapid-1", "rapid-2", "standard", "rapid-3", "rapid-4"])
   ], { stdio: "inherit", timeout: 900_000 });
   const { result } = JSON.parse(await readFile(join(out, "memory-budget.json"), "utf8"));
   assert.equal(result.metric, "privateWorkingSet");
+  assert.equal(result.coverageVerified, true);
   assert(result.withinBudget && result.peakBytes > 0 && result.peakBytes < 2_000_000_000);
   assert(result.workloads.search && result.workloads.layout && result.workloads.xlsx);
   assert(result.phaseCounts.open && result.phaseCounts.settle && result.phaseCounts.xlsx);

@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cleanExit, measureFootprints, parseFootprints, parseProcessTable, planClientVisits, processKind, selectTree, summarize, treeSample } from "./memory.mjs";
+import { cleanExit, measureFootprints, parseFootprints, parseProcessTable, planClientVisits, processKind, selectTree, summarize, treeSample, windowsCoverage } from "./memory.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -396,15 +396,19 @@ const result = { metric, ...summarize(samples, options.budgetMb, requiredPhases)
     openEverySeconds: options.openEvery, settleSeconds: options.settle, search: options.search, layout: !!options.ocrModels, xlsx: options.xlsx },
   // Bez surových chýb, ciest, tokenov a tiel odpovedí.
   failedPhase: failure ? phase : null };
-if (windows && (!result.peakBytes || result.peakBytes >= 2_000_000_000)) result.withinBudget = false;
+if (windows) {
+  result.coverageVerified = windowsCoverage(samples);
+  if (!result.coverageVerified || !result.peakBytes || result.peakBytes >= 2_000_000_000) result.withinBudget = false;
+}
 if (successfulVisits !== options.open + 1 || openedClients.size !== options.open || failure || readFailures || !cleanExit(shutdown, orphans.length)) result.withinBudget = false;
 mkdirSync(options.out, { recursive: true });
 writeFileSync(join(options.out, "memory-budget.json"), JSON.stringify({ result, samples }, null, 2));
 writeFileSync(join(options.out, "app-output.log"), output);
 const peakLabel = result.samples ? `**${result.peakMb} MiB** (t=${result.peakAtSeconds}s)` : "bez vzoriek";
 const summaryLines = [
-  `### Rozpočet RAM ${options.budgetMb} MiB (#367)`, "",
+  windows ? "### Rozpočet RAM pod 2 GB (#367)" : `### Rozpočet RAM ${options.budgetMb} MiB (#367)`, "",
   ...(windows ? [`Windows ${process.arch} · private working set · ${result.peakBytes} B (limit < 2 000 000 000 B)`, ""] : []),
+  ...(result.coverageVerified === false ? ["Neúplné meranie na začiatku, na konci alebo v špičke, chýbajúci hlavný proces alebo menej ako 99 % úplných vzoriek."] : []),
   result.withinBudget ? "**Meranie prešlo.**" : "**Meranie neprešlo.**",
   ...(!shutdown.rootExited ? ["Ukončenie hlavného procesu sa v časovom limite nepotvrdilo."] : []),
   ...(shutdown.rootExited && shutdown.exitCode !== 0 ? [`Neočakávané ukončenie aplikácie (${shutdown.signal ?? shutdown.exitCode}).`] : []),

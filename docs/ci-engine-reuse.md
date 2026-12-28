@@ -27,6 +27,14 @@ are serialized, allowing the active producer to finish saving its cache.
 
 ## Runner selection (LAWOSS)
 
+Desktop packaging and integration tests request the same development engine
+for a PR. These two calls share a concurrency group for that PR merge SHA,
+starting before cache lookup. The second call looks up the verified build
+after the first call finishes. Both callers independently verify the complete
+distribution and upload their own artifacts. If the first call leaves no
+cache, the second still requires a complete build and the first check stays
+failed. Other commits, explicit reuse and production runs have separate groups.
+
 A small `runner` job on `ubuntu-latest` computes the development cache key for
 the pinned `darwin-x64` development builder and looks the cache up without downloading it.
 If the engine is already cached, available from the PR base producer or named

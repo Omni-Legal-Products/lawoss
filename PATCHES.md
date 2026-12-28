@@ -4,11 +4,11 @@
 
 | Súbory | Zmena |
 |---|---|
-| `.github/workflows/ci-opencode-{derivative,cache}.yml`, `scripts/ci/{build-opencode-host,build-opencode-derivative,cache-opencode-derivative,engine-reuse-workflow.test}.mjs`, `docs/{ci-engine-reuse,testing/macos-local-runner}.md` | Pri nedostupnej kapacite ARM64 kompilovať vývojových 12 cieľov na macOS Intel cez pripnutý Bun a osobitný kľúč cache. Produkčný podpis aj izolované testy macOS ostávajú na ARM64. |
+| `.github/workflows/ci-opencode-{derivative,cache}.yml`, `scripts/ci/{build-opencode-host,build-opencode-derivative,cache-opencode-derivative,engine-reuse-workflow.test}.mjs`, `docs/{ci-engine-reuse,testing/macos-local-runner}.md` | Pri nedostupnej kapacite ARM64 kompilovať vývojových 12 cieľov na macOS Intel cez pripnutý Bun a osobitný kľúč cache. Dva behy toho istého PR a SHA vyhľadajú cache postupne, oba overia všetky archívy. Produkčný podpis aj izolované testy macOS ostávajú na ARM64. |
 | `apps/server/src/agent-sandbox/network.integration.test.ts` | Overený HTTPS prenos v hosťovi číta rovnakú licenciu cez jsDelivr. Pôvodný hostiteľ opakovane vrátil HTTP 503. Zostáva rovnaký upstream commit, SHA-256, kontrola TLS aj časový limit. |
 | `docs/patches/opencode-2.1.4-lawoss-{project-stop.patch,windows-watch.receipt.json}`, `packages/opencode-release/build/{recipe.json,README.md}` | Windows ARM64 používa rovnako ako x64 rekurzívne `fs.watch` na koreni. Pri zatvorení inštancie sa tým odstráni súbeh odhlasovania Parcelu a oneskorenej udalosti. Testy pokrývajú výber na oboch architektúrach, premenovanie rodiča a zápis po premenovaní. |
 | `.github/workflows/ci-desktop-packaging.yml`, `scripts/ci/workflow-selection.test.mjs` | Na oboch architektúrach Windows overiť ukončenie inštancie enginu po zmene priečinka a rozpočet RAM skutočnej aplikácie. Kontrola izolácie náhľadu sa spustí raz. |
-| `scripts/memory-budget/{run.mjs,memory.mjs,memory.test.mjs,windows.mjs,windows-ci.cmd,windows-ci.mjs,workbook.mjs,footprint-win32.c}` | Windows Job Object pokrýva aj potomkov oddelených procesov. Meria sa súčet súkromných rezidentných bajtov v jednej snímke. Overuje sa bežné ukončenie aj stav pred vynúteným uprataním. |
+| `scripts/memory-budget/{run.mjs,memory.mjs,memory.test.mjs,windows.mjs,windows-ci.cmd,windows-ci.mjs,workbook.mjs,footprint-win32.c}`, `lawoss/ocr/README.md` | Windows Job Object pokrýva aj potomkov oddelených procesov. Kontrola členstva pred aj po snímke vyžaduje úplnú špičku súkromnej rezidentnej pamäte a aspoň 99 % úplných vzoriek. Overuje sa bežné ukončenie aj stav pred vynúteným uprataním. |
 
 ## Meranie RAM, vyhľadávanie a spracovanie dokumentov (2026-12-28)
 

@@ -116,10 +116,16 @@ static const char *imageName(const UNICODE_STRING *image) {
     return "app";
 }
 
+typedef struct { DWORD assigned, count; ULONG_PTR ids[4096]; } Members;
+
+static BOOL jobMembers(HANDLE job, Members *out) {
+    return QueryInformationJobObject(job, JobObjectBasicProcessIdList, out, (DWORD)sizeof(*out), NULL) &&
+        out->count == out->assigned && out->count <= _countof(out->ids);
+}
+
 static BOOL snapshot(HANDLE job) {
-    static struct { DWORD assigned, count; ULONG_PTR ids[4096]; } members;
-    if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, &members, (DWORD)sizeof(members), NULL) ||
-        members.count != members.assigned || members.count > _countof(members.ids)) return FALSE;
+    static Members members, after;
+    if (!jobMembers(job, &members)) return FALSE;
     if (!members.count) return TRUE;
     // Read every working set from one snapshot. Reuse a bounded buffer even on a busy runner.
     static BYTE *table;
@@ -135,6 +141,17 @@ static BOOL snapshot(HANDLE job) {
         table = next;
     }
     if (used > capacity || used < sizeof(Process)) return FALSE;
+    // A worker can start while Windows collects the process table. Include
+    // both membership lists without counting a PID twice. If a member is
+    // absent from the table, keep the reading as a lower bound.
+    if (!jobMembers(job, &after)) return FALSE;
+    for (DWORD i = 0; i < after.count; i++) {
+        DWORD j = 0;
+        while (j < members.count && members.ids[j] != after.ids[i]) j++;
+        if (j != members.count) continue;
+        if (members.count >= _countof(members.ids)) return FALSE;
+        members.ids[members.count++] = after.ids[i];
+    }
     ULONG offset = 0;
     for (;;) {
         const Process *p = (const Process *)(table + offset);
@@ -151,7 +168,6 @@ static BOOL snapshot(HANDLE job) {
         if (p->next < sizeof(Process) || p->next > used - offset - sizeof(Process)) return FALSE;
         offset += p->next;
     }
-    // A worker exiting between the two calls makes this sample incomplete.
     for (DWORD i = 0; i < members.count; i++)
         if (members.ids[i]) printf("%lu\t0\t0\tunknown\n", (DWORD)members.ids[i]);
     return TRUE;

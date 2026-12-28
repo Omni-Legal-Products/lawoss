@@ -81,6 +81,25 @@ phase counts, the longest observed sample gap, rejected samples and the peak
 breakdown. macOS uses the physical footprint counter through a test helper
 built with Xcode command line tools. Linux reads PSS from procfs.
 
+On native Windows CI, run `scripts\memory-budget\windows-ci.cmd "%APP%" arm64`
+or use `x64` from the repository root in a disposable runner with Node 24,
+MSVC, Python and `RUNNER_TEMP`. The wrapper downloads and verifies the pinned
+fixtures and models in the runner, then runs four rapid scenarios and one
+standard scenario. Only the numeric reports under `%RUNNER_TEMP%\windows-ram`
+go into the CI artifact. Keep application logs private.
+
+The helper launches the packaged executable inside a private Windows job.
+It reads the job membership before and after each system snapshot and sums
+the private working sets of all members, including detached descendants.
+Targets are 100 ms normally and 20 ms during OCR, layout, workbook opening
+and final settling. A disappearing or newly started process can leave a
+partial reading. These readings still count toward the upper limit. Each run
+requires a live root, complete first and last readings, at least 99% complete
+readings and a complete peak strictly below 2,000,000,000 bytes. Read errors,
+a missing phase, forced shutdown or a surviving process fail the run.
+The report gives the largest gap between complete samples. Shorter spikes
+between readings remain possible.
+
 The search check runs ten alternating hit/miss pairs against 1,000 generated
 pages after preparation. The layout check forces one local OCR and layout job
 on a pinned synthetic image, verifies its persisted evidence, and waits for

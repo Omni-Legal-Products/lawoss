@@ -34,6 +34,13 @@ on:
 permissions:
   contents: read
   actions: read
+# Desktop packaging and integration tests both request this engine on a PR.
+# Hold the lock from cache lookup through verified publication, before either
+# workflow allocates a compiler. Keep unrelated commits and releases independent.
+concurrency:
+  group: opencode-producer-${{ github.event_name == 'pull_request' && inputs.build-mode == 'development' && inputs.reuse-run-id == '' && github.sha || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   # 🟡 LAWOSS: výber runnera na ubuntu. macOS arm64 runnery GitHubu bývajú preťažené a beh
   # potom zruší job „not acquired by Runner“, hoci engine netreba kompilovať. Engine, ktorý už
