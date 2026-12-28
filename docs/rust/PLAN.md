@@ -1,0 +1,144 @@
+# LAWOSS in Rust — migration plan
+
+Status: **proposal, phase 0 in progress** (started 2026-12-27, branch `rust/foundation-deadlines`).
+Decision record: [ADR 0029 (proposal)](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
+under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). No phase 1 work lands on `dev`
+until the ADR is accepted. This file tracks execution, not the decision.
+
+## 1. Goal
+
+Move LAWOSS from Electron + Bun/Node (TypeScript) to a **Rust core and a Rust desktop shell**, keeping
+the React UI as long as it serves us. Expected wins:
+
+- **Smaller and faster:** today's macOS zip is about 390 MB. Tauri 2 plus a Rust server should land
+  under 80 MB, start in under 1 s, and idle well below Electron's RAM use.
+- **Correctness for legal logic:** deadlines, fee tariffs (AAT/ČAK), ISDS, insolvency calculations,
+  approval gates and audit trails become typed, exhaustively matched, and property-tested.
+- **Security:** a memory-safe core, a narrow IPC surface, a capability-based sandbox for agent tools,
+  and reproducible, signable single binaries (SignPath / Apple notarisation, see #686).
+- **Portability:** one `lawoss-core` library usable from the desktop, a headless server, a CLI and
+  WASM (the Word add-in and browser extension).
+
+Non-goals (for now): rewriting the React UI, replacing the OpenCode engine, or breaking upstream syncability
+with LegalWork before Rust parity is proven.
+
+## 2. Current architecture (measured 2026-12-27)
+
+| Part | Tech | Size |
+|---|---|---|
+| `apps/app` | React + Vite UI, Word task pane | ~2 400 files / 388 k lines |
+| `apps/server` | Bun/Node HTTP API, filesystem-backed, zod schemas | ~1 900 files / 298 k lines |
+| `apps/desktop` | Electron main process + native helpers | ~14 files / 4 k lines |
+| `apps/orchestrator` | Bun CLI | ~7 k lines |
+| `data-service` | TS service | ~23 k lines |
+| `packages/*` | isds, openui, types, ui, opencode-release, MCPs | — |
+| engine | bundled `opencode` binary, spawned as `opencode serve` | external |
+
+## 3. Strategy: strangler fig, parity first
+
+1. **Never a big-bang rewrite.** Each module is ported behind its existing HTTP/IPC contract. The TS
+   implementation stays the oracle until the Rust one passes the **same fixtures** (golden tests).
+2. **Pure domain logic first**, I/O later, UI last (or never).
+3. **Contracts are generated, not duplicated:** zod schemas → JSON Schema → Rust types (`typify`/`schemars`),
+   and Rust → TS types via `ts-rs`, so both sides cannot drift.
+4. **Dual-run in CI:** for every ported module, a parity job feeds identical inputs to TS and Rust and diffs
+   the outputs.
+5. **Upstream-friendly:** Rust code lives in new files (`lawoss/rust/**`, green zone). Upstream files change
+   only through small, documented hooks recorded in `PATCHES.md`.
+
+## 4. Target architecture
+
+```
+lawoss/rust/                      Cargo workspace
+  crates/
+    lawoss-dates        civil dates, time zones (jiff), working-day calendars
+    lawoss-deadlines    deadline rule engine (DE/EW/US today; CZ/SK next)
+    lawoss-schema       shared types generated from zod JSON Schema; ts-rs exports
+    lawoss-store        filesystem-backed project/matter storage, atomic writes, file watching
+    lawoss-audit        append-only hash-chained audit and approval ledger
+    lawoss-isds         Czech data boxes (ISDS) SOAP client
+    lawoss-ocr          doc → markdown pipeline (pdf text, tesseract, cloud fallback)
+    lawoss-engine       supervisor for the opencode engine process + SSE bridge
+    lawoss-server       axum HTTP API, drop-in for apps/server routes
+    lawoss-napi         napi-rs bindings, so Node can call Rust during the transition
+    lawoss-wasm         wasm-bindgen build for the Word add-in / browser
+  apps/
+    lawoss-desktop      Tauri 2 shell hosting apps/app (replaces Electron)
+    lawoss-cli          headless CLI (orchestrator replacement)
+```
+
+Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserror`, `tracing`,
+`notify`, `rusqlite` (where an index is needed), `reqwest` + `rustls`, `tauri` 2, `napi-rs`, `proptest`, `insta`.
+
+## 5. Phases
+
+### Phase 0: foundation (now)
+- [x] Plan in the repository (`docs/rust/PLAN.md`).
+- [x] Cargo workspace `lawoss/rust`, toolchain pin, fmt/clippy settings.
+- [x] `lawoss-dates`: ISO day arithmetic, weekday, Easter, nth/last weekday.
+- [x] `lawoss-deadlines`: full port of `apps/server/src/calendar/deadline-rules.ts`, with all test cases
+      and the recorded LTO/Gebühren-Portal oracle fixtures.
+- [x] Parity harness `lawoss/rust/parity/run.sh`: a seeded corpus (every day of 2020–2035 ± probes, all
+      rules, random facts) runs through TS and Rust and diffs day, cutoff, zone, skill, trace, echoed input and refusals.
+- [x] CI workflow `.github/workflows/ci-rust.yml` (fmt, clippy `-D warnings`, tests, parity).
+- [ ] Generate `DeadlineInput` from the zod schema (JSON Schema → Rust) instead of hand-mirroring it.
+- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision.
+
+### Phase 1: Rust inside the existing app (napi-rs)
+- `lawoss-napi` exposes `calculateDeadline`; the TS server calls it behind a flag `LAWOSS_RUST_DEADLINES=1`.
+- Port further pure modules: CZ/SK deadlines (`lawoss/deadlines`, rule packs), fee calculations,
+  `wiki/line-diff`, `views/schema` validation, hashing/ledger (`deadlines/ledger.ts`, `hash.ts`).
+- Add **Czech and Slovak** deadline rules natively in Rust (§ 57 o. s. ř., § 121 ff. SŘ, SK CSP),
+  with fixtures checked against e-Sbírka/Slov-Lex text.
+- Exit: Rust paths are on by default in alpha builds, and the parity jobs are green for 2 weeks.
+
+### Phase 2: Rust server (axum) behind the same API
+- `lawoss-server` implements routes group by group (calendar → deadlines → projects/files → approvals
+  → back office → assistant). Unported routes go through a reverse proxy to the Node server.
+- Engine supervisor in Rust (spawn `opencode serve`, health check, restart backoff, SSE relay).
+- Storage: same on-disk layout as today, so data migrates zero-copy and rollback stays possible.
+- Exit: the Node server is no longer started in alpha; the e2e suite passes against Rust.
+
+### Phase 3: Tauri 2 desktop shell
+- Replace `apps/desktop/electron` with `lawoss-desktop` (Tauri 2), loading the existing `apps/app` build.
+- Re-implement the Electron IPC surface (preload API) as Tauri commands, one by one, with a
+  compatibility shim exposing the same `window.*` API to the UI.
+- Native pieces: notifications, the `lw-recording` protocol, the file picker, auto-update (Tauri updater
+  + the existing `latest-mac.yml` channel), deep links, Office sideload.
+- Signing: Apple notarisation + SignPath on Windows; release evidence JSON stays.
+- Exit: alpha users get the Tauri build; Electron is kept one release as a fallback.
+
+### Phase 4: ambitious (optional, decided by ADR)
+- Port the agent runtime's tool host to Rust with a capability sandbox (seatbelt / landlock / AppContainer).
+- `lawoss-wasm` for the Word add-in calculations offline.
+- Evaluate a Rust UI (Dioxus/Leptos) only if the React UI becomes a bottleneck. It is **not** assumed.
+- Local inference/embeddings via `candle` for fully offline memory search.
+
+## 6. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Upstream LegalWork sync gets harder | Rust lives in new files; hooks are tiny and listed in `PATCHES.md`; TS stays the fallback until parity |
+| Behaviour drift in legal calculations | golden fixtures + dual-run parity CI; TS remains the oracle until sign-off |
+| Electron-only APIs (Office, recording) | shim layer; port per API with e2e; keep Electron one release |
+| Team velocity / Rust skills | start with small pure crates; strict clippy; documented patterns in this file |
+| Scope creep | each phase has an exit criterion; Phase 4 needs a separate ADR |
+
+## 7. How to resume work
+
+```sh
+cd lawoss/rust
+cargo test --workspace          # all Rust tests incl. deadline fixtures
+cargo clippy --workspace -- -D warnings
+```
+
+Read the **Log** below for the latest state, then pick the first unchecked item in the current phase.
+
+## 8. Log
+
+- 2026-12-27: Plan created. Workspace `lawoss/rust` with `lawoss-dates` and `lawoss-deadlines` (a port of
+  `deadline-rules.ts` v2026.10.04.1). All TS test cases and oracle fixtures were ported as Rust tests.
+  Parity harness: 175 980 cases (70 255 results, 105 725 refusals), **0 differences**; TS 5.6 s vs
+  Rust 1.3 s, including process start and JSON. Added CI workflow `ci-rust.yml`.
+  Next: the ADR in the coordination repo; then phase 1 (`lawoss-napi`, flag `LAWOSS_RUST_DEADLINES`).
+- 2026-12-27: ADR 0029 proposal opened as lawOSS-like-SK-CZ#184.

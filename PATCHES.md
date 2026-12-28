@@ -1,5 +1,12 @@
 # LAWOSS downstream patches
 
+## Základ jadra Rust (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `.github/workflows/ci-rust.yml` | Pripnuté nástroje a závislosti, porovnanie s pôvodným výpočtom TypeScript. |
+| `scripts/ci/workflow-selection.test.mjs`, `.github/workflows/{ci-desktop-packaging,ci-docx,ci-i18n,ci-legalwork-ui-mcp,ci-telegram}.yml` | Kontrola cieľových vetiev balenia zohľadňuje aj integračnú vetvu `rust/main`. |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.
