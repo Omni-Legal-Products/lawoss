@@ -1,5 +1,6 @@
 /** LAWOSS #492: náhľad prázdneho alebo poškodeného súboru (`lawoss/domains/artifacts/unreadable-file-notice.tsx`). */
 export const filePreviewEn = {
+  "lawoss.xlsx.use_excel": "Use Excel for sheet structure and advanced formatting. Cell values, formulas, and basic formatting can be edited here.",
   "lawoss.pdf_reader.actions": "File actions",
   "lawoss.pdf_reader.tools": "PDF tools",
   "lawoss.pdf_signatures.issuer": "Certificate issuer",
@@ -32,6 +33,7 @@ export const filePreviewEn = {
   "lawoss.file_preview.open_external": "Open in another application",
 };
 export const filePreviewSk = {
+  "lawoss.xlsx.use_excel": "Štruktúru hárkov a pokročilé formátovanie upravíte v Exceli. Tu sa dajú meniť hodnoty buniek, vzorce a základné formátovanie.",
   "lawoss.pdf_reader.actions": "Možnosti súboru",
   "lawoss.pdf_reader.tools": "Nástroje PDF",
   "lawoss.pdf_signatures.issuer": "Vydavateľ certifikátu",
@@ -64,6 +66,7 @@ export const filePreviewSk = {
   "lawoss.file_preview.open_external": "Otvoriť v inej aplikácii",
 };
 export const filePreviewCs = {
+  "lawoss.xlsx.use_excel": "Strukturu listů a pokročilé formátování upravíte v Excelu. Zde lze měnit hodnoty buněk, vzorce a základní formátování.",
   "lawoss.pdf_reader.actions": "Možnosti souboru",
   "lawoss.pdf_reader.tools": "Nástroje PDF",
   "lawoss.pdf_signatures.issuer": "Vydavatel certifikátu",
@@ -96,6 +99,7 @@ export const filePreviewCs = {
   "lawoss.file_preview.open_external": "Otevřít v jiné aplikaci",
 };
 export const filePreviewDe = {
+  "lawoss.xlsx.use_excel": "Blattstruktur und erweiterte Formatierung bearbeiten Sie in Excel. Hier lassen sich Zellwerte, Formeln und grundlegende Formatierung ändern.",
   "lawoss.pdf_reader.actions": "Dateiaktionen",
   "lawoss.pdf_reader.tools": "PDF-Werkzeuge",
   "lawoss.pdf_signatures.issuer": "Zertifikatsaussteller",

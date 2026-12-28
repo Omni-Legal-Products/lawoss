@@ -3717,3 +3717,15 @@ Test alfy 52: asistent vložil do zmluvy celý nový odsek cez `insert_paragraph
 | `apps/app/scripts/docx-review.tsx`, `apps/app/tests/docx-writing-locations.test.ts` | Vzorový list sa píše s `tracked: false`; testy prijatia, odmietnutia, exportu a prázdneho odseku. |
 
 Odmietnutie odseku na úplnom konci dokumentu alebo bunky, prípadne pred tabuľkou, nechá jeden prázdny riadok.
+
+## Sumy s desatinnou čiarkou a jazyk editorov (28. 12. 2026)
+
+Editor tabuliek nechal „966,09“ alebo „3 087,27“ textom, ktorý sa nesčítal, čísla ukazoval s bodkou a ponuky mal po anglicky. Editor Wordu ukázal pri otváraní „Loading document...“, lebo obrazovku načítania kreslí mimo svojho prekladu.
+
+| Súbor | Zmena |
+|---|---|
+| `patches/@univerjs__core@0.25.1.patch`, `pnpm-lock.yaml` | `getNumfmtParseValueFilter` prečíta jednu čiarku ako desatinnú (`12,5 %`, `3 087,27`, `1 200,00 €`, `12,5 Kč`). Aj „1,234“ je teraz 1,234 ako v slovenskom a českom Exceli, predtým 1234. Medzery oddeľujú tisíce len pri desatinnej čiarke alebo mene, IČO „35 123 456“ ostáva textom. Viac ako 15 číslic ostáva textom, aby sa nestratila presnosť. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-xlsx-editor.tsx` | Jazyk ponúk a zobrazenie čísel podľa jazyka appky (`workbookLocale`, `showDecimalComma`), text o úprave v Exceli z prekladu. Univer nemá češtinu: po česky sú čísla, ponuky ostávajú po anglicky. |
+| `apps/app/src/react-app/domains/session/artifacts/artifact-docx-editor.tsx` | `DocxEditor` je v `LocaleProvider` s tým istým prekladom, takže aj načítanie a chyba sú v jazyku appky. |
+
+LAWOSS súbory: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`, `apps/app/src/lawoss/i18n/file-preview.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.

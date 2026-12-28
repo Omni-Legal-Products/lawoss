@@ -2,16 +2,34 @@ diff --git a/lib/es/index.js b/lib/es/index.js
 index a1dde7f..c2cb1d4 100644
 --- a/lib/es/index.js
 +++ b/lib/es/index.js
-@@ -5498,10 +5498,16 @@ const currencySymbols = [
+@@ -5498,10 +5498,34 @@ const currencySymbols = [
  const currencySymbolSet = new Set(currencySymbols);
  /**
  * Get the numfmt parse value, and filter out the parse error.
-+* numfmt reads text the American way, but a date with dots starts with the day (1. 2. 2025 is 1 February).
-+* A dotted date without a year and a decimal comma (12,5 %) would be misread, so they stay text.
++* numfmt reads text the American way, but a date with dots starts with the day (1. 2. 2025 is 1 February)
++* and a single comma is a decimal comma (12,5 % or 3 087,27). Spaces group digits only next to a decimal
++* comma or a currency, so 35 123 456 (a company number) stays text, and so does a dotted date without a year.
  */
 +const dottedDate = /^\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.\s*\d{2,4}(?![\d:])/;
 +const misreadText = /^\s*\d{1,2}\s*\.\s+\d{1,2}(?!\d)|\d,(?!\d{3}(?!\d))|^\D*0,/;
++const decimalComma = /^\s*([-+]?)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:,(\d+))?\s*(%|€|Kč)?\s*$/;
++const parseDecimalComma = (value) => {
++	const match = decimalComma.exec(value);
++	if (!match) return null;
++	const [, sign, whole, decimals = "", unit] = match;
++	const digits = whole.replace(/\D/g, "");
++	const grouped = digits !== whole;
++	const currency = unit === "€" || unit === "Kč";
++	if (!decimals && !(grouped && currency) || digits.length + decimals.length > 15) return null;
++	const v = Number(`${sign}${digits}.${decimals || 0}`);
++	const fraction = decimals && `.${"0".repeat(decimals.length)}`;
++	if (unit === "%") return { v: Number((v / 100).toPrecision(15)), z: `0${fraction}%` };
++	if (currency) return { v, z: `#,##0${fraction} "${unit}"` };
++	return grouped ? { v, z: `#,##0${fraction}` } : { v };
++};
  const getNumfmtParseValueFilter = (value) => {
++	const decimal = parseDecimalComma(value);
++	if (decimal) return decimal;
 +	const dayFirst = dottedDate.test(value);
 +	if (!dayFirst && misreadText.test(value)) return null;
  	var _ref, _numfmt$parseDate;
