@@ -3561,7 +3561,9 @@ Chevron7 PR #155 (14. 12.) odstránil z Finder Quick Action skript `chevron7-cli
 
 | Súbor | Zmena |
 |---|---|
-| `packages/types/src/desktop-ipc.ts` | `Chevron7SignResult` má navyše `{ status: "signed"; output }` (relatívna cesta podpísanej kópie v tom istom priečinku). |
+| `packages/types/src/desktop-ipc.ts` | `Chevron7SignResult` má navyše `{ status: "signed"; output }` (relatívna cesta podpísanej kópie v tom istom priečinku) a od 28. 12. stav `untrusted` (vydavateľ nainštalovaného Chevron7 nie je v zozname). |
+
+Vydavateľ Chevron7 (28. 12.): `CHEVRON7_REQUIREMENT` v `lawoss-chevron7.mjs` prijíma tím `W6478B8RSC` (Human in the Loop, od Chevron7 1.40.0) aj `Q7AU96CW7H` (the Software s.r.o., do 1.39.6). Pri ďalšej zmene certifikátu Chevron7 treba nový tím doplniť skôr, ako Chevron7 vyjde, inak LAWOSS podpis odmietne a overenie podpísanej kópie bude `unavailable`.
 
 LAWOSS súbory: `apps/desktop/electron/lawoss-chevron7{,-cli,-signing,-helper}.mjs` (spúšťač pomocníka je v novom `lawoss-chevron7-helper.mjs`, aby detekcia v `lawoss-chevron7.mjs` nič nespúšťala; `cli` ho reexportuje), `apps/app/src/lawoss/domains/integrations/chevron7-file-action.ts`, `apps/app/src/lawoss/i18n/integrations.ts`. Test `node --test apps/desktop/electron/lawoss-chevron7-signing.test.mjs apps/desktop/electron/lawoss-chevron7-cli.test.mjs`.
 

@@ -208,9 +208,12 @@ test("unsupported platform never probes installed apps", async () => {
   assert.deepEqual(await cli.inspect("/tmp/SYN.pdf", "/tmp"), { status: "unavailable" });
 });
 
+test("designated requirement accepts the current and the previous Chevron7 publisher only", () => {
+  assert.equal(CHEVRON7_REQUIREMENT, '=identifier "app.slovensko.chevron7" and anchor apple generic and ' +
+    '(certificate leaf[subject.OU] = "W6478B8RSC" or certificate leaf[subject.OU] = "Q7AU96CW7H")');
+});
+
 test("designated requirement rejects an ad-hoc bundle that only copies the Chevron7 bundle id", { skip: process.platform !== "darwin" }, async () => {
-  assert.match(CHEVRON7_REQUIREMENT, /identifier "app\.slovensko\.chevron7"/);
-  assert.match(CHEVRON7_REQUIREMENT, /certificate leaf\[subject\.OU\] = "Q7AU96CW7H"/);
   const dir = await mkdtemp(path.join(tmpdir(), "lawoss-chevron7-req-"));
   try {
     const bundle = path.join(dir, "Chevron7.app");
@@ -220,6 +223,7 @@ test("designated requirement rejects an ad-hoc bundle that only copies the Chevr
     await copyFile("/bin/echo", path.join(bundle, "Contents", "MacOS", "Chevron7"));
     await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", "app.slovensko.chevron7", bundle]);
     await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
-    await assert.rejects(exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", CHEVRON7_REQUIREMENT, bundle]));
+    // Exit 3 means the requirement parsed and was not satisfied; a malformed requirement exits differently.
+    await assert.rejects(exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", CHEVRON7_REQUIREMENT, bundle]), { code: 3 });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
