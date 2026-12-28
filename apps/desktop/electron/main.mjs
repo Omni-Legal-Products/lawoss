@@ -278,7 +278,7 @@ const isDevMode = !app.isPackaged && process.env.LEGALWORK_DEV_MODE === "1";
 const APP_NAME =
   process.env.LEGALWORK_ELECTRON_APP_NAME?.trim() ||
   brandAppName(isDevMode);
-const DISPLAY_NAME = isRustVariant ? "LAWOSS Rust" : brandAppName(isDevMode);
+const DISPLAY_NAME = brandAppName(isDevMode);
 const APP_IDENTIFIER =
   process.env.LEGALWORK_ELECTRON_APP_IDENTIFIER?.trim() ||
   (isDevMode ? DEV_APP_IDENTIFIER : APP_BUNDLE_IDENTIFIER);
