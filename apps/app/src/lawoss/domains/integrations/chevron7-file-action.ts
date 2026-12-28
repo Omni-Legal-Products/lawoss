@@ -87,6 +87,8 @@ export function useChevron7FileAction(selection: Selection | null, openInSource?
       } else if (status === "busy" || status === "returned" || status === "interrupted") {
         if (status === "returned" || status === "interrupted") refreshChevron7Files(cache, selection);
         toast.info(t(`lawoss.integrations.chevron7.${status}`));
+      } else if (status === "untrusted") {
+        toast.error(t("lawoss.integrations.chevron7.untrusted"));
       } else {
         toast.error(t(status === "invalid-file" ? "lawoss.integrations.chevron7.invalid" : "lawoss.integrations.chevron7.failed"));
       }
