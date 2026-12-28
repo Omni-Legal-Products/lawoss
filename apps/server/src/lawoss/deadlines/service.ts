@@ -6,7 +6,7 @@ import { ApiError } from "../../errors.js";
 import type { WorkspaceInfo } from "../../types.js";
 import type { HostDecisionPort } from "../host-decision.js";
 import { fingerprint, legalFingerprint, sha256, stableJson } from "./hash.js";
-import { calculate, selectRule } from "./compute.js";
+import { calculate, prepareRustCzsk, selectRule } from "../rust/czsk.js";
 import { proposeDeadline, uncertainty } from "./extract.js";
 import { semanticHash } from "./record.js";
 import { readDeadlineEvidence, type DocumentEvidencePort } from "./evidence.js";
@@ -34,6 +34,7 @@ export class DeadlineWorkflow {
     return { ...next, revisionHash: semanticHash(next) };
   }
   async saveCandidate(binding: MatterBinding, value: CalculationInput, expectedRecordHash: string | null, replacement?: { candidateId: string; supersedesRevisionHash: string }): Promise<CommitResult> {
+    await prepareRustCzsk();
     const input = inputSchema.parse(value); if (input.jurisdiction !== binding.jurisdiction) throw conflict("Selected rule jurisdiction differs from the matter card."); const candidate = this.calculateCandidate(binding, input);
     const allEvidence = [...input.evidence, ...(input.delivery ? [input.delivery.evidence] : [])];
     if (new Set(input.evidence.map(e => e.originalId)).size > 1 || new Set(allEvidence.map(e => e.originalId)).size > 2) throw conflict("Select one decision and at most one service proof.");
@@ -89,6 +90,7 @@ export class DeadlineWorkflow {
     }
   }
   async prepareReview(binding: MatterBinding, candidateId: string, expectedRevisionHash: string): Promise<ReviewPreview> {
+    await prepareRustCzsk();
     const record = readStoredDeadline(binding, candidateId); if (head(record).revisionHash !== expectedRevisionHash) throw conflict("Candidate revision changed.");
     assertMatterBinding(binding);
     const preview = this.currentPreview(binding, record);
@@ -100,6 +102,7 @@ export class DeadlineWorkflow {
     return { workspaceId: binding.workspaceId, matterId: binding.matterId, candidateId: preview.candidate.candidateId, revisionHash: preview.candidate.revisionHash, reviewHash: preview.reviewHash, sourceSetHash: preview.sourceSetHash, ruleSetHash: calc.ruleSetHash, holidaySetHash: calc.holidaySetHash, action, operationId, workspaceRootGeneration: binding.workspaceRootGeneration };
   }
   async decide(binding: MatterBinding, candidateId: string, expectedRevisionHash: string, decision: "confirm" | "defer" | "reject" | "revoke", operationId: string, signal?: AbortSignal, expectedReviewHash?: string, reason = "Native deadline review"): Promise<CommitResult> {
+    await prepareRustCzsk();
     idSchema.parse(operationId);
     const before = readStoredDeadline(binding, candidateId), priorEvent = before.payload.events.find(event => event.operationId === operationId);
     if (priorEvent) { const expectedKind = decision === "confirm" ? "confirmed" : decision === "revoke" ? "revoked" : decision === "defer" ? "deferred" : "rejected"; if (priorEvent.kind !== expectedKind || priorEvent.revisionHash !== expectedRevisionHash || (expectedReviewHash && before.payload.confirmation?.reviewHash !== expectedReviewHash)) throw conflict("Operation ID was already used for a different payload."); return this.result(before, true); }
@@ -176,6 +179,7 @@ export class DeadlineWorkflow {
     } catch { return this.exportMetadata(projection,"export_failed","The local ICS path is unavailable or is not an ordinary owned file."); }
   }
   async list(binding: MatterBinding) {
+    await prepareRustCzsk();
     const records = listStoredDeadlines(binding);
     return Promise.all(records.map(async record => {
       const candidate = head(record), used = await this.options.ledger.run(store=>store.current(this.ledgerKey(binding,candidate.candidateId)));
@@ -184,6 +188,7 @@ export class DeadlineWorkflow {
     }));
   }
   async exportDeadlineIcs(binding: MatterBinding, candidateId: string, expectedRevisionHash: string): Promise<CommitResult> {
+    await prepareRustCzsk();
     const before = readStoredDeadline(binding, candidateId);
     if (head(before).revisionHash !== expectedRevisionHash || !await this.trusted(binding, before, true)) throw conflict("Current native confirmation and unchanged sources are required for export.");
     const admitted = await this.options.ledger.run(store=>store.current(this.ledgerKey(binding,candidateId)));

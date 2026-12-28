@@ -1,5 +1,12 @@
 # LAWOSS downstream patches
 
+## Server Rust a zhoda s TypeScriptom (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/rust/{czsk.ts,czsk.test.ts,deadlines.ts,deadlines.test.ts}`, `apps/server/src/lawoss/deadlines/service.ts` | Zdieľané načítanie, bezpečný návrat k výpočtu TypeScript pri chybe v režime shadow a testy výberu pravidiel. |
+| `apps/server/src/server.ts`, `.github/workflows/ci-rust.yml` | Rust aj Node umožňujú hlavičku `X-Lawoss-Resident-Only` pre pasívne požiadavky. CI porovnáva odpovede oboch serverov, prístupové pravidlá, SSE aj zápisy. |
+
 ## Adaptér termínov Rust (2026-12-28)
 
 | Súbory | Zmena |
@@ -2835,7 +2842,10 @@ Baseline `dev` `34df1a4f` (po syncu v0.2.4, #161), upstream `v0.2.9`. Merge má 
 | `apps/server/src/model-catalog-routes.test.ts` | Upstream test relé nahradený testom LAWOSS: nastavenie je vždy vypnuté, zapnutie vráti 409, relé neexistuje. |
 | `apps/server/src/provider-model-catalog.ts` | Iba `parseProviderModelCatalog(data, providerId)` ako obal nad upstream `providerModelsFromCatalog`. Sieťová funkcia s adresou Eigenweltu ostáva, server ju nevolá (stráž `STRUCTURE`, záznam v `ALLOWED`). |
 | `apps/server/src/routes/files.ts` | Vo vnútri upstream `withFileWriteLock`: `recheckWorkspaceFilePath`, `flag: "wx"`, porovnanie obsahu s `baseContent`, `writeConditionalText`; `expectedContent` sa zúži pred uzáverom zámku. |
+| `apps/server/src/{file-upload.ts,project-files.e2e.test.ts,routes/files.ts,lawoss/atomic-write.ts,lawoss/atomic-write.test.ts,lawoss/conditional-text-write.ts}` | Zdieľané výhradné vytvorenie dočasného súboru a upratanie iba vlastného súboru. Regresie súbežného zápisu pri rovnakej veľkosti, zlyhania premenovania a odpojenia pri prenose. |
+| `apps/server/src/lawoss/{advance-mtime.ts,advance-mtime.test.ts}` | Kontrola revízie porovnáva celé milisekundy. Čas posledného zápisu ostáva v presnosti súborového systému. |
 | `apps/server/src/routes/files.ts` (zápisy `raw`, `content`, `write-batch`) | Po zápise `statWithAdvancedMtime()` z `lawoss/advance-mtime.ts`: ak sa čas zmeny neposunul (Windows, granularita ~15 ms), nastaví sa o 1 ms za pôvodný. Inak by dva súbežné zápisy s rovnakým `baseUpdatedAt` oba uspeli (upstream test „concurrent raw and text writes“ na Windows). |
+| `apps/server/src/routes/files.ts` (`write-batch`, nahrávanie do inboxu) | Vlastný dočasný súbor `*.tmp-<id>` sa zmaže aj pri zlyhaní `rename` (napr. cieľ je priečinok); inak zostal v spise (nález F-2.2-2). `statWithAdvancedMtime` porovnáva celé milisekundy, aby sa revízia `floor(mtimeMs):size` zmenila aj pri zápise s rovnakou veľkosťou v tej istej milisekunde (nález F-2.2-1, strata zmeny pri súbežnom `If-Match`). |
 | `apps/server/src/skills.ts`, `apps/server/src/commands.ts` | Upstream `skillPathForScope` cez `resolveWorkspaceFilePath` pri projektovom upsert a delete; skenovanie `Skills/` s `workspaceRoot` (symlink mimo workspace sa preskočí). Rekurzia upstream `listCommandsInDir` nesie `repairLegacy` a `workspaceRoot`. |
 | `apps/server/src/legalwork-runtime-config.ts` | Uložené a externé priečinky skills idú pri izolovanom spravovanom engine (upstream #227, `agentSandboxEnabled`) do `skills.paths`, inak ako zoznam. Ostáva `lawoss-okf-handoff`, globálni poskytovatelia a Eigenwelt v `disabled_providers`. |
 | `apps/server/src/embedded-app-files.e2e.test.ts` | Asercie skills prijímajú zoznam aj `{ paths }` (izolovaný engine od v0.2.9). |

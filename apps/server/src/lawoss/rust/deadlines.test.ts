@@ -45,11 +45,14 @@ describe("LAWOSS Rust deadlines (WebAssembly)", () => {
   });
 });
 
-test("concurrent calendar calls share one cold start, preserve shadow results on failure, and retry", () => {
+test("calendar and CZ/SK share one cold start, preserve shadow results on failure, and retry", () => {
   // Isolate both the module cache and the failing compiler from other server tests.
   execFileSync(process.execPath, ["-e", `
     import assert from "node:assert/strict";
-    import { withRustDeadline, rustDeadlinesLoaded, setShadowReporter, loadRustDeadlines } from "./deadlines.ts";
+    import { withRustDeadline, rustDeadlinesLoaded, setShadowReporter } from "./deadlines.ts";
+    import { calculate, prepareRustCzsk, setCzskMode, setCzskMismatchReporter } from "./czsk.ts";
+    import { calculate as calculateTs } from "../deadlines/compute.ts";
+    import { fixtureRule, fixtureInput, fixtureHolidays } from "../deadlines/fixtures.ts";
 
     const compile = WebAssembly.compile;
     const failure = new Error("synthetic WASM startup failure");
@@ -60,23 +63,33 @@ test("concurrent calendar calls share one cold start, preserve shadow results on
     };
     const reports = [];
     setShadowReporter(r => reports.push(r.rust));
+    setCzskMismatchReporter(r => reports.push(r.fn));
+    setCzskMode("off");
+    await prepareRustCzsk();
     assert.equal(await withRustDeadline({}, () => 1, "off"), 1);
     assert.equal(attempts, 0);
 
     const refusal = new Error("original TypeScript refusal");
     const result = { deadlineDay: "2026-01-31" };
+    setCzskMode("shadow");
     const [value] = await Promise.all([
       withRustDeadline({}, () => result, "shadow"),
       assert.rejects(withRustDeadline({}, () => { throw refusal; }, "shadow"), e => e === refusal),
+      prepareRustCzsk(),
       assert.rejects(withRustDeadline({}, () => result, "rust"), e => e === failure),
     ]);
     assert.equal(value, result);
     assert.equal(attempts, 1);
     assert.equal(rustDeadlinesLoaded(), false);
     assert.equal(reports.filter(r => r.kind === "crash").length, 2);
+    assert.ok(reports.includes("load"));
+    const args = [fixtureInput(), fixtureRule(), fixtureHolidays()];
+    assert.deepEqual(calculate(...args), calculateTs(...args));
 
-    await Promise.all([loadRustDeadlines(), loadRustDeadlines()]);
+    setCzskMode("rust");
+    await Promise.all([prepareRustCzsk(), prepareRustCzsk()]);
     assert.equal(attempts, 2);
     assert.equal(rustDeadlinesLoaded(), true);
+    assert.deepEqual(calculate(...args), calculateTs(...args));
   `], { cwd: import.meta.dir, timeout: 4000 });
 });

@@ -1,9 +1,14 @@
 # LAWOSS in Rust — migration plan
 
-Status: **proposal, phase 0 in progress** (started 2026-12-27, branch `rust/foundation-deadlines`).
-Decision record: [ADR 0029 (proposal)](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
-under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). No phase 1 work lands on `dev`
-until the ADR is accepted. This file tracks execution, not the decision.
+**Implementation in progress.** The workspace, deadline adapters, HTTP front and POSIX write primitives are implemented. Phase acceptance is pending. See [`PORTING.md`](PORTING.md) (started 2026-12-27, branch `rust/foundation-deadlines`).
+Decision: per VŘ (2026-12-27), MČ decided ADR 0029 positively; MČ's confirmation is not yet recorded in the ADR PR.
+Record: [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/adr/0029-rust-jadro/decisions/0029-postupny-prechod-na-rust.md),
+under review in [lawOSS-like-SK-CZ#184](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184). Merging to `dev` still follows
+ADR 0011 (PR review by MČ). This file tracks execution, not the decision.
+
+### Acceptance still required
+
+The [decision record](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) describes napi-rs. The implementation uses WebAssembly for the portable calculations. Record that substitution with MČ. Link the upstream LegalWork discussion before replacing server behavior. Require two weeks of green alpha parity, end-to-end coverage through each native path and MČ confirmation for each phase. Check marks in this log describe individual implementations only. A successful proxy comparison verifies forwarding. It cannot certify native handling of a proxied route or legal correctness.
 
 ## 1. Goal
 
@@ -82,14 +87,14 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
       rules, random facts) runs through TS and Rust and diffs day, cutoff, zone, skill, trace, echoed input and refusals.
 - [x] CI workflow `.github/workflows/ci-rust.yml` (fmt, clippy `-D warnings`, tests, parity).
 - [ ] Generate `DeadlineInput` from the zod schema (JSON Schema → Rust) instead of hand-mirroring it.
-- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), awaiting MČ / team decision. **The ADR stays a proposal until MČ responds.**
+- [x] ADR 0029 drafted (lawOSS-like-SK-CZ#184), written confirmation by MČ pending.
 
 ### Phase 1: Rust inside the existing app (WebAssembly, then napi-rs where needed)
 - [x] `lawoss-deadlines-wasm` (a JSON ABI with no JS glue) is embedded by `scripts/gen-deadlines-wasm.sh` into
       `apps/server/src/lawoss/rust/deadlines-wasm.generated.ts` and SHA-256-checked before it is loaded.
       **Why WASM, not napi-rs:** deadlines run inside the hash-verified skill call (`calendar/skills.ts`), and the
       server is a Bun-compiled binary for 5 targets. One portable `.wasm` avoids a native-addon build matrix and signing.
-      napi-rs is kept for I/O-heavy modules (store, OCR) in later steps.
+      Future native bindings need a separate evaluation.
 - [x] Hook `withRustDeadline` in `calendar/skills.ts` (+1 import, +1 wrapper, recorded in `PATCHES.md`). Modes come from
       `LAWOSS_RUST_DEADLINES`: `off` (default), `shadow` (TS answers, Rust compared, mismatches logged), `rust`.
 - [x] Server tests pass in all three modes (calendar, skills, skill composition: 176/176). Parity also runs against the shipped WASM.
@@ -105,6 +110,9 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 - Exit: Rust paths are on by default in alpha builds, and the parity jobs are green for 2 weeks.
 
 ### Phase 2: Rust server (axum) behind the same API
+- [x] Front `lawoss-server` (axum) with streamed proxy to Node and `x-lawoss-served-by`; 69/69 GET routes identical
+      against the real server, live SSE (`parity/server-front.sh`).
+- [x] WP 2.1 auth (`lawoss-auth`): 52/52 decisions and 8/8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`).
 - `lawoss-server` implements routes group by group (calendar → deadlines → projects/files → approvals
   → back office → assistant). Unported routes go through a reverse proxy to the Node server.
 - Engine supervisor in Rust (spawn `opencode serve`, health check, restart backoff, SSE relay).
@@ -140,8 +148,8 @@ Key libraries: `tokio`, `axum`, `serde`, `jiff` (IANA time zones/DST), `thiserro
 
 ```sh
 cd lawoss/rust
-cargo test --workspace          # all Rust tests incl. deadline fixtures
-cargo clippy --workspace -- -D warnings
+cargo test --locked --workspace          # all Rust tests incl. deadline fixtures
+cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
 Read the **Log** below for the latest state, then pick the first unchecked item in the current phase.
@@ -158,3 +166,44 @@ Read the **Log** below for the latest state, then pick the first unchecked item 
   approve**. This is not a recorded decision: ADR 0029 stays `návrh`, and nothing merges to `dev` until MČ responds.
   Done: WASM crate, server hook (default off), shadow/rust modes, tests in 3 modes, parity on WASM (175 980 / 0 diffs),
   reproducible build. Next: CZ deadline rules (o. s. ř. § 57, správní řád § 40) as a Rust-native rule pack, verified via e-Sbírka.
+- 2026-12-27: VŘ reports that MČ decided ADR 0029 positively (not yet confirmed by MČ in lawOSS-like-SK-CZ#184).
+  Prepared the complete porting program `PORTING.md` (generated inventory: 3 071 files; 205 861 lines to port,
+  21 domains, 671 routes, 64 IPC handlers; UI stays TS). Phase 2 started: `lawoss-server` front, end-to-end against
+  the real Node server: 69/69 GET routes identical, SSE live.
+- 2026-12-27: WP 2.1 done: `lawoss-auth` (bearer/host tokens with exact `/^Bearer\s+(.+)$/i` semantics, scopes,
+  CORS), native OPTIONS preflight, config resolution as in `config.ts`. Agent and Office tokens defer to Node.
+  Next: WP 1.2 (CZ/SK deadlines).
+- 2026-12-27: WP 1.2 done: `lawoss-deadlines-czsk` (port of compute/rules/hash incl. the legal gate; checksums of the
+  bundled packs verify; JS `localeCompare` + array-index key order reproduced). Parity: 100 000 cases, 0 differences.
+  Legal sources verified in e-Sbírka (o. s. ř. §§ 57, 204; 245/2000 Sb.) and Slov-Lex (CSP §§ 121, 362; 241/1993 Z. z.):
+  rules match; two citation findings (CZ-1, SK-1) for the reviewing lawyer. Packs stay `synthetic_only`.
+  Not yet wired into the server (the gate makes it inert); next: WP 2.2 store or wiring via WASM like WP 1.1.
+- 2026-12-27: WP 1.2 wired into the server. The WASM module gains `lawoss_czsk_select` / `lawoss_czsk_calculate`;
+  `apps/server/src/lawoss/rust/czsk.ts` replaces the `compute.js` import in `deadlines/service.ts` behind the same
+  `LAWOSS_RUST_DEADLINES` switch (off default / shadow / rust). Rule packs and holiday sets still come from the
+  checksum-verified TS catalogue; the selected rule object is always the TS one. Tests: every 2026 trigger day for
+  synthetic + CZ + SK packs identical; deadlines suite 50/50 in shadow and rust with 0 mismatch reports.
+  `gen-deadlines-wasm.sh` now mounts the whole repo (the crate embeds the rule packs).
+- 2026-12-28: WP 2.2 started with the security core of the file store: `lawoss-store` ports
+  `resolveWorkspaceFilePath` (links, missing ancestors, dangling/cyclic links, preserveLeaf), `recheckWorkspaceFilePath`,
+  `isSensitiveWorkspacePath` (incl. JS regex line-terminator semantics), `viewerProtectedPaths`,
+  `resolveReadableWorkspaceFilePath`, `resolveWorkspaceFile` and `isPathWithin`. Parity on a real tree with
+  symlinks (in/out/dangling/cycle/aliased root and config): 50 000 cases, 0 differences; in CI (20 000).
+  POSIX only; Windows rules are a follow-up. Not yet used by any route.
+- 2026-12-28: WP 2.2 atomic writes and locks: `lawoss-store::write` (canonicalFilePath, FileLocks with sorted
+  multi-path locking and pruning, fileRevision, statWithAdvancedMtime, atomic_replace with O_EXCL temp + fsync +
+  rename + cleanup, file-session write, PUT /files/content core, writeConditionalText incl. no-symlink rule and
+  mode preservation). Tests: 32 concurrent If-Match writers → exactly one winner; 200 opposite-direction lock pairs
+  without deadlock; no leaked lock entries or temp files. Parity: 10 000-op scripted session, outcomes identical and
+  trees byte-identical (content, mode, links). Findings F-2.2-1 (revision collision) and F-2.2-2 (TS temp-file leak)
+  in PORTING.md.
+- 2026-12-28: Integration branch `rust/main` (from `dev` at that time). All Rust-port PRs target it:
+  #844 → `rust/main`, stacked #846 → #844, #847 → #846; #850 (TS fixes F-2.2-1/F-2.2-2) → `rust/main`.
+  `dev` stays untouched until MČ approves merging `rust/main` into `dev` as one reviewed step (ADR 0011).
+  New Rust work: branch from `rust/main` (or the top of the stack), PR into `rust/main`. Keep `rust/main`
+  current by merging `dev` into it, never the other way without review.
+
+
+- 2026-12-28. The server front consumes the corrected TypeScript storage baseline from #850. The [route ledger](PORTING.md#5-route-ledger-served-natively-by-rust) describes the native surface. Desktop integration is reviewed separately.
+- The front supports private stdin credentials and an ephemeral loopback port. The client must verify readiness before publishing that endpoint.
+- Shadow uses the TS result or original TS error even if the verified deadline module cannot initialize.

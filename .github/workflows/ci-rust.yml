@@ -6,9 +6,22 @@ on:
   pull_request:
     paths: &rust-paths
       - "lawoss/rust/**"
+      - "docs/rust/inventory.json"
       - "apps/server/src/calendar/**"
       - "apps/server/src/errors.ts"
       - "apps/server/src/lawoss/rust/**"
+      - "apps/server/src/lawoss/deadlines/**"
+      - "apps/server/src/project-storage-paths.ts"
+      - "apps/server/src/lawoss/conditional-text-write.ts"
+      - "apps/server/src/lawoss/advance-mtime.ts"
+      - "apps/server/src/lawoss/atomic-write*.ts"
+      - "apps/server/src/file-upload*.ts"
+      - "apps/server/src/project-files.e2e.test.ts"
+      - "apps/server/src/file-write-lock.ts"
+      - "apps/server/src/lawoss/filesystem-boundary.ts"
+      - "apps/server/src/routes/files.ts"
+      - "apps/server/src/server.ts"
+      - "apps/server/src/config.ts"
       - ".github/workflows/ci-rust.yml"
   push:
     branches: [dev, rust/main]
@@ -76,9 +89,29 @@ jobs:
       - name: TS ↔ Rust parity (deadlines)
         run: ./parity/run.sh 12
 
+      - name: TS ↔ Rust parity (CZ/SK deadlines)
+        run: |
+          cargo build --locked -q --release -p lawoss-deadlines-czsk --bin czsk-jsonl
+          bun parity/czsk.ts target/release/czsk-jsonl 20000
 
-      - name: Exercise the WASM adapter through the calendar
+      - name: TS ↔ Rust parity (file-store boundary, WP 2.2)
+        run: |
+          cargo build --locked -q --release -p lawoss-store --bin store-jsonl
+          bun parity/store.ts target/release/store-jsonl 20000
+          bun parity/store-write.ts target/release/store-jsonl 3000
+
+      - name: Prepare the development server's pinned engine selection
+        working-directory: .
+        run: pnpm engine:prepare
+
+      - name: Exercise the WASM adapter through the server
         working-directory: .
         env:
           LAWOSS_RUST_DEADLINES: rust
-        run: pnpm --filter legalwork-server exec bun test src/lawoss/rust src/calendar/skills.test.ts
+        run: pnpm --filter legalwork-server exec bun test src/lawoss/rust src/lawoss/deadlines src/calendar/skills.test.ts
+
+      - name: Exercise live auth, CORS, desktop requests, SSE and shutdown
+        run: |
+          python3 scripts/inventory.py --check
+          ./parity/auth.sh
+          ./parity/server-front.sh

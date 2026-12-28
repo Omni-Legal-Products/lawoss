@@ -29,6 +29,8 @@ type Exports = {
   lawoss_alloc(len: number): number;
   lawoss_free(ptr: number, len: number): void;
   lawoss_calculate_deadline(ptr: number, len: number): number;
+  lawoss_czsk_select(ptr: number, len: number): number;
+  lawoss_czsk_calculate(ptr: number, len: number): number;
 };
 let instance: Exports | null = null;
 let loading: Promise<void> | null = null;
@@ -37,7 +39,7 @@ let loading: Promise<void> | null = null;
  * import time. Measured: a static import slowed calendar/skills.test.ts past its 5 s timeout.
  */
 export function loadRustDeadlines(): Promise<void> {
-  // Concurrent requests share the same cold start. Allow retry after a transient failure.
+  // Calendar and CZ/SK requests share the same cold start. Allow retry after a transient failure.
   return loading ??= initializeRustDeadlines().catch(error => {
     loading = null;
     throw error;
@@ -62,14 +64,21 @@ export function rustDeadlinesLoaded(): boolean { return instance !== null; }
 
 /** Calculate with the Rust engine (after `loadRustDeadlines`). Legal refusals come back as `error`, never thrown. */
 export function calculateDeadlineRust(input: unknown): RustOutcome {
+  return callWasm("lawoss_calculate_deadline", input) as RustOutcome;
+}
+
+/** Generic JSON call into the module; `entry` is one of the exported JSON functions. */
+export function callWasm(entry: "lawoss_calculate_deadline" | "lawoss_czsk_select" | "lawoss_czsk_calculate", input: unknown): unknown {
   const w = wasm(), data = Buffer.from(JSON.stringify(input), "utf8");
   const ptr = w.lawoss_alloc(data.length);
   new Uint8Array(w.memory.buffer, ptr, data.length).set(data);
-  const out = w.lawoss_calculate_deadline(ptr, data.length);
+  const out = w[entry](ptr, data.length);
   const len = new DataView(w.memory.buffer).getUint32(out, true);
-  const text = Buffer.from(new Uint8Array(w.memory.buffer, out + 4, len)).toString("utf8");
-  w.lawoss_free(out, len + 4);
-  return JSON.parse(text) as RustOutcome;
+  try {
+    return JSON.parse(Buffer.from(w.memory.buffer, out + 4, len).toString("utf8"));
+  } finally {
+    w.lawoss_free(out, len + 4);
+  }
 }
 
 type Comparable = { kind: "ok"; value: unknown } | { kind: "error"; value: unknown };

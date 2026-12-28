@@ -1,0 +1,27 @@
+[package]
+name = "lawoss-server"
+description = "LAWOSS HTTP server in Rust (axum). Strangler front: native routes in Rust, everything else proxied to the Node server."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+axum = "0.8"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+lawoss-auth = { path = "../lawoss-auth" }
+lawoss-deadlines = { path = "../lawoss-deadlines" }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "io-std", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
+hyper = "1"
+
+[lints]
+workspace = true

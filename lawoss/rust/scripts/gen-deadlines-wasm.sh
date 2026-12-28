@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Builds lawoss-deadlines-wasm and writes apps/server/src/lawoss/rust/deadlines-wasm.generated.ts.
-# Run after any change in lawoss/rust/crates/lawoss-{dates,deadlines,deadlines-wasm}; CI checks it is fresh.
+# Run after any change in lawoss/rust/crates/lawoss-{dates,deadlines,deadlines-czsk,deadlines-wasm} or the CZ/SK rule packs; CI checks it is fresh.
 set -euo pipefail
 # CHECK=1 fails when the committed module differs from a fresh build (used in CI).
 here="$(cd "$(dirname "$0")/.." && pwd)"; repo="$(cd "$here/../.." && pwd)"
 cd "$here"
+# Always clean: an incremental build in target/reproducible once produced a different module than CI.
+rm -rf "$here/target/reproducible"
 # Reproducible bytes: always build in the same pinned Linux container (macOS and Linux hosts
 # otherwise produce different modules), with fixed paths, so no home directory ends up in the binary.
 # Base image only provides rustup; rust-toolchain.toml pins the compiler (1.101.0) inside it.
 image="rust:1.100.1-slim@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e"
 docker run --rm --platform linux/amd64 \
-  -v "$here":/lawoss-rust -w /lawoss-rust \
+  -v "$repo":/repo -w /repo/lawoss/rust \
   -v lawoss-rust-cargo-registry:/usr/local/cargo/registry \
-  -e CARGO_TARGET_DIR=/lawoss-rust/target/reproducible \
-  -e RUSTFLAGS="--remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/lawoss-rust=/lawoss-rust" \
+  -e CARGO_TARGET_DIR=/repo/lawoss/rust/target/reproducible \
+  -e RUSTFLAGS="--remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/repo=/repo" \
   "$image" sh -c 'rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install; rustup target add wasm32-unknown-unknown >/dev/null 2>&1 && cargo build -q --release --locked --target wasm32-unknown-unknown -p lawoss-deadlines-wasm'
 wasm="$here/target/reproducible/wasm32-unknown-unknown/release/lawoss_deadlines_wasm.wasm"
 out="$repo/apps/server/src/lawoss/rust/deadlines-wasm.generated.ts"
