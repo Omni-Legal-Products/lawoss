@@ -1,5 +1,4 @@
 import { nativeCopy } from "./native-locale.mjs";
-import { attachRustFront, reserveRustFrontPort } from "./lawoss-rust-variant.mjs";
 import { canonicalRealpath } from "./lawoss-picked-path.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -1488,11 +1487,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       legalworkServerState.mdnsUrl = null;
       legalworkServerState.lanUrl = null;
       legalworkServerState.ownerToken = null;
-      // LAWOSS Rust test variant: the Rust front replaces the published URL (no-op otherwise).
-      if (legalworkServerState.rustFront?.upstream !== url) attachRustFront(legalworkServerState, { resourcesPath: process.resourcesPath });
-      else { legalworkServerState.baseUrl = legalworkServerState.rustFront.url; legalworkServerState.port = Number(new URL(legalworkServerState.rustFront.url).port); }
     };
-    await reserveRustFrontPort();
     const embeddedOptions = {
       onListening: publishServerConnection,
       renderHtmlPdf: renderRisHtmlPdf,
