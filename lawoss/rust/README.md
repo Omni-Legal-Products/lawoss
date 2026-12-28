@@ -9,7 +9,9 @@ Cargo workspace for the gradual move of LAWOSS to Rust. The plan, its phases, an
 | `lawoss-deadlines` | `apps/server/src/calendar/deadline-rules.ts` v2026.10.04.1 | done, parity-verified, not wired in yet |
 
 ```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+pnpm install --frozen-lockfile --filter legalwork-server...
+cd lawoss/rust
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
 ./parity/run.sh 30      # ~176k cases, TS oracle vs Rust; must print PARITY OK
 ```

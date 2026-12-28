@@ -19,6 +19,8 @@
 .lw-view-source:focus-visible { outline: 2px solid var(--openui-border-interactive-selected); outline-offset: 3px; border-radius: 3px; }
 .lw-view-table { display: grid; gap: var(--openui-space-m); min-width: 0; }
 .lw-view-table th button { cursor: pointer; text-align: inherit; }
+/* 🟡 LAWOSS: dlhý text sa v stĺpci zalomí. OpenUI drží bunku v jednom riadku a v chate bolo vidno len jej začiatok. */
+.lw-view-table .lw-view-text { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
 .lw-view-number, .lw-view-board-count { font-variant-numeric: tabular-nums; }
 .lw-view-muted, .lw-view-query-status, .lw-view-board-empty { color: var(--openui-text-neutral-secondary); font: var(--openui-text-body-sm); }
 .lw-view-board { display: flex; align-items: flex-start; min-width: 0; gap: var(--openui-space-m); overflow-x: auto; padding: 2px 2px var(--openui-space-m); }

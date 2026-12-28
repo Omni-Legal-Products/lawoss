@@ -159,7 +159,10 @@ export function createChevron7Signing(options, dependencies = {}) {
         const selected = await selectedPdf(root, relativePath);
         if (!selected) return { status: "invalid-file" };
         if (disposed || !await confirmFile(selected.file)) return { status: "cancelled" };
-        await verify(installation.bundle);
+        try { await verify(installation.bundle); } catch (error) {
+          // codesign exits 3 when the bundle is intact but signed by a team outside CHEVRON7_REQUIREMENT.
+          return { status: error?.code === 3 ? "untrusted" : "failed" };
+        }
         const current = await selectedPdf(await resolveWorkspace(), relativePath);
         if (!current || current.file !== selected.file || current.identity !== selected.identity) return { status: "invalid-file" };
         if (disposed) return { status: "cancelled" };

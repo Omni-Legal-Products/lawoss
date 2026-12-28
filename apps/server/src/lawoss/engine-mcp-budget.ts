@@ -53,6 +53,8 @@ type Entry = {
   /** Poradie posledného otvorenia MCP. Koniec dlhej požiadavky (beh chatu) ho na rozdiel od `lastUsed` neposunie. */
   opened: number;
   inflight: number;
+  /** Odosielané správy: priečinok sa ráta ako bežiaci chat, neuvoľní sa ani sa naň nečaká. */
+  sending: number;
   ready: Promise<void>;
   /** Uvoľňuje sa pre limit: nové požiadavky čakajú v poradí prijímania, aby ho neudržali pri živote. */
   closing?: boolean;
@@ -68,9 +70,10 @@ export type EngineMcpBudget = {
    * Pred požiadavkou, ktorá v engine spustí MCP. Vráti uvoľnenie „in-flight“. `awaitReady: false` pre požiadavku,
    * ktorú posiela plugin počas aktivácie tej istej lokality (definície príkazov): na `initialize` nečaká, inak by
    * aktivácia čakala na plugin a plugin na aktiváciu (engine po 5 s vráti 503 a plugin príkazov sa nenačíta).
-   * Nezaevidovaná lokalita sa zaeviduje na pozadí; ani na poradie prijímania sa nečaká.
+   * Nezaevidovaná lokalita sa zaeviduje na pozadí; ani na poradie prijímania sa nečaká. `sending` drží priečinok chatu
+   * počas celého odosielania správy (agent, model, prijatie), aby si ho dva prípady odoslané naraz medzi krokmi nebrali.
    */
-  admit(scope: EngineScope, options?: { awaitReady?: boolean }): Promise<() => void>;
+  admit(scope: EngineScope, options?: { awaitReady?: boolean; sending?: boolean }): Promise<() => void>;
   /** Explicitný reload priečinka: otvorí ho v rozpočte bez `initialize` (reload MCP obnoví sám). */
   adopt(scope: EngineScope): Promise<void>;
   /**
@@ -101,16 +104,6 @@ export type EngineMcpBudget = {
   close(): void;
 };
 
-const MCP_SESSION_ACTION = /^(?:\/api)?\/session\/([^/]+)\/(?:prompt|command|synthetic|shell|compact|fork|generate|skill)$/;
-
-/**
- * Chat, ktorý požiadavka spúšťa. Engine ho spustí v priečinku chatu, nie v priečinku požiadavky: chat
- * prípadu z frontu správ prichádza cez koreň klienta, MCP a stav behu sú však v priečinku prípadu.
- */
-export function engineSessionAction(method: string, path: string): string | null {
-  return method.toUpperCase() === "POST" ? path.match(MCP_SESSION_ACTION)?.[1] ?? null : null;
-}
-
 /**
  * Engine v2 (2.1.4, `protocol/src/groups/*.ts`): cesty bez strednej vrstvy lokácie. Žiadna z nich
  * nepostaví služby lokácie, a teda ani jej MCP: informácie o serveri, udalosti, zoznam, vytvorenie,
@@ -132,6 +125,15 @@ export function enginePath(path: string): string {
 export function initializesEngineMcp(method: string, path: string): boolean {
   const verb = method.toUpperCase() === "HEAD" ? "GET" : method.toUpperCase();
   return !LOCATION_FREE[verb]?.test(enginePath(path));
+}
+
+/**
+ * Chat, v ktorého priečinku engine požiadavku vykoná: správa, ale aj výber agenta a modelu, zmena chatu, povolenie či
+ * otázka. Engine ide podľa chatu, nie podľa priečinka požiadavky. Chat prípadu prichádza cez koreň klienta; keby sa
+ * rátal jemu, každá správa v prípade by spustila nástroje klienta a potom znova nástroje prípadu.
+ */
+export function engineSessionAction(method: string, path: string): string | null {
+  return initializesEngineMcp(method, path) ? enginePath(path).match(/^\/session\/([^/]+)(?:\/|$)/)?.[1] ?? null : null;
 }
 
 /** Engine cesty, ktorých odpoveď závisí od konfigurácie lokácie (poskytovatelia, modely, agenti, skilly). */
@@ -219,11 +221,13 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     return result;
   };
 
-  const release = (entry: Entry) => {
+  const release = (entry: Entry, sending = false) => {
     let released = false;
+    if (sending) entry.sending += 1;
     return () => {
       if (released) return;
       released = true;
+      if (sending) entry.sending -= 1;
       entry.inflight = Math.max(0, entry.inflight - 1);
       entry.lastUsed = now();
       if (entry.inflight === 0) for (const done of entry.drained?.splice(0) ?? []) done();
@@ -242,6 +246,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
   });
 
   const disposeEntry = async (key: string, entry: Entry, reason: string, drainMs = 0): Promise<boolean> => {
+    if (entry.sending > 0) return false;
     try {
       if (entry.inflight > 0) {
         // LAWOSS (#367): krátka požiadavka (napr. výpis rozhovorov bočného panela) nesmie pustiť druhú sadu MCP.
@@ -287,14 +292,16 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     async admit(scope, admitOptions) {
       const key = scopeKey(scope);
       const awaitReady = admitOptions?.awaitReady !== false;
+      const sending = admitOptions?.sending === true;
       const existing = active.get(key);
       // Uvoľňovaná inštancia: požiadavka počká v poradí prijímania (plugin počas aktivácie nie, inak by čakali navzájom).
       if (existing && !(existing.closing && awaitReady)) {
         existing.inflight += 1;
         existing.lastUsed = now();
         existing.opened = ++openings;
+        const done = release(existing, sending);
         if (awaitReady) await existing.ready.catch(() => undefined);
-        return release(existing);
+        return done;
       }
       const enter = () => serialized(async () => {
         const current = active.get(key);
@@ -302,7 +309,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
           current.inflight += 1;
           current.lastUsed = now();
           current.opened = ++openings;
-          return release(current);
+          return release(current, sending);
         }
         await makeRoom(options.limit - 1, 0, options.drainMs ?? 0);
         // Zastaraná inštancia (zmena konfigurácie, kým bol klient neotvorený) sa pred MCP postaví znova.
@@ -310,14 +317,15 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
           await options.dispose(scope).catch(() => undefined);
           options.log?.("Engine instance released", { "engine.directory": scope.directory, "engine.reason": "stale" });
         }
-        const entry: Entry = { scope, lastUsed: now(), opened: ++openings, inflight: 1, ready: Promise.resolve() };
+        const entry: Entry = { scope, lastUsed: now(), opened: ++openings, inflight: 1, sending: 0, ready: Promise.resolve() };
+        const done = release(entry, sending);
         active.set(key, entry);
         if (active.size > options.limit && options.limit > 0) {
           options.log?.("Engine instance budget exceeded by busy instances", { "engine.active": active.size, "engine.limit": options.limit });
         }
         entry.ready = options.initialize ? options.initialize(scope).catch(() => undefined) : Promise.resolve();
         await entry.ready;
-        return release(entry);
+        return done;
       });
       if (awaitReady) {
         opening.set(key, scope);
@@ -335,7 +343,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
         const current = active.get(key);
         if (current) { current.lastUsed = now(); current.opened = ++openings; return; }
         await makeRoom(options.limit - 1, 0, options.drainMs ?? 0);
-        active.set(key, { scope, lastUsed: now(), opened: ++openings, inflight: 0, ready: Promise.resolve() });
+        active.set(key, { scope, lastUsed: now(), opened: ++openings, inflight: 0, sending: 0, ready: Promise.resolve() });
       });
     },
     residentWithin(scope, root) {

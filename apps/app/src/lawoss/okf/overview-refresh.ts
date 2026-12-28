@@ -8,6 +8,7 @@
  * - pri návrate do okna (`focus`, najviac raz za `OKF_FOCUS_REVALIDATE_MS`) a pri zobrazení okna (react-query
  *   `refetchOnWindowFocus` počúva len `visibilitychange`),
  * - pri otvorení stránky, ktorá prehľad používa (react-query `refetchOnMount`), a po zmene nastavení servera,
+ * - keď appka zistí, že priečinok otvoreného klienta zmizol (karta „Nájsť presunutý priečinok“ je v prehľade),
  * - inak najviac raz za `OKF_IDLE_REFRESH_MS` (zmeny mimo appky, napr. Finder alebo synchronizácia disku).
  *
  * Obnova len označí dopyty `okf-overview` za neaktuálne (`invalidateQueries`); kľúč ani posledný prehľad (#418) sa
@@ -128,6 +129,15 @@ export function useOkfRevalidateOnFinishedChats(active: readonly string[]): void
     if (finished.length) revalidateOkfAfterFinishedChats(queries, finished);
     previous.current = active;
   }, [active, queries]);
+}
+
+/**
+ * Priečinok otvoreného klienta zmizol: prehľad sa prečíta hneď. Kartu „Nájsť presunutý priečinok“ ukazuje prehľad
+ * a ten by o zmiznutí inak vedel až po prepnutí klienta alebo pri tichej obnove (test alfy 51, 27. 12. 2026).
+ */
+export function useOkfRevalidateOnMissingFolder(missing: boolean, workspaceId: string): void {
+  const queries = useQueryClient();
+  useEffect(() => { if (missing) revalidate(queries); }, [missing, workspaceId, queries]);
 }
 
 /** Chaty, ktoré predtým bežali a už nebežia. */

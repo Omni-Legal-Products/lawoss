@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import ExtensionsPreview from "./legalwork-extensions-preview.js";
+import { allowWordOriginal, isBackgroundOriginal, openedWordDocument } from "./lawoss-word-original.js";
 import { nativePluginTools } from "./native-plugin-test-support.js";
 import { withFileEditorHandoff } from "../file-editor-handoff.js";
 
@@ -139,6 +140,78 @@ describe("editor writes ask with the native edit card first", () => {
       expect([name, writesSent(actions).length]).toEqual([name, 1]);
     }
     expect(cards).toHaveLength(calls.length);
+  });
+});
+
+describe("an original the user does not have open", () => {
+  const background = (path: string) => ({ ...surface("docx", path), openForUser: false });
+  const change = { documentId: "doc-1", draftRevision: 1, paraId: "p1", search: "30 dní", replaceWith: "45 dní" };
+  const COPY = CONTRACT.replace(".docx", ".redlined.docx");
+
+  test("is not changed and shows no card; the answer says how to open a copy", async () => {
+    const actions = await withBridge(background(CONTRACT));
+    const plugin = await LegalWorkExtensionsPreview();
+    const { cards, context } = approver();
+    for (const write of [
+      () => plugin.tool.inapp_docx_suggest_change.execute(change, context),
+      () => plugin.tool.inapp_docx_edit.execute({ documentId: "doc-1", draftRevision: 1, action: "save" }, context),
+      () => plugin.tool.inapp_docx_accept_changes.execute({ path: CONTRACT, changeIds: [1] }, context),
+      () => plugin.tool.inapp_docx_prepare_file_edit.execute({ path: CONTRACT }, context),
+    ]) await expect(write()).rejects.toThrow(`copy_to "${COPY}"`);
+    expect(cards).toEqual([]);
+    expect(actions).toEqual([]);
+    // Reading it and writing a separate comparison copy stay possible.
+    await plugin.tool.inapp_docx_find_text.execute({ query: "30 dní" }, context);
+    await plugin.tool.inapp_docx_compare_documents.execute({ documentId: "doc-1", draftRevision: 1, fileName: "Porovnanie.docx", versions: [{ path: "Vratene.docx", author: "Protistrana" }] }, context);
+    expect(cards.map((card) => card.patterns)).toEqual([["Porovnanie.docx"]]);
+  });
+
+  test("the copy is changed, and so is a document this chat created or was asked to change", async () => {
+    const plugin = await LegalWorkExtensionsPreview();
+    const { cards, context } = approver();
+    const edit = async (path: string) => {
+      const actions = await withBridge(background(path));
+      await plugin.tool.inapp_docx_suggest_change.execute(change, context);
+      expect(writesSent(actions).map(({ args }) => args.path)).toEqual([path]);
+    };
+    await edit(COPY);
+    await edit(COPY.replace(".redlined", ".redlined-2"));
+
+    const TEMPLATE_COPY = "Spisy/M004-syn/Splnomocnenie-klienta.docx", ASKED = "Spisy/M004-syn/Vyzva.docx", CREATED = "Spisy/M004-syn/03_Drafty/List.docx";
+    for (const path of [TEMPLATE_COPY, ASKED, CREATED]) {
+      await withBridge(background(path));
+      await expect(plugin.tool.inapp_docx_suggest_change.execute(change, context)).rejects.toThrow("Nothing was changed");
+    }
+    await plugin.tool.inapp_documents_open.execute({ path: "Sablony/Plnomocenstvo.docx", copy_to: TEMPLATE_COPY }, context);
+    await plugin.tool.inapp_documents_open.execute({ path: ASKED, edit_original: true }, context);
+    allowWordOriginal(SESSION, `/praca/SYN Klient/${CREATED}`); // lawoss_files knows the absolute path
+    const before = cards.length;
+    for (const path of [TEMPLATE_COPY, ASKED, CREATED]) await edit(path);
+    expect(cards.slice(before).map((card) => card.patterns)).toEqual([[TEMPLATE_COPY], [ASKED], [CREATED]]);
+
+    // The permission belongs to this chat and this file only.
+    await withBridge(background(CONTRACT));
+    await expect(plugin.tool.inapp_docx_suggest_change.execute(change, context)).rejects.toThrow("Nothing was changed");
+    expect(isBackgroundOriginal("ses_iny", { format: "docx", sessionId: SESSION, name: "Vyzva.docx", path: ASKED, editable: true, agentEditsTracked: true, openForUser: false })).toBe(true);
+  });
+
+  test("a refused or failed copy gives no permission to an existing file of that name", async () => {
+    const existing = "Spisy/M004-syn/Existujuca.docx";
+    const plugin = await LegalWorkExtensionsPreview();
+    const rejected = approver("reject");
+    await withBridge(background(existing));
+    await expect(plugin.tool.inapp_documents_open.execute({ path: "Sablona.docx", copy_to: existing }, rejected.context)).rejects.toThrow("rejected");
+    openedWordDocument(SESSION, { path: "Sablona.docx", copy_to: existing }, { ok: false, error: "The file already exists." });
+    await expect(plugin.tool.inapp_docx_suggest_change.execute(change, approver().context)).rejects.toThrow("Nothing was changed");
+  });
+
+  test("a document open beside the chat is changed in place, also in a window that does not report it", async () => {
+    const plugin = await LegalWorkExtensionsPreview();
+    for (const open of [{ ...surface("docx", CONTRACT), openForUser: true }, surface("docx", CONTRACT)]) {
+      const actions = await withBridge(open);
+      await plugin.tool.inapp_docx_suggest_change.execute(change, approver().context);
+      expect(writesSent(actions)).toHaveLength(1);
+    }
   });
 });
 
