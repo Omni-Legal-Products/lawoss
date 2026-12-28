@@ -378,7 +378,9 @@ mod tests {
                     &root,
                     "spis.md",
                     &file,
-                    format!("v{i}").as_bytes(),
+                    // Distinct sizes: an equal-size rewrite within one millisecond keeps the
+                    // revision (finding F-2.2-1, same in TS) – that is not a locking failure.
+                    "x".repeat(3 + i).as_bytes(),
                     Some(&rev0),
                     false,
                 )
