@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type StartedServer } from "./server.js";
@@ -9,21 +9,30 @@ import { serverSentEvents, syncPokeOf } from "@legalwork/types/sync-events";
 import { StoredViewSchema } from "./views/schema.js";
 import { ViewRepository, workspaceViewFiles } from "./views/repository.js";
 
-const roots: string[] = [];
-const servers: StartedServer[] = [];
-afterEach(async () => { for (const server of servers.splice(0)) await server.stop(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
-async function serve(readOnly = false) {
-  const root = await mkdtemp(join(tmpdir(), "project-files-api-")); roots.push(root);
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
+async function serve(readOnly = false, requestHostApproval?: ServerConfig["requestHostApproval"]) {
+  const root = await mkdtemp(join(tmpdir(), "project-files-api-"));
+  // Capture this fixture before startup. A delayed teardown cannot claim a later test's root.
+  let startup: Promise<StartedServer> | undefined;
+  cleanups.push(async () => {
+    const server = await startup?.catch(() => undefined);
+    try { await server?.stop(); }
+    finally { await rm(root, { recursive: true, force: true }); }
+  });
   const source = join(root, "source"), target = join(root, "target");
   await mkdir(source); await mkdir(target); await mkdir(join(target, "Folder"));
   await writeFile(join(source, "contract.md"), "Original");
   const config: ServerConfig = {
-    host: "127.0.0.1", port: 0, token: "test_project_files", hostToken: "test_project_host",
-    approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: ["*"],
+    host: "127.0.0.1", port: 0, token: "test_project_files", hostToken: "test_project_host", configPath: join(root, "server.json"),
+    // These clients exercise the file API without opening an engine project or a live Files panel.
+    engineProjectsOnDemand: true,
+    approval: { mode: requestHostApproval ? "manual" : "auto", timeoutMs: 1000 }, requestHostApproval, corsOrigins: ["*"],
     workspaces: [{ id: "source", name: "Source", path: source, preset: "starter", workspaceType: "local" }, { id: "target", name: "Target", path: target, preset: "starter", workspaceType: "local" }],
     authorizedRoots: [root], readOnly, startedAt: Date.now(), tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false,
   };
-  const server = await startServer(config); servers.push(server);
+  startup = startServer(config);
+  const server = await startup;
   const base = `http://127.0.0.1:${server.port}`;
   const request = (route: string, body?: object, token = config.token) => fetch(`${base}/workspace/target/files/${route}`, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { source, target, request, base, token: config.token };
@@ -41,7 +50,7 @@ test("saving the first project note notifies the desktop and makes the note list
   const reader = stream.body?.getReader();
   if (!reader) throw new Error("Expected a sync event stream");
   try {
-    expect((await request("list?path=Notes")).status).toBe(404);
+    expect((await request("list?path=Notes&watch=false")).status).toBe(404);
     const path = "Notes/Meeting notes.md";
     // The project note tool saves via this same file endpoint.
     const saved = await request("content", { path, content: "# Meeting notes\n\nFollow up next week." });
@@ -54,7 +63,7 @@ test("saving the first project note notifies the desktop and makes the note list
       if (chunk.done) throw new Error("The sync stream closed before notifying the desktop");
       feed(decoder.decode(chunk.value, { stream: true }));
     }
-    const listing = await request("list?path=Notes");
+    const listing = await request("list?path=Notes&watch=false");
     expect(await listing.json()).toMatchObject({ entries: [{ kind: "file", path }] });
   } finally {
     controller.abort();
@@ -115,14 +124,19 @@ test("file-session batch writes serialize revision checks for concurrent editors
 });
 
 test("failed file-session write leaves no temporary file in the project folder (F-2.2-2)", async () => {
-  const { target, request, base, token } = await serve();
+  // An existing directory is rejected before planning. Create one during approval
+  // so the exclusive temp write succeeds and the actual rename must fail.
+  const { target, request, base, token } = await serve(false, async approval => {
+    if (approval.action === "workspace.files.session.write") await mkdir(approval.paths[0]!);
+    return "allow";
+  });
   const session = (await (await request("sessions", { write: true })).json()).session;
-  // "Folder" is a directory: rename(tmp, Folder) fails after the temporary file was written.
   const result = await fetch(`${base}/files/sessions/${session.id}/write-batch`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ writes: [{ path: "Folder", contentBase64: Buffer.from("x").toString("base64"), force: true }] }),
+    body: JSON.stringify({ writes: [{ path: "NewFolder", contentBase64: Buffer.from("x").toString("base64"), force: true }] }),
   }).then(response => response.json());
-  expect(result.items[0]).toMatchObject({ ok: false });
+  expect(result.items[0]).toMatchObject({ ok: false, code: "write_failed" });
+  expect((await stat(join(target, "NewFolder"))).isDirectory()).toBe(true);
   expect((await readdir(target)).filter(name => name.includes(".tmp-"))).toEqual([]);
 });
 
@@ -141,8 +155,33 @@ test("same-size concurrent batch writes with one revision still have one winner 
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ paths: ["same.md"] }),
     }).then(response => response.json())).items[0].revision;
     const results = await Promise.all(Array.from({ length: 8 }, (_, index) => batch({ writes: [{ path: "same.md", contentBase64: Buffer.from(`v${index}`).toString("base64"), ifMatchRevision: current }] })));
-    expect(results.flatMap(result => result.items).filter(item => item.ok)).toHaveLength(1);
+    const items = results.flatMap(result => result.items);
+    const winners = items.filter(item => item.ok);
+    expect(winners).toHaveLength(1);
+    expect(winners[0].revision).not.toBe(current);
+    expect(items.filter(item => item.code === "conflict")).toHaveLength(7);
   }
+});
+
+test("raw saves return an exact baseUpdatedAt and reject the previous value after the next save", async () => {
+  const { target, request, base, token } = await serve();
+  const path = "note.md";
+  const save = (content: string, baseUpdatedAt?: number) =>
+    request("raw", { path, baseUpdatedAt, dataBase64: Buffer.from(content).toString("base64") });
+  const first = await save("v1");
+  expect(first.status).toBe(200);
+  const saved = await first.json();
+  expect(saved.updatedAt).toBe((await stat(join(target, path))).mtimeMs);
+  const next = await fetch(`${base}/workspace/target/files/raw?path=${path}&baseUpdatedAt=${saved.updatedAt}`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+    body: Buffer.from("v2"),
+  });
+  expect(next.status).toBe(200);
+  expect((await next.json()).revision).not.toBe(saved.revision);
+  const stale = await save("v3", saved.updatedAt);
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ code: "conflict" });
+  expect(await readFile(join(target, path), "utf8")).toBe("v2");
 });
 
 test("concurrent no-overwrite moves to one destination preserve the other source files", async () => {
@@ -212,7 +251,7 @@ test("renaming a folder relocates its linked-file entries and descendants withou
   const after = (await (await request("links")).json()).links;
   expect(after).toEqual(before.map((link: { folder: string }) => ({ ...link, folder: link.folder === "Folder" || link.folder.startsWith("Folder/") ? `Renamed${link.folder.slice("Folder".length)}` : link.folder })));
   expect(await readFile(join(source, "contract.md"), "utf8")).toBe("Original");
-  expect((await (await request("list?path=Renamed")).json()).entries.map((entry: { name: string }) => entry.name)).toContain("Nested");
+  expect((await (await request("list?path=Renamed&watch=false")).json()).entries.map((entry: { name: string }) => entry.name)).toContain("Nested");
 });
 
 test("a failed folder rename preserves both the folder and its link locations", async () => {

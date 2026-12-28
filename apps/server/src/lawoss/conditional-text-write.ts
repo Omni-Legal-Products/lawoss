@@ -1,6 +1,6 @@
-import { chmod, lstat, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { atomicWrite } from "./atomic-write.js";
 import { ApiError } from "../errors.js";
 import { readWorkspaceText } from "./workspace-text.js";
 import { resolveWorkspaceFilePath, recheckWorkspaceFilePath } from "./filesystem-boundary.js";
@@ -10,7 +10,7 @@ import { isPathWithin } from "./path-within.js";
 const writes = new Map<string, Promise<void>>();
 
 /** Serialize native text saves; external edits are checked again immediately before replacement. */
-export async function writeConditionalText(root: string, path: string, content: string, expectedContent: string | null | undefined): Promise<void> {
+export async function writeConditionalText(root: string, path: string, content: string, expectedContent: string | null | undefined, signal?: AbortSignal): Promise<void> {
   const requested = path;
   path = await resolveWorkspaceFilePath(root, requested);
   const previous = writes.get(path) ?? Promise.resolve();
@@ -40,16 +40,14 @@ export async function writeConditionalText(root: string, path: string, content: 
     };
     await check();
     await mkdir(dirname(path), { recursive: true });
-    const temporary = `${path}.tmp-${randomUUID()}`;
     // Prepis existujúceho súboru zachová jeho práva (karta prípadu na zdieľanom disku kancelárie);
     // nový súbor dostane pôvodné predvolenie.
     const existing = await stat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
-    try {
-      await writeFile(temporary, content, { encoding: "utf8", flag: "wx", mode: existing ? existing.mode & 0o777 : expectedContent === undefined ? 0o666 : 0o600 });
-      if (existing && process.platform !== "win32") await chmod(temporary, existing.mode & 0o777);
-      await check();
-      await rename(temporary, path);
-    } finally { await rm(temporary, { force: true }); }
+    const mode = existing ? existing.mode & 0o777 : expectedContent === undefined ? 0o666 : 0o600;
+    await atomicWrite(path, async file => {
+      await file.writeFile(content, "utf8");
+      if (existing && process.platform !== "win32") await file.chmod(mode);
+    }, { mode, beforeRename: check, signal });
   });
   writes.set(path, current);
   try { await current; } finally { if (writes.get(path) === current) writes.delete(path); }

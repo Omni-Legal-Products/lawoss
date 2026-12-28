@@ -1,6 +1,7 @@
 import { resolveWithinRoot } from "../paths.js";
 import { remapHistoricalFilePath } from "../lawoss/workspace-history.js";
 import { writeConditionalText } from "../lawoss/conditional-text-write.js";
+import { atomicWrite } from "../lawoss/atomic-write.js";
 import { childPathWithin } from "../lawoss/path-within.js";
 import { resolveWorkspaceFilePath, resolveReadableWorkspaceFilePath, recheckWorkspaceFilePath } from "../lawoss/filesystem-boundary.js";
 import { nestedClientFileGuard } from "../lawoss/nested-client-files.js";
@@ -19,7 +20,7 @@ import { importProjectFile, renameProjectFileEntry, projectFileParent, readProje
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { realpath } from "../lawoss/canonical-path.js";
-import { mkdir, opendir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, opendir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { recordAudit } from "../audit.js";
@@ -723,9 +724,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const capture = await beginFileAction(config, ctx, workspace.id, relativePath, "workspace inbox", "Attached");
     await ensureDir(dirname(dest));
     const bytes = Buffer.from(await file.arrayBuffer());
-    const tmp = `${dest}.tmp-${shortId()}`;
-    try { await writeFile(tmp, bytes, { flag: "wx" }); await rename(tmp, dest); }
-    finally { await rm(tmp, { force: true }); } // 🟡 LAWOSS F-2.2-2: dočasný súbor nezostane v spise
+    await atomicWrite(dest, file => file.writeFile(bytes), { signal: ctx.request.signal });
 
     await recordAudit(workspace.path, {
       id: shortId(),
@@ -1012,9 +1011,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
           }
 
           await ensureDir(dirname(entry.absPath));
-          const tmp = `${entry.absPath}.tmp-${shortId()}`;
-          try { await writeFile(tmp, entry.bytes, { flag: "wx" }); await rename(tmp, entry.absPath); }
-          finally { await rm(tmp, { force: true }); } // 🟡 LAWOSS F-2.2-2: dočasný súbor nezostane v spise
+          await atomicWrite(entry.absPath, file => file.writeFile(entry.bytes), { signal: ctx.request.signal });
           const after = await statWithAdvancedMtime(entry.absPath, before ? before.mtimeMs : null); // 🟡 LAWOSS: Windows granularita času
           const revision = fileRevision(after);
 
@@ -1468,12 +1465,12 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       }
 
       await ensureDir(dirname(absPath));
-      const tmp = `${absPath}.tmp-${shortId()}`;
-      try {
-        if (binary) await receiveRequestFile(ctx.request, tmp, PDF_MAX_BYTES);
-        else if (bytes) await writeFile(tmp, bytes, { flag: "wx" });
-        await rename(tmp, absPath);
-      } finally { await rm(tmp, { force: true }); }
+      if (bytes) {
+        const content = bytes;
+        await atomicWrite(absPath, file => file.writeFile(content), { signal: ctx.request.signal });
+      } else {
+        await atomicWrite(absPath, file => receiveRequestFile(ctx.request, file, PDF_MAX_BYTES), { mode: 0o600, signal: ctx.request.signal });
+      }
       const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt); // 🟡 LAWOSS: Windows granularita času
       const revision = fileRevision(after);
       recordWorkspaceFileEvent(workspace.id, { type: "write", path: relativePath, revision });
@@ -1565,7 +1562,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       }
 
       await recheckWorkspaceFilePath(workspace.path, relativePath, absPath);
-      await writeConditionalText(workspace.path, join(workspace.path, relativePath), written, expectedContent);
+      await writeConditionalText(workspace.path, join(workspace.path, relativePath), written, expectedContent, ctx.request.signal);
       const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt); // 🟡 LAWOSS: Windows granularita času
       const revision = fileRevision(after);
 
