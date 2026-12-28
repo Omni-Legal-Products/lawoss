@@ -69,6 +69,12 @@ export function wordLocationLabel(location: WordParagraphLocation) {
   return [location.story, location.area, ...containers].join("; ");
 }
 
+/** Pending insertions stay out of `text`, because edits cannot anchor to them.
+ * A wholly inserted paragraph must not read as a blank one, or it gets written twice. */
+function pendingInsertion(item: WritingParagraph) {
+  return !item.text.trim() && item.node.textContent.trim() ? `(pending tracked insertion) ${item.node.textContent}` : item.text;
+}
+
 export function wordParagraphText(items: ReturnType<typeof wordWritingLocations>) {
-  return items.map(item => `[${item.paraId}] (${wordLocationLabel(item.location)}) ${item.text}`).join("\n");
+  return items.map(item => `[${item.paraId}] (${wordLocationLabel(item.location)}) ${pendingInsertion(item)}`).join("\n");
 }

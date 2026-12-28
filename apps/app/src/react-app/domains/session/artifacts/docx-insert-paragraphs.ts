@@ -8,10 +8,14 @@ import { wordParagraphTarget, wordWritingLocations } from "./docx-agent-location
 // Word paragraph IDs use positive 31-bit values. Keep handles stable on reparse.
 const newParagraphId = () => (Number.parseInt(crypto.randomUUID().replaceAll("-", "").slice(0, 8), 16) & 0x7fffffff).toString(16).padStart(8, "0").toUpperCase();
 
+// The editor allocates comment and revision IDs upwards from the highest one it
+// loaded. A random high ID cannot meet that counter later in the same session.
+const newRevisionId = () => 0x10000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 0x30000000;
+
 /** Inserting a document section is structural, never a multiline span appended
  * to the first paragraph in a flattened read. Start/end always address the root. */
 export function insertWordParagraphs(state: EditorState, document: Document, rawArgs: Record<string, unknown>) {
-  const args = docxEditOperationSchema.parse({ operation: "insert_paragraphs", placement: rawArgs.placement, paraId: rawArgs.paraId, area: rawArgs.area, paragraphs: rawArgs.paragraphs });
+  const args = docxEditOperationSchema.parse({ operation: "insert_paragraphs", placement: rawArgs.placement, paraId: rawArgs.paraId, area: rawArgs.area, paragraphs: rawArgs.paragraphs, tracked: rawArgs.tracked });
   if (args.operation !== "insert_paragraphs") throw new Error("Expected insert_paragraphs.");
   const rootPlacement = args.placement === "start" || args.placement === "end";
   if (rootPlacement && (args.area !== "main" || args.paraId !== undefined)) throw new Error("start/end inserts in the main text flow and must omit paraId. Use before/after with an explicit area for a nested container.");
@@ -19,6 +23,8 @@ export function insertWordParagraphs(state: EditorState, document: Document, raw
   if (args.placement === "replace_empty" && target && (target.node.childCount || target.text.trim())) throw new Error("replace_empty requires an empty paragraph without fields or note markers. Use before/after to preserve existing content.");
   const ids = new Set(wordWritingLocations(state.doc).map(item => item.paraId));
   const styles = new Set(document.package.styles?.styles.map(style => style.styleId));
+  // One revision for the whole operation: the lawyer accepts or rejects it once.
+  const revision = args.tracked ? { revisionId: newRevisionId(), author: "LAWOSS AI", date: new Date().toISOString() } : null;
   const inherited = ["styleId", "alignment", "spaceBefore", "spaceAfter", "lineSpacing", "lineSpacingRule", "spacingExplicit", "indentLeft", "indentRight", "indentFirstLine", "hangingIndent", "defaultTextFormatting", "keepNext", "keepLines", "contextualSpacing", "bidi"];
   const paragraphs = args.paragraphs.map((paragraph, index) => {
     let id = args.placement === "replace_empty" && index === 0 && target ? target.paraId : newParagraphId();
@@ -33,7 +39,9 @@ export function insertWordParagraphs(state: EditorState, document: Document, raw
       const value = !paragraph.styleId && target?.node.attrs[key] != null ? target.node.attrs[key] : prototype.attrs[key];
       if (value !== null && value !== undefined) attrs[key] = value;
     }
-    const marks = prototype.firstChild?.marks;
+    const marks = [...prototype.firstChild?.marks ?? [], ...(revision ? [state.schema.marks.insertion.create(revision)] : [])];
+    // Filling an empty paragraph keeps its own paragraph mark, now after the last new one.
+    if (revision && !(args.placement === "replace_empty" && index === args.paragraphs.length - 1)) attrs.pPrIns = revision;
     if (paragraph.styleId) {
       if (!styles.has(paragraph.styleId)) throw new Error(`Style ${paragraph.styleId} does not exist in this document. Read its styles and use an existing ID.`);
       attrs.styleId = paragraph.styleId;
@@ -51,5 +59,5 @@ export function insertWordParagraphs(state: EditorState, document: Document, raw
   });
   const from = args.placement === "start" ? 0 : args.placement === "end" ? state.doc.content.size : target!.pos + (args.placement === "after" ? target!.node.nodeSize : 0);
   const to = args.placement === "replace_empty" ? from + target!.node.nodeSize : from;
-  return { transaction: state.tr.replaceWith(from, to, Fragment.fromArray(paragraphs)), paragraphIds: paragraphs.map(paragraph => String(paragraph.attrs.paraId)), area: args.area };
+  return { transaction: state.tr.replaceWith(from, to, Fragment.fromArray(paragraphs)), paragraphIds: paragraphs.map(paragraph => String(paragraph.attrs.paraId)), area: args.area, tracked: args.tracked };
 }

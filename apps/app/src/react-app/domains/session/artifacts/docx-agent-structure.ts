@@ -126,7 +126,7 @@ export function uniqueTextRange(node: Node, pos: number, search: string) {
   return matches[0];
 }
 
-export function commit(context: WordToolContext, transaction: Transaction) {
+export function commit(context: WordToolContext, transaction: Transaction, tracked = false) {
   if (!permitsWordEdit(context.view.state.doc, transaction.doc, context.metadata.protection)) throw new Error("Word protection or a locked content control blocks this edit.");
   // These are explicit structural edits, not cached field updates. They cannot
   // use wordFieldUpdate to evade a form lock or mandatory tracked-edit policy.
@@ -134,7 +134,7 @@ export function commit(context: WordToolContext, transaction: Transaction) {
   const before = context.view.state.doc;
   context.view.dispatch(transaction.setMeta("suggestionModeBypass", true));
   if (before === context.view.state.doc) throw new Error("The editor blocked the edit.");
-  return { success: true, data: { applied: true, tracked: false } };
+  return { success: true, data: { applied: true, tracked } };
 }
 
 export function executeWordStructureTool(context: WordToolContext, tool: string, args: Record<string, unknown>) {
@@ -142,7 +142,7 @@ export function executeWordStructureTool(context: WordToolContext, tool: string,
   let tr = view.state.tr;
   if (tool === "insert_paragraphs") {
     const inserted = insertWordParagraphs(view.state, context.document, args);
-    const result = commit(context, inserted.transaction);
+    const result = commit(context, inserted.transaction, inserted.tracked);
     return { ...result, data: { ...result.data, paragraphIds: inserted.paragraphIds, location: { story: "body", area: inserted.area } } };
   }
   if (tool === "create_bookmark") return commit(context, addBookmark(tr, requiredString(args, "paraId"), requiredString(args, "bookmark"), typeof args.search === "string" ? args.search : undefined));

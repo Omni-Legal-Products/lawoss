@@ -6,6 +6,8 @@ import { DocxReviewer } from "@eigenpal/docx-editor-agents";
 import { parseDocx } from "@eigenpal/docx-editor-core/docx";
 import { schema, ensureParaIdsInState } from "@eigenpal/docx-editor-core/prosemirror";
 import { toProseDoc, fromProseDoc } from "@eigenpal/docx-editor-core/prosemirror/conversion";
+import { acceptChangeById, rejectChangeById } from "@eigenpal/docx-editor-core/prosemirror/commands";
+import { extractTrackedChanges } from "@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges";
 import { readWordDocument } from "../src/react-app/domains/session/artifacts/docx-agent-read";
 import { emptyWordMetadata } from "../src/react-app/domains/session/artifacts/docx-word-package";
 import { wordParagraphTarget, wordWritingLocations } from "../src/react-app/domains/session/artifacts/docx-agent-locations";
@@ -104,7 +106,7 @@ test("paragraph insertion validates destination and existing text before changin
     { placement: "after", paraId: "BOX1" }, { placement: "replace_empty", paraId: "BODY" },
     { placement: "after", paraId: "BODY", paragraphs: [{ text: "X", styleId: "DoesNotExist" }] },
   ]) expect(() => insertWordParagraphs(state, document, { paragraphs: [{ text: "Letter" }], ...args })).toThrow();
-  const inside = insertWordParagraphs(state, document, { placement: "after", area: "textBox", paraId: "BOX1", paragraphs: [{ text: "Requested box text" }] });
+  const inside = insertWordParagraphs(state, document, { placement: "after", area: "textBox", paraId: "BOX1", paragraphs: [{ text: "Requested box text" }], tracked: false });
   expect(wordWritingLocations(state.apply(inside.transaction).doc).find(item => item.text === "Requested box text")?.location.area).toBe("textBox");
 });
 
@@ -124,7 +126,7 @@ test("native text boxes remain writable text after body insertion, export, reope
   const context = { view, get document() { return document; }, layout: null, metadata: emptyWordMetadata(), loadDocument() { throw new Error("Not needed"); } };
   const main = wordWritingLocations(state.doc).find(item => item.location.area === "main" && !item.text)!;
   let saves = 0;
-  const batch = await executeWordBatch({ documentId: "draft", draftRevision: 0, operations: [{ operation: "insert_paragraphs", placement: "replace_empty", paraId: main.paraId, paragraphs: [{ text: "Main letter" }, { text: "Main closing" }] }] }, async (tool, args) => {
+  const batch = await executeWordBatch({ documentId: "draft", draftRevision: 0, operations: [{ operation: "insert_paragraphs", placement: "replace_empty", paraId: main.paraId, paragraphs: [{ text: "Main letter" }, { text: "Main closing" }], tracked: false }] }, async (tool, args) => {
     if (tool === "save_document") { saves++; return { success: true, saved: true }; }
     return executeWordStructureTool(context, tool, args);
   });
@@ -136,7 +138,7 @@ test("native text boxes remain writable text after body insertion, export, reope
   let locations = wordWritingLocations(state.doc);
   expect(locations.filter(item => item.location.area === "textBox").map(item => item.text)).toEqual(["Reserved bottom box", ""]);
   const box = locations.find(item => item.location.area === "textBox" && !item.text)!;
-  executeWordStructureTool(context, "insert_paragraphs", { placement: "replace_empty", paraId: box.paraId, area: "textBox", paragraphs: [{ text: "Requested box text" }] });
+  executeWordStructureTool(context, "insert_paragraphs", { placement: "replace_empty", paraId: box.paraId, area: "textBox", paragraphs: [{ text: "Requested box text" }], tracked: false });
   buffer = await new DocxReviewer(fromProseDoc(state.doc, document), "Test", buffer).toBuffer();
   document = await parseDocx(buffer); locations = wordWritingLocations(toProseDoc(document));
   expect(locations.find(item => item.text === "Requested box text")?.location.area).toBe("textBox");
@@ -170,4 +172,52 @@ test("manual line breaks in newly composed justified paragraphs default to left 
   const read = readWordDocument(doc, document, null, emptyWordMetadata(), {view: "text"});
   expect(read.formattingWarnings).toHaveLength(1);
   expect(read.formattingWarnings[0].paraId).toBe(doc.lastChild?.attrs.paraId);
+});
+
+test("a new clause in an existing document is one tracked insertion that survives export and can be accepted or rejected", async () => {
+  const original = await writingTemplate();
+  const document = await parseDocx(original);
+  const before = schema.node("doc", null, [p("A", "First clause"), p("B", "Second clause")]);
+  const state = EditorState.create({ doc: before });
+  const inserted = insertWordParagraphs(state, document, { placement: "after", paraId: "A", paragraphs: [{ text: "New clause\nwith a second line" }, { text: "New closing" }] });
+  expect(inserted.tracked).toBe(true);
+  const after = state.apply(inserted.transaction);
+  const { entries } = extractTrackedChanges(after);
+  expect(entries.length).toBeGreaterThan(0);
+  expect(entries.every(entry => entry.author === "LAWOSS AI")).toBe(true);
+  const ids = new Set(entries.flatMap(entry => [Number(entry.revisionId), ...(entry.coalescedRevisionIds ?? []).map(Number)]));
+  expect(ids.size).toBe(1);
+  const [id] = ids;
+  const read = readWordDocument(after.doc, document, null, emptyWordMetadata(), { view: "text" });
+  expect(read.text).toContain("(pending tracked insertion) New closing");
+  let rejected = after; rejectChangeById(id)(after, transaction => { rejected = after.apply(transaction); });
+  expect(rejected.doc.eq(before)).toBe(true);
+  let accepted = after; acceptChangeById(id)(after, transaction => { accepted = after.apply(transaction); });
+  expect(extractTrackedChanges(accepted).entries).toHaveLength(0);
+  expect(wordWritingLocations(accepted.doc).map(item => item.text)).toEqual(["First clause", "New clause\nwith a second line", "New closing", "Second clause"]);
+
+  const output = await new DocxReviewer(fromProseDoc(after.doc, document), "QA", original).toBuffer();
+  const xml = await (await JSZip.loadAsync(output)).file("word/document.xml")!.async("string");
+  const paragraph = xml.match(/<w:p [^>]*>(?:(?!<\/w:p>).)*New closing.*?<\/w:p>/s)?.[0] ?? "";
+  expect(paragraph).toMatch(/<w:rPr>\s*<w:ins [^>]*w:author="LAWOSS AI"/);
+  expect(paragraph).toMatch(/<w:ins [^>]*w:author="LAWOSS AI"[^>]*><w:r>/);
+  const reopened = EditorState.create({ doc: toProseDoc(await parseDocx(output)) });
+  let reverted = reopened;
+  for (const entry of extractTrackedChanges(reopened).entries) for (const revision of [entry.revisionId, ...(entry.coalescedRevisionIds ?? [])]) rejectChangeById(Number(revision))(reverted, transaction => { reverted = reverted.apply(transaction); });
+  expect(reverted.doc.textContent).toBe("First clauseSecond clause");
+});
+
+test("composing a new document can stay untracked, and filling an empty paragraph keeps its own mark", async () => {
+  const document = await parseDocx(await writingTemplate());
+  const state = EditorState.create({ doc: schema.node("doc", null, [p("EMPTY", "")]) });
+  const insert = (tracked?: boolean) => {
+    const inserted = insertWordParagraphs(state, document, { placement: "replace_empty", paraId: "EMPTY", paragraphs: [{ text: "Subject" }, { text: "Body" }], tracked });
+    return state.apply(inserted.transaction);
+  };
+  expect(extractTrackedChanges(insert(false)).entries).toHaveLength(0);
+  const tracked = insert();
+  expect([tracked.doc.firstChild!.attrs.pPrIns?.author, tracked.doc.lastChild!.attrs.pPrIns]).toEqual(["LAWOSS AI", null]);
+  let rejected = tracked;
+  for (const entry of extractTrackedChanges(tracked).entries) rejectChangeById(Number(entry.revisionId))(rejected, transaction => { rejected = rejected.apply(transaction); });
+  expect([rejected.doc.childCount, rejected.doc.textContent]).toEqual([1, ""]);
 });
