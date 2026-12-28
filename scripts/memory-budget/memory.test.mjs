@@ -281,3 +281,51 @@ test("workbook control checks the actual app PID and directory, including Window
   await writeFile(join(root, "file"), "not a directory");
   await assert.rejects(verifyDesktopProfile({ ...owner, userData: join(root, "file") }, process.pid, join(root, "file")), /Wrong desktop profile/);
 });
+
+test("Marketplace reads yield to the sampler, stay serial and drain on shutdown", { timeout: 5000 }, async () => {
+  const { marketplaceGit } = await import("./marketplace.mjs");
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let executing = 0, peak = 0;
+  const git = marketplaceGit("fixture", async (file, args, options) => {
+    assert.equal(file, "git");
+    assert.deepEqual(args.slice(0, 2), ["-C", "fixture"]);
+    assert.ok(options.timeout > 0 && options.maxBuffer > 0);
+    peak = Math.max(peak, ++executing);
+    try {
+      if (args.at(-1) === "missing") {
+        started.resolve();
+        await release.promise;
+        throw new Error("Missing file");
+      }
+      return { stdout: Buffer.from([0, 255]) };
+    } finally { executing--; }
+  });
+  const first = assert.rejects(git.read("show", "missing"), /Missing file/);
+  const next = git.read("show", "present");
+  await started.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(executing, 1);
+  release.resolve();
+  await first;
+  assert.deepEqual(await next, Buffer.from([0, 255]));
+  assert.equal(peak, 1);
+  await git.close();
+  await assert.rejects(git.read("show", "late"), /closed/);
+});
+
+test("Marketplace shutdown cancels owned Git and refuses more than six reads", { timeout: 5000 }, async () => {
+  const { marketplaceGit } = await import("./marketplace.mjs");
+  const started = Promise.withResolvers();
+  let calls = 0;
+  const git = marketplaceGit("fixture", (_, __, { signal }) => new Promise((resolve, reject) => {
+    calls++;
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    started.resolve();
+  }));
+  const pending = Array.from({ length: 6 }, () => assert.rejects(git.read("show", "file"), /closed/));
+  await started.promise;
+  await assert.rejects(git.read("show", "overflow"), /queue/);
+  await git.close();
+  await Promise.all(pending);
+  assert.equal(calls, 1);
+});

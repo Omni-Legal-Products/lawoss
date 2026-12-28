@@ -23,6 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { marketplaceGit } from "./marketplace.mjs";
 import { cleanExit, measureFootprints, parseFootprints, parseProcessTable, planClientVisits, processKind, selectTree, summarize, treeSample, windowsCoverage } from "./memory.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -106,16 +107,16 @@ writeFileSync(join(dirs.userdata, "legalwork-workspaces.json"), JSON.stringify({
   watchedId: registry[0].id, activeId: registry[0].id, workspaces: registry, selectedWorkspaceId: registry[0].id }, null, 2));
 
 // --- lokálne zrkadlo GitHub API pre LAWOSS Marketplace ------------------------
+const git = options.marketplaceRepo ? marketplaceGit(options.marketplaceRepo) : null;
 let mirror = null;
-if (options.marketplaceRepo) {
-  const git = (...args) => execFileSync("git", ["-C", options.marketplaceRepo, ...args], { maxBuffer: 256 * 1024 * 1024 });
-  mirror = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+if (git) {
+  mirror = createServer(async (request, response) => {
     const send = (status, body, type = "application/json") => { response.writeHead(status, { "content-type": type }); response.end(body); };
     try {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
       const tree = url.pathname.match(/^\/api\/repos\/[^/]+\/[^/]+\/git\/trees\/([0-9a-f]{40})$/);
       if (tree) {
-        const rows = git("ls-tree", "-r", "--full-tree", tree[1]).toString().split("\n").filter(Boolean).map((line) => {
+        const rows = (await git.read("ls-tree", "-r", "--full-tree", tree[1])).toString().split("\n").filter(Boolean).map((line) => {
           const [meta, path] = line.split("\t");
           const [mode, type, sha] = meta.split(" ");
           return { path, mode, type, sha };
@@ -124,7 +125,7 @@ if (options.marketplaceRepo) {
       }
       if (/^\/api\/repos\/[^/]+\/[^/]+$/.test(url.pathname)) return send(200, JSON.stringify({ default_branch: "main" }));
       const raw = url.pathname.match(/^\/raw\/[^/]+\/[^/]+\/([0-9a-f]{40})\/(.+)$/);
-      if (raw) return send(200, git("show", `${raw[1]}:${decodeURIComponent(raw[2])}`), "application/octet-stream");
+      if (raw) return send(200, await git.read("show", `${raw[1]}:${decodeURIComponent(raw[2])}`), "application/octet-stream");
       return send(404, JSON.stringify({ message: "Not Found" }));
     } catch {
       return send(404, JSON.stringify({ message: "Not Found" }));
@@ -389,6 +390,7 @@ for (const row of orphans) {
 }
 if (!job) for (const orphan of orphans) { try { process.kill(orphan.pid, "SIGKILL"); } catch { /* gone */ } }
 mirror?.close();
+await git?.close();
 
 const metric = windows ? "privateWorkingSet" : process.platform === "darwin" ? "physicalFootprint" : "pss";
 const result = { metric, ...summarize(samples, options.budgetMb, requiredPhases), workloads, readFailures, intervalMs, layoutIntervalMs: burstIntervalMs, workbookIntervalMs: burstIntervalMs, shutdown, orphansAfterQuit: orphans.length,
