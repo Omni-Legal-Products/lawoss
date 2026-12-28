@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, useId } from "react";
-import { Univer, LocaleType, LogLevel, LifecycleStages } from "@univerjs/core";
+import { Univer, LogLevel, LifecycleStages } from "@univerjs/core";
 import { FUniver } from "@univerjs/core/lib/facade";
 import { defaultTheme } from "@univerjs/themes";
 import { DocAutoFormatService, UniverSheetsCorePreset } from "@univerjs/preset-sheets-core";
-import enUS from "@univerjs/preset-sheets-core/locales/en-US";
 import { officeRange, xlsxReadSchema, xlsxWriteSchema } from "@legalwork/types/office-editor";
 import { openWorkbookOffThread } from "./office-workbook-client";
 import { useOfficeEditor, type OfficeEditorProps } from "./office-editor-state";
@@ -11,8 +10,8 @@ import { PreviewError, PreviewLoading } from "./preview";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import "./office-fonts.css";
 import "./office-editor.css";
-import { t } from "@/i18n";
-import { plainCellText } from "@/lawoss/domains/artifacts/plain-cells"; // 🟡 LAWOSS
+import { currentLocale, t } from "@/i18n";
+import { plainCellText, showDecimalComma, workbookLocale } from "@/lawoss/domains/artifacts/plain-cells"; // 🟡 LAWOSS
 import { getResolvedThemeMode, subscribeToTheme } from "@/app/theme";
 
 // Structural edits require rewriting references in charts, names, tables and
@@ -32,7 +31,7 @@ export function ArtifactXlsxEditor(props: OfficeEditorProps) {
     let cleanup: (() => void) | undefined;
     void openWorkbookOffThread(initial, props.name).then((adapter) => {
       if (disposed || !container.current) { adapter.dispose(); return; }
-      const univer = new Univer({ darkMode: getResolvedThemeMode() === "dark", locale: LocaleType.EN_US, logLevel: LogLevel.WARN, locales: { [LocaleType.EN_US]: enUS }, theme: { ...defaultTheme, primary: { 50: "#f0f5f4", 100: "#dde9e6", 200: "#bdd4cd", 300: "#93b8ad", 400: "#66968a", 500: "#3c7668", 600: "#285e51", 700: "#204c42", 800: "#1c3d35", 900: "#17342d" } } });
+      const univer = new Univer({ darkMode: getResolvedThemeMode() === "dark", ...workbookLocale(currentLocale()), logLevel: LogLevel.WARN, theme: { ...defaultTheme, primary: { 50: "#f0f5f4", 100: "#dde9e6", 200: "#bdd4cd", 300: "#93b8ad", 400: "#66968a", 500: "#3c7668", 600: "#285e51", 700: "#204c42", 800: "#1c3d35", 900: "#17342d" } } });
       const preset = UniverSheetsCorePreset({ container: container.current, header: true, toolbar: !props.readOnly, formulaBar: true, contextMenu: false, footer: { sheetBar: true, statisticBar: true, addSheetButtonConfig: { show: false } }, menu: Object.fromEntries(hidden.map((id) => [`sheet.command.${id}`, { hidden: true }])) });
       for (const plugin of preset.plugins) {
         if (Array.isArray(plugin)) univer.registerPlugin(plugin[0], plugin[1]);
@@ -42,9 +41,10 @@ export function ArtifactXlsxEditor(props: OfficeEditorProps) {
       adapter.book.id = `legalwork-${workbookId}`;
       const workbook = univerAPI.createWorkbook(adapter.book);
       univer.__getInjector().get(DocAutoFormatService).registerAutoFormat(plainCellText);
+      showDecimalComma(univer, currentLocale());
       const before = univerAPI.onBeforeCommandExecute((command, options) => {
         if (command.id.startsWith("sheet.command.") && !supported.has(command.id.slice("sheet.command.".length)) && /(?:insert-|remove-|delete-|move-|reorder|merge|set-(?:worksheet-(?!activate)|row|col|tab|frozen|border|underline|stroke|overline|text-rotation|protection|range-custom)|clear-selection-(?:all|format)|split-text|defined-name)/.test(command.id)) {
-          setNotice("Use Excel for sheet structure and advanced formatting. Cell values, formulas, and basic formatting can be edited here.");
+          setNotice(t("lawoss.xlsx.use_excel"));
           throw new Error(t("xlsx.operation_unsupported"));
         }
         if (props.readOnly && command.id.startsWith("sheet.mutation.") && !options?.onlyLocal && !options?.applyFormulaCalculationResult) throw new Error(t("xlsx.read_only"));

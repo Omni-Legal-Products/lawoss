@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { getNumfmtParseValueFilter, IUniverInstanceService, Univer, UniverInstanceType } from "@univerjs/core";
-import { AfterSpaceCommand, DocAutoFormatService, DocSelectionManagerService, QuickListCommand, UniverDocsPlugin } from "@univerjs/preset-sheets-core";
-import { plainCellText } from "../src/lawoss/domains/artifacts/plain-cells";
+import { getNumfmtParseValueFilter, IUniverInstanceService, Univer, UniverInstanceType, type Workbook } from "@univerjs/core";
+import { AFTER_CELL_EDIT, AfterSpaceCommand, BEFORE_CELL_EDIT, DocAutoFormatService, DocSelectionManagerService, QuickListCommand, SheetInterceptorService, UniverDocsPlugin, UniverSheetsNumfmtPlugin, UniverSheetsPlugin } from "@univerjs/preset-sheets-core";
+import { plainCellText, showDecimalComma, workbookLocale } from "../src/lawoss/domains/artifacts/plain-cells";
 
 const firstFebruary2025 = 45689; // poradové číslo dňa v Exceli
 
@@ -23,9 +23,21 @@ test("ostatné zápisy sa čítajú ako doteraz", () => {
   for (const text of ["1. splátka", "12.5.1", "5 Cdo 12/2025"]) expect(getNumfmtParseValueFilter(text)).toBeNull();
 });
 
-// Inak by „1. 2.“ bol 2. január, „12,5 %“ 125 % a „0,125“ číslo 125.
-test("dátum bez roka a číslo s desatinnou čiarkou ostanú textom", () => {
-  for (const text of ["1. 2.", "1. 2", "1. 2. 14:30", "12,5 %", "8,05 %", "0,125", "966,09", "3 087,27"]) expect(getNumfmtParseValueFilter(text)).toBeNull();
+// Inak by „1. 2.“ bol 2. január.
+test("dátum bez roka a zápis, ktorý nie je suma, ostanú textom", () => {
+  for (const text of ["1. 2.", "1. 2", "1. 2. 14:30", "35 123 456", "0905 123 456", "811 01", "1,5,2", "§ 12,5", "1,5 roka", "12 34,5", "1234567890123456,5"]) expect(getNumfmtParseValueFilter(text)).toBeNull();
+});
+
+// Inak by „12,5 %“ bolo 125 %, „0,125“ číslo 125 a „966,09“ by ostalo textom, ktorý sa nesčíta.
+test("číslo s desatinnou čiarkou je číslo", () => {
+  for (const [text, v] of [["966,09", 966.09], ["-966,09", -966.09], ["0,125", 0.125], ["1,234", 1.234], ["1234,5", 1234.5]] as const) expect(getNumfmtParseValueFilter(text)).toEqual({ v });
+  for (const text of ["3 087,27", "3\u00a0087,27", "3\u202f087,27"]) expect(getNumfmtParseValueFilter(text)).toEqual({ v: 3087.27, z: "#,##0.00" });
+  expect(getNumfmtParseValueFilter("1 234 567,5")).toEqual({ v: 1234567.5, z: "#,##0.0" });
+  expect(getNumfmtParseValueFilter("12,5 %")).toEqual({ v: 0.125, z: "0.0%" });
+  expect(getNumfmtParseValueFilter("8,05%")).toEqual({ v: 0.0805, z: "0.00%" });
+  expect(getNumfmtParseValueFilter("1 200,00 €")).toEqual({ v: 1200, z: '#,##0.00 "€"' });
+  expect(getNumfmtParseValueFilter("3 087 €")).toEqual({ v: 3087, z: '#,##0 "€"' });
+  expect(getNumfmtParseValueFilter("12,5 Kč")).toEqual({ v: 12.5, z: '#,##0.0 "Kč"' });
 });
 
 test("text v bunke sa po medzere nezmení na zoznam", () => {
@@ -44,6 +56,30 @@ test("text v bunke sa po medzere nezmení na zoznam", () => {
     expect(service.onAutoFormat(AfterSpaceCommand.id, null)).toEqual([{ id: QuickListCommand.id }]);
     service.registerAutoFormat(plainCellText);
     expect(service.onAutoFormat(AfterSpaceCommand.id, null)).toEqual([]);
+  } finally {
+    univer.dispose();
+  }
+});
+
+test("číslo sa ukáže s čiarkou, pri úprave je celé a formát € ostane", () => {
+  const univer = new Univer(workbookLocale("sk"));
+  try {
+    univer.registerPlugin(UniverSheetsPlugin);
+    univer.registerPlugin(UniverSheetsNumfmtPlugin);
+    univer.createUnit(UniverInstanceType.UNIVER_SHEET, { id: "sumy", styles: { eur: { n: { pattern: '#,##0.00 "€"' } } }, sheetOrder: ["h"], sheets: { h: { id: "h", cellData: { 0: { 0: { v: 0.123456789012, t: 2 }, 1: { v: 3087.27, t: 2, s: "eur" }, 2: { v: 5, t: 2 }, 3: { v: "1.5 roka", t: 1 } } } } } });
+    showDecimalComma(univer, "sk");
+    const model = univer.__getInjector().get(IUniverInstanceService).getUnit<Workbook>("sumy", UniverInstanceType.UNIVER_SHEET)!;
+    const worksheet = model.getActiveSheet()!;
+    const shown = [0, 1, 2, 3].map((col) => worksheet.getCell(0, col)?.v);
+    expect(shown).toEqual(["0,123456789", "3\u00a0087,27 €", 5, "1.5 roka"]);
+    const write = univer.__getInjector().get(SheetInterceptorService).writeCellInterceptor;
+    const location = (col: number) => ({ unitId: "sumy", subUnitId: "h", workbook: model, worksheet, row: 0, col, origin: worksheet.getCellRaw(0, col) });
+    const edited = (col: number) => write.fetchThroughInterceptors(BEFORE_CELL_EDIT)(worksheet.getCell(0, col), location(col))?.v;
+    expect(edited(0)).toBe("0,123456789012");
+    const typed = (col: number, v: string) => write.fetchThroughInterceptors(AFTER_CELL_EDIT)({ v }, location(col))?.v;
+    expect(typed(1, "1 250,50")).toBe("1250,50");
+    expect(typed(0, "1 250,50")).toBe("1 250,50");
+    expect(typed(1, "1 250 strán")).toBe("1 250 strán");
   } finally {
     univer.dispose();
   }

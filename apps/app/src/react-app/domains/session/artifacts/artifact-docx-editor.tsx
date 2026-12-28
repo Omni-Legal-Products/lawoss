@@ -12,7 +12,7 @@ import { isDocumentReadTool } from "./document-agent-read";
 /** @jsxImportSource react */
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { DocxEditor, type DocxEditorRef, type EditorMode } from "@eigenpal/docx-editor-react";
+import { DocxEditor, LocaleProvider, type DocxEditorRef, type EditorMode } from "@eigenpal/docx-editor-react";
 import { DocxReviewer } from "@eigenpal/docx-editor-agents";
 import { useDocxAgentTools } from "@eigenpal/docx-editor-agents/react";
 import { headerFooterToProseDoc } from "@eigenpal/docx-editor-core/prosemirror/conversion";
@@ -841,7 +841,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
         </>}
       </div>}
       <div className="min-h-0 min-w-0 flex-1">
-        {metadataError ? <UnreadableFileNotice /> : !metadataReady ? <p role="status" className="p-4">{t("docx.word.working")}</p> : <DocxEditor
+        {metadataError ? <UnreadableFileNotice /> : !metadataReady ? <p role="status" className="p-4">{t("docx.word.working")}</p> : <LocaleProvider i18n={labels}><DocxEditor
           ref={editorRef}
           documentBuffer={editorBuffer}
           documentName={name}
@@ -896,7 +896,7 @@ function LiveDocxEditor({ name, content, author, readOnly = false, interactionLo
             if (editorRef.current?.getDocument()) markDirty();
           }}
           onError={(error) => toast.error(error.message)}
-        />}
+        /></LocaleProvider>}
       </div>
       <ConfirmModal
         open={visible && reviewDecision !== null}
