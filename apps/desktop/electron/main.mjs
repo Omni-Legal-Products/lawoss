@@ -1,3 +1,4 @@
+import { isRustVariant, stopRustFront } from "./lawoss-rust-variant.mjs"; // must stay first: sets env for the test variant
 import { nativeBundledDisplayId } from "./bundled-workflow-presentation.mjs";
 import { acceptUiLocaleReport, createNativeLocaleState, nativeCopy, preferredSystemLocale, systemLanguageList, systemLanguagesArgument } from "./native-locale.mjs";
 import { getAppBuildInfo } from './build-info.mjs';
@@ -277,7 +278,7 @@ const isDevMode = !app.isPackaged && process.env.LEGALWORK_DEV_MODE === "1";
 const APP_NAME =
   process.env.LEGALWORK_ELECTRON_APP_NAME?.trim() ||
   brandAppName(isDevMode);
-const DISPLAY_NAME = brandAppName(isDevMode);
+const DISPLAY_NAME = isRustVariant ? "LAWOSS Rust" : brandAppName(isDevMode);
 const APP_IDENTIFIER =
   process.env.LEGALWORK_ELECTRON_APP_IDENTIFIER?.trim() ||
   (isDevMode ? DEV_APP_IDENTIFIER : APP_BUNDLE_IDENTIFIER);
@@ -547,7 +548,7 @@ if (process.platform === "darwin") {
 }
 const userDataOverride = process.env.LEGALWORK_ELECTRON_USERDATA?.trim();
 // Isolated test profiles must not take over the installed app's deep links.
-if (app.isPackaged && !userDataOverride) {
+if (app.isPackaged && !userDataOverride && !isRustVariant) {
   app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL_SCHEME);
 }
 if (userDataOverride) {
@@ -3547,6 +3548,7 @@ registerMigrationIpc({ app, ipcMain });
 // LAWOSS v0.3.26: aktualizácie idú len z vydaní LAWOSS na GitHube, nie z kanálov platformy Eigenwelt (`platformReleases`).
 const { ensureAutoUpdater } = registerUpdaterIpc({ app, ipcMain, getMainWindow: () => mainWindow, beforeRestart: () => shutdownGuard.confirm("restart") });
 
+app.on("will-quit", () => stopRustFront());
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

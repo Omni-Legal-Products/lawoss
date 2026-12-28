@@ -17,8 +17,8 @@ function days2026(): string[] {
 test("rust mode: CZ/SK packs and synthetic profile match TypeScript for every 2026 trigger day", async () => {
   setCzskMode("rust"); await prepareRustCzsk(); expect(rustDeadlinesLoaded()).toBe(true);
   const mismatches: CzskMismatch[] = []; setCzskMismatchReporter(m => mismatches.push(m));
-  const cases = [{ rule: fixtureRule(), holidays: fixtureHolidays(), zone: "Europe/Prague", jurisdiction: "cz" as const },
-    ...(["cz", "sk"] as const).map(j => ({ rule: proposedRulePacks.find(r => r.jurisdiction === j)!, holidays: proposedHolidaySet(j), zone: j === "cz" ? "Europe/Prague" : "Europe/Bratislava", jurisdiction: j }))];
+  const cases = [{ rule: fixtureRule(), holidays: fixtureHolidays(), zone: "Europe/Prague" as const, jurisdiction: "cz" as const },
+    ...(["cz", "sk"] as const).map(j => ({ rule: proposedRulePacks.find(r => r.jurisdiction === j)!, holidays: proposedHolidaySet(j), zone: (j === "cz" ? "Europe/Prague" : "Europe/Bratislava") as "Europe/Prague" | "Europe/Bratislava", jurisdiction: j }))];
   let determinate = 0;
   for (const c of cases) for (const day of days2026()) {
     const input = fixtureInput(day); input.jurisdiction = c.jurisdiction; input.ruleId = c.rule.id; input.ruleVersion = c.rule.version; input.delivery!.timeZone = c.zone;
