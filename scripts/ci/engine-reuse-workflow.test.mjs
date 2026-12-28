@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { requireEngineBuilder } from './build-opencode-host.mjs';
 import { engineTestFiles, LAWOSS_CI_ENGINE_TESTS } from './run-engine-tests.mjs';
 import { sourceBuildIdentity } from '../../packages/opencode-release/build/prepare.mjs';
 import recipe from '../../packages/opencode-release/build/recipe.json' with { type: 'json' };
@@ -27,7 +28,7 @@ test('shared cache producer covers current fingerprint inputs but ignores ordina
   const identity = await sourceBuildIdentity({ mode: 'development', targets: recipe.targets });
   const inputs = [...Object.keys(identity.files).map(name => `packages/opencode-release/${name}`),
     recipe.inputs.patch.path, recipe.inputs.testReceipt.path,
-    'scripts/ci/build-opencode-derivative.mjs'];
+    'scripts/ci/build-opencode-derivative.mjs', 'scripts/ci/build-opencode-host.mjs'];
   for (const name of inputs) assert.equal(matches(name), true, `Missing cache warm-up trigger: ${name}`);
   for (const name of ['apps/server/src/connectors/mail.ts', 'apps/app/src/components/ui/button.tsx', 'docs/user-guide/email.md']) assert.equal(matches(name), false, name);
 });
@@ -185,7 +186,7 @@ test('existing required check names fail if units or a selected engine build fai
 });
 
 // 🟡 LAWOSS: preťažené macOS runnery nesmú blokovať beh, ktorý engine nekompiluje.
-test('a prebuilt engine is selected on ubuntu and only compilation needs the pinned macOS builder', () => {
+test('a prebuilt engine is selected on ubuntu and only compilation needs the pinned macOS builder', t => {
   const engine = workflow('ci-opencode-derivative');
   const runner = engine.jobs.runner, build = engine.jobs.build;
   assert.equal(runner['runs-on'], 'ubuntu-latest');
@@ -206,7 +207,28 @@ test('a prebuilt engine is selected on ubuntu and only compilation needs the pin
   assert.match(select.env.PREBUILT, /inputs.reuse-run-id != ''/);
   assert.match(select.env.PREBUILT, /steps.cache.outputs.cache-hit == 'true'/);
   assert.match(select.env.PREBUILT, /steps.base-producer.outputs.run-id != ''/);
-  assert.match(select.run, /os=ubuntu-latest; else os=macos-15/);
+  assert.equal(select.env.BUILD_MODE, "${{ inputs.build-mode }}");
+  const directory = mkdtempSync(path.join(tmpdir(), 'engine-runner-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const selectRunner = (mode, prebuilt) => {
+    const output = path.join(directory, mode + '-' + prebuilt);
+    execFileSync('bash', ['-e', '-c', select.run], {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      env: { ...process.env, GITHUB_OUTPUT: output, BUILD_MODE: mode, PREBUILT: String(prebuilt) },
+    });
+    return readFileSync(output, 'utf8').trim();
+  };
+  assert.equal(selectRunner('development', true), 'os=ubuntu-latest');
+  assert.equal(selectRunner('development', false), 'os=macos-15-intel');
+  for (const ready of [true, false]) assert.equal(selectRunner('production', ready), 'os=macos-15');
+  for (const [mode, host] of [['development', 'darwin-x64'], ['production', 'darwin-arm64']]) {
+    assert.ok(recipe.toolchain.executables[host]);
+    assert.doesNotThrow(() => requireEngineBuilder(mode, host));
+    for (const other of ['linux-x64', 'darwin-arm64', 'darwin-x64'].filter(value => value !== host)) {
+      assert.throws(() => requireEngineBuilder(mode, other), /builder must be/);
+    }
+  }
+  assert.throws(() => requireEngineBuilder(''), /explicit/);
   assert.match(runner.steps.find(step => step.id === 'cache-key').if, /inputs.build-mode == 'development'/);
 });
 
