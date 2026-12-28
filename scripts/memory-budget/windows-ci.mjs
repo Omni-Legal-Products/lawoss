@@ -24,7 +24,15 @@ const hash = createHash("sha256");
 for await (const chunk of createReadStream(archive)) hash.update(chunk);
 assert.equal(hash.digest("hex"), dataset.sha256);
 const extracted = await mkdtemp(join(fixtures, "test-"));
-run("python", ["-m", "zipfile", "-e", archive, extracted]);
+// Do not extract the answer key or the long-path edge cases on Windows.
+run("python", ["-c", `
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    members = [name for name in z.namelist() if name.startswith(sys.argv[3] + "/02_OKF_kancelaria/")]
+    if not members:
+        raise ValueError("Missing office fixture")
+    z.extractall(sys.argv[2], members=members)
+`, archive, extracted, dataset.archive_root]);
 const marketplace = join(extracted, "marketplace");
 run("git", ["clone", "--no-checkout", "--quiet", "https://github.com/Omni-Legal-Products/lawoss-marketplace.git", marketplace]);
 run("git", ["-C", marketplace, "cat-file", "-e", market.ref + "^{commit}"]);

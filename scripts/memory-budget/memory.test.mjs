@@ -242,3 +242,22 @@ test("Windows job captures detached grandchildren after parent exit and reaps th
     rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   }
 });
+
+test("workbook control checks the actual app PID and directory, including Windows aliases", async t => {
+  const { mkdtemp, mkdir, rm, symlink, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { verifyDesktopProfile } = await import("./workbook.mjs");
+  const root = await mkdtemp(join(tmpdir(), "workbook-profile-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const profile = join(root, "profile"), alias = join(root, "alias"), other = join(root, "other");
+  await mkdir(profile);
+  await mkdir(other);
+  await symlink(profile, alias, process.platform === "win32" ? "junction" : "dir");
+  const owner = { pid: process.pid, userData: profile };
+  await verifyDesktopProfile(owner, process.pid, alias);
+  await assert.rejects(verifyDesktopProfile(owner, process.pid + 1, profile), /Wrong desktop PID/);
+  await assert.rejects(verifyDesktopProfile(owner, process.pid, other), /Wrong desktop profile/);
+  await writeFile(join(root, "file"), "not a directory");
+  await assert.rejects(verifyDesktopProfile({ ...owner, userData: join(root, "file") }, process.pid, join(root, "file")), /Wrong desktop profile/);
+});

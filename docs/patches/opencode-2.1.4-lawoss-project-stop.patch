@@ -1791,7 +1791,7 @@ index ef1057a..32866d9 100644
              Stream.map(() => undefined),
            ),
 diff --git a/packages/core/src/filesystem/watcher.ts b/packages/core/src/filesystem/watcher.ts
-index f33413b..8e650e6 100644
+index f33413b..7cc4716 100644
 --- a/packages/core/src/filesystem/watcher.ts
 +++ b/packages/core/src/filesystem/watcher.ts
 @@ -10,6 +10,7 @@ import { lazy } from "../util/lazy.js"
@@ -1817,7 +1817,7 @@ index f33413b..8e650e6 100644
  }
 
 -/** Uses fs.watch for immediate entries and Parcel for recursive directories. */
-+/** Uses fs.watch for immediate entries and Windows x64, otherwise Parcel for recursive directories. */
++/** Uses fs.watch for immediate entries and Windows directories, otherwise Parcel for recursive directories. */
  export class Native extends Context.Service<Native, NativeInterface>()("@opencode/Watcher/Native") {}
 
  export interface Interface {
@@ -1825,7 +1825,7 @@ index f33413b..8e650e6 100644
            return { unsubscribe: () => Promise.resolve(subscription.close()), backend: "node" }
          })
        }
-+      if (process.platform === "win32" && process.arch === "x64") {
++      if (process.platform === "win32") {
 +        return Effect.try(() =>
 +          watchWindowsDirectory(
 +            input.target,
@@ -1900,10 +1900,10 @@ index 0000000..9bbe57b
 +}
 diff --git a/packages/core/test/filesystem/windows-directory.test.ts b/packages/core/test/filesystem/windows-directory.test.ts
 new file mode 100644
-index 0000000..938b173
+index 0000000..4fd8a90
 --- /dev/null
 +++ b/packages/core/test/filesystem/windows-directory.test.ts
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,134 @@
 +import { expect, test } from "bun:test"
 +import { EventEmitter } from "node:events"
 +import fs from "node:fs/promises"
@@ -1967,19 +1967,27 @@ index 0000000..938b173
 +  for (let i = 0; i < 64; i++) {
 +    await watchWindowsDirectory(tmp.path, [], onStale, onStale).unsubscribe()
 +  }
-+  const done = Promise.withResolvers<string>()
++  const moved = path.join(tmp.path, "renamed", "after.md")
++  let expected = file
++  let done = Promise.withResolvers<string>()
 +  const sub = watchWindowsDirectory(
 +    tmp.path,
 +    [],
 +    (changed) => {
-+      if (changed === file) done.resolve(changed)
++      if (changed === expected) done.resolve(changed)
 +    },
-+    done.reject,
++    (error) => done.reject(error),
 +  )
 +  const timer = setTimeout(() => done.reject(new Error("recursive watch timed out")), 4000)
 +  try {
 +    await fs.writeFile(file, "changed")
 +    expect(await done.promise).toBe(file)
++    expected = moved
++    done = Promise.withResolvers<string>()
++    await fs.rename(path.dirname(file), path.dirname(moved))
++    await fs.writeFile(moved, "after")
++    expect(await done.promise).toBe(moved)
++    expect(await fs.readFile(moved, "utf8")).toBe("after")
 +    expect(stale).toEqual([])
 +  } finally {
 +    clearTimeout(timer)
@@ -1996,9 +2004,37 @@ index 0000000..938b173
 +    }).pipe(Effect.provide(Watcher.nativeLayer)),
 +  )
 +  try {
-+    if (process.platform === "win32" && process.arch === "x64") expect(sub?.backend).toBe("node-recursive")
++    if (process.platform === "win32") expect(sub?.backend).toBe("node-recursive")
 +    else expect(sub?.backend).not.toBe("node-recursive")
 +  } finally {
 +    await sub?.unsubscribe()
 +  }
 +})
++
++// Backend selection is synchronous. Restore host values before running the subscription.
++function selectWindowsDirectory(native: Watcher.NativeInterface, target: string, arch: string) {
++  const platform = Object.getOwnPropertyDescriptor(process, "platform")
++  const cpu = Object.getOwnPropertyDescriptor(process, "arch")
++  if (!platform || !cpu) throw new Error("Missing host identity")
++  try {
++    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
++    Object.defineProperty(process, "arch", { ...cpu, value: arch })
++    return native.subscribe({ type: "directory", target, ignore: [], publish: () => {} })
++  } finally {
++    Object.defineProperty(process, "arch", cpu)
++    Object.defineProperty(process, "platform", platform)
++  }
++}
++
++for (const arch of ["x64", "arm64"]) {
++  test(`Windows ${arch} directory subscriptions use node-recursive`, async () => {
++    await using tmp = await tmpdir()
++    const native = await Effect.runPromise(Watcher.Native.pipe(Effect.provide(Watcher.nativeLayer)))
++    const sub = await Effect.runPromise(selectWindowsDirectory(native, tmp.path, arch))
++    try {
++      expect(sub?.backend).toBe("node-recursive")
++    } finally {
++      await sub?.unsubscribe()
++    }
++  })
++}

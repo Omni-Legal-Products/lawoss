@@ -2,7 +2,7 @@
 // tested separately in the worker, without granting a controller write access.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { largeWorkbook } from "../../apps/app/tests/fixtures/office-workbook-data.ts";
@@ -15,6 +15,18 @@ export async function seedWorkbook(directory) {
   const data = new Uint8Array(await largeWorkbook(seed, 1500));
   await writeFile(join(directory, file), data, { mode: 0o600, flag: "wx" });
   return digest(data);
+}
+
+// WIN32 TEMP can use a short account name. Resolve both paths using the
+// native filesystem, and bind the reported directory to the actual fixture.
+export async function verifyDesktopProfile(owner, pid, userData) {
+  assert(Number.isSafeInteger(pid) && pid > 0 && owner?.pid === pid, "Wrong desktop PID");
+  const expected = await realpath(userData);
+  const actual = await realpath(owner.userData);
+  const directory = await stat(expected, { bigint: true });
+  const reported = await stat(actual, { bigint: true });
+  assert(directory.isDirectory() && reported.isDirectory() && directory.dev === reported.dev &&
+    directory.ino === reported.ino && (actual === expected || directory.ino !== 0n), "Wrong desktop profile");
 }
 
 export async function openWorkbook({ server, discovery, pid, userData, workspace, projectId, sourceSha256 }) {
@@ -47,7 +59,7 @@ export async function openWorkbook({ server, discovery, pid, userData, workspace
     return actionId ? payload.result : payload;
   }
   const build = await request("build-info");
-  assert(build.process?.pid === pid && await realpath(build.process.userData) === userData, "Wrong desktop profile");
+  await verifyDesktopProfile(build.process, pid, userData);
   const { actions } = await request("actions");
   for (const id of ["documents.open", "documents.list", "session.open"]) {
     assert(actions.some(a => a.id === id && !a.disabled && !a.busy && !a.requiresConfirmation), "Unavailable UI action " + id);

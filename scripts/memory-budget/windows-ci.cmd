@@ -1,5 +1,6 @@
 @echo off
 setlocal
+set "VSCMD_START_DIR=%CD%"
 rem Use the native compiler for the runner including hosted ARM64.
 for /f "usebackq tokens=*" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%V"
 if not defined VSROOT exit /b 1

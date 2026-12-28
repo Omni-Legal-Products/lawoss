@@ -60,19 +60,26 @@ if (![options.clients, options.open].every(value => Number.isSafeInteger(value) 
   || ![options.openEvery, options.settle, options.budgetMb].every(value => Number.isFinite(value) && value > 0)) {
   throw new Error("Invalid client counts, timing or RAM budget");
 }
+const windows = process.platform === "win32";
 const executable = realpathSync(app);
 const t0 = Date.now();
 const seconds = () => (Date.now() - t0) / 1000;
 const log = (message) => process.stdout.write(`[memory-budget ${seconds()}s] ${message}\n`);
 
 // --- izolovaný profil so syntetickými klientmi -------------------------------
-const root = realpathSync(mkdtempSync(join(tmpdir(), "lawoss-memory-budget-")));
-process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "lawoss-memory-budget-")));
+process.once("exit", () => rmSync(root, { recursive: true, force: true, maxRetries: windows ? 5 : 0 }));
 const dirs = Object.fromEntries(["userdata", "runtime", "home", "config", "data", "cache"].map((name) => {
   const path = join(root, name);
   mkdirSync(path, { recursive: true, mode: 0o700 });
   return [name, path];
 }));
+if (windows) {
+  // Match packaged startup, including Windows known folders, without opening a release feed.
+  for (const name of ["Documents", "Projects", "state"]) mkdirSync(join(dirs.home, name));
+  const { createUpdaterPreferences } = await import("../../apps/desktop/electron/updater-preferences.mjs");
+  await createUpdaterPreferences({ getPath: () => dirs.userdata }).write({ autoCheck: false, autoDownload: false });
+}
 // Read the same physical footprint as top MEM without launching top on every sample.
 const samplerPath = process.platform === "darwin" ? join(root, "footprint") : null;
 if (samplerPath) execFileSync("xcrun", ["clang", "-O2", join(repoRoot, "scripts/memory-budget/footprint.c"), "-o", samplerPath], { timeout: 60_000 });
@@ -128,7 +135,6 @@ if (options.marketplaceRepo) {
 const mirrorBase = mirror ? `http://127.0.0.1:${mirror.address().port}` : null;
 
 // --- spustenie aplikácie -----------------------------------------------------
-const windows = process.platform === "win32";
 const inherited = Object.fromEntries(["PATH", ...(windows ? ["SystemRoot", "COMSPEC", "WINDIR", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "USERNAME"] : []), "TMPDIR", "LANG", "TERM", "USER", "LOGNAME", "DISPLAY", "XAUTHORITY"].filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
 const env = {
   ...(windows ? {
@@ -162,8 +168,8 @@ const requiredPhases = ["ready", "server", ...(mirror ? ["marketplace"] : []),
   ...(search ? ["search"] : []), ...(ocr ? ["layout", "recovery"] : []), "open", ...(workbook ? ["xlsx"] : []), "settle"];
 const samples = [];
 const workloads = {};
-const intervalMs = samplerPath || job ? 100 : 1000;
-const burstIntervalMs = samplerPath || job ? 20 : intervalMs;
+const intervalMs = (samplerPath || job) ? 100 : 1000;
+const burstIntervalMs = (samplerPath || job) ? 20 : intervalMs;
 let readFailures = 0;
 const observed = new Set();
 const helper = samplerPath ? spawn(samplerPath, [String(child.pid)], { stdio: ["pipe", "pipe", "inherit"], env: {} }) : null;

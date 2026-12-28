@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 import { prepareNativeEngineFiles, verifyNativeEngineFiles } from "./engine-identity.mjs";
 import { syntheticRuntimeEnvironment } from "./engine-runtime-smoke.mjs";
 
-const { values } = parseArgs({ options: { cycles: { type: "string", default: "12" }, baseline: { type: "boolean" } } });
+const { values } = parseArgs({ options: { cycles: { type: "string", default: "12" } } });
 const cycles = Number(values.cycles);
 assert.ok(Number.isInteger(cycles) && cycles >= 1 && cycles <= 64);
 const resourcesDir = fileURLToPath(new URL("../../../../apps/desktop/resources/", import.meta.url));
@@ -50,7 +50,7 @@ async function exercise(prepared, profile, directory, skills, count) {
   });
   const lifetime = new AbortController();
   const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(240_000)]);
-  let endpoint, backend, starts = 0, stops = 0;
+  let endpoint, backend, starts = 0, stops = 0, failure;
   readLines(child.stdout, line => {
     if (!line.startsWith("{")) return;
     try {
@@ -78,9 +78,12 @@ async function exercise(prepared, profile, directory, skills, count) {
     if (scoped) url.searchParams.set("location[directory]", directory);
     const response = await fetch(url, { method, headers: { authorization }, redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]) });
-    const body = await response.text();
-    assert.equal(response.status, method === "DELETE" ? 204 : 200, method + " " + route + " returned " + response.status);
-    if (body && route !== "model") return JSON.parse(body);
+    if (response.status !== (method === "DELETE" ? 204 : 200)) {
+      await response.body?.cancel();
+      throw new Error(method + " " + route + " returned " + response.status);
+    }
+    if (route === "model") return response.body.pipeTo(new WritableStream());
+    if (response.status !== 204) return response.json();
   }
   async function identity() {
     const info = await request("info");
@@ -99,16 +102,17 @@ async function exercise(prepared, profile, directory, skills, count) {
       const previous = starts;
       await save(initial);
       await request("model", true);
-      await until(() => starts > previous, signal, "Missing recursive directory watch");
+      await until(() => starts > previous && starts > stops, signal, "Missing recursive directory watch");
       assert.equal(await description(), initial);
       if (cycle === 1) console.log("Live directory backend", backend, "engine", prepared.expectedHash);
-      if (process.platform === "win32") assert.equal(backend, values.baseline ? "windows" : "node-recursive");
+      if (process.platform === "win32") assert.equal(backend, "node-recursive");
 
       // The skill plugin debounces and replaces its subscription on refresh.
       // Require a live nested update and its replacement watch before evicting.
       const firstWatch = starts;
       await save(changed);
-      await until(async () => starts > firstWatch && await description() === changed, signal, "No live nested skill refresh");
+      await until(async () => await description() === changed, signal, "No live nested skill refresh");
+      await until(() => starts > firstWatch && starts > stops, signal, "Missing replacement directory watch");
       const active = starts;
       const pending = join(skill, "pending.txt");
       await writeFile(pending, "before");
@@ -122,15 +126,26 @@ async function exercise(prepared, profile, directory, skills, count) {
       await identity();
     }
     signal.throwIfAborted();
+  } catch (error) {
+    failure = error;
   } finally {
     child.stdin.end();
     const terminate = setTimeout(() => child.kill("SIGKILL"), 15_000);
     try {
       const result = await Promise.race([closed, delay(20_000, undefined, { ref: false })]);
-      assert.ok(result, "Engine failed to close its owned pipes");
+      if (!result) {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+        throw new Error("Engine failed to close its owned pipes");
+      }
       assert.equal(result.code, 0, "Engine exited with " + (result.code ?? result.exitSignal));
+    } catch (error) {
+      if (failure) throw new AggregateError([failure, error], "Disposal probe and shutdown failed");
+      throw error;
     } finally { clearTimeout(terminate); }
   }
+  if (failure) throw failure;
 }
 
 const root = await mkdtemp(join(await realpath(tmpdir()), "lawoss-dispose-"));

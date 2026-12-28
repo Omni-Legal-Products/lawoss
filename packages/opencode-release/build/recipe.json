@@ -73,7 +73,7 @@
   "inputs": {
     "patch": {
       "path": "docs/patches/opencode-2.1.4-lawoss-project-stop.patch",
-      "sha256": "91c3cc4ef2b939220fc533e3bb00dd2210c8fcc73525e339ea9c0f442756f6b5"
+      "sha256": "c0f3a61c55b360bf514ff6618c532b4a1caafbf1b8540decf18d72d36cfbd1be"
     },
     "lockfile": {
       "upstreamPath": "bun.lock",
@@ -85,14 +85,14 @@
     },
     "testReceipt": {
       "path": "docs/patches/opencode-2.1.4-lawoss-windows-watch.receipt.json",
-      "sha256": "48906ac99f90d8ed75a7d117ece50634c05b258cf3fdf85a1cc028a1f75d8ff4"
+      "sha256": "9804b18b9ad992f30946e993ff601202a99975291121eb0c431ce9df59e9fe04"
     }
   },
   "buildStatus": "tested-source-lock",
   "testEvidence": {
-    "receiptSha256": "48906ac99f90d8ed75a7d117ece50634c05b258cf3fdf85a1cc028a1f75d8ff4",
+    "receiptSha256": "9804b18b9ad992f30946e993ff601202a99975291121eb0c431ce9df59e9fe04",
     "lockfileSha256": "47359ba0731b02d14b9a93a6b71b2db104cf9b9716ab0b6371fe96f02c6d71b2",
-    "patchSha256": "91c3cc4ef2b939220fc533e3bb00dd2210c8fcc73525e339ea9c0f442756f6b5",
+    "patchSha256": "c0f3a61c55b360bf514ff6618c532b4a1caafbf1b8540decf18d72d36cfbd1be",
     "bun": "1.4.4",
     "projectStopTestsPassed": 51,
     "projectStopTestsFailed": 0,
@@ -100,9 +100,9 @@
     "serverTypecheckPassed": true,
     "cliTypecheckPassed": true,
     "priorPatchSectionsUnchanged": true,
-    "windowsDirectoryTestsPassed": 3,
-    "focusedCoreTestsPassed": 590,
-    "focusedCoreTestsSkipped": 1,
+    "windowsDirectoryTestsPassed": 5,
+    "focusedCoreTestsPassed": 591,
+    "focusedCoreTestsSkipped": 2,
     "focusedCoreTestsFailed": 0
   }
 }

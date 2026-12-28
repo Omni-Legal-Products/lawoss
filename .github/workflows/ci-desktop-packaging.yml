@@ -239,7 +239,7 @@ jobs:
       - name: Exercise engine disposal during Windows directory changes
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.engine-tests.outcome == 'success' }}
         timeout-minutes: 10
-        run: node lawoss/testing/isir/native/engine-disposal-smoke.mjs ${{ matrix.arch == 'arm64' && '--baseline' || '' }}
+        run: node lawoss/testing/isir/native/engine-disposal-smoke.mjs
       - name: Verify Linux native modules
         if: runner.os == 'Linux'
         timeout-minutes: 2
