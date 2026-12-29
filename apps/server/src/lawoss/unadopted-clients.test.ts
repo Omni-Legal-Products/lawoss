@@ -1,8 +1,9 @@
 // #425: priečinok vložený ručne do `Klienti/` kancelárie sa ponúkne na zavedenie; zavedenie len pridá súbory OKF.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import * as nodePath from "node:path";
 import { join, relative } from "node:path";
 import { startServer } from "../server.js";
 import type { ServerConfig } from "../types.js";
@@ -54,6 +55,22 @@ describe("unadoptedClientFolders", () => {
     await symlink(join(clients, "Registrovaný"), join(office, "odkaz-registrovany"));
     const found = await unadoptedClientFolders(office, [join(office, "odkaz-registrovany"), join(clients, "Obal", "Vnorený registrovaný")]);
     expect(found).toEqual([{ path: join(clients, "Novák"), name: "Novák" }]);
+  });
+
+  test("presné zhody neprechádzajú register, no vnorená registrácia stále skryje rodiča", async () => {
+    const office = await tempRoot(), clients = join(office, "Klienti");
+    const direct = join(clients, "Alfa"), sibling = join(clients, "Alfa2");
+    const parent = join(clients, "Beta"), nested = join(parent, "Spis");
+    for (const path of [direct, sibling, nested]) await mkdir(path, { recursive: true });
+    const comparisons = spyOn(nodePath, "relative");
+    try {
+      expect(await unadoptedClientFolders(office, [nested, direct, direct])).toEqual([{ path: sibling, name: "Alfa2" }]);
+      expect(comparisons.mock.calls.some(([from, to]) => from === parent && to === nested)).toBe(true);
+      expect(comparisons.mock.calls.filter(([from]) => from === direct)).toHaveLength(0);
+    } finally {
+      comparisons.mockRestore();
+    }
+    expect(await unadoptedClientFolders(office, [nested, sibling])).toEqual([{ path: direct, name: "Alfa" }]);
   });
 
   test("veľká kancelária: registrovaní klienti nevytlačia neskorý vložený priečinok", async () => {
