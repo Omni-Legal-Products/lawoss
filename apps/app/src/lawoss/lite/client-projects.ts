@@ -106,6 +106,11 @@ function indexedOwners(projects: readonly ProjectPath[]) {
   };
 }
 
+/** Resolve comparable folders against one snapshot of registered owners. */
+export function folderOwnerLookup(owners: readonly Workspace[]) {
+  return indexedOwners(owners.map(({ id, path }) => ({ id, dir: comparable(path) })));
+}
+
 /**
  * Čo sekcia klientov ukáže a kto koho vlastní (oprava po review 19. 10. 2026):
  * - bez praxe sa neskrýva nič;
