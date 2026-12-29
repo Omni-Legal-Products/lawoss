@@ -206,3 +206,17 @@ test("export rechecks current host projection under writer lock after asynchrono
   });}};
   await expect(new DeadlineWorkflow({...f.options,ledger}).exportDeadlineIcs(binding,saved.candidateId,saved.revisionHash)).rejects.toThrow("authority changed");expect(calls).toBe(3);expect(readFileSync(file,"utf8")).toBe(before);expect(readFileSync(ics,"utf8")).toBe(bytes);
 });
+
+test("test-app preview shows a provisional date under an unapproved rule but never allows confirmation", async () => {
+  const f = fixture(), binding = await resolveMatterBinding(f.workspace, "case");
+  const unapproved = { ...f.options, rules: [fixtureRule()] };
+  const plain = new DeadlineWorkflow(unapproved), preview = new DeadlineWorkflow({ ...unapproved, previewUnapproved: true });
+  const saved = await preview.saveCandidate(binding, f.input, null);
+  const off = await plain.prepareReview(binding, saved.candidateId, saved.revisionHash);
+  expect(off.provisional).toBeUndefined(); expect(off.canConfirm).toBe(false);
+  const on = await preview.prepareReview(binding, saved.candidateId, saved.revisionHash);
+  expect(on.provisional?.calculation.kind).toBe("determinate"); expect(on.provisional?.ruleStatus).not.toBe("approved");
+  expect(on.canConfirm).toBe(false); expect(on.warnings[0]).toContain("PŘEDBĚŽNÝ VÝPOČET");
+  await expect(preview.decide(binding, saved.candidateId, saved.revisionHash, "confirm", "confirm-preview", undefined, on.reviewHash)).rejects.toThrow();
+  expect(f.prompts()).toBe(0);
+});

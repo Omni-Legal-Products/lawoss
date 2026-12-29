@@ -29,9 +29,11 @@ export function registerDeadlineRoutes(options: {
   host?: HostDecisionPort; rules?: readonly RulePack[]; holidays?: readonly HolidaySet[];
 }) {
   const base = "/workspace/:id/lawoss/deadlines", enabled = options.enabled ?? process.env.LAWOSS_DEADLINE_WORKFLOW === "1";
+  // Display-only preview for the test app; it never changes rule approval or canConfirm.
+  const previewUnapproved = process.env.LAWOSS_DEADLINE_PREVIEW_UNAPPROVED === "1";
   const host = options.host ?? createHostDecisionPort(options.approvals, options.config);
   const ledger = createDeadlineReceiptLedger(options.config);
-  const service = (workspace: WorkspaceInfo) => new DeadlineWorkflow({ host, ledger, mirrorAudit: mirrorDeadlineAudit, documents: options.documents, workspace, rules: options.rules, holidays: options.holidays });
+  const service = (workspace: WorkspaceInfo) => new DeadlineWorkflow({ host, ledger, mirrorAudit: mirrorDeadlineAudit, documents: options.documents, workspace, rules: options.rules, holidays: options.holidays, previewUnapproved });
   addRoute(options.routes, "GET", `${base}/availability`, "client", async () => options.jsonResponse({ enabled, approvedProfiles: (options.rules ?? proposedRulePacks).filter(rule => rule.status === "approved").map(rule => ({ id: rule.id, jurisdiction: rule.jurisdiction, version: rule.version })), proposedProfiles: (options.rules ?? proposedRulePacks).map(rule => ({ id: rule.id, jurisdiction: rule.jurisdiction, version: rule.version, status: rule.status, sources: rule.sources, exclusions: rule.exclusions })), legalReviewRequired: !(options.rules ?? proposedRulePacks).some(rule => rule.status === "approved") }));
   const route = (method: string, suffix: string, native: boolean, action: (ctx: RequestContext, workspace: WorkspaceInfo, workflow: DeadlineWorkflow) => Promise<unknown>, trustOnly = false) => {
     addRoute(options.routes, method, `${base}${suffix}`, native ? "host-token" : "client", async ctx => {

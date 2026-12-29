@@ -16,6 +16,9 @@ if (isRustVariant) {
   process.env.LEGALWORK_ELECTRON_APP_NAME = "LAWOSS Rust";
   process.env.LEGALWORK_DEV_MODE = "1"; // Keep engine HOME/XDG under the isolated userData.
   process.env.LAWOSS_RUST_DEADLINES ||= "shadow";
+  // CZ/SK deadline workflow on in the test app; unapproved rules give a provisional, non-confirmable date only.
+  process.env.LAWOSS_DEADLINE_WORKFLOW ||= "1";
+  process.env.LAWOSS_DEADLINE_PREVIEW_UNAPPROVED ||= "1";
   // This macOS test bundle already uses the server's Files and config watchers.
   // Avoid a second recursive FSEvents subscription per managed engine instance.
   // Either documented engine flag can opt back into its own live reload.

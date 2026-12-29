@@ -16,6 +16,8 @@ ostré LAWOSS a nesdílí s ní data.
 | Lhůty (DE/EW/US i CZ/SK) | TypeScript | `LAWOSS_RUST_DEADLINES=shadow`: počítá TS, Rust běží souběžně, neshody se logují |
 | HTTP vrstva | Node server | Rust front `Resources/rust/lawoss-server` před Node serverem; při jeho pádu se aplikace vrátí na Node |
 
+CZ/SK lhůty: testovací aplikace zapíná `LAWOSS_DEADLINE_WORKFLOW=1` a `LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1`. Navržená (neschválená) pravidla dají jen **předběžné datum** s varováním; potvrzení a export lhůty zůstávají zablokované, dokud pravidla neschválí MČ (ADR 0011). Vypnutí: `LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=0`.
+
 Přepínače při spuštění z terminálu: `LAWOSS_RUST_FRONT=off` (bez Rust vrstvy), `LAWOSS_RUST_DEADLINES=rust|off`.
 
 ## Sestavení (macOS arm64, ad-hoc podpis)

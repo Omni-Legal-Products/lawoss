@@ -16,7 +16,9 @@ import { proposedRulePacks, holidaySets } from "./rules.js";
 import { assertMatterBinding, assertSourceBytes, listStoredDeadlines, readStoredDeadline, safePath, syncDirectory, withDeadlineLock, writeDeadlineRecord, type StoredDeadline } from "./repository.js";
 import { idSchema, inputSchema } from "./schema.js";
 import type { CalculationInput, CandidateRevision, CommitResult, ConfirmedDeadlineRecord, DeadlinePayload, DeadlineReceiptBinding, HolidaySet, MatterBinding, ReviewPreview, RulePack } from "./types.js";
-export type DeadlineWorkflowOptions = { host: HostDecisionPort; ledger: DeadlineReceiptLedger; documents?: DocumentEvidencePort; workspace?: WorkspaceInfo; rules?: readonly RulePack[]; holidays?: readonly HolidaySet[]; now?: () => string; mirrorAudit?: (binding: MatterBinding, payload: DeadlinePayload) => Promise<void>; fault?: (point: string) => void };
+export type DeadlineWorkflowOptions = { host: HostDecisionPort; ledger: DeadlineReceiptLedger; documents?: DocumentEvidencePort; workspace?: WorkspaceInfo; rules?: readonly RulePack[]; holidays?: readonly HolidaySet[];
+  /** Test app only (LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1): show a provisional date under proposed rules; confirmation stays blocked. */
+  previewUnapproved?: boolean; now?: () => string; mirrorAudit?: (binding: MatterBinding, payload: DeadlinePayload) => Promise<void>; fault?: (point: string) => void };
 const conflict = (message: string) => new ApiError(409, "deadline_conflict", message);
 const head = (record: StoredDeadline): CandidateRevision => record.payload.revisions.at(-1)!;
 export class DeadlineWorkflow {
@@ -76,7 +78,17 @@ export class DeadlineWorkflow {
     const sourceSetHash = this.sourceSetHash(candidate), okfDiff = `state: ${candidate.state} → confirmed + export_pending\nrevision: ${candidate.revisionHash}\nlocal file: exports/deadlines/${candidate.candidateId}.ics`;
     const warnings = calculation.kind === "indeterminate" ? calculation.uncertainties.map(issue => issue.detail) : ["Local ICS file only. Importing it does not create a managed remote reminder."];
     const reviewHash = fingerprint({ candidate, sourceSetHash, okfDiff, icsPreview, recordHash: record.recordHash });
+    const provisional = this.provisional(candidate.input, selected);
+    if (provisional) return { candidate, reviewHash, sourceSetHash, okfDiff, icsPreview, warnings: [provisional.notice, ...warnings], canConfirm, recordHash: record.recordHash, provisional };
     return { candidate, reviewHash, sourceSetHash, okfDiff, icsPreview, warnings, canConfirm, recordHash: record.recordHash };
+  }
+  private provisional(input: CalculationInput, selected: ReturnType<typeof selectRule>): ReviewPreview["provisional"] {
+    if (!this.options.previewUnapproved || !("code" in selected) || selected.code !== "unverified_rule") return undefined;
+    const rule = this.rules.find(value => value.id === input.ruleId && value.version === input.ruleVersion && value.jurisdiction === input.jurisdiction);
+    const holidays = rule && this.holidays.find(value => value.id === rule.holidaySetId);
+    if (!rule || !holidays) return undefined;
+    return { ruleId: rule.id, ruleVersion: rule.version, ruleStatus: rule.status, calculation: calculate(input, rule, holidays),
+      notice: "PŘEDBĚŽNÝ VÝPOČET podle navržených, dosud neschválených pravidel (testovací aplikace). Nelze potvrdit ani použít jako závaznou lhůtu; lhůtu ověřte samostatně." };
   }
   private currentPreview(binding: MatterBinding, record: StoredDeadline): ReviewPreview {
     const preview = this.preview(record);
