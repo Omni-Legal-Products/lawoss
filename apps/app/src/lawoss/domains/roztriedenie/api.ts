@@ -4,7 +4,7 @@
  */
 import type { TriageRole } from "../../../../../../lawoss/okf/src/triage/rules";
 
-export type TriageApiPath = "status" | "plan" | "replan" | "apply" | "undo" | "grant";
+export type TriageApiPath = "status" | "plan" | "replan" | "apply" | "undo" | "grant" | "local-models" | "local-start" | "local-status" | "local-cancel";
 export type TriageClient = { lawossTriage<T>(path: TriageApiPath, body: unknown): Promise<T> };
 
 export type TriageRun = { runId: string; createdAt: string; state: "applied" | "interrupted" | "undone" | "undoing" | "planned"; moves: number; matters: number };
@@ -66,6 +66,15 @@ export async function statusAfterFailedApply(client: TriageClient, root: string)
 export const triageUndo = (client: TriageClient, root: string, runId: string) => client.lawossTriage<TriageUndoResult>("undo", { root, runId, confirm: true });
 /** Výslovný súhlas s usporiadaním priečinka klienta na mieste („Áno, usporiadaj“). */
 export const triageGrant = (client: TriageClient, root: string) => client.lawossTriage<{ granted: true; root: string }>("grant", { root, confirm: true });
+
+/** Prototyp: návrh zaradenia modelom v Ollame na tomto počítači. Jeden beh naraz; výsledok je bežný návrh modelu v náhľade. */
+export type LocalModel = { name: string; size: number };
+export type LocalTriageJob = { id: string; model: string; state: "running" | "done" | "cancelled" | "failed"; total: number; done: number; classified: number };
+export const triageLocalModels = (client: TriageClient, root: string) => client.lawossTriage<{ models: LocalModel[]; job: LocalTriageJob | null }>("local-models", { root });
+export const triageLocalStart = (client: TriageClient, root: string, model: string, leaveInPlace: readonly string[]) =>
+  client.lawossTriage<{ job: LocalTriageJob }>("local-start", { root, model, leaveInPlace, confirm: true });
+export const triageLocalStatus = (client: TriageClient, root: string) => client.lawossTriage<{ job: LocalTriageJob | null }>("local-status", { root });
+export const triageLocalCancel = (client: TriageClient, root: string) => client.lawossTriage<{ job: LocalTriageJob | null }>("local-cancel", { root });
 
 /** Trasa stránky; klon sa odovzdáva v parametri, inak sa použije klon z onboardingu. */
 export const TRIAGE_PATH = "/roztriedenie";

@@ -153,6 +153,7 @@ export function registerOnboardingRoutes(options: {
   onWorkspacesChanged: () => void;
   serializeWorkspace: (workspace: WorkspaceInfo) => unknown;
   applyCheckpoint?: (checkpoint: OnboardingApplyCheckpoint) => void;
+  readDocumentText: Parameters<typeof registerTriageRoutes>[0]["readDocumentText"];
 }): void {
   const { config } = options;
   // Trusted embedding observation only: never supplied by HTTP/configuration and

@@ -88,6 +88,13 @@
 .lw-triage-model header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--td-gold-hi); }
 .lw-triage-model h2 { margin: 0; color: var(--lw-text-primary); }
 .lw-triage-model p { margin: 6px 0; font-size: 13px; line-height: 1.5; }
+/* Prototyp: model v tomto počítači. */
+.lw-triage-local-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 10px; font-size: 13px; }
+.lw-triage-local-row label { display: inline-flex; align-items: center; gap: 8px; }
+.lw-triage-local-row select { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--td-line); background: var(--lw-surface); color: var(--lw-text-primary); font-size: 13px; }
+.lw-triage-local-row progress { appearance: none; flex: 1; min-width: 160px; height: 6px; border: 0; border-radius: 999px; overflow: hidden; background: var(--td-line); }
+.lw-triage-local-row progress::-webkit-progress-bar { background: var(--td-line); }
+.lw-triage-local-row progress::-webkit-progress-value { background: var(--td-gold); }
 .lw-triage-privacy { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--td-hot) 9%, transparent); color: var(--lw-text-primary); }
 .lw-triage-privacy svg { flex: none; margin-top: 2px; color: var(--td-hot); }
 .lw-triage-consent { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 12px; font-size: 13px; }
