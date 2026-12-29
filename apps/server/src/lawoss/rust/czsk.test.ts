@@ -22,7 +22,7 @@ test("rust mode: CZ/SK packs and synthetic profile match TypeScript for every 20
   const mismatches: CzskMismatch[] = []; setCzskMismatchReporter(m => mismatches.push(m));
   const cases = [
     { rule: fixtureRule(), holidays: fixtureHolidays() },
-    ...proposedRulePacks.map(rule => ({ rule, holidays: proposedHolidaySet(rule.jurisdiction) })),
+    ...proposedRulePacks.map(rule => ({ rule, holidays: proposedHolidaySet(rule.jurisdiction, rule.holidaySetId) })),
   ];
   let determinate = 0;
   for (const c of cases) for (const day of days2026()) {

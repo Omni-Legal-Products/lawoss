@@ -1,0 +1,47 @@
+{
+  "id": "sk-civil-appeal",
+  "jurisdiction": "sk",
+  "legalArea": "civil_procedure",
+  "version": "2027-proposed",
+  "sha256": "a2a9768e058c92664c20b36e64ad58ea1bf48a4ed4f5f6841e27c2ef8be2f138",
+  "status": "synthetic_only",
+  "effectiveFrom": "2027-01-01",
+  "effectiveTo": "2027-12-31",
+  "selectionBasis": "actual_service_date",
+  "sources": [
+    {
+      "url": "https://static.slov-lex.sk/static/SK/ZZ/2015/160/20260715.portal",
+      "locator": "§121; §362",
+      "textHash": "475e44d6ff5e394ba54fb926bbb3379628b238ff770b987c1e473b697f47fffc",
+      "retrievedAt": "2026-10-17T21:41:01.135Z"
+    },
+    {
+      "url": "https://static.slov-lex.sk/static/SK/ZZ/1993/241/20261029.portal",
+      "locator": "§1; §2; §4b (2026-only exceptions lapse in 2027)",
+      "textHash": "5347ff54e7965e41e712bd8eb3c2ba629d3aea2ccda25cbe05aebe0081c7595f",
+      "retrievedAt": "2026-12-29T21:00:00.000Z"
+    }
+  ],
+  "duration": {
+    "count": 15,
+    "unit": "days"
+  },
+  "excludeTriggerDay": true,
+  "finalDayAdjustment": "next_eligible_day",
+  "holidaySetId": "sk-holidays-2027-proposed",
+  "holidaySetHash": "e15834885457c66695252c4bd55f04865f5a4ba2eb3a1c3370733e8e175ec657",
+  "coveredYears": [
+    2027
+  ],
+  "exclusions": [
+    "deemed service",
+    "correction orders",
+    "wrong or missing advice",
+    "special proceedings",
+    "unclear recipient or representation",
+    "interruption, extension or waiver",
+    "international service"
+  ],
+  "reviewedBy": [],
+  "reviewedAt": null
+}

@@ -29,3 +29,22 @@ test("2026 Slovak temporary exceptions and nonworking removals are explicit; yea
   const rule=fixtureRule(), input=fixtureInput("2026-12-31");
   expect(calculate(input,rule,fixtureHolidays()).kind).toBe("indeterminate");
 });
+test("2027 proposed profiles: Easter, Slovak 15 September, non-working state holidays and the 2028 boundary", () => {
+  const cases: [ "cz" | "sk", string, string | null ][] = [
+    ["cz","2027-03-11","2027-03-30"], ["sk","2027-03-11","2027-03-30"],
+    ["cz","2027-08-31","2027-09-15"], ["sk","2027-08-31","2027-09-16"],
+    ["sk","2027-08-17","2027-09-01"], ["cz","2027-09-13","2027-09-29"],
+    ["cz","2027-12-20",null], ["sk","2027-12-20",null],
+  ];
+  for (const [jurisdiction, day, due] of cases) {
+    const rule=proposedRulePacks.find(r=>r.jurisdiction===jurisdiction&&r.version==="2027-proposed")!;
+    expect(rule.coveredYears).toEqual([2027]); expect(rule.status).toBe("synthetic_only");
+    const input=fixtureInput(day); input.jurisdiction=jurisdiction; input.ruleId=rule.id; input.ruleVersion=rule.version; input.delivery!.timeZone=jurisdiction==="cz"?"Europe/Prague":"Europe/Bratislava";
+    const result=calculate(input,rule,proposedHolidaySet(jurisdiction,rule.holidaySetId));
+    if (due===null) expect(result.kind).toBe("indeterminate"); else { expect(result.kind).toBe("determinate"); if(result.kind==="determinate") expect(result.dueDate).toBe(due); }
+    expect(selectRule(input,proposedRulePacks)).toMatchObject({code:"unverified_rule"});
+  }
+  const sk=proposedHolidaySet("sk","sk-holidays-2027-proposed").dates;
+  for (const day of ["2027-05-08","2027-09-15"]) expect(sk).toContain(day);
+  for (const day of ["2027-09-01","2027-10-28","2027-11-17"]) expect(sk).not.toContain(day);
+});

@@ -16,8 +16,12 @@ use serde_json::{json, Value};
 
 const CZ: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/cz.json");
 const SK: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/sk.json");
+const CZ_2027: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/cz-2027.json");
+const SK_2027: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/sk-2027.json");
 const HOLIDAYS: &str =
     include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/holidays-2026.json");
+const HOLIDAYS_2027: &str =
+    include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/holidays-2027.json");
 
 #[derive(Debug)]
 pub struct Catalogue {
@@ -36,14 +40,16 @@ fn without(value: &Value, key: &str) -> Value {
 /// The bundled (proposed, `synthetic_only`) catalogue with verified checksums.
 pub fn proposed_catalogue() -> Result<Catalogue, String> {
     let mut rules = Vec::new();
-    for text in [CZ, SK] {
+    for text in [CZ, SK, CZ_2027, SK_2027] {
         let rule: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if fingerprint(&without(&rule, "sha256")) != rule["sha256"].as_str().unwrap_or_default() {
             return Err("RulePack checksum mismatch.".into());
         }
         rules.push(rule);
     }
-    let holidays: Vec<Value> = serde_json::from_str(HOLIDAYS).map_err(|e| e.to_string())?;
+    let mut holidays: Vec<Value> = serde_json::from_str(HOLIDAYS).map_err(|e| e.to_string())?;
+    let later: Vec<Value> = serde_json::from_str(HOLIDAYS_2027).map_err(|e| e.to_string())?;
+    holidays.extend(later);
     for set in &holidays {
         if fingerprint(&without(set, "hash")) != set["hash"].as_str().unwrap_or_default() {
             return Err("Holiday catalogue checksum mismatch.".into());

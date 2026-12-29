@@ -17,8 +17,8 @@ const synthetic = fixtureRule(), synthHol = fixtureHolidays();
 const profiles = [
   { rule: synthetic, holidays: synthHol },
   { rule: approved(synthetic), holidays: synthHol },
-  ...proposedRulePacks.map(r => ({ rule: r, holidays: proposedHolidaySet(r.jurisdiction) })),
-  ...proposedRulePacks.map(r => ({ rule: { ...r, excludeTriggerDay: false, finalDayAdjustment: "none" }, holidays: proposedHolidaySet(r.jurisdiction) })),
+  ...proposedRulePacks.map(r => ({ rule: r, holidays: proposedHolidaySet(r.jurisdiction, r.holidaySetId) })),
+  ...proposedRulePacks.map(r => ({ rule: { ...r, excludeTriggerDay: false, finalDayAdjustment: "none" }, holidays: proposedHolidaySet(r.jurisdiction, r.holidaySetId) })),
 ];
 const cases: any[] = [];
 for (let i = 0; i < total; i++) {
