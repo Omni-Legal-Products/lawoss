@@ -19,7 +19,7 @@ import { canActOnSource, dayClass, formatDay, locateInScope, today } from "../ok
 import { clientIdentity } from "./client-identity";
 import { ClientIdentityView } from "./client-identity-view";
 import { deadlineText, urgencyOf } from "../okf/view-rules";
-import { clientDeadlines, clientGroupDirectory, overviewFolder, overviewOwners, ownerOfFolder } from "./client-projects";
+import { clientDeadlines, clientGroupDirectory, folderOwnerLookup, overviewFolder, overviewOwners } from "./client-projects";
 import { useClientNavData, usePublishedClientNav, type PublishedClientNav } from "./client-nav";
 import { clientDeadlinesLink, LITE_INPUTS_PATH, liteDeadlineLink, liteMatterLink } from "./links";
 import { otherClientFolders } from "./linked-folders";
@@ -79,13 +79,13 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const derived = useMemo(() => {
     if (!allowed || !scope || !data) return null;
     // Review #246 (P2): prípad zaregistrovaného vnoreného klienta (skrytého v paneli) patrí jemu, nie vonkajšiemu.
-    const owners = overviewOwners(model, nav.connection?.workspaces ?? [], scope, nav.groups);
-    const own = clientDeadlines(data, scope, (folder) => ownerOfFolder(owners, folder) === workspaceId, todayIso);
+    const owner = folderOwnerLookup(overviewOwners(model, nav.connection?.workspaces ?? [], scope, nav.groups));
+    const own = clientDeadlines(data, scope, (folder) => owner(folder) === workspaceId, todayIso);
     const ownPaths = new Set(own.matters.map((m) => m.path));
     const ownInputs = data.inputs.filter((input) => ownPaths.has(input.path));
     const ownFolder = (relative: string) => {
       const folder = overviewFolder(scope, relative);
-      return folder !== null && ownerOfFolder(owners, folder) === workspaceId;
+      return folder !== null && owner(folder) === workspaceId;
     };
     // Review #246 (P3): klientsky `VSTUPY.md` aj bez prípadov; register, ktorý sa nedal prečítať, nie je „neevidovaný“.
     const ownClients = (data.clients ?? []).filter((client) => ownFolder(client.path));

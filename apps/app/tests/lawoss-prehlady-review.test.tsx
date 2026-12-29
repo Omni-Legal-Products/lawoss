@@ -8,11 +8,12 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { LegalworkServerError } from "@/app/lib/legalwork-server";
 import { registerOwns } from "../src/lawoss/domains/lehoty/lehoty-page";
 import { ClientOverviewFrom } from "../src/lawoss/lite/client-overview";
-import { clientNavModel, overviewFolder } from "../src/lawoss/lite/client-projects";
+import { clientNavModel, folderOwnerLookup, overviewFolder, ownerOfFolder } from "../src/lawoss/lite/client-projects";
+import { comparable } from "../src/lawoss/lite/matter-conversations";
 import { linkedFoldersKey } from "../src/lawoss/lite/linked-folders-view";
 import { groupByClient } from "../src/lawoss/lite/today-model";
 import type { OkfConnection } from "../src/lawoss/okf/connection";
-import { FOLDER_UNAVAILABLE, okfScope, readScopeMemory, type OkfScopeClient } from "../src/lawoss/okf/read-model";
+import { excludedWorkspaceIds, FOLDER_UNAVAILABLE, okfScope, readScopeMemory, type OkfScopeClient } from "../src/lawoss/okf/read-model";
 import type { RouteWorkspace } from "../src/react-app/shell/route-workspaces";
 import type { UiMode } from "../src/lawoss/lite/ui-mode";
 
@@ -74,7 +75,7 @@ let currentMode: UiMode = "pro";
 
 /** Domov klienta tak, ako ho vykreslí panel: rozsah praxe, prehľad, skupiny a model panela z tých istých dát. */
 async function home(workspaces: RouteWorkspace[], trees: Record<string, Tree>, workspaceId: string, broken: readonly string[] = [], missing: readonly string[] = []) {
-  const scope = okfScope(workspaces, alfa, ROOT);
+  const scope = okfScope(workspaces, workspaces.find((w) => w.id === workspaceId) ?? null, ROOT);
   if (!scope) throw new Error("no scope");
   const data = await readScopeMemory(fakeServer(trees, broken, missing), scope, TODAY);
   const groups = groupByClient(data.matters, data.inputs, data.clients ?? []);
@@ -82,11 +83,28 @@ async function home(workspaces: RouteWorkspace[], trees: Record<string, Tree>, w
   const connection: OkfConnection = { client: null, baseUrl: "http://127.0.0.1:9", token: "t", workspaces, activeWorkspaceId: workspaceId, authGeneration: 1 };
   const queries = new QueryClient();
   queries.setQueryData(linkedFoldersKey(connection, workspaceId), { folders: [], hiddenCount: 0, workspaceRoot: "" });
-  const nav = { connection, scope, data, groups, model, excludedWorkspaceIds: [] };
-  return { data, model, nav, html: renderToStaticMarkup(
-    <QueryClientProvider client={queries}><MemoryRouter><SidebarProvider><ClientOverviewFrom nav={nav} workspaceId={workspaceId} mode={currentMode} /></SidebarProvider></MemoryRouter></QueryClientProvider>,
-  ) };
+  const nav = { connection, scope, data, groups, model, excludedWorkspaceIds: excludedWorkspaceIds(workspaces, scope), rows: new Map() };
+  const render = (snapshot: typeof nav) => renderToStaticMarkup(
+    <QueryClientProvider client={queries}><MemoryRouter><SidebarProvider><ClientOverviewFrom nav={snapshot} workspaceId={workspaceId} mode={currentMode} /></SidebarProvider></MemoryRouter></QueryClientProvider>,
+  );
+  return { data, model, nav, html: render(nav), render };
 }
+
+test("vlastník priečinka rešpektuje koreň, hranice, poradie registrácie a jej zmeny", () => {
+  for (const root of ["/", "C:\\", "\\\\server\\share\\"]) {
+    const path = root + "Žilina";
+    const first = ws("first", path.normalize("NFD"));
+    const alias = ws("alias", path + "/");
+    const owners = [ws("blank", "  "), ws("root", root), first, alias, ws("child", path + "/Spisy")];
+    const owner = folderOwnerLookup(owners);
+    for (const candidate of ["", root, path, path + "2", path + "/Spisy", path + "/Spisy/A", path + "/Spisy2", "inde"]) {
+      const folder = comparable(candidate);
+      expect(owner(folder)).toBe(ownerOfFolder(owners, folder));
+    }
+    expect(owner(comparable(path))).toBe("first");
+    expect(folderOwnerLookup([alias, first])(comparable(path))).toBe("alias");
+  }
+});
 
 // Pokročilé aj bežný režim (alfa 14, spec-klient.md): pravidlá #246 platia v oboch prehľadoch klienta.
 for (const mode of ["pro", "lite"] as const) {
@@ -102,6 +120,26 @@ for (const mode of ["pro", "lite"] as const) {
       },
       horak: HORAK_TREE,
     };
+
+    test("Domov prečíta cesty vlastníkov raz aj pri spoločnom koreni praxe", async () => {
+      const root = ws("root", ROOT);
+      const clients = Array.from({ length: 12 }, (_, i) => ws(`c${i}`, `${ROOT}/Žilina ${i}`.normalize("NFD")));
+      const files: Tree = {};
+      for (const [i, client] of clients.entries()) {
+        files[`Žilina ${i}/client.md`] = `---\ntitle: ${client.id}\n---\n`;
+        files[`Žilina ${i}/Spisy/Spor/matter.md`] = `---\ntitle: Spor ${client.id}\n---\n`;
+      }
+      const { nav, render } = await home([root, ...clients], { root: files }, "c7");
+      expect(nav.scope.members.map((m) => m.workspace.id)).toEqual(["root"]);
+      expect(nav.model.visible).toHaveLength(clients.length);
+      let reads = 0;
+      const visible = nav.model.visible.map((w) => ({ ...w, get path() { reads++; return w.path; } }));
+      const html = render({ ...nav, model: { ...nav.model, visible } });
+      expect(html).toContain("Spor c7");
+      expect(html).not.toContain("Spor c6");
+      expect(reads).toBeLessThanOrEqual(visible.length);
+      expect(render({ ...nav, excludedWorkspaceIds: ["c7"] })).not.toContain("Spor c7");
+    });
 
     test("ALFA neukáže prípad, lehotu ani vstupy vnoreného klienta; svoje áno", async () => {
       const { data, model, html } = await home([alfa, horak, nested], trees, "alfa");
