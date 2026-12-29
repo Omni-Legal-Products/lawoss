@@ -90,6 +90,33 @@ test("persisted reload selection includes unprepared original and cannot claim c
   expect(html).toContain("unprepared.pdf");
 });
 
+test("the panel sends only root UUIDs on every output page and still filters legacy replies", async () => {
+  const first = crypto.randomUUID(), second = crypto.randomUUID(), child = crypto.randomUUID();
+  const rootIds = [first, second].sort();
+  const matching = { path: "visible.csv", documentIds: [first] };
+  const requests: string[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const url = new URL(request.url);
+    requests.push(url.search);
+    if (url.searchParams.get("offset") === "0") return Response.json({ outputs: [], nextOffset: 20, legalApproval: false });
+    return Response.json({ outputs: [matching, { documentIds: [first, child] }, { documentIds: [] }], nextOffset: null, legalApproval: false });
+  } });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    const client = createLegalworkServerClient({ baseUrl: `http://127.0.0.1:${server.port}` });
+    const identity = [client.baseUrl, documentClientIdentity(client), "selected", "/root"];
+    const paths = ["first.pdf", "second.pdf"];
+    queries.setQueryData(["lawoss-documents", ...identity, paths, "files"], [
+      { ...source, id: second, path: paths[1] }, { ...source, id: first, path: paths[0] },
+      { ...source, id: child, provenance: { ...source.provenance, parentId: first } },
+    ]);
+    renderToStaticMarkup(<QueryClientProvider client={queries}><DocumentProcessingPanel client={client} workspaceId="selected" projectId="p" workspaceRoot="/root" folder="" selectedPaths={paths} onSelectPaths={() => {}} fileVersion="files" active isRemote /></QueryClientProvider>);
+    const query = queries.getQueryCache().find({ queryKey: ["lawoss-document-outputs", ...identity, rootIds, "files"] });
+    expect(await query?.fetch()).toEqual([matching]);
+    expect(requests).toEqual([0, 20].map(offset => `?offset=${offset}&limit=20&documentId=${rootIds[0]}&documentId=${rootIds[1]}`));
+  } finally { queries.clear(); server.stop(true); }
+});
+
 test("real output query success, failed refetch and recovery retract and restore verified status", async () => {
   const client = createLegalworkServerClient({ baseUrl: "http://refetch" });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

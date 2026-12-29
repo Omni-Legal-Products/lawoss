@@ -3635,7 +3635,16 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     cancelLawossDocument: (workspaceId: string, id: string) => requestJson<{ id: string; cancelled: boolean }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/${encodeURIComponent(id)}`, { token, hostToken, method: "DELETE" }),
     exportLawossDocument: (workspaceId: string, input: LawossExportInput) => requestJson<LawossExportResult>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/export`, { token, hostToken, method: "POST", body: input }),
     validateLawossDocuments: (workspaceId: string, input: LawossValidateInput) => requestJson<LawossValidationResult>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/validate`, { token, hostToken, method: "POST", body: input }),
-    listLawossOutputs: (workspaceId: string, offset = 0, limit = 20) => requestJson<{ outputs: LawossOutputStatus[]; nextOffset: number | null; legalApproval: false }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/outputs?offset=${offset}&limit=${limit}`, { token, hostToken }),
+    listLawossOutputs: (workspaceId: string, offset = 0, limit = 20, documentIds: readonly string[] = []) => {
+      const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+      // Only send complete selections of opaque IDs. Legacy IDs and paths stay local.
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (documentIds.length <= 20 && new Set(documentIds).size === documentIds.length &&
+          documentIds.every(id => typeof id === "string" && uuid.test(id))) {
+        for (const id of documentIds) query.append("documentId", id);
+      }
+      return requestJson<{ outputs: LawossOutputStatus[]; nextOffset: number | null; legalApproval: false }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/lawoss/documents/outputs?${query}`, { token, hostToken });
+    },
 
     searchWorkspaceFilenames: async (workspaceId: string, query: string) => {
       if (!query.trim()) return [];

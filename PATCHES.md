@@ -313,6 +313,16 @@ Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.
 | `apps/server/src/opencode-plugins/native-app-state-reminders.ts` | Pre jednu správu alebo výsledok nástroja vyberie z histórie texty a metadáta s možnými pripomienkami len raz pre všetky témy. Zachovať poradie údajov a hranicu dokončenej kompakcie. Pri ďalšej správe načíta históriu znova. |
 | `apps/server/src/opencode-plugins/native-app-state-reminders.test.ts` | Jedno prehľadanie, zmena v rovnakej histórii, poradie textov a metadát, doslovné názvy tém a opakovanie čítania po výpadku. |
 
+## Overenie výstupov pre vybrané dokumenty (2026-12-29)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/document-processing-panel.tsx` | Panel pri každom čítaní strany odovzdá ID vybraných originálov. Zachovať aj miestny filter pre staršie servery a pokračovanie po prázdnej strane. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Do požiadavky na výstupy pridá parameter `documentId` pre každé z najviac 20 rôznych UUID. Pri neplatnom výbere ostáva pôvodná požiadavka. |
+| `apps/server/src/routes/lawoss-documents.ts`, `apps/server/src/lawoss/documents/export.ts` | Po kontrole celého registra výstupov vyberie z pôvodnej strany iba záznamy, ktorých všetky zdroje sú vo výbere. Každú zhodu overí nanovo. Bez výberu skontroluje celú stranu. |
+| `apps/app/tests/document-processing-client.test.ts`, `apps/app/tests/document-processing-panel.test.tsx` | Hranice výberu, vynechanie príloh, prázdna strana a miestne filtrovanie odpovede staršieho servera. |
+| `apps/server/src/lawoss-documents-export.test.ts`, `apps/server/src/lawoss-documents.e2e.test.ts` | Oprávnenia, kontrola UUID, rozsah čítania zdrojov, stránkovanie a zmena zdroja po overení. |
+
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 
 [oMLX](https://github.com/jundot/omlx) (Apache-2.0, MLX server pre Mac s Apple Silicon, OpenAI-compatible) sa správa ako Ollama: engine 2.1.4 deteguje vlastným pluginom len Ollamu a LM Studio, preto nový plugin `apps/server/src/opencode-plugins/lawoss-omlx.ts` (len macOS arm64) zo `settings.json` oMLX (súbor `base-path` aplikácie, inak `~/.omlx`) vezme port a kľúč API, na `127.0.0.1` načíta `GET /v1/models` a pridá poskytovateľa `omlx` s modelmi `owned_by: "omlx"` typu `llm`/`vlm` (vLLM na porte 8000 sa nepridá). Jedna požiadavka s limitom 1 s najviac raz za 30 s pre celý proces enginu, časovač `unref`. Poskytovateľa `omlx`, ktorého si používateľ nastavil sám, plugin nemení. Kľúč ide len na loopback do tej istej aplikácie, neukladá sa. Šablóna „oMLX“ v Lokálny model ostáva pre oMLX na inom počítači.

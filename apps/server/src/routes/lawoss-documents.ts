@@ -65,8 +65,10 @@ export function registerLawossDocumentRoutes(options: {
     return document;
   });
   route("GET", `${base}/outputs`, async (ctx, workspace) => {
-    const url=new URL(ctx.request.url);
-    return exports.list(workspace,z.coerce.number().int().min(0).max(500).parse(url.searchParams.get("offset")??0),z.coerce.number().int().min(1).max(20).parse(url.searchParams.get("limit")??20));
+    const { searchParams } = new URL(ctx.request.url);
+    const offset = z.coerce.number().int().min(0).max(500).parse(searchParams.get("offset") ?? 0);
+    const limit = z.coerce.number().int().min(1).max(20).parse(searchParams.get("limit") ?? 20);
+    return exports.list(workspace, offset, limit, searchParams.getAll("documentId"));
   });
   route("POST", `${base}/export`, async (ctx, workspace) => exports.export(workspace, exportInputSchema.parse(await options.readJsonBodyLimited(ctx.request, 300 * 1024))));
   route("POST", `${base}/validate`, async (ctx, workspace) => exports.validate(workspace, validateInputSchema.parse(await options.readJsonBodyLimited(ctx.request, 100 * 1024))));
