@@ -13,7 +13,7 @@
  */
 import { access, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { ApiError } from "../errors.js";
 import { appliedOrgPolicy } from "../org-policy.js";
 import { readRuntimeOpencodeConfig, runtimeExternalDirectory, runtimeStorageDir } from "../runtime-opencode-config-store.js";
@@ -365,15 +365,27 @@ export function externalDirectoryMap(rules: readonly { action: string; resource:
  */
 export async function separateNestedClientRoots(config: ServerConfig, workspace: WorkspaceInfo): Promise<string[]> {
   const practice = await officeRoot(config);
-  const entries = await Promise.all((await clientWorkspaces(config)).map(async (entry) => {
+  const workspaces = await clientWorkspaces(config);
+  // If every registration looks nested, keep overlapping card reads with realpath. This hint only
+  // schedules I/O: both paths apply the same rule to the canonical roots and the actual cards.
+  const prefix = workspace.path + sep;
+  const eager = workspaces.length > 1 && !(practice && isPathWithin(workspace.path, practice))
+    && workspaces.every((entry) => entry.id === workspace.id || entry.path.startsWith(prefix));
+  const entries = await Promise.all(workspaces.map(async (entry) => {
     const root = await existingCanonical(entry.path);
-    return root ? { id: entry.id, client: { root, folders: [], client: await clientCardFolder(root, practice) } } : null;
+    return root ? { id: entry.id, client: { root, folders: [], client: eager ? await clientCardFolder(root, practice) : null } } : null;
   }));
   const clients = entries.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   const own = clients.find((entry) => entry.id === workspace.id)?.client;
   if (!own) return [];
   const map: LinkedFoldersMap = { version: 1, officeRoot: practice, clients: clients.map((entry) => entry.client), firmManaged: false };
-  return map.clients.filter((client) => separateNestedClients(map, own, client)).map((client) => client.root);
+  // Unknown cards keep every possible pair. Only a shared card can exclude a pair in the second pass.
+  const candidates = map.clients.filter((client) => separateNestedClients(map, own, client));
+  if (eager || !candidates.length) return candidates.map((client) => client.root);
+  await Promise.all([own, ...candidates].map(async (client) => {
+    client.client = await clientCardFolder(client.root, practice);
+  }));
+  return candidates.filter((client) => separateNestedClients(map, own, client)).map((client) => client.root);
 }
 
 /**
