@@ -8,10 +8,11 @@
  * createSkill uses) — rather than a workspace-specific .opencode/skills.
  * Reuses the GitHub URL parser from claude-plugin-bundle.ts.
  */
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { ApiError } from "./errors.js";
+import { renameSkillDirectory } from "./lawoss/skill-workflow-rename.js";
 import { parseFrontmatter, buildFrontmatter } from "./frontmatter.js";
 import { exists } from "./utils.js";
 import { validateDescription, validateSkillName } from "./validators.js";
@@ -336,10 +337,7 @@ export async function promoteSkillToWorkflow(
   const toName = fitSkillName(`workflow-assistant-${name}`);
   validateSkillName(toName);
   const toDir = join(base, toName);
-  if (await exists(toDir)) {
-    throw new ApiError(409, "workflow_exists", `A workflow named ${toName} already exists.`);
-  }
-  await rename(fromDir, toDir);
+  await renameSkillDirectory(fromDir, toDir);
   const skillMdPath = join(toDir, "SKILL.md");
   const md = await readFile(skillMdPath, "utf8");
   const { data, body } = parseFrontmatter(md);

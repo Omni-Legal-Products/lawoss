@@ -52,8 +52,14 @@ export function renameSyncWithRetry(from: string, to: string, options: Options<v
   }
 }
 
+export type AsyncRenameOptions = Options<Promise<void>>;
+type RetryChecks = {
+  canRetry?: (error: unknown) => boolean;
+  beforeRetry?: (error: unknown) => Promise<void>;
+};
+
 /** `rename`, ktorý na Windows počká, kým iný proces pustí cieľ, a neblokuje server. */
-export async function renameWithRetry(from: string, to: string, options: Options<Promise<void>> = {}): Promise<void> {
+export async function renameWithRetry(from: string, to: string, options: AsyncRenameOptions & RetryChecks = {}): Promise<void> {
   const rename = options.rename ?? renameAsync;
   if ((options.platform ?? process.platform) !== "win32") return rename(from, to);
   const now = options.now ?? Date.now;
@@ -61,6 +67,14 @@ export async function renameWithRetry(from: string, to: string, options: Options
   const deadline = now() + (options.deadlineMs ?? WINDOWS_RENAME_RETRY_DEADLINE_MS);
   for (let attempt = 0; ; attempt += 1) {
     try { return await rename(from, to); }
-    catch (error) { await sleep(retryDelay(error, attempt, now(), deadline)); }
+    catch (error) {
+      if (options.canRetry && !options.canRetry(error)) throw error;
+      await sleep(retryDelay(error, attempt, now(), deadline));
+      // Guard errors must escape the retry loop unchanged.
+      if (options.beforeRetry) {
+        await options.beforeRetry(error);
+        if (now() > deadline) throw error;
+      }
+    }
   }
 }
