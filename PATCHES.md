@@ -255,6 +255,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
 | `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
+## Rýchlejší prevod kópií dokumentov Word (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/docx-agent-copy.ts` | Pri porovnaní verzií a vytvorení čistej kópie používa dostupné metódy Base64 na `Uint8Array`. Staršie prostredia aj chybné vstupy zachovávajú pôvodný postup. |
+| `apps/app/tests/docx-agent-copy.test.ts` | Kontrola bajtov, poradia autorov, metadát, zápisu do nového súboru, neplatného vstupu a zrušenia pred zápisom. |
+
 ## Zoznam a vyhľadávanie úloh jedného projektu (25. 12. 2026)
 
 | Súbor | Zmena |
