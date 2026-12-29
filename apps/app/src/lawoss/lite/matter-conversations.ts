@@ -215,16 +215,32 @@ export function assignConversations(listings: readonly FolderListing[], owners: 
   const byClient = new Map<string, MatterConversation[]>();
   const byMatter = new Map<string, MatterConversation[]>();
   const owner = new Map<string, { client?: string; matter?: string }>();
-  const deepest = <T extends { folder: string | null }>(list: readonly T[], dir: string) =>
-    list.filter((o) => o.folder && within(o.folder, dir)).sort((a, b) => (b.folder?.length ?? 0) - (a.folder?.length ?? 0))[0];
+  const deepest = <T extends { folder: string | null }>(list: readonly T[], dir: string) => {
+    let best: T | undefined;
+    for (const candidate of list) {
+      const { folder } = candidate;
+      if (folder && folder.length > (best?.folder?.length ?? 0) && within(folder, dir)) best = candidate;
+    }
+    return best;
+  };
+  const resolve = (directory: string) => {
+    const dir = comparable(directory);
+    const matter = deepest(owners.matters, dir);
+    return { matter, client: matter ? undefined : deepest(owners.clients, dir) };
+  };
+  // Only folder ownership is shared, and only while projecting this scope.
+  const byDirectory = new Map<string, ReturnType<typeof resolve>>();
   for (const listing of listings) {
     for (const s of listing.items) {
       if (owner.has(s.id) || !s.directory) continue;
-      const dir = comparable(s.directory);
+      let target = byDirectory.get(s.directory);
+      if (!target) {
+        target = resolve(s.directory);
+        byDirectory.set(s.directory, target);
+      }
+      const { matter, client } = target;
       const conversation = { workspaceId: listing.workspaceId, id: s.id, title: untitled(s.title) ? null : s.title ?? null, updated: s.time?.updated ?? s.time?.created ?? 0 };
-      const matter = deepest(owners.matters, dir);
       if (matter) { push(byMatter, matter.path, conversation); owner.set(s.id, { matter: matter.path }); continue; }
-      const client = deepest(owners.clients, dir);
       if (client) { push(byClient, client.key, conversation); owner.set(s.id, { client: client.key }); }
     }
   }
