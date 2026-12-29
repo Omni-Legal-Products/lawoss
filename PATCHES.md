@@ -264,6 +264,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 
 Meranie na dočasnej databáze spustí `bun apps/server/scripts/bench-project-tasks.ts`.
 
+## Posledné úlohy pri otvorení vyhľadávania (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/task-store.ts` | Pri prázdnom vyhľadávaní vo všetkých projektoch SQLite načíta popisy a väzby na projekty najviac pre 61 úloh. Podľa posledných 200 úloh vyberie spôsob čítania. V oboch prípadoch znova overí viditeľnosť a zachová poradie aj pri zhodnom čase. |
+| `apps/server/src/task-store.test.ts` | Kontrola počtu načítaných riadkov, doplnenia dokončených úloh, poradia, projektov a prístupu aj pri zmene firmy medzi dvoma čítaniami. |
+
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
 Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, registrov a kancelárie, karty v skupinách) je v `apps/app/src/lawoss/domains/settings/`, skupiny pre prehľad, bočný panel aj úzku ponuku drží jedna mapa `settings-map.ts`. Spoločné animované prvky sú v `apps/app/src/lawoss/delight/` a `lawoss/theme/lawoss-delight.css`. Prehľad nespúšťa čítanie MCP, berie stav, ktorý Nastavenia už načítali.
