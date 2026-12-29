@@ -383,9 +383,9 @@ async function localFixture() {
 
 test("lokálny model: návrh prejde do náhľadu, neoverenú vetu nahradia pravidlá a značka prípadu ostane", async () => {
   const f = await localFixture();
-  const ollama = fakeOllama(content => content.includes("a.txt") ? { role: "important_mail", confidence: "high", quote: "uznesenie o nariadení   pojednávania" }
-    : content.includes("b.txt") ? { role: "research", confidence: "high", quote: "Vymyslená veta so značkou 99C 1/2025" }
-    : { role: "outputs", confidence: "high", quote: "Vyjadrenie žalovaného k žalobe" });
+  const ollama = fakeOllama(content => content.includes("a.txt") ? { role: "important_mail", quote: "uznesenie o nariadení   pojednávania" }
+    : content.includes("b.txt") ? { role: "research", quote: "Vymyslená veta so značkou 99C 1/2025" }
+    : { role: "outputs", quote: "Vyjadrenie žalovaného k žalobe" });
   expect((await f.success("triage/local-models", { root: f.client })).models).toEqual([{ name: "gemma4:12b-mlx", size: 8e9 }]);
   expect((await f.call("triage/local-start", { root: f.client, model: "gemma4:12b-mlx" })).status).toBe(400);
   expect((await f.call("triage/local-start", { root: f.client, model: "velky:cloud", confirm: true })).status).toBe(409);
@@ -393,12 +393,13 @@ test("lokálny model: návrh prejde do náhľadu, neoverenú vetu nahradia pravi
 
   const rules = await f.success("triage/plan", { root: f.client });
   await f.success("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true });
-  expect(await f.settled()).toMatchObject({ state: "done", classified: 2, total: rules.moves.length + rules.stays.length });
+  expect(await f.settled()).toMatchObject({ state: "done", classified: 2, total: rules.moves.filter((item: { confidence: string }) => item.confidence !== "high").length + rules.stays.length });
+  expect(ollama.asked.some(content => content.includes("odpoved.eml"))).toBe(false);
   expect(ollama.seen.at(-1)).toBe("/api/generate");
 
   const preview = await f.success("triage/plan", { root: f.client, useModel: true });
   const move = (from: string) => preview.moves.find((item: { from: string }) => item.from === from);
-  expect(move("a.txt")).toMatchObject({ role: "important_mail", source: "model", reason: "„Uznesenie o nariadení pojednávania“" });
+  expect(move("a.txt")).toMatchObject({ role: "important_mail", source: "model", confidence: "medium", reason: "„Uznesenie o nariadení pojednávania“" });
   expect(move("b.txt") ?? { source: "rules" }).toMatchObject({ source: "rules" });
   expect(JSON.stringify(preview)).not.toContain("99C");
   // Prípad zo spisovej značky v názvoch ostáva a dokument zaradený modelom doň patrí.
