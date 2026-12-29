@@ -53,18 +53,39 @@ export function isFiled(input: Pick<PendingInput, "original" | "file" | "matterP
 }
 
 type FolderSources = { inputs: readonly MatterInput[]; clients?: readonly Pick<OkfClient, "path" | "intake" | "inboxFiles">[] };
+const intakeFile = (path: string) => path ? `${path}/VSTUPY.md` : "VSTUPY.md";
+
+/** Skip unchanged inherited registers only within this projection. A/B/A must replay A for last-row precedence. */
+export function overviewPendingInputs(inputs: readonly MatterInput[]): PendingInput[] {
+  const latest = new Map<string, NonNullable<MatterInput["inheritedIntakes"]>[number]>();
+  return inputs.flatMap((input) => {
+    // A matter's own rows can override inherited IDs at the same path.
+    if (input.intake !== undefined) latest.delete(intakeFile(input.path));
+    const inheritedIntakes = input.inheritedIntakes?.filter((source) => {
+      const previous = latest.get(source.path);
+      if (previous && previous.scope === source.scope && previous.content === source.content) return false;
+      latest.set(source.path, source);
+      return true;
+    });
+    if (!inheritedIntakes?.length && input.intake === undefined) return [];
+    return pendingInputs(inheritedIntakes ? { ...input, inheritedIntakes } : input);
+  });
+}
 
 /** Every row's file in the given `VSTUPY.md` registers (processed too): a file with a row is not a second input. */
 function registeredFiles({ inputs, clients = [] }: FolderSources): Set<string> {
   const registers = [
     ...inputs.flatMap((input) => [
-      ...(input.intake !== undefined ? [{ content: input.intake, file: input.path ? `${input.path}/VSTUPY.md` : "VSTUPY.md" }] : []),
+      ...(input.intake !== undefined ? [{ content: input.intake, file: intakeFile(input.path) }] : []),
       ...(input.inheritedIntakes ?? []).map((intake) => ({ content: intake.content, file: intake.path })),
     ]),
     ...clients.flatMap((client) => client.intake ? [{ content: client.intake.content, file: client.intake.path }] : []),
   ];
   const files = new Set<string>();
+  const latest = new Map<string, string>();
   for (const register of registers) {
+    if (latest.get(register.file) === register.content) continue;
+    latest.set(register.file, register.content);
     for (const line of register.content.split("\n")) {
       const original = line.trim().split("|").slice(1, -1).map((cell) => cell.trim())[3];
       const path = original ? inputFilePath({ original, file: register.file }) : null;
@@ -86,7 +107,7 @@ function folderInput(path: string, owner: string, scope?: "client"): FolderInput
   // encodeURIComponent nechá zátvorky; nespárovaná zátvorka by odkaz v Markdowne ukončila.
   const target = relative.split("/").map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)).join("/");
   return { id: "", received: "", source: "", original: `[-](./${target})`, matterPath: owner, name: lastSegment(path),
-    file: owner ? `${owner}/VSTUPY.md` : "VSTUPY.md", ...(scope ? { scope } : {}) };
+    file: intakeFile(owner), ...(scope ? { scope } : {}) };
 }
 
 const isFolderInput = (input: PendingInput): input is FolderInput => "name" in input && typeof input.name === "string";
@@ -96,6 +117,7 @@ const isFolderInput = (input: PendingInput): input is FolderInput => "name" in i
  * nemajú riadok vo `VSTUPY.md`. Súbor s riadkom (aj spracovaným) sa ráta podľa riadku, nie druhýkrát.
  */
 export function folderInputs(sources: FolderSources): PendingInput[] {
+  if (!sources.inputs.some((input) => input.inboxFiles?.length) && !sources.clients?.some((client) => client.inboxFiles?.length)) return [];
   const registered = [...registeredFiles(sources)];
   const items = new Map<string, PendingInput>();
   const add = (path: string, owner: string, scope?: "client") => {
@@ -117,7 +139,7 @@ export function folderInputs(sources: FolderSources): PendingInput[] {
 export function unfiledInputs(result: Pick<OkfReadResult, "inputs" | "matters"> & Partial<Pick<OkfReadResult, "clients">>): PendingInput[] {
   const matterPaths = result.matters.map((matter) => matter.path);
   const inboxes = new Map(result.inputs.flatMap((input) => input.inbox ? [[input.path, input.inbox] as const] : []));
-  const unique = new Map(result.inputs.flatMap(pendingInputs).map((entry) => [
+  const unique = new Map(overviewPendingInputs(result.inputs).map((entry) => [
     entry.scope === "client" ? `${entry.scope}\u0000${entry.file}\u0000${entry.id}` : `${entry.matterPath}\u0000${entry.file}\u0000${entry.id}`,
     entry,
   ]));
