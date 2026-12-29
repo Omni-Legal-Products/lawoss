@@ -151,6 +151,12 @@ Pri každej zmene odpovede sa znova prehľadávali texty správ a výstupy nást
 
 Testy v `apps/app` spustí `bun test tests/lawoss-transcript-targets.test.ts tests/lawoss-case-targets.test.ts tests/transcript-render-identity.test.ts`.
 
+## Príprava binárnych súborov na odoslanie (2026-12-29)
+
+V `apps/app/src/app/lib/legalwork-server.ts` sa pri zápise súboru z `ArrayBuffer` použije vstavané `Uint8Array.prototype.toBase64()`, ak je dostupné. Staršie prehliadače použijú pôvodný postup. Formát požiadavky, podmienky zápisu aj priamy prenos súborov typu `Blob` ostávajú rovnaké.
+
+Obe vetvy vrátane doplnenia znakov na konci a hraníc blokov overuje `apps/app/tests/workspace-file-upload-client.test.ts`.
+
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 
 Nález zo skúšok na Mac Studiu 24. 12. 2026: správy odoslané súbežne do dvoch prípadov toho istého klienta čakali 45 až 75 s. Plugin príkazov pri aktivácii prípadu číta definície cez server. Prípad ešte nebol v rozpočte MCP, preto volanie čakalo na poradie prijímania, ktoré držala práve tá aktivácia: 5 s do 503 enginu a 30 s do limitu uvoľnenia lokality. Zámka z `duringActivation` bola ošetrená len pre už zaevidovanú lokalitu.
