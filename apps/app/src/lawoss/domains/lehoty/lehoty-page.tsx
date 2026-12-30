@@ -15,7 +15,7 @@ import {
   type OkfScope,
 } from "../../okf/read-model";
 import type { OkfConnection } from "../../okf/connection";
-import { clientDeadlines, overviewFolder, overviewOwners, ownerOfFolder } from "../../lite/client-projects";
+import { clientDeadlines, folderOwnerLookup, overviewFolder, overviewOwners } from "../../lite/client-projects";
 import { usePublishedClientNav, type PublishedClientNav } from "../../lite/client-nav";
 import { comparable, within } from "../../lite/matter-conversations";
 import { LEHOTY_PATH } from "../../lite/links";
@@ -51,13 +51,20 @@ export function LehotyPage() {
     : <><DeadlineWorkflowPanel data={data} scope={scope} /><RealRegister data={data} /></>}</OkfPage>;
 }
 
+type RegisterNav = Pick<PublishedClientNav, "model" | "connection" | "scope" | "groups"> | null;
+
 /**
  * Vlastník priečinka prípadu pre „Podľa klienta“ rovnakým pravidlom ako `registerOwns` (#246): s panelom vlastníci
  * z `overviewOwners` (vnorený zaregistrovaný klient vlastní svoje prípady), bez panela najhlbší priečinok rozsahu.
  */
-export function registerOwnerOf(nav: Pick<PublishedClientNav, "model" | "connection" | "scope" | "groups"> | null, scope: OkfScope): { owners: readonly { id: string; path: string; name?: string; displayNameResolved?: string }[]; owner: (folder: string) => string | null } {
+export function registerOwnerOf(nav: RegisterNav, scope: OkfScope) {
   const owners = nav ? overviewOwners(nav.model, nav.connection?.workspaces ?? [], nav.scope ?? scope, nav.groups) : scope.members.map((member) => member.workspace);
-  return { owners, owner: (folder) => ownerOfFolder(owners, folder) };
+  const owner = folderOwnerLookup(owners);
+  const owns = (workspace: OkfScope["anchor"]) => {
+    if (!nav) return (folder: string) => within(comparable(workspace.path), folder);
+    return (folder: string) => owner(folder) === workspace.id;
+  };
+  return { owners, owner, owns };
 }
 
 /**
@@ -93,7 +100,9 @@ export function liteDeadlines({ data, scope, clientId, nav, appTasks: rawAppTask
   appTasks: readonly AppTask[]; workspaces: readonly RouteWorkspace[]; todayIso: string;
 }) {
   const filtered = Boolean(clientId && scope && scope.anchor.id === clientId);
-  const own = filtered && scope ? clientDeadlines(data, scope, registerOwns(nav, scope, scope.anchor), now) : data;
+  const root = scope?.practiceRoot ? comparable(scope.practiceRoot) : null;
+  const ownership = scope && (root || filtered) ? registerOwnerOf(nav, scope) : null;
+  const own = filtered && scope && ownership ? clientDeadlines(data, scope, ownership.owns(scope.anchor), now) : data;
   const source = filtered ? ownInputs(own) : data;
   const kept = rawAppTasks.filter(filtered ? (task) => task.projectId === clientId : scope ? inPractice(workspaces, scope) : () => true);
   const appTasks = appTodayTasks(kept, appTaskClient(workspaces, scope, data.clients ?? []));
@@ -102,17 +111,26 @@ export function liteDeadlines({ data, scope, clientId, nav, appTasks: rawAppTask
   const rows = lehotyRows(model, events, now);
   // Výber klienta: klienti praxe. Kotva rozsahu je vybraný priečinok (aj pri `?klient=`), rozsah je celá prax;
   // vynechá sa len zaregistrovaný koreň praxe, ktorý klientom nie je.
-  const root = scope?.practiceRoot ? comparable(scope.practiceRoot) : null;
-  const ownership = scope && root ? registerOwnerOf(nav, scope) : null;
   const choices = practiceClientChoices(scope, data.clients ?? []);
-  const listed = ownership ? lehotyClients(ownership.owners.filter((owner) => comparable(owner.path) !== root), choices) : [];
+  const listed = root && ownership ? lehotyClients(ownership.owners.filter((owner) => comparable(owner.path) !== root), choices) : [];
   const current: LehotyClient[] = filtered && scope && !listed.some((c) => c.id === scope.anchor.id)
     ? [{ id: scope.anchor.id, title: scope.anchor.displayNameResolved || scope.anchor.name || scope.anchor.path }] : [];
   const clients = [...listed, ...current];
-  const byClient = !filtered && scope && ownership ? clientCounts(rows, listed, (path) => {
-    const folder = overviewFolder(scope, path);
-    return folder === null ? null : ownership.owner(folder);
-  }, (id) => kept.find((task) => task.id === id)?.projectId) : undefined;
+  let byClient: ReturnType<typeof clientCounts> | undefined;
+  if (!filtered && scope && ownership) {
+    // One projection only: repeated rows share a matter, and the first task ID wins as in find().
+    const assigned = new Map<string, string | null>();
+    const projects = new Map<string, AppTask["projectId"]>();
+    for (const { id, projectId } of kept) if (!projects.has(id)) projects.set(id, projectId);
+    byClient = clientCounts(rows, listed, (path) => {
+      const known = assigned.get(path);
+      if (known !== undefined) return known;
+      const folder = overviewFolder(scope, path);
+      const owner = folder === null ? null : ownership.owner(folder);
+      assigned.set(path, owner);
+      return owner;
+    }, (id) => projects.get(id));
+  }
   return { filtered, own, source, model, events, rows, clients, byClient };
 }
 
@@ -120,10 +138,8 @@ export function liteDeadlines({ data, scope, clientId, nav, appTasks: rawAppTask
  * Vlastník veci ako na Domove klienta (koreň praxe nevidí veci registrovaných klientov, vonkajší klient veci
  * zaregistrovaného vnoreného klienta, review #246); bez panela priečinok klienta. Export pre testy.
  */
-export function registerOwns(nav: Pick<PublishedClientNav, "model" | "connection" | "scope" | "groups"> | null, scope: OkfScope, workspace: OkfScope["anchor"]): (folder: string) => boolean {
-  if (!nav) return (folder) => within(comparable(workspace.path), folder);
-  const owners = overviewOwners(nav.model, nav.connection?.workspaces ?? [], nav.scope ?? scope, nav.groups);
-  return (folder) => ownerOfFolder(owners, folder) === workspace.id;
+export function registerOwns(nav: RegisterNav, scope: OkfScope, workspace: OkfScope["anchor"]): (folder: string) => boolean {
+  return registerOwnerOf(nav, scope).owns(workspace);
 }
 
 /** Register jedného klienta; neznámy priečinok (napr. odpojený) ukáže celý register. */
