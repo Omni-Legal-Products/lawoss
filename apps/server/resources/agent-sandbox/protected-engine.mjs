@@ -210,11 +210,11 @@ async function initializeEngine(port, authorization, modelId) {
   } finally { controller.abort(); }
 }
 
-async function fileDigest(file) {
+async function fileDigest(file, limit = MAX_RESPONSE) {
   const hash = createHash("sha256"); let bytes = 0;
   for await (const chunk of createReadStream(file)) {
     bytes += chunk.length;
-    if (bytes > MAX_RESPONSE) throw new Error("Checkpoint exceeds its bound");
+    if (bytes > limit) throw new Error("Measured file exceeds its bound");
     hash.update(chunk);
   }
   return hash.digest("hex");
@@ -336,10 +336,28 @@ async function start() {
       !Number.isInteger(model.context) || !Number.isInteger(model.output) || model.context < 1 || model.output < 1) throw new Error("Invalid fixed protected model");
   await mkdir(ROOT, { recursive: true, mode: 0o700 });
   for (const name of ["workspace", "config", "data", "state", "cache", "bin", "tmp"]) await mkdir(`${ROOT}/${name}`, { mode: 0o700 });
-  // Executable and live SQLite never run over brokered FUSE or host client files.
+  // The host authenticates the system image and binds this launch to the
+  // reviewed ELF. The root is read-only and the build checked the installed
+  // ELF against this guest proof. Never execute from the brokered mount.
   phase = "copy-executable";
-  await copyFile(`${BUNDLE}/opencode`, `${ROOT}/bin/opencode`);
-  await chmod(`${ROOT}/bin/opencode`, 0o500);
+  let executable = `${ROOT}/bin/opencode`;
+  if (bundle.systemEngineSha256 !== undefined) {
+    executable = "/opt/legalwork/opencode";
+    const proof = JSON.parse(await readFile("/opt/protected-opencode-guest-proof.json", "utf8"));
+    if (typeof bundle.systemEngineSha256 !== "string" || !/^[a-f0-9]{64}$/.test(bundle.systemEngineSha256) ||
+        proof.binarySha256 !== bundle.systemEngineSha256 ||
+        proof.version !== bundle.engineVersion || proof.environment !== "linux-bookworm-guest") {
+      throw new Error("Protected system engine does not match the measured bundle");
+    }
+    // Independently bind the bytes selected for exec, even if a stale
+    // image was repackaged with a matching copy of the build receipt.
+    if (await fileDigest(executable, 256 * 1024 * 1024) !== bundle.systemEngineSha256) {
+      throw new Error("Protected system engine hash mismatch");
+    }
+  } else {
+    await copyFile(`${BUNDLE}/opencode`, executable);
+    await chmod(executable, 0o500);
+  }
   phase = "restore-checkpoint";
   let snapshot;
   try { snapshot = await lstat(`${BUNDLE}/snapshot.sqlite`); } catch (error) { if (error?.code !== "ENOENT") throw error; }
@@ -373,7 +391,7 @@ async function start() {
   if (!address || typeof address === "string") throw new Error("No private engine port");
   const port = address.port; await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   phase = "start-engine";
-  child = spawn(`${ROOT}/bin/opencode`, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], {
+  child = spawn(executable, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: `${ROOT}/workspace`, stdio: ["ignore", "ignore", "ignore"], shell: false,
     env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: ROOT, TMPDIR: `${ROOT}/tmp`, LANG: "C.UTF-8",
       XDG_CONFIG_HOME: `${ROOT}/config`, XDG_DATA_HOME: `${ROOT}/data`, XDG_STATE_HOME: `${ROOT}/state`, XDG_CACHE_HOME: `${ROOT}/cache`,

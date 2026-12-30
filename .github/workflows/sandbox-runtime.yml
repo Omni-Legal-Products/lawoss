@@ -63,9 +63,11 @@ jobs:
       - name: Test protected engine asset admission
         run: node --test scripts/sandbox/protected-engine-assets.test.mjs
       - run: node scripts/sandbox/build-guest.mjs ${{ matrix.arch }}
+        env:
+          LAWOSS_VIRTIO_ROOT: ${{ matrix.virtio && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: sandbox-guest-${{ matrix.arch }}
+          name: sandbox-guest-${{ matrix.arch }}${{ matrix.virtio && '-mac' || '' }}
           path: apps/server/resources/agent-sandbox/runtime/
   runtime:
     needs: [targets, guest]
@@ -103,7 +105,7 @@ jobs:
         run: node apps/desktop/scripts/prepare-node-runtime.mjs
       - uses: actions/download-artifact@v4
         with:
-          name: sandbox-guest-${{ matrix.arch }}
+          name: sandbox-guest-${{ matrix.arch }}${{ matrix.platform == 'darwin' && matrix.arch == 'arm64' && '-mac' || '' }}
           path: apps/server/resources/agent-sandbox/runtime/
       - name: Build QEMU (macOS)
         if: runner.os == 'macOS'

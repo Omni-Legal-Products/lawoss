@@ -41,4 +41,12 @@ RUN cp /rootfs/opt/legalwork/python-packages.txt /out/python-packages.txt
 RUN cp /rootfs/opt/protected-opencode-guest-proof.json /out/protected-opencode-guest-proof.json
 RUN printf "nameserver 10.0.2.3\noptions timeout:1 attempts:1\n" > /rootfs/etc/resolv.conf
 WORKDIR /rootfs
-RUN find . -print0 | cpio --null -o -H newc | gzip -1 > /out/initrd.gz
+ARG LAWOSS_VIRTIO_ROOT=0
+COPY init-virtio-root pack-virtio-root.sh /
+RUN --mount=type=bind,source=runtime,target=/measured,ro if [ "$LAWOSS_VIRTIO_ROOT" = 1 ]; then \
+      test "$(dpkg --print-architecture)" = arm64 && \
+      apt-get update && apt-get install -y --no-install-recommends squashfs-tools && \
+      rm -rf /var/lib/apt/lists/* && sh /pack-virtio-root.sh; \
+    else \
+      find . -print0 | cpio --null -o -H newc | gzip -1 > /out/initrd.gz; \
+    fi

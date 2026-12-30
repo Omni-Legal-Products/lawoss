@@ -12,6 +12,7 @@ import { validateMounts, type SandboxMount } from "./files.js";
 import { SandboxFilesystem, filesystemError, filesystemRequestSchema } from "./filesystem.js";
 import { SharedVmRuntime } from "./runtime.js";
 import { bootWithFallback, canUseMacHypervisor, type Accelerator } from "./acceleration.js";
+import { sandboxGuestDisk } from "../lawoss/sandbox-guest-disk.js";
 import { sandboxKernelCommandLine } from "../lawoss/sandbox-kernel-command-line.js";
 import { SandboxRuntimePool } from "../lawoss/sandbox-runtime-pool.js";
 import { vmResources } from "./resources.js";
@@ -126,6 +127,7 @@ export class VmSandbox {
       await exec(executable, ["-accel", "help"], { timeout: 5000, windowsHide: true })
         .then(({ stdout }) => /^whpx\s*$/m.test(stdout), () => false);
     const preferred = nativeMac ? "hvf" : windowsHardware ? "whpx" : "tcg";
+    const disk = sandboxGuestDisk(this.resources, manifest.files);
     const resources = vmResources();
     let published = false;
     const { runtime, accelerator } = await bootWithFallback(preferred, async (accelerator: Accelerator) => {
@@ -141,11 +143,12 @@ export class VmSandbox {
       // Its named-pipe backend preserves backpressure for binary file transfers.
       const pipeName = process.platform === "win32" ? `legalwork-${randomUUID()}` : undefined;
       const args = ["-no-user-config", "-nodefaults", "-L", this.resources, "-machine", arm ? "virt" : "q35",
-        "-accel", accelerator, "-cpu", accelerator !== "tcg" ? "host" : arm ? "cortex-a72" : "max",
+        "-accel", accelerator === "tcg" && disk.length ? "tcg,tb-size=64" : accelerator, "-cpu", accelerator !== "tcg" ? "host" : arm ? "cortex-a72" : "max",
         "-m", String(resources.memoryMiB), "-smp", String(resources.cpus), "-display", "none", "-monitor", "none", "-serial", `file:${consolePath}`, "-no-reboot",
         "-device", `${arm ? "virtio-balloon-device" : "virtio-balloon-pci"},free-page-reporting=on`,
         // Direct kernel boot needs no PCI network boot ROM.
         ...(directNetwork ? ["-netdev", "user,id=outbound", "-device", `${arm ? "virtio-net-device" : "virtio-net-pci,romfile="},netdev=outbound`] : ["-nic", "none"]),
+        ...disk,
         "-kernel", join(this.resources, "kernel"), "-initrd", join(this.resources, "initrd.gz"),
         "-append", sandboxKernelCommandLine({ arm, accelerator, directNetwork }),
         "-chardev", pipeName ? `pipe,id=rpc,path=${pipeName}` : "stdio,id=rpc", "-device", arm ? "virtio-serial-device" : "virtio-serial-pci",

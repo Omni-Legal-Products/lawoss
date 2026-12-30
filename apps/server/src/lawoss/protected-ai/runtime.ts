@@ -13,6 +13,7 @@ import type { LawossDocuments } from "../documents/service.js";
 import { resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { createHostDecisionPort } from "../host-decision.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
+import { readSessionActivity, type PendingActivity } from "./session-activity.js";
 import { ProtectedAiTransport, protectedAiTarget } from "./transport.js";
 import { ProtectedVmEngine, type ProtectedVmOpen } from "./vm-engine.js";
 import { runtimeStorageDir } from "../../runtime-opencode-config-store.js";
@@ -60,6 +61,7 @@ const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).pas
 /** The terminal receipt of one delivered queued turn, read from the guest's own history. */
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
 type Entry = { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
+  pendingActivity?: PendingActivity;
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
   turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; checkpointRevision?: number; worker: WorkerSlot;
   input: z.output<typeof protectedGenerationInputSchema>; initialSourceSetSha256: string; rootIdentity: string; egress: AbortController; snapshotting?: Promise<void>;
@@ -653,10 +655,15 @@ export class ProtectedDocumentRuntime {
       if (!this.entries.has(id) && history) { await this.validateHistorical(history); continue; }
       const entry = this.entry(workspaceId, id);
       const work = (async () => {
-        await entry.assertCurrent();
-        const response = await entry.engine.fetch(new Request("http://protected/api/session/active", { signal: AbortSignal.any([request.signal, entry.controller.signal, entry.egress.signal]) }));
-        if (!response.ok) throw new ApiError(502, "protected_status_unavailable", "The confined engine status is unavailable.");
-        const active = activeEnvelope.parse(await response.json()).data;
+        const signal = AbortSignal.any([request.signal, entry.controller.signal, entry.egress.signal]);
+        const active = await readSessionActivity(entry, signal, async () => {
+          const response = await entry.engine.fetch(new Request("http://protected/api/session/active", { signal }));
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new ApiError(502, "protected_status_unavailable", "The confined engine status is unavailable.");
+          }
+          return activeEnvelope.parse(await response.json()).data;
+        });
         if (Object.hasOwn(active, id)) statuses[id] = active[id];
       })();
       entry.tools.add(work); try { await work; } finally { entry.tools.delete(work); }

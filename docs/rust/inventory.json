@@ -19253,7 +19253,7 @@
 },
 {
 "path": "apps/server/src/agent-sandbox/vm.ts",
-"lines": 259,
+"lines": 262,
 "test": false,
 "domain": "Agent sandbox, browser automation",
 "crate": "lawoss-sandbox",
@@ -26996,7 +26996,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/bundle.test.ts",
-"lines": 56,
+"lines": 68,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27006,7 +27006,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/bundle.ts",
-"lines": 104,
+"lines": 134,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27160,7 +27160,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime.ts",
-"lines": 856,
+"lines": 863,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27172,6 +27172,26 @@
 "path": "apps/server/src/lawoss/protected-ai/server.e2e.test.ts",
 "lines": 306,
 "test": true,
+"domain": "Approvals, audit, AI governance",
+"crate": "lawoss-governance",
+"phase": "1",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/protected-ai/session-activity.test.ts",
+"lines": 97,
+"test": true,
+"domain": "Approvals, audit, AI governance",
+"crate": "lawoss-governance",
+"phase": "1",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/protected-ai/session-activity.ts",
+"lines": 46,
+"test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
 "phase": "1",
@@ -27365,6 +27385,26 @@
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
 "phase": "1",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/sandbox-guest-disk.test.ts",
+"lines": 20,
+"test": true,
+"domain": "Engine supervisor (opencode)",
+"crate": "lawoss-engine",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/sandbox-guest-disk.ts",
+"lines": 13,
+"test": false,
+"domain": "Engine supervisor (opencode)",
+"crate": "lawoss-engine",
+"phase": "2",
 "routes": [],
 "ipc": []
 },

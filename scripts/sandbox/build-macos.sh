@@ -62,6 +62,10 @@ export CXXFLAGS="$CXXFLAGS -I$work/qemu-deps/include"
 export LDFLAGS="$LDFLAGS -L$work/qemu-deps/lib"
 source_archive glib-2.90.1 https://download.gnome.org/sources/glib/2.90/glib-2.90.1.tar.xz 93c941aa17d5eb1d53fe838365f29a8b4e539c222a256d974ec8f30fc413e396
 meson setup "$work/glib-build" "$work/sandbox-source/glib-2.90.1" --prefix="$work/qemu-deps" --libdir=lib --buildtype=release --wrap-mode=nofallback -Dtests=false -Dinstalled_tests=false -Dnls=disabled -Dintrospection=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false
+# New SDKs weak-link pipe2 even for older deployment targets. GLib's
+# link probe then selects an unconditional call through a missing symbol.
+# Keep its portable pipe + fcntl path on every supported Mac.
+sed -i '' '/^#define HAVE_PIPE2 1$/d' "$work/glib-build/config.h"
 meson compile -C "$work/glib-build" -j3
 meson install -C "$work/glib-build"
 # The freedesktop endpoint returned HTTP 200 with a non-gzip body (job 160260710937).

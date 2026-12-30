@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -17,7 +16,15 @@ async function hashFile(path: string): Promise<string> {
   const info = await lstat(path);
   if (!info.isFile()) throw new Error("Protected runtime assets must be regular files.");
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, info.size || 1));
+    for (;;) {
+      const {bytesRead} = await file.read(buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally { await file.close(); }
   return hash.digest("hex");
 }
 function measuredFile(path: string) {
@@ -45,6 +52,11 @@ export function protectedGuestBundleFactory(config: ServerConfig, options: {runt
       scratch = undefined;
     }
     try {
+      if (input.checkpoint) {
+        const info = await lstat(input.checkpoint.path);
+        if (!info.isFile() || info.size > 16 * 1024 * 1024 || !hashSchema.safeParse(input.checkpoint.sha256).success
+          || await hashFile(input.checkpoint.path) !== input.checkpoint.sha256) throw new Error("The private checkpoint is invalid.");
+      }
       const directory = options.runtimeDirectory ?? sandboxResources();
       const manifestPath = join(directory, "manifest.json");
       const manifest = runtimeSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));
@@ -57,7 +69,11 @@ export function protectedGuestBundleFactory(config: ServerConfig, options: {runt
         || engineManifest.binary?.sha256 !== pin.binarySha256 || engineManifest.binary?.size !== pin.binarySize
         || engineManifest.versionProof?.version !== pins.engineVersion || engineManifest.versionProof?.binarySha256 !== pin.binarySha256
         || engineManifest.versionProof?.environment !== "linux-bookworm-guest") throw new Error("The reviewed guest engine or execution proof is missing.");
-      for (const name of ["protected-opencode", "protected-opencode-manifest.json", "protected-engine.mjs", "kernel", "initrd.gz"]) {
+      const systemDisk = manifest.files["rootfs.squashfs"];
+      const required = ["protected-opencode-manifest.json", "protected-engine.mjs", "kernel", "initrd.gz"];
+      const diskReader = systemDisk ? measuredFile(join(directory, "rootfs.squashfs")) : undefined;
+      if (!systemDisk) required.push("protected-opencode");
+      for (const name of required) {
         if (!manifest.files[name] || await hashFile(join(directory, name)) !== manifest.files[name]) throw new Error("The protected runtime manifest does not match its assets.");
       }
       if (manifest.files["protected-opencode"] !== pin.binarySha256) throw new Error("The protected engine is not the reviewed binary.");
@@ -68,29 +84,43 @@ export function protectedGuestBundleFactory(config: ServerConfig, options: {runt
       scratch = await mkdtemp(join(parent, "operation-"));
       const bundleDirectory = join(scratch, "bundle"), emptyDirectory = join(scratch, "empty");
       await mkdir(bundleDirectory, {mode: 0o700}); await mkdir(emptyDirectory, {mode: 0o700});
-      await copyFile(join(directory, "protected-opencode"), join(bundleDirectory, "opencode"));
+      // The disk guest executes only its measured system binary. Keep the
+      // host pin live, without exposing another executable through FUSE.
+      const engine = systemDisk ? join(directory, "protected-opencode") : join(bundleDirectory, "opencode");
+      if (!systemDisk) {
+        await copyFile(join(directory, "protected-opencode"), engine);
+        await chmod(engine, 0o400);
+      }
       await copyFile(join(directory, "protected-engine.mjs"), join(bundleDirectory, "protected-engine.mjs"));
       // Engine v2 loads a configured plugin from its directory entrypoint.
       await mkdir(join(bundleDirectory, "plugin"), {mode: 0o700});
       await copyFile(plugin, join(bundleDirectory, "plugin", "index.js"));
       if (input.checkpoint) {
-        const info = await lstat(input.checkpoint.path);
-        if (!info.isFile() || info.size > 16 * 1024 * 1024 || !hashSchema.safeParse(input.checkpoint.sha256).success
-          || await hashFile(input.checkpoint.path) !== input.checkpoint.sha256) throw new Error("The private checkpoint is invalid.");
         await copyFile(input.checkpoint.path, join(bundleDirectory, "snapshot.sqlite"));
         await chmod(join(bundleDirectory, "snapshot.sqlite"), 0o400);
         if (await hashFile(join(bundleDirectory, "snapshot.sqlite")) !== input.checkpoint.sha256) throw new Error("The checkpoint changed while being copied.");
       }
-      await writeFile(join(bundleDirectory, "config.json"), JSON.stringify({...(input.checkpoint ? {checkpointSha256: input.checkpoint.sha256} : {}), engineVersion: pins.engineVersion, model: {id: input.modelId, context: 100000, output: 8000, variants: {high: {}}}}), {mode: 0o400});
-      for (const name of ["opencode", "protected-engine.mjs", join("plugin", "index.js")]) await chmod(join(bundleDirectory, name), 0o400);
+      await writeFile(join(bundleDirectory, "config.json"), JSON.stringify({
+        ...(input.checkpoint ? {checkpointSha256: input.checkpoint.sha256} : {}),
+        ...(systemDisk ? {systemEngineSha256: pin.binarySha256} : {}),
+        engineVersion: pins.engineVersion, model: {id: input.modelId, context: 100000, output: 8000, variants: {high: {}}},
+      }), {mode: 0o400});
+      for (const name of ["protected-engine.mjs", join("plugin", "index.js")]) await chmod(join(bundleDirectory, name), 0o400);
       await chmod(join(bundleDirectory, "plugin"), 0o500);
       sealedPluginDirectory = join(bundleDirectory, "plugin");
-      const readers = { engineSha256: measuredFile(join(bundleDirectory, "opencode")), runtimeManifestSha256: measuredFile(manifestPath),
+      const readers = { engineSha256: measuredFile(engine), runtimeManifestSha256: measuredFile(manifestPath),
         pluginSha256: measuredFile(join(bundleDirectory, "plugin", "index.js")), configSha256: measuredFile(join(bundleDirectory, "config.json")),
         launcherSha256: measuredFile(join(bundleDirectory, "protected-engine.mjs")) };
       const checkpointReader = input.checkpoint ? measuredFile(join(bundleDirectory, "snapshot.sqlite")) : undefined;
-      const currentBinding = async () => ({ ...(checkpointReader ? {checkpointSha256: await checkpointReader()} : {}), engineSha256: await readers.engineSha256(), runtimeManifestSha256: await readers.runtimeManifestSha256(),
-        pluginSha256: await readers.pluginSha256(), configSha256: await readers.configSha256(), launcherSha256: await readers.launcherSha256() });
+      const currentBinding = async () => {
+        if (diskReader && await diskReader() !== systemDisk) throw new Error("The protected system disk changed.");
+        return {
+          ...(checkpointReader ? {checkpointSha256: await checkpointReader()} : {}),
+          engineSha256: await readers.engineSha256(), runtimeManifestSha256: await readers.runtimeManifestSha256(),
+          pluginSha256: await readers.pluginSha256(), configSha256: await readers.configSha256(),
+          launcherSha256: await readers.launcherSha256(),
+        };
+      };
       const measurements = await currentBinding();
       if (measurements.engineSha256 !== pin.binarySha256 || measurements.pluginSha256 !== pluginHash || measurements.launcherSha256 !== manifest.files["protected-engine.mjs"])
         throw new Error("The private guest bundle changed while it was copied.");

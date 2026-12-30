@@ -25,10 +25,18 @@ export function sandboxMatrices(targets = 'all') {
     return runtime;
   });
   if (new Set(requested).size !== requested.length) throw new Error('Duplicate sandbox targets');
+  // The Mac uses an immutable disk. Windows and Linux share the original
+  // initramfs build, even when a release builds all three ARM64 hosts.
+  const guests = new Map();
+  // The isolated Mac operator matches the exact runtime job name.
+  // Keep the variant on the Linux guest producer only.
+  for (const { arch, platform } of selected) {
+    const virtio = platform === 'darwin' && arch === 'arm64';
+    const os = arch === 'arm64' ? 'ubuntu-24.04-arm' : 'ubuntu-24.04';
+    guests.set(virtio ? 'arm64-mac' : arch, virtio ? { os, arch, virtio } : { os, arch });
+  }
   return {
-    guest: { include: [...new Set(selected.map(({ arch }) => arch))].map(arch => ({
-      os: arch === 'arm64' ? 'ubuntu-24.04-arm' : 'ubuntu-24.04', arch,
-    })) },
+    guest: { include: [...guests.values()] },
     runtime: { include: selected },
   };
 }
