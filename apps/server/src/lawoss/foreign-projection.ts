@@ -74,3 +74,13 @@ export async function archiveForeignProjection(config: ServerConfig, workspaceId
   }
   return path;
 }
+
+/** LAWOSS #509 (oprava 30. 12. 2026): the private library a generated document references (first `{file:…}` into a
+ * `native-config-strings` folder), or undefined. Recognised textually only; nothing in it is read. */
+export function projectionLibrary(text: string): string | undefined {
+  for (const match of text.matchAll(/\{file:([^}]+)\}/g)) {
+    const library = LIBRARY_FILE.exec(match[1]!);
+    if (library) return library[1]!;
+  }
+  return undefined;
+}
