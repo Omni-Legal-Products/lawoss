@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { mkdtemp, writeFile, readFile, rm, symlink, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,31 @@ async function fixture(run: (exports: DocumentExports, workspace: WorkspaceInfo,
   await run(new DocumentExports(documents),workspace,root,started.id,documents);
  } finally { await documents.stop(); preparation.stop(); manager.stop(); await rm(root,{recursive:true,force:true}); }
 }
+test("output selection skips unrelated evidence inside each raw page and rechecks every match", () => fixture(async (exports, w, root, id, documents) => {
+  const documentIds = [id], path = "selected.csv", other = crypto.randomUUID();
+  await exports.export(w, exportInputSchema.parse({ path, kind: "registry", outputLanguage: "sk", documentIds, entries: [] }));
+  expect((await exports.validate(w, { paths: [path], documentIds, outputLanguage: "sk" })).valid).toBe(true);
+  const [record] = await documents.outputRecords(w);
+  await documents.saveOutputRecord(w, { ...record, path: "mixed.csv", documentIds: [id, other] });
+  await documents.saveOutputRecord(w, record);
+  const all = await exports.list(w);
+  expect(all.outputs.map(output => output.path)).toEqual(["mixed.csv", path]);
+  const evidence = spyOn(documents, "evidence");
+  try {
+    expect(await exports.list(w, 0, 1, documentIds)).toEqual({ outputs: [], nextOffset: 1, legalApproval: false });
+    expect(evidence).not.toHaveBeenCalled();
+    const match = await exports.list(w, 1, 1, documentIds);
+    expect(match).toEqual({ outputs: all.outputs.slice(1), nextOffset: null, legalApproval: false });
+    expect(match.outputs[0].verified).toBe(true);
+    expect(evidence).toHaveBeenCalledTimes(1);
+    await writeFile(join(root, "source.txt"), "Changed Czech evidence");
+    const stale = await exports.list(w, 0, 20, documentIds);
+    expect(stale.outputs).toHaveLength(1);
+    expect(stale.outputs[0].verified).toBe(false);
+    expect(stale.outputs[0].currentSourceHash).toBeNull();
+  } finally { evidence.mockRestore(); }
+}));
+
 test("actual prepared source exports UTF8 quoted registry, rereads and invalidates edits",()=>fixture(async (exports,w,root,id)=>{
  const input=exportInputSchema.parse({path:"registry.csv",kind:"registry",outputLanguage:"cs",documentIds:[id,id],entries:[{documentId:id,summary:'Český; "text"\nřádek'}]});
  const output=await exports.export(w,input);

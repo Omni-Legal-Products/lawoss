@@ -34,6 +34,39 @@ describe("výber klienta v praxi", () => {
     expect(practiceClientChoices(null)).toEqual([]);
   });
 
+  test("prvá karta s rovnakou cestou rozhoduje aj bez názvu a pri rôznom zápise diakritiky", () => {
+    const zofia = ws("zofia", `${ROOT}/Žofia`);
+    const scope = okfScope([zofia, alfa, horak], alfa, ROOT);
+    const cards = [
+      { path: "alfa", title: "Iný priečinok" },
+      { path: "Žofia".normalize("NFD"), title: "Prvá karta" },
+      { path: "Žofia", title: "Druhá karta" },
+      { path: "Horak" },
+      { path: "Horak", title: "Neskorší názov" },
+      { path: "ALFA", title: "" },
+      { path: "ALFA", title: "Neskorší názov" },
+    ];
+    expect(practiceClientChoices(scope, cards)).toEqual([
+      { id: "alfa", root: alfa.path, title: alfa.displayNameResolved },
+      { id: "horak", root: horak.path, title: horak.displayNameResolved },
+      { id: "zofia", root: zofia.path, title: "Prvá karta" },
+    ]);
+  });
+
+  test("prechádza karty len raz po poslednú potrebnú zhodu a po obnove číta nové údaje", () => {
+    let reads = 0;
+    const cards = [
+      { get path() { reads++; return "Horak"; }, title: "Rovnaké" },
+      { get path() { reads++; return "ALFA"; }, title: "Rovnaké" },
+      { get path(): string { throw new Error("unrelated card"); }, title: "Iná karta" },
+    ];
+    expect(practiceClientChoices(practice, cards).map((choice) => choice.id)).toEqual(["alfa", "horak"]);
+    expect(reads).toBe(2);
+    cards[0].title = "Aktualizované";
+    expect(practiceClientChoices(practice, cards)[0]).toEqual({ id: "horak", root: horak.path, title: "Aktualizované" });
+    expect(reads).toBe(4);
+  });
+
   test("predvolený je naposledy vybraný, inak otvorený, inak prvý", () => {
     const choices = practiceClientChoices(practice, clients);
     expect(defaultClientChoice(choices, "alfa", "horak")?.id).toBe("horak");

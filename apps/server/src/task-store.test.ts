@@ -602,3 +602,75 @@ test("completed tasks remain searchable and follow active tasks even when more r
   expect(results.map(task => task.id)).toEqual([active.id, done.id]);
   expect(results.map(task => task.completed)).toEqual([false, true]);
 });
+
+test("empty global search reads only the visible page and its overflow row, filling gaps from done tasks", async () => {
+  const { store } = await makeStore();
+  const db = store["db"];
+  db.exec(`
+    INSERT INTO tasks(id, title, created_at, updated_at, origin, remote_org_id, status, deleted_at) VALUES
+      ('z', 'Z', 1, 1, 'desktop', 'other', 'cancelled', NULL),
+      ('a', 'A', 1, 1, 'intake', 'mine', 'in_progress', NULL),
+      ('free', 'Free', 1, 2, 'intake', NULL, 'open', NULL),
+      ('foreign', 'Foreign', 1, 4, 'intake', 'other', 'open', NULL),
+      ('deleted', 'Deleted', 1, 5, 'desktop', NULL, 'open', 6),
+      ('hidden', 'Hidden', 1, 6, 'intake', 'other', 'done', NULL),
+      ('removed', 'Removed', 1, 7, 'desktop', NULL, 'done', 8);
+    INSERT INTO task_projects VALUES ('z', 'here'), ('a', 'there');
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 80)
+      INSERT INTO tasks(id, title, created_at, updated_at, status)
+      SELECT 'done_'||i, 'Item '||i, 1, 3, 'done' FROM n;
+    INSERT INTO task_projects VALUES ('done_80', 'last');
+  `);
+  const reads: number[] = [];
+  const { all } = db;
+  db.all = (sql, args) => {
+    const rows = all(sql, args);
+    reads.push(rows.length);
+    return rows;
+  };
+  const page = store.searchTasks("", "mine", "here");
+  expect(page.slice(0, 3).map(task => [task.id, task.workspaceId, task.completed])).toEqual([
+    ["free", "", false], ["z", "here", false], ["a", "there", false],
+  ]);
+  expect(page.slice(3).map(task => task.id)).toEqual(Array.from({ length: 58 }, (_, i) => `done_${i + 1}`));
+  expect(page[60]?.completed).toBe(true);
+  expect(reads).toEqual([61]);
+  db.all = all;
+  expect(store.searchTasks("", null, "")[0]?.id).toBe("foreign");
+  expect(store.searchTasks("item 80", "mine", "")[0]?.id).toBe("done_80");
+  expect(store.searchTasks("", "mine", "last", true).map(task => task.id)).toEqual(["done_80"]);
+
+  db.exec("UPDATE tasks SET status = 'open' WHERE status = 'done'");
+  expect(store.searchTasks("", "mine", "").map(task => task.id)).toEqual(Array.from({ length: 61 }, (_, i) => `done_${i + 1}`));
+});
+
+test("a change after the recent-task probe cannot hide new work or expose another firm's tasks", async () => {
+  const { store, dir } = await makeStore();
+  const writer = new Database(join(dir, "runtime.sqlite"));
+  const db = store["db"];
+  const { get } = db;
+  try {
+    writer.exec(`
+      INSERT INTO tasks(id, title, created_at, updated_at, status, origin, remote_org_id)
+      VALUES ('task', 'Review', 1, 1, 'open', 'intake', 'mine');
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 60)
+        INSERT INTO tasks(id, title, created_at, updated_at, status)
+        SELECT 'done_'||i, 'Item '||i, 1, 2, 'done' FROM n;
+    `);
+    const probes: boolean[] = [];
+    db.get = (sql, args) => {
+      const probe = get(sql, args);
+      probes.push(Boolean(probe));
+      const orgId = probes.length === 1 ? "other" : "mine";
+      writer.run("UPDATE tasks SET remote_org_id = ? WHERE id = 'task'", [orgId]);
+      return probe;
+    };
+    const unfinished = () => store.searchTasks("", "mine", "").filter(task => !task.completed).map(task => task.id);
+    expect(unfinished()).toEqual([]);
+    expect(unfinished()).toEqual(["task"]);
+    expect(probes).toEqual([true, false]);
+  } finally {
+    db.get = get;
+    writer.close(true);
+  }
+});

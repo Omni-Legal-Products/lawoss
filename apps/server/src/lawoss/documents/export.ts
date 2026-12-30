@@ -235,12 +235,15 @@ export class DocumentExports {
       }
     });
   }
-  async list(workspace: WorkspaceInfo, offset = 0, limit = 20): Promise<OutputList> {
+  async list(workspace: WorkspaceInfo, offset = 0, limit = 20, documentIds: readonly string[] = []): Promise<OutputList> {
     z.number().int().min(0).max(500).parse(offset);
     z.number().int().min(1).max(20).parse(limit);
+    const selected = documentIds.length ? new Set(ids.parse(documentIds)) : undefined;
     const records = await this.documents.outputRecords(workspace);
     const outputs: OutputStatus[] = [];
     for (const record of records.slice(offset, offset + limit)) {
+      // Keep offsets in the original records, even when a page has no matches.
+      if (selected && !record.documentIds.every(id => selected.has(id))) continue;
       const inspection = await this.inspect(workspace, record.path);
       const currentHash = inspection.hash;
       let currentSourceHash: string | null = null;

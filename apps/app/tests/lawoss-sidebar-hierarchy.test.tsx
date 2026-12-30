@@ -71,6 +71,49 @@ describe("client sidebar folder lookup", () => {
     }
   });
 
+  test("pending clients hide both ends of a nesting chain in registration order", () => {
+    for (const root of ["/", "C:\\", "\\\\server\\share\\"]) {
+      const first = ws("first", root + "Žilina".normalize("NFD"));
+      const alias = ws("alias", root + "Žilina/");
+      const prefix = ws("prefix", root + "Žilina2");
+      const blank = ws("blank", "  ");
+      const child = ws("child", root + "Žilina/Sub");
+      const leaf = ws("leaf", root + "Žilina/Sub/Matter");
+      const paths = [leaf, prefix, first, blank, child, alias];
+      for (const practice of [root, undefined]) {
+        const lookup = clientNavModel(paths, practice, { status: "pending" });
+        expect([...lookup.hidden]).toEqual(["leaf", "first", "child", "alias"]);
+        expect(lookup.visible).toEqual([prefix, blank]);
+      }
+      expect([...clientNavModel([first, alias, prefix], root, { status: "pending" }).hidden]).toEqual([]);
+      expect([...clientNavModel(paths, null, { status: "pending" }).hidden]).toEqual([]);
+    }
+  });
+
+  test("pending paths with the same project ID do not hide one another", () => {
+    const paths = [ws("same", "/p"), ws("same", "/p/sub"), ws("other", "/q")];
+    expect([...clientNavModel(paths, undefined, { status: "pending" }).hidden]).toEqual([]);
+    paths.push(ws("last", "/q/sub"), ws("same", "/q/sub/matter"));
+    expect([...clientNavModel(paths, undefined, { status: "pending" }).hidden]).toEqual(["other", "last", "same"]);
+  });
+
+  test("pending sibling projects avoid an all-pairs scan", () => {
+    let visits = 0;
+    // Array filtering and mapping preserve this subclass, keeping the probe local.
+    class Tracked<T> extends Array<T> {
+      override some(predicate: (value: T, index: number, array: T[]) => unknown, context?: unknown) {
+        return super.some((value, i, array) => {
+          visits++;
+          return predicate.call(context, value, i, array);
+        });
+      }
+    }
+    const paths = new Tracked<RouteWorkspace>();
+    for (let i = 0; i < 100; i++) paths.push(ws(String(i), "/prax/C" + i));
+    expect(clientNavModel(paths, "/prax", { status: "pending" }).visible).toHaveLength(paths.length);
+    expect(visits).toBeLessThanOrEqual(3 * paths.length);
+  });
+
   test("row titles preserve the first exact match and respect exclusions", () => {
     const folder = "Klienti/Žilina";
     const root = ws("office", "/prax");

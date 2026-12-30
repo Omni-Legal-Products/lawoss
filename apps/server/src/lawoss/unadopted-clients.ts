@@ -111,6 +111,7 @@ export async function unadoptedClientFolders(officeRoot: string, registeredPaths
   }
   // #443: s obmedzenou súbežnosťou a krátkou pamäťou ciest, nie Promise.all nad všetkými priečinkami (limit RAM).
   const registered = await canonicalPaths.many(registeredPaths);
+  const registeredRoots = new Set(registered);
   const folders: UnadoptedClientFolder[] = [];
   for (let start = 0; start < level.length && folders.length < MAX_FOLDERS; start += CANONICAL_CONCURRENCY * 8) {
     const batch = level.slice(start, start + CANONICAL_CONCURRENCY * 8);
@@ -119,7 +120,7 @@ export async function unadoptedClientFolders(officeRoot: string, registeredPaths
       if (folders.length >= MAX_FOLDERS) break;
       const real = reals[index]!;
       if (real === office || !inside(office, real)) continue;
-      if (registered.some(path => inside(real, path))) continue;
+      if (registeredRoots.has(real) || registered.some(path => inside(real, path))) continue;
       folders.push({ path: candidate, name: basename(candidate) });
     }
   }

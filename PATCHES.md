@@ -83,6 +83,12 @@ Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-c
 
 V `apps/app/src/react-app/shell/command-palette.tsx` zostavuje viditeľné výsledky nový pomocník `apps/app/src/lawoss/shell/visible-search-results.ts`. Počíta ich jedným prechodom v poradí podľa relevancie. Všetko ukáže prvých 20 výsledkov každého druhu, samostatná karta prvých 60. Test pokrýva aj neskorý výsledok po 6 000 súboroch v `apps/app/tests/lawoss-visible-search-results.test.ts`.
 
+## Krížové odkazy v dokumentoch Wordu s poznámkami (2026-12-29)
+
+V `apps/app/src/react-app/domains/session/artifacts/docx-fields.ts` sa pri čítaní každej poznámky, hlavičky a päty hľadal odsek ku každej záložke v tele dokumentu. Teraz sa zoznam cieľov vytvorí až pri prvom odomknutom poli `REF` alebo `PAGEREF`. Odsek sa vyhľadá len pre odkaz na číslo a jeho výsledok sa použije len počas jedného volania.
+
+Test `apps/app/tests/docx-field-references.test.ts` kontroluje počet prechodov, rovnomenné záložky, prázdny rozsah v tabuľke, stranu cieľa a prečíslovanie po úprave.
+
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
 Nález z izolovaného testu alfy 48: model v jednej zo štyroch úprav Wordu nezadal autora a sledovaná zmena niesla meno „Eigenwelt Reviewer“. Editor v appke podpisoval zmeny asistenta ako „LegalWork AI“ a bez vyplneného mena advokáta ako „LegalWork“. Meno sa z dokumentu dostane k protistrane.
@@ -150,6 +156,12 @@ Pri každej zmene odpovede sa znova prehľadávali texty správ a výstupy nást
 | `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Každé zobrazenie chatu má vlastnú pamäť, ktorá sa pri zmene projektu alebo chatu vymení. |
 
 Testy v `apps/app` spustí `bun test tests/lawoss-transcript-targets.test.ts tests/lawoss-case-targets.test.ts tests/transcript-render-identity.test.ts`.
+
+## Príprava binárnych súborov na odoslanie (2026-12-29)
+
+V `apps/app/src/app/lib/legalwork-server.ts` sa pri zápise súboru z `ArrayBuffer` použije vstavané `Uint8Array.prototype.toBase64()`, ak je dostupné. Staršie prehliadače použijú pôvodný postup. Formát požiadavky, podmienky zápisu aj priamy prenos súborov typu `Blob` ostávajú rovnaké.
+
+Obe vetvy vrátane doplnenia znakov na konci a hraníc blokov overuje `apps/app/tests/workspace-file-upload-client.test.ts`.
 
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 
@@ -255,6 +267,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
 | `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
+## Rýchlejší prevod kópií dokumentov Word (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/docx-agent-copy.ts` | Pri porovnaní verzií a vytvorení čistej kópie používa dostupné metódy Base64 na `Uint8Array`. Staršie prostredia aj chybné vstupy zachovávajú pôvodný postup. |
+| `apps/app/tests/docx-agent-copy.test.ts` | Kontrola bajtov, poradia autorov, metadát, zápisu do nového súboru, neplatného vstupu a zrušenia pred zápisom. |
+
 ## Zoznam a vyhľadávanie úloh jedného projektu (25. 12. 2026)
 
 | Súbor | Zmena |
@@ -263,6 +282,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `apps/server/src/task-store.test.ts` | Kontrola poradia pri zhode času, stránkovania, koša a prístupu podľa firmy na oboch stranách hranice. |
 
 Meranie na dočasnej databáze spustí `bun apps/server/scripts/bench-project-tasks.ts`.
+
+## Posledné úlohy pri otvorení vyhľadávania (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/task-store.ts` | Pri prázdnom vyhľadávaní vo všetkých projektoch SQLite načíta popisy a väzby na projekty najviac pre 61 úloh. Podľa posledných 200 úloh vyberie spôsob čítania. V oboch prípadoch znova overí viditeľnosť a zachová poradie aj pri zhodnom čase. |
+| `apps/server/src/task-store.test.ts` | Kontrola počtu načítaných riadkov, doplnenia dokončených úloh, poradia, projektov a prístupu aj pri zmene firmy medzi dvoma čítaniami. |
 
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
@@ -280,6 +306,12 @@ Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, reg
 Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
 
 Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
+
+## Čítanie textu a formátovania v otvorenom DOCX (2026-12-29)
+
+V `apps/app/src/react-app/domains/session/artifacts/docx-agent-read.ts` používa `readWordDocument` na výber odsekov a stránkovanie rovnaké pozície ako čítanie štruktúry. Pri `view: "text"` a `view: "formatting"` vynechá zostavenie štruktúry vrátane vyhodnotenia polí v poznámkach. Predvolené čítanie, `all`, `structure` a `layout` vracajú štruktúru aj naďalej.
+
+Test `apps/app/tests/docx-agent-read.test.ts` kontroluje prístup k poznámkam, odseky v tabuľke, rozsahy, štýly, upozornenia a chyby pri chýbajúcich alebo duplicitných identifikátoroch. Po prevzatí rovnakej úpravy z upstreamu možno lokálnu zmenu vypustiť.
 
 ## Čítanie kariet v koreňoch priečinkov (2026-12-26)
 
@@ -312,6 +344,16 @@ Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.
 |---|---|
 | `apps/server/src/opencode-plugins/native-app-state-reminders.ts` | Pre jednu správu alebo výsledok nástroja vyberie z histórie texty a metadáta s možnými pripomienkami len raz pre všetky témy. Zachovať poradie údajov a hranicu dokončenej kompakcie. Pri ďalšej správe načíta históriu znova. |
 | `apps/server/src/opencode-plugins/native-app-state-reminders.test.ts` | Jedno prehľadanie, zmena v rovnakej histórii, poradie textov a metadát, doslovné názvy tém a opakovanie čítania po výpadku. |
+
+## Overenie výstupov pre vybrané dokumenty (2026-12-29)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/document-processing-panel.tsx` | Panel pri každom čítaní strany odovzdá ID vybraných originálov. Zachovať aj miestny filter pre staršie servery a pokračovanie po prázdnej strane. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Do požiadavky na výstupy pridá parameter `documentId` pre každé z najviac 20 rôznych UUID. Pri neplatnom výbere ostáva pôvodná požiadavka. |
+| `apps/server/src/routes/lawoss-documents.ts`, `apps/server/src/lawoss/documents/export.ts` | Po kontrole celého registra výstupov vyberie z pôvodnej strany iba záznamy, ktorých všetky zdroje sú vo výbere. Každú zhodu overí nanovo. Bez výberu skontroluje celú stranu. |
+| `apps/app/tests/document-processing-client.test.ts`, `apps/app/tests/document-processing-panel.test.tsx` | Hranice výberu, vynechanie príloh, prázdna strana a miestne filtrovanie odpovede staršieho servera. |
+| `apps/server/src/lawoss-documents-export.test.ts`, `apps/server/src/lawoss-documents.e2e.test.ts` | Oprávnenia, kontrola UUID, rozsah čítania zdrojov, stránkovanie a zmena zdroja po overení. |
 
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 

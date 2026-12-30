@@ -15,11 +15,24 @@ const samePath = (a: string, b: string): boolean => a.normalize("NFC") === b.nor
 /** Klienti praxe na výber; mimo praxe (jeden priečinok) prázdny zoznam, výber sa nepýta. */
 export function practiceClientChoices(scope: OkfScope | null, clients: readonly OkfClient[] = []): ClientChoice[] {
   if (!scope?.practiceRoot) return [];
+  // Index only as far as needed, keeping the first card even when it has no title.
+  const cards = scope.members.length > 1 && clients.length > 0 ? new Map<string, OkfClient>() : null;
+  let next = 0;
+  const cardTitle = (prefix: string): string | undefined => {
+    if (!cards) return clients.find((client) => samePath(client.path, prefix))?.title;
+    const key = prefix.normalize("NFC");
+    while (next < clients.length && !cards.has(key)) {
+      const client = clients[next++];
+      const path = client.path.normalize("NFC");
+      if (!cards.has(path)) cards.set(path, client);
+    }
+    return cards.get(key)?.title;
+  };
   return scope.members
     .map(({ workspace, prefix }) => ({
       id: workspace.id,
       root: workspace.path,
-      title: clients.find((c) => samePath(c.path, prefix))?.title || workspace.displayNameResolved || workspace.name || lastSegment(prefix),
+      title: cardTitle(prefix) || workspace.displayNameResolved || workspace.name || lastSegment(prefix),
     }))
     .sort((a, b) => a.title.localeCompare(b.title, "cs") || a.id.localeCompare(b.id));
 }
