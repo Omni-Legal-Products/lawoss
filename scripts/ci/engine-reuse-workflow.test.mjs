@@ -237,7 +237,7 @@ test('a prebuilt engine is selected on ubuntu and only compilation needs the pin
     return readFileSync(output, 'utf8').trim();
   };
   assert.equal(selectRunner('development', true), 'os=ubuntu-latest');
-  assert.equal(selectRunner('development', false), 'os=macos-15-intel');
+  assert.equal(selectRunner('development', false), 'os=macos-26-intel');
   for (const ready of [true, false]) assert.equal(selectRunner('production', ready), 'os=macos-15');
   for (const [mode, host] of [['development', 'darwin-x64'], ['production', 'darwin-arm64']]) {
     assert.ok(recipe.toolchain.executables[host]);

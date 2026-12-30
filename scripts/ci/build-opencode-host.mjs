@@ -1,7 +1,7 @@
-// Only the development compiler moves off the capacity-constrained ARM64 pool.
-// The compiler host is part of the cache key, independently of the lookup OS.
+// Keep a fresh development build on the pinned Intel compiler. The cache
+// fingerprints this selector so an image change invalidates prior archives.
 export function engineBuilder(mode) {
-  if (mode === "development") return { host: "darwin-x64", runner: "macos-15-intel" };
+  if (mode === "development") return { host: "darwin-x64", runner: "macos-26-intel" };
   if (mode === "production") return { host: "darwin-arm64", runner: "macos-15" };
   throw new Error("Expected an explicit development or production engine build.");
 }
