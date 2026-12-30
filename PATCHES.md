@@ -1,5 +1,15 @@
 # LAWOSS downstream patches
 
+## Pamäť pri zmene veľkosti okna na macOS (2026-12-30)
+
+Pri zväčšovaní okna na displeji s vysokým rozlíšením si Chromium ponechávalo rastrové dlaždice pre viacero rozmerov okna súčasne. Pri príliš nízkom limite zostala časť okna dočasne prázdna.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/lawoss-memory-budget.mjs`, `apps/desktop/electron/main.mjs` | V natívnej verzii pre Apple Silicon pred prvým oknom nastavíme pre dlaždice Chromia 488 MiB spolu s prepínačmi `--disable-skia-graphite` a `--double-buffer-compositing`. Na Intel Macoch, cez Rosettu alebo pri výslovnej voľbe vykresľovania vrátane vypnutia GPU či GPU kompozície tieto nastavenia nepridávame. Na každom Macu rešpektujeme priamy prepínač `--force-gpu-mem-available-mb`, potom kladnú celočíselnú hodnotu v `ELECTRON_EXTRA_LAUNCH_ARGS`. Limit haldy V8 ostáva zachovaný. |
+| `apps/desktop/electron/lawoss-memory-budget.mjs` | Grafický proces môže celkovo použiť viac pamäte ako samotné dlaždice. V skúške ostala hardvérová akcelerácia zapnutá. Alternatívne vykresľovanie a dve vyrovnávacie pamäte obrazu môžu zmeniť detaily obrazu aj plynulosť. Výsledok závisí od počítača a verzie Electronu. |
+| `apps/desktop/electron/lawoss-memory-budget.test.mjs` | Testy poradia pri štarte, voľby vykresľovania, parametrov funkcií, limitu pamäte a nezmeneného správania na Windows a Linuxe. Pri zmene Electronu overiť účinok prepínačov, plynulosť zväčšenia aj zobrazenie dokumentov. |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.

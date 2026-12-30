@@ -107,7 +107,7 @@ import { FORK_RELEASE_DOWNLOAD_BASE_URL, FORK_RELEASES_URL, brandAppName } from 
 import { canonicalTypedDirectory, pickedDirectories } from "./lawoss-picked-path.mjs";
 import { lawossFolderState } from "./lawoss-folder-state.mjs";
 import { withoutClaudeGlobalSkills } from "./lawoss-skill-roots.mjs";
-import { applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
+import { applyMacGpuDefaults, applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
 import { ignoreClosedOutput } from "./lawoss-closed-output.mjs";
 
 // LAWOSS: skončený čitateľ stdout/stderr (EPIPE) nezhodí hlavný proces.
@@ -679,17 +679,15 @@ startupMark("main-module-loaded");
 
 // Apply extra Chromium flags from ELECTRON_EXTRA_LAUNCH_ARGS.
 // Used in headless environments to pass e.g. --disable-gpu.
-const extraLaunchArgs = (process.env.ELECTRON_EXTRA_LAUNCH_ARGS ?? "").trim();
-if (extraLaunchArgs) {
-  for (const arg of extraLaunchArgs.split(/\s+/)) {
-    const cleaned = arg.replace(/^--/, "");
-    if (!cleaned) continue;
-    const eqIdx = cleaned.indexOf("=");
-    if (eqIdx > 0 && isFeatureSwitch(cleaned.slice(0, eqIdx))) {
-      appendFeatures(app, cleaned.slice(0, eqIdx) === "enable-features" ? "enable-features" : "disable-features", cleaned.slice(eqIdx + 1).split(","));
-    } else if (eqIdx > 0) {
-      app.commandLine.appendSwitch(cleaned);
-    }
+const extraLaunchArgs = (process.env.ELECTRON_EXTRA_LAUNCH_ARGS ?? "").trim().split(/\s+/);
+for (const arg of applyMacGpuDefaults(app, extraLaunchArgs, process.platform, process.arch)) {
+  const cleaned = arg.replace(/^--/, "");
+  if (!cleaned) continue;
+  const eqIdx = cleaned.indexOf("=");
+  if (eqIdx > 0 && isFeatureSwitch(cleaned.slice(0, eqIdx))) {
+    appendFeatures(app, cleaned.slice(0, eqIdx) === "enable-features" ? "enable-features" : "disable-features", cleaned.slice(eqIdx + 1).split(","));
+  } else if (eqIdx > 0) {
+    app.commandLine.appendSwitch(cleaned);
   }
 }
 // LAWOSS: limit haldy V8 rendererov, rozpočet RAM 2 GB (#367); po ELECTRON_EXTRA_LAUNCH_ARGS, tie majú prednosť.
