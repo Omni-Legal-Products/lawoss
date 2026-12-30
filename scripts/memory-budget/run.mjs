@@ -172,6 +172,7 @@ const workloads = {};
 const intervalMs = (samplerPath || job) ? 100 : 1000;
 const burstIntervalMs = (samplerPath || job) ? 20 : intervalMs;
 let readFailures = 0;
+let samplerFailurePhase;
 const observed = new Set();
 const helper = samplerPath ? spawn(samplerPath, [String(child.pid)], { stdio: ["pipe", "pipe", "inherit"], env: {} }) : null;
 const lines = helper ? createInterface({ input: helper.stdout })[Symbol.asyncIterator]() : null;
@@ -201,23 +202,35 @@ async function measure() {
     const { rows, footprints } = await readTree();
     for (const row of rows) observed.add(row.pid);
     samples.push(treeSample(rows, footprints, child.pid, started, seconds()));
-  } catch { readFailures++; }
-  finally { clearTimeout(timeout); inFlight = undefined; }
+  } catch (error) {
+    readFailures++;
+    if (job && !samplerFailurePhase) {
+      clearInterval(sampler);
+      samplerFailurePhase = started;
+      log(`Windows measurement failed during ${started}: ${error.message}`);
+    }
+  } finally { clearTimeout(timeout); inFlight = undefined; }
 }
-function sample() {
+function poll() {
+  if (samplerFailurePhase) return;
   if (samples.length + readFailures >= 100_000) { readFailures++; clearInterval(sampler); return; }
   return inFlight ??= measure();
 }
-let sampler = setInterval(sample, intervalMs);
+async function sample() {
+  await poll();
+  if (samplerFailurePhase) throw new Error("Windows memory measurement unavailable");
+}
+let sampler = setInterval(poll, intervalMs);
 function setSamplingInterval(ms) {
   clearInterval(sampler);
-  sampler = setInterval(sample, ms);
+  if (!samplerFailurePhase) sampler = setInterval(poll, ms);
 }
 const userFile = (name) => JSON.parse(readFileSync(join(dirs.userdata, name), "utf8"));
 async function waitFor(label, budgetMs, probe) {
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`application exited before ${label}`);
+    if (samplerFailurePhase) throw new Error("Windows memory measurement unavailable");
     const value = await probe().catch(() => null);
     if (value) return value;
     await delay(500);
@@ -397,7 +410,7 @@ const result = { metric, ...summarize(samples, options.budgetMb, requiredPhases)
   scenario: { clients: clientPaths.length, bundle: mirrorBase ? options.bundle : null, opened: openedClients.size, requested: options.open, successfulVisits, platform: `${process.platform}-${process.arch}`,
     openEverySeconds: options.openEvery, settleSeconds: options.settle, search: options.search, layout: !!options.ocrModels, xlsx: options.xlsx },
   // Bez surových chýb, ciest, tokenov a tiel odpovedí.
-  failedPhase: failure ? phase : null };
+  failedPhase: samplerFailurePhase ?? (failure ? phase : null) };
 if (windows) {
   result.coverageVerified = windowsCoverage(samples);
   if (!result.coverageVerified || !result.peakBytes || result.peakBytes >= 2_000_000_000) result.withinBudget = false;

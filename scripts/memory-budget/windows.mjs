@@ -6,6 +6,27 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildWindowsSampler, parseFootprints } from "./memory.mjs";
 
+const failure = /^!(job-before|job-after|process-table|table-length|member-limit|private-size|table-offset)\t(\d{1,10})\t(\d{1,10})\t(\d{1,10})$/;
+
+// Drain the entire response, even if an error follows valid process rows.
+// Otherwise a leftover terminator can be mistaken for the next exit status.
+export async function readWindowsFrame(line) {
+  const rows = [];
+  for (;;) {
+    const row = await line();
+    if (!row) break;
+    if (row.startsWith("!")) {
+      const match = failure.exec(row);
+      if (await line() || !match) throw new Error("Invalid Windows sampler error frame");
+      const [, stage, code, actual, limit] = match;
+      throw new Error(`Windows sampler ${stage} failed (code ${code}, observed ${actual}, expected ${limit})`);
+    }
+    if (rows.length >= 4096) throw new Error("Oversized process table");
+    rows.push(row);
+  }
+  return rows;
+}
+
 export async function launchWindows(root, executable, env, onOutput) {
   const helper = spawn(buildWindowsSampler(root), [executable], { env, windowsHide: true });
   const closed = once(helper, "close");
@@ -15,18 +36,23 @@ export async function launchWindows(root, executable, env, onOutput) {
   const lines = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
   async function line() {
     const { done, value } = await lines.next();
-    if (done) throw new Error("Windows sampler disconnected");
+    if (done) throw new Error(`Windows sampler disconnected (exit ${helper.exitCode}, signal ${helper.signalCode})`);
     return value;
   }
   async function bounded(operation) {
-    const deadline = setTimeout(() => helper.kill(), 10_000);
+    let expired = false;
+    const deadline = setTimeout(() => { expired = true; helper.kill(); }, 10_000);
     try { return await operation(); }
+    catch (error) {
+      if (expired) throw new Error("Windows sampler watchdog expired", { cause: error });
+      throw error;
+    }
     finally { clearTimeout(deadline); }
   }
   async function close() {
     helper.stdin.end();
     const [code] = await bounded(() => closed);
-    if (code !== 0) throw new Error("Windows sampler failed");
+    if (code !== 0) throw new Error(`Windows sampler failed (exit ${code})`);
   }
   let pid;
   try {
@@ -48,13 +74,7 @@ export async function launchWindows(root, executable, env, onOutput) {
   async function readTree(terminal = false) {
     return bounded(async () => {
       helper.stdin.write("?");
-      const rows = [];
-      for (;;) {
-        const row = await line();
-        if (!row) break;
-        if (rows.length >= 4096) throw new Error("Oversized process table");
-        rows.push(row);
-      }
+      const rows = await readWindowsFrame(line);
       if (!rows.length && terminal) return { rows: [], footprints: new Map() };
       if (!rows.length) {
         await readExit();

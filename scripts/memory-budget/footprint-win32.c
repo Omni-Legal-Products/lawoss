@@ -118,46 +118,53 @@ static const char *imageName(const UNICODE_STRING *image) {
 
 typedef struct { DWORD assigned, count; ULONG_PTR ids[4096]; } Members;
 
-static BOOL jobMembers(HANDLE job, Members *out) {
-    return QueryInformationJobObject(job, JobObjectBasicProcessIdList, out, (DWORD)sizeof(*out), NULL) &&
-        out->count == out->assigned && out->count <= _countof(out->ids);
+// The app shares stderr with this helper. Return only closed, numeric diagnostics
+// on the private command pipe. Never close the kill-on-close job on a read error.
+static BOOL failedFrame(const char *stage, ULONG code, ULONG actual, ULONG limit) {
+    printf("!%s\t%lu\t%lu\t%lu\n", stage, code, actual, limit);
+    return FALSE;
+}
+
+static BOOL jobMembers(HANDLE job, Members *out, const char *stage) {
+    if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, out, (DWORD)sizeof(*out), NULL))
+        return failedFrame(stage, GetLastError(), 0, (ULONG)_countof(out->ids));
+    if (out->count != out->assigned || out->count > _countof(out->ids))
+        return failedFrame(stage, ERROR_INVALID_DATA, out->count, out->assigned);
+    return TRUE;
 }
 
 static BOOL snapshot(HANDLE job) {
     static Members members, after;
-    if (!jobMembers(job, &members)) return FALSE;
+    if (!jobMembers(job, &members, "job-before")) return FALSE;
     if (!members.count) return TRUE;
-    // Read every working set from one snapshot. Reuse a bounded buffer even on a busy runner.
-    static BYTE *table;
-    static ULONG capacity;
-    ULONG used;
-    for (;;) {
-        NTSTATUS status = NtQuerySystemInformation(SystemProcessInformation, table, capacity, &used);
-        if (!status) break;
-        if ((ULONG)status != 0xc0000004UL || used <= capacity || used > 64 * 1024 * 1024) return FALSE;
-        capacity = used + 65536;
-        BYTE *next = realloc(table, capacity);
-        if (!next) return FALSE;
-        table = next;
-    }
-    if (used > capacity || used < sizeof(Process)) return FALSE;
+    // Give Windows the full bounded buffer in one call. Process/thread churn can
+    // invalidate a size probe before the next call. Static storage is reused.
+    static union { Process alignment; BYTE bytes[64 * 1024 * 1024]; } table;
+    ULONG used = 0;
+    const ULONG capacity = (ULONG)sizeof(table.bytes);
+    NTSTATUS status = NtQuerySystemInformation(SystemProcessInformation, table.bytes, capacity, &used);
+    if (status) return failedFrame("process-table", (ULONG)status, used, capacity);
+    if (used > capacity || used < sizeof(Process))
+        return failedFrame("table-length", ERROR_INVALID_DATA, used, capacity);
     // A worker can start while Windows collects the process table. Include
     // both membership lists without counting a PID twice. If a member is
     // absent from the table, keep the reading as a lower bound.
-    if (!jobMembers(job, &after)) return FALSE;
+    if (!jobMembers(job, &after, "job-after")) return FALSE;
     for (DWORD i = 0; i < after.count; i++) {
         DWORD j = 0;
         while (j < members.count && members.ids[j] != after.ids[i]) j++;
         if (j != members.count) continue;
-        if (members.count >= _countof(members.ids)) return FALSE;
+        if (members.count >= _countof(members.ids))
+            return failedFrame("member-limit", ERROR_MORE_DATA, members.count, (ULONG)_countof(members.ids));
         members.ids[members.count++] = after.ids[i];
     }
     ULONG offset = 0;
     for (;;) {
-        const Process *p = (const Process *)(table + offset);
+        const Process *p = (const Process *)(table.bytes + offset);
         for (DWORD i = 0; p->pid && i < members.count; i++) {
             if (p->pid != members.ids[i]) continue;
-            if (p->workingSetPrivateSize < 0) return FALSE;
+            if (p->workingSetPrivateSize < 0)
+                return failedFrame("private-size", ERROR_INVALID_DATA, i, members.count);
             const char *marker = role(job, (DWORD)p->pid);
             printf("%lu\t%lu\t%lld\t%s%s%s\n", (DWORD)p->pid, (DWORD)p->ppid,
                    p->workingSetPrivateSize, imageName(&p->image), *marker ? " " : "", marker);
@@ -165,7 +172,8 @@ static BOOL snapshot(HANDLE job) {
             break;
         }
         if (!p->next) break;
-        if (p->next < sizeof(Process) || p->next > used - offset - sizeof(Process)) return FALSE;
+        if (p->next < sizeof(Process) || p->next > used - offset - sizeof(Process))
+            return failedFrame("table-offset", ERROR_INVALID_DATA, p->next, used - offset);
         offset += p->next;
     }
     for (DWORD i = 0; i < members.count; i++)
@@ -191,7 +199,9 @@ static int serve(HANDLE job, PROCESS_INFORMATION *app) {
         int request = getchar();
         if (request == EOF) return 0;
         if (request == '?') {
-            if (!snapshot(job)) return 1;
+            // A failed frame still ends at the blank line. The caller rejects
+            // this run and can still close the application normally.
+            (void)snapshot(job);
             puts("");
         } else if (request == 'e') {
             if (app->hProcess && WaitForSingleObject(app->hProcess, 0) == WAIT_OBJECT_0) {

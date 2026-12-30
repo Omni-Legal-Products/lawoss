@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readWindowsFrame } from "./windows.mjs";
 import { windowsCoverage, cleanExit, parseFootprints, treeSample, parseProcessTable, planClientVisits, parseSmapsRollup, parseTopMemory, parseTopOutput, processKind, selectTree, summarize } from "./memory.mjs";
 
 test("strom procesov: potomkovia aj osirelé procesy s cestou appky", () => {
@@ -91,6 +92,32 @@ test("the budget requires a live root, valid totals and coverage of every reques
   const over = treeSample(rows, new Map([[10, 2048.01]]), 10, "open", 2);
   assert.equal(summarize([ready, open, over], 2048).withinBudget, false);
   assert.equal(summarize([ready, open, over], 2048).peakMb, 2049);
+});
+
+test("Windows frame rejects a failed snapshot without consuming the next exit response", async () => {
+  const row = "1234\t123\t8192\tlawoss.exe";
+  const replies = [row, "", row, "!table-offset\t13\t1000\t128", "", "running", ""];
+  const line = async () => replies.shift();
+  assert.deepEqual(await readWindowsFrame(line), [row]);
+  await assert.rejects(readWindowsFrame(line), {
+    message: "Windows sampler table-offset failed (code 13, observed 1000, expected 128)",
+  });
+  assert.equal(await line(), "running");
+  assert.deepEqual(await readWindowsFrame(line), []);
+  assert.equal(replies.length, 0);
+});
+
+test("Windows sampler reports only known numeric diagnostics and bounds each frame", async () => {
+  for (const diagnostic of ["!job-before\t13\t1\t2", "!process-table\t3221225476\t0\t67108864"]) {
+    const replies = [diagnostic, ""];
+    await assert.rejects(readWindowsFrame(async () => replies.shift()), /Windows sampler (job-before|process-table) failed/);
+    assert.equal(replies.length, 0);
+  }
+  for (const diagnostic of ["!job-after\t13\tsecret\t2", "!unexpected\t0\t1\t2"]) {
+    const replies = [diagnostic, ""];
+    await assert.rejects(readWindowsFrame(async () => replies.shift()), { message: "Invalid Windows sampler error frame" });
+  }
+  await assert.rejects(readWindowsFrame(async () => "1\t2\t3\tapp"), /Oversized process table/);
 });
 
 test("Windows requires complete endpoints, a complete peak and at least 99% complete samples", () => {
