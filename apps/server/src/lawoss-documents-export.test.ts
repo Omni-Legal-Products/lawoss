@@ -208,6 +208,23 @@ test("a changed selection at the final validation invalidates all saved outputs 
   } finally { lookups.mockRestore(); }
 }));
 
+test("listing an unverified output before a verified sibling reads the source once and preserves order", () => fixture(async (exports, w, _root, id, documents) => {
+  const documentIds = [id];
+  const options = { path: "proof.csv", documentIds, entries: [] };
+  await exports.export(w, { ...options, kind: "registry", outputLanguage: "cs" });
+  expect((await exports.validate(w, { paths: [options.path], documentIds, outputLanguage: "cs" })).valid).toBe(true);
+  await exports.export(w, { ...options, path: "new.csv", kind: "registry", outputLanguage: "cs" });
+  const expected = (await documents.outputRecords(w)).map(record => record.path);
+  const lookups = spyOn(documents, "selectedEvidence");
+  try {
+    const { outputs } = await exports.list(w);
+    expect(outputs.map(row => row.path)).toEqual(expected);
+    expect(outputs.map(row => row.verified)).toEqual(expected.map(path => path === options.path));
+    expect(outputs.every(row => row.currentSourceHash === row.sourceHash)).toBe(true);
+    expect(lookups).toHaveBeenCalledTimes(1);
+  } finally { lookups.mockRestore(); }
+}));
+
 test("unverified outputs share only a listing's source fingerprint and never inherit verification", () => fixture(async (exports, w, root, id, documents) => {
   await rm(join(root, "TEST_ZDROJE_ISIR.json"));
   const documentIds = [id];

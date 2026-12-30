@@ -251,11 +251,7 @@ export class DocumentExports {
           const file = await this.file(workspace, record.path);
           currentHash = sha(await readFile(file.absolute));
         } catch { /* Missing or unsafe outputs have no current hash. */ }
-        if (!displayedSources.has(selection)) {
-          const fingerprint = await this.context(workspace, record.documentIds).then(value => value.fingerprint, () => null);
-          displayedSources.set(selection, fingerprint);
-        }
-        outputs.push({ ...status, currentHash, currentSourceHash: displayedSources.get(selection) ?? null, verified: false });
+        outputs.push({ ...status, currentHash, currentSourceHash: null, verified: false });
         continue;
       }
       const inspection = await this.inspect(workspace, record.path);
@@ -299,6 +295,16 @@ export class DocumentExports {
         ...status, currentHash, currentSourceHash,
         verified: representationCurrent && identityCurrent && currentHash !== null && currentHash === record.verifiedHash && currentSourceHash === record.sourceHash,
       });
+    }
+    // Fill display-only rows last, even if a matching receipt came later.
+    for (const [index, output] of outputs.entries()) {
+      if (records[offset + index].verifiedHash !== null) continue;
+      const selection = JSON.stringify(output.documentIds);
+      if (!displayedSources.has(selection)) {
+        const fingerprint = await this.context(workspace, output.documentIds).then(value => value.fingerprint, () => null);
+        displayedSources.set(selection, fingerprint);
+      }
+      output.currentSourceHash = displayedSources.get(selection) ?? null;
     }
     const end = Math.min(records.length, offset + limit);
     return { outputs, nextOffset: end < records.length ? end : null, legalApproval: false };
