@@ -2,11 +2,11 @@
   "id": "sk-civil-appeal",
   "jurisdiction": "sk",
   "legalArea": "civil_procedure",
-  "version": "2027-proposed",
-  "sha256": "a2a9768e058c92664c20b36e64ad58ea1bf48a4ed4f5f6841e27c2ef8be2f138",
+  "version": "2027-2033-proposed",
+  "sha256": "a985aae7f3040a08d59ebb11c88280d6d56112b7ed1f3ef3df05809fde6af4ca",
   "status": "synthetic_only",
   "effectiveFrom": "2027-01-01",
-  "effectiveTo": "2027-12-31",
+  "effectiveTo": "2033-12-31",
   "selectionBasis": "actual_service_date",
   "sources": [
     {
@@ -17,7 +17,7 @@
     },
     {
       "url": "https://static.slov-lex.sk/static/SK/ZZ/1993/241/20261029.portal",
-      "locator": "§1; §2; §4b (2026-only exceptions lapse in 2027)",
+      "locator": "§1; §2; §4b (2026-only exceptions lapse from 2027)",
       "textHash": "5347ff54e7965e41e712bd8eb3c2ba629d3aea2ccda25cbe05aebe0081c7595f",
       "retrievedAt": "2026-12-29T21:00:00.000Z"
     }
@@ -28,10 +28,16 @@
   },
   "excludeTriggerDay": true,
   "finalDayAdjustment": "next_eligible_day",
-  "holidaySetId": "sk-holidays-2027-proposed",
-  "holidaySetHash": "e15834885457c66695252c4bd55f04865f5a4ba2eb3a1c3370733e8e175ec657",
+  "holidaySetId": "sk-holidays-2027-2033-proposed",
+  "holidaySetHash": "f6a5f48d734be6bb546e62f793cf54cdfda78230da796e996363155ea8bd4be0",
   "coveredYears": [
-    2027
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033
   ],
   "exclusions": [
     "deemed service",

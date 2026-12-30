@@ -29,22 +29,25 @@ test("2026 Slovak temporary exceptions and nonworking removals are explicit; yea
   const rule=fixtureRule(), input=fixtureInput("2026-12-31");
   expect(calculate(input,rule,fixtureHolidays()).kind).toBe("indeterminate");
 });
-test("2027 proposed profiles: Easter, Slovak 15 September, non-working state holidays and the 2028 boundary", () => {
+test("2027–2033 proposed profiles: Easter, Slovak 15 September, year crossings and the 2034 boundary", () => {
   const cases: [ "cz" | "sk", string, string | null ][] = [
     ["cz","2027-03-11","2027-03-30"], ["sk","2027-03-11","2027-03-30"],
     ["cz","2027-08-31","2027-09-15"], ["sk","2027-08-31","2027-09-16"],
     ["sk","2027-08-17","2027-09-01"], ["cz","2027-09-13","2027-09-29"],
-    ["cz","2027-12-20",null], ["sk","2027-12-20",null],
+    ["cz","2027-12-20","2028-01-04"], ["sk","2027-12-20","2028-01-04"],
+    ["cz","2028-03-30","2028-04-18"], ["cz","2030-04-04","2030-04-23"], ["sk","2031-08-31","2031-09-16"],
+    ["sk","2032-12-22","2033-01-07"], ["cz","2033-03-31","2033-04-19"],
+    ["cz","2033-12-20",null], ["sk","2033-12-20",null],
   ];
   for (const [jurisdiction, day, due] of cases) {
-    const rule=proposedRulePacks.find(r=>r.jurisdiction===jurisdiction&&r.version==="2027-proposed")!;
-    expect(rule.coveredYears).toEqual([2027]); expect(rule.status).toBe("synthetic_only");
+    const rule=proposedRulePacks.find(r=>r.jurisdiction===jurisdiction&&r.version==="2027-2033-proposed")!;
+    expect(rule.coveredYears).toEqual([2027,2028,2029,2030,2031,2032,2033]); expect(rule.status).toBe("synthetic_only");
     const input=fixtureInput(day); input.jurisdiction=jurisdiction; input.ruleId=rule.id; input.ruleVersion=rule.version; input.delivery!.timeZone=jurisdiction==="cz"?"Europe/Prague":"Europe/Bratislava";
     const result=calculate(input,rule,proposedHolidaySet(jurisdiction,rule.holidaySetId));
     if (due===null) expect(result.kind).toBe("indeterminate"); else { expect(result.kind).toBe("determinate"); if(result.kind==="determinate") expect(result.dueDate).toBe(due); }
     expect(selectRule(input,proposedRulePacks)).toMatchObject({code:"unverified_rule"});
   }
-  const sk=proposedHolidaySet("sk","sk-holidays-2027-proposed").dates;
+  const sk=proposedHolidaySet("sk","sk-holidays-2027-2033-proposed").dates;
   for (const day of ["2027-05-08","2027-09-15"]) expect(sk).toContain(day);
   for (const day of ["2027-09-01","2027-10-28","2027-11-17"]) expect(sk).not.toContain(day);
 });

@@ -1,9 +1,9 @@
 import cz from "./rule-packs/cz.json" with { type: "json" };
 import sk from "./rule-packs/sk.json" with { type: "json" };
-import cz2027 from "./rule-packs/cz-2027.json" with { type: "json" };
-import sk2027 from "./rule-packs/sk-2027.json" with { type: "json" };
+import cz2027 from "./rule-packs/cz-2027-2033.json" with { type: "json" };
+import sk2027 from "./rule-packs/sk-2027-2033.json" with { type: "json" };
 import calendars2026 from "./rule-packs/holidays-2026.json" with { type: "json" };
-import calendars2027 from "./rule-packs/holidays-2027.json" with { type: "json" };
+import calendars2027 from "./rule-packs/holidays-2027-2033.json" with { type: "json" };
 const calendars = [...calendars2026, ...calendars2027];
 import { z } from "zod";
 import { fingerprint } from "./hash.js";
