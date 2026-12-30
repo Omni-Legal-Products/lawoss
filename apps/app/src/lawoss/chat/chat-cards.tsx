@@ -18,12 +18,14 @@ import {
   type DetailField,
   type NextStepsInput,
 } from "@legalwork/types/lawoss-chat-cards";
+import { LATE_INTEREST_TOOL } from "@legalwork/types/lawoss-late-interest";
 import { useMessageList } from "@/components/chat/message-list-provider";
 import { t } from "@/i18n";
+import { LateInterestCard, lateInterestOutputOf, type LateInterestOutput } from "./late-interest-card";
 import "./chat-cards.css";
 
 type Part = ToolUIPart | DynamicToolUIPart;
-export type ChatCard = { kind: "next-steps"; input: NextStepsInput } | { kind: "ask-details"; input: AskDetailsInput };
+export type ChatCard = { kind: "next-steps"; input: NextStepsInput } | { kind: "ask-details"; input: AskDetailsInput } | { kind: "late-interest"; output: LateInterestOutput };
 
 /** Platná karta z dokončeného volania, alebo `null` (volanie ostane bežným riadkom nástroja). */
 export function chatCardOf(part: Part): ChatCard | null {
@@ -37,10 +39,15 @@ export function chatCardOf(part: Part): ChatCard | null {
     const parsed = AskDetailsInputSchema.safeParse(part.input);
     return parsed.success ? { kind: "ask-details", input: parsed.data } : null;
   }
+  if (name === LATE_INTEREST_TOOL) {
+    const output = lateInterestOutputOf(part.output);
+    return output && { kind: "late-interest", output };
+  }
   return null;
 }
 
 export function ChatCardView({ card, active }: { card: ChatCard; active: boolean }) {
+  if (card.kind === "late-interest") return <LateInterestCard output={card.output} />;
   return card.kind === "next-steps" ? <NextStepsCard input={card.input} active={active} /> : <AskDetailsCard input={card.input} active={active} />;
 }
 

@@ -1,5 +1,6 @@
 import type { CommentarySupplementKind } from "@legalwork/types/open-commentary";
 import { isIsoDay } from "../source-citation-runtime.js";
+import { KeyRateService } from "../key-rates.js";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { addRoute, type RequestContext, type Route } from "../../routes/registry.js";
@@ -102,6 +103,10 @@ export function registerOpenCommentaryRoutes(options: {
     if (!query.success) throw new ApiError(400, "invalid_official_text_query", "Provide jurisdiction, number, year, provision and an optional date.");
     return jsonResponse(await service.verifier.officialText(query.data));
   });
+
+  // Návrh č. 98: sadzby ECB a ČNB pre kartu úroku z omeškania.
+  const keyRates = new KeyRateService();
+  readRoute(`${base}/key-rates`, async () => jsonResponse(await keyRates.current()));
 
   readRoute(`${base}/laws/:repo`, async (ctx) => {
     const repo = parseParam(REPO_PARAM, ctx.params.repo, "repo");

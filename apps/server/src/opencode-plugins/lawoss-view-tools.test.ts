@@ -10,12 +10,12 @@ import { tmpdir } from "node:os";
 import { scopedWikiRuntime } from "../wiki/scoped-runtime.test-helper.js";
 import type { ServerConfig } from "../types.js";
 
-test("LAWOSS exposes the five local view tools and the two chat cards without wiki tools or native file hooks", async () => {
+test("LAWOSS exposes the five local view tools and the chat cards without wiki tools or native file hooks", async () => {
   const plugin = await LawossViewTools();
-  expect(Object.keys(plugin.tool).sort()).toEqual(["lawoss_ask_details", "lawoss_next_steps", "view_catalog", "view_create", "view_list", "view_read", "view_update"]);
-  // Only the LAWOSS view and chat card rules: no wiki rules, wiki tools or wiki reminders.
+  expect(Object.keys(plugin.tool).sort()).toEqual(["lawoss_ask_details", "lawoss_late_interest", "lawoss_next_steps", "view_catalog", "view_create", "view_list", "view_read", "view_update"]);
+  // Only the LAWOSS view, chat card and late-interest rules: no wiki rules, wiki tools or wiki reminders.
   const output = { system: await plugin.system() };
-  expect(output.system).toHaveLength(2);
+  expect(output.system).toHaveLength(3);
   expect(output.system.join("\n")).toContain("lawoss_next_steps");
   expect(output.system.join("\n")).not.toContain("## Markdown wikis");
   expect(output.system.join("\n")).toContain("queries: {}");

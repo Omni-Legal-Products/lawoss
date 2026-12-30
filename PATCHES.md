@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Karta výpočtu úroku z omeškania (2026-12-30)
+
+Issue #875, [návrh č. 98](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-vypoctu-uroku.md). Nástroj `lawoss_late_interest` a karta v chate počítajú slovenský a český úrok z omeškania tou istou funkciou `packages/types/src/lawoss-late-interest.ts`. Karta je `apps/app/src/lawoss/chat/late-interest-card.{tsx,css}` a zobrazuje sa cez jestvujúcu skupinu `chat-card` (nápad 88), chat sa preto nemení. Sadzby ECB a ČNB obnovuje `apps/server/src/lawoss/key-rates.ts` cez `GET /lawoss/commentary/key-rates`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/late-interest`. |
+| `packages/types/package.json` | Export `./lawoss-late-interest`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-late-interest.test.ts tests/lawoss-late-interest-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/key-rates.test.ts src/opencode-plugins/lawoss-late-interest.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
 ## Klikateľné citácie predpisov so zdrojom (2026-12-30)
 
 Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.

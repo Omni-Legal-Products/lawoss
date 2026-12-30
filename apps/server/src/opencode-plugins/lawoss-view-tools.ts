@@ -6,7 +6,21 @@ import { directTool } from "./lawoss-direct-tool.js";
 import { z } from "zod";
 import { ViewInputSchema } from "@legalwork/types/views";
 import { ASK_DETAILS_TOOL, AskDetailsInputSchema, NEXT_STEPS_TOOL, NextStepsInputSchema } from "@legalwork/types/lawoss-chat-cards";
+import {
+  BUNDLED_KEY_RATES,
+  KeyRatesSchema,
+  LATE_INTEREST_TOOL,
+  LateInterestInputSchema,
+  lateInterest,
+  lateInterestClaim,
+  lateInterestSources,
+  lumpSumSource,
+  type KeyRates,
+  type LateInterestFailure,
+  type LateInterestInput,
+} from "@legalwork/types/lawoss-late-interest";
 import { nativeTool } from "./native-tool.js";
+import { engineHeaders, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
 
 // Reuse the upstream preview/stream/save protocol without enabling wiki tools,
 // wiki guidance, project discovery on every file access, or a second knowledge store.
@@ -127,6 +141,74 @@ When you cannot continue without facts the lawyer has to type (party names, iden
 
 const ok = (input: unknown) => JSON.stringify({ ok: true, shown: true, ...(input && typeof input === "object" ? input : {}) });
 
+/**
+ * Návrh č. 98: nástroj `lawoss_late_interest`. Počíta spoločná funkcia appky, nie model; z výstupu appka ukáže kartu,
+ * na ktorej advokát mení vstupy. Nič nezapisuje ani neposiela. Je v tomto súbore, lebo hodnoty z `@legalwork/types`
+ * smie pri behu použiť len súbor, ktorý build zabalí (`packaged-imports.test.ts`).
+ */
+/** Nemenný text (prompt caching). */
+const LATE_INTEREST_RULES = `## Late-payment interest in LAWOSS
+To calculate Slovak or Czech late-payment interest (úrok z omeškania, úrok z prodlení) on a debt, call ${LATE_INTEREST_TOOL}; never compute it yourself, in code or with another calculator. The app shows the result as a card where the lawyer can change every input. Ask only for a missing principal or due date. If the relation is not stated, do not ask: take the more likely one, calculate, and let the lawyer switch it on the card. Repeat the returned total exactly and state your assumptions in one sentence, above all whether you treated the relation as commercial or civil; do not repeat the breakdown shown on the card. If the tool refuses a period, say why and give no estimate.`;
+
+const REFUSAL: Record<LateInterestFailure, string> = {
+  not_due: "The last day counted is not after the due date, so no interest has accrued.",
+  before_coverage: "Default started before the period covered by this calculator (sk: 1 January 2015, cz: 1 January 2014); earlier rules differ. For Slovak claims use the Slovak legal calculators plugin (urok_z_omeskania) if it is available.",
+  old_obligation: "The Slovak obligation arose before 1 February 2013, so earlier rules apply. Use the Slovak legal calculators plugin (urok_z_omeskania) if it is available.",
+  after_coverage: "Default starts on or after 1 July 2027, when the new Slovak Civil Code takes effect. This calculator does not have the new rates.",
+  no_rate: "No central-bank rate is known for the decisive day.",
+};
+
+async function keyRates(context: OpenCodeContext): Promise<KeyRates> {
+  const base = serverUrl();
+  if (!base) return BUNDLED_KEY_RATES;
+  try {
+    const workspace: Record<string, string> = await workspaceToolHeaders(context).catch(() => ({}));
+    const response = await fetch(`${base}/lawoss/commentary/key-rates`, {
+      headers: Object.keys(workspace).length ? workspace : engineHeaders(),
+      signal: context.abort ? AbortSignal.any([context.abort, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
+    });
+    return KeyRatesSchema.parse(await response.json());
+  } catch {
+    return BUNDLED_KEY_RATES;
+  }
+}
+
+function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function lateInterestOutput(input: LateInterestInput, rates: KeyRates, today: string): string {
+  const claim = lateInterestClaim(input, today);
+  const result = lateInterest(claim, rates);
+  if (!result.ok) return JSON.stringify({ ok: false, reason: result.reason, message: REFUSAL[result.reason], claim });
+  return JSON.stringify({
+    ok: true,
+    shown: true,
+    claim,
+    total: result.total,
+    currency: claim.currency,
+    days: result.days,
+    rates: [...new Set(result.segments.map((segment) => segment.rate))],
+    eachFurtherDay: result.perDay,
+    lumpSum: result.lumpSum && { ...result.lumpSum, source: lumpSumSource(claim).label, note: "Separate claim, not included in total." },
+    sources: lateInterestSources(claim, result.rule).map((source) => source.label),
+    ...(result.rule === "sk_variable" ? { rateNote: "This rate changes every 1 January and 1 July. In a claim for interest until payment do not state one percentage for the whole time." } : {}),
+    ...(result.unconfirmed.length ? { provisional: `The central-bank rate is confirmed only until ${result.confirmedUntil}. Say that the result is provisional.` } : {}),
+    ...(result.warnings.includes("new_civil_code") ? { newCivilCode: "The period runs past 1 July 2027, when the new Slovak Civil Code takes effect. Tell the lawyer to check the transitional provisions." } : {}),
+    ...(result.warnings.includes("above_consumer_cap") ? { consumerCap: "The agreed rate is above the statutory civil rate, which is the maximum if the debtor is a consumer (§ 369 ods. 3 Obchodného zákonníka)." } : {}),
+  });
+}
+
+const lateInterestTool = (ctx: Plugin.Context) =>
+  directTool(nativeTool(ctx, {
+    name: LATE_INTEREST_TOOL,
+    description: "Calculate Slovak or Czech late-payment interest on one debt with statutory ECB/CNB based rates or an agreed rate, and show it as an editable card. Reads only public central-bank rates and writes nothing.",
+    schema: LateInterestInputSchema,
+    permission: "domain",
+    execute: async (input, context) => lateInterestOutput(input, await keyRates(context), localToday()),
+  }));
+
 function chatCardTools(ctx: Plugin.Context): Info[] {
   return [
     directTool(nativeTool(ctx, {
@@ -143,6 +225,7 @@ function chatCardTools(ctx: Plugin.Context): Info[] {
       permission: "domain",
       execute: async (input) => ok(input),
     })),
+    lateInterestTool(ctx),
   ];
 }
 
@@ -167,7 +250,7 @@ export default Plugin.define({
     // The wiki plugin's prompt and context hooks carry only wiki guidance and wiki reminders.
     const session = bound(ctx.session, { hook: inert });
     const cleanup = await WikiTools.setup(bound(ctx, { tool, session }));
-    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }); });
+    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }, { type: "text", text: LATE_INTEREST_RULES }); });
     // Nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok (nástroje vyššie).
     const cards = await ctx.tool.transform((editor) => { for (const card of chatCardTools(ctx)) editor.add(card); });
     return async () => { await Promise.all([rules.dispose(), cards.dispose()]); await cleanup?.(); };
