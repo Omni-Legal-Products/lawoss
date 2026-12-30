@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { zipSync, strToU8 } from "fflate";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { extractCorpusText, officeText } from "./extract.js";
+import { docxEvidence } from "../reviews/evidence.js";
 import { DocumentPreparation } from "../document-preparation/service.js";
 import { OcrManager } from "../ocr/manager.js";
 import { OcrService } from "../ocr/service.js";
@@ -37,6 +38,22 @@ test("corpus-only EML reads flag unprepared attachments without retaining their 
     expect(result.text).toBe("Synthetic email body."); expect(result.complete).toBe(false);
     expect(result.issue).toContain("attachments"); expect(result).not.toHaveProperty("attachments");
   } finally { prep.stop(); manager.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("large DOCX yields to cancellation and preserves text across XML boundaries", async () => {
+  const run = "<w:p><w:r><w:t>Zmluva &amp; &#x10D;l. 4</w:t><w:tab/><w:t>cena</w:t><w:br/></w:r></w:p>";
+  const bytes = zipSync({
+    "word/header1.xml": strToU8("<w:p><w:t>Hlavička</w:t></w:p>"),
+    "word/document.xml": strToU8(`<w:document>${run.repeat(2600)}<w:ins><w:t>koniec</w:t></w:ins></w:document>`),
+  });
+  const controller = new AbortController();
+  setImmediate(() => controller.abort(new Error("stop extraction")));
+  await expect(docxEvidence(bytes, controller.signal)).rejects.toThrow("stop extraction");
+  const pages = await docxEvidence(bytes);
+  expect(pages).toHaveLength(2);
+  expect(pages[0].status).toBe("needs-review");
+  expect(pages[0].text).toBe("[word/document.xml]\n" + "Zmluva & čl. 4\tcena\n\n\n".repeat(2600) + "koniec");
+  expect(pages[1].text).toBe("[word/header1.xml]\nHlavička\n\n");
 });
 
 test("native text, DOCX and searchable PDFs avoid OCR; images automatically use it", async () => {

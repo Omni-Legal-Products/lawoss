@@ -57,7 +57,7 @@ test("shared extraction detects additions on native PDFs and preserves OCR evide
   const shared = await extractCorpusText(f.root, "annotated.pdf", f.preparation, signal());
   expect(shared.complete).toBe(false); expect(shared.extraction).toBe("ocr"); expect(f.calls()).toBe(1);
   expect(shared.pdfCoverage).toEqual([{ page: 1, nativeTextCoverage: "complete", visualReasons: ["drawn-paths"] }]);
-  const agentMatches = documentMatches(shared, "annotated.pdf", "quarterly escrow");
+  const agentMatches = await documentMatches(shared, "annotated.pdf", "quarterly escrow", signal());
   const ui = await settled(f, "quarterly escrow");
   expect(ui.items).toHaveLength(1); expect(ui.items[0].sources).toEqual(agentMatches.sources);
   expect(f.calls()).toBe(1); // UI reuses the same prepared document.
@@ -69,14 +69,27 @@ test("shared extraction detects additions on native PDFs and preserves OCR evide
   await expect(reviewSourcePage(f.root, ref.path, { sourceHash: ref.hash, preparationPath: ref.preparationPath, citations: [ref] }, 0, signal())).rejects.toThrow("changed");
 });
 
-test("a clause split across pages returns every contributing passage", () => {
+test("a clause split across pages returns every contributing passage", async () => {
   const pages = [{ page: 1, text: "Upon a transfer of ownership," }, { page: 2, text: "the counterparty may terminate this agreement." }];
-  const result = documentMatches({ pages, text: pages.map(page => page.text).join("\n\n"), hash: "hash", complete: true, extraction: "native" }, "split.pdf", "ownership terminate");
+  const result = await documentMatches({ pages, text: pages.map(page => page.text).join("\n\n"), hash: "hash", complete: true, extraction: "native" }, "split.pdf", "ownership terminate", signal());
   expect(result.sources.map(source => source.page)).toEqual([1, 2]);
   expect(result.sources[1].quote).toContain("terminate");
 });
 
-test("a late match near the text limit retains the preceding overlap and final OCR reference", () => {
+test("long passage search yields to cancellation and keeps the first twelve distinct references", async () => {
+  const pages = Array.from({ length: 60 }, (_, i) => ({ page: i + 1, text: `Zmluva ${i + 1}`.padEnd(3998, "a") }));
+  const source: CorpusText = { pages, text: pages.map(page => page.text).join("\n\n"), hash: "test-hash", complete: true, extraction: "native" };
+  const controller = new AbortController();
+  setImmediate(() => controller.abort(new Error("stop matching")));
+  await expect(documentMatches(source, "long.pdf", "zmluva", controller.signal)).rejects.toThrow("stop matching");
+  const result = await documentMatches(source, "long.pdf", "zmluva", signal());
+  expect(result.sourcesLimited).toBe(true);
+  expect(result.sources).toHaveLength(12);
+  expect(result.sources[0]).toMatchObject({ page: 1, hash: source.hash, path: "long.pdf" });
+  expect(result.sources[0].quote).toStartWith("Zmluva 1");
+});
+
+test("a late match near the text limit retains the preceding overlap and final OCR reference", async () => {
   const box = { x: .1, y: .2, width: .3, height: .4 };
   const pages: CorpusText["pages"] = Array.from({ length: 1000 }, (_, i) => ({
     page: i + 1, text: `Žiadosť účastníka ${i + 1} vec. `.padEnd(1998, "a"),
@@ -84,7 +97,7 @@ test("a late match near the text limit retains the preceding overlap and final O
   pages[999] = { ...pages[999], source: "ocr", regions: [{ text: "1000", box }] };
   const source: CorpusText = { pages, text: pages.map(page => page.text).join("\n\n"),
     hash: "test-hash", complete: true, extraction: "ocr" };
-  const result = documentMatches(source, "long.pdf", "účastníka 1000");
+  const result = await documentMatches(source, "long.pdf", "účastníka 1000", signal());
   expect(result.sourcesLimited).toBe(false);
   expect(result.sources.map(ref => [ref.page, ref.source])).toEqual([[999, "native"], [1000, "ocr"]]);
   expect(result.sources[1]).toMatchObject({ path: "long.pdf", hash: source.hash, regions: [box] });

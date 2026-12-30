@@ -22118,7 +22118,7 @@
 },
 {
 "path": "apps/server/src/content-search.test.ts",
-"lines": 284,
+"lines": 297,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -22168,7 +22168,7 @@
 },
 {
 "path": "apps/server/src/corpus/extract.test.ts",
-"lines": 61,
+"lines": 78,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -22208,7 +22208,7 @@
 },
 {
 "path": "apps/server/src/corpus/passages.ts",
-"lines": 30,
+"lines": 43,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -22418,7 +22418,7 @@
 },
 {
 "path": "apps/server/src/document-preparation/render.ts",
-"lines": 179,
+"lines": 192,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -33323,7 +33323,7 @@
 },
 {
 "path": "apps/server/src/reviews/evidence.ts",
-"lines": 167,
+"lines": 189,
 "test": false,
 "domain": "Views, reviews, scheduling, misc services",
 "crate": "lawoss-services",

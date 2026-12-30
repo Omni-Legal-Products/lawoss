@@ -1,6 +1,7 @@
 import { workspaceFileRoot } from "../project-storage-paths.js";
 import type { JobOrigin } from "../background-work/scheduler.js";
 import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import { unzipSync } from "fflate";
@@ -36,7 +37,8 @@ function decodeXml(text: string) {
     return number <= 0x10ffff ? String.fromCodePoint(number) : "�";
   });
 }
-export function docxEvidence(bytes: Uint8Array): EvidencePage[] {
+export async function docxEvidence(bytes: Uint8Array, signal?: AbortSignal): Promise<EvidencePage[]> {
+  signal?.throwIfAborted();
   let total = 0;
   const zip = unzipSync(bytes, { filter: entry => {
     if (!/^word\/(document|footnotes|endnotes|comments|header\d+|footer\d+)\.xml$/.test(entry.name)) return false;
@@ -45,12 +47,32 @@ export function docxEvidence(bytes: Uint8Array): EvidencePage[] {
     return true;
   } });
   if (!zip["word/document.xml"]) throw new Error("The Word document has no readable document body.");
-  return Object.entries(zip).sort(([a], [b]) => a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b)).map(([name, data]) => {
+  const parts = Object.entries(zip).sort(([a], [b]) => a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b));
+  const pages: EvidencePage[] = [];
+  // Large XML parts can contain hundreds of thousands of tags. End each
+  // slice after a tag so substitutions keep their exact text and whitespace.
+  const sliceSize = 64 * 1024;
+  let processed = 0;
+  for (const [name, data] of parts) {
     const xml = new TextDecoder("utf-8", { fatal: true }).decode(data);
-    const text = decodeXml(xml.replace(/<w:tab[^>]*\/>/g, "\t").replace(/<w:(?:br|cr)[^>]*\/>/g, "\n").replace(/<\/w:p>/g, "\n\n").replace(/<[^>]+>/g, ""));
+    const pieces: string[] = [];
+    for (let start = 0; start < xml.length;) {
+      const boundary = xml.indexOf(">", start + sliceSize);
+      const end = boundary < 0 ? xml.length : boundary + 1;
+      pieces.push(xml.slice(start, end).replace(/<w:tab[^>]*\/>/g, "\t").replace(/<w:(?:br|cr)[^>]*\/>/g, "\n").replace(/<\/w:p>/g, "\n\n").replace(/<[^>]+>/g, ""));
+      processed += end - start;
+      start = end;
+      if (processed >= sliceSize) {
+        await setImmediate();
+        signal?.throwIfAborted();
+        processed = 0;
+      }
+    }
+    const text = decodeXml(pieces.join(""));
     // Embedded drawings and unresolved tracked changes need visual human review.
-    return { page: null, text: `[${name}]\n${text}`, source: "native", status: /<w:(?:drawing|pict|del|ins)\b/.test(xml) ? "needs-review" : "complete" };
-  });
+    pages.push({ page: null, text: `[${name}]\n${text}`, source: "native", status: /<w:(?:drawing|pict|del|ins)\b/.test(xml) ? "needs-review" : "complete" });
+  }
+  return pages;
 }
 export type ReviewEvidence = { hash: string; pages: EvidencePage[]; preparationPath?: string; complete: boolean;
   relations?: DocumentRelation[] };
@@ -120,7 +142,7 @@ export async function prepareReviewEvidence(options: {
 }): Promise<ReviewEvidence> {
   const { source, bytes, hash } = await sourceHash(workspaceFileRoot({ path: options.workspace, contentPath: options.contentPath }, options.path), options.path);
   if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.path)) {
-    const pages: EvidencePage[] = source.path.toLowerCase().endsWith(".docx") ? docxEvidence(bytes)
+    const pages: EvidencePage[] = source.path.toLowerCase().endsWith(".docx") ? await docxEvidence(bytes, options.signal)
       : [{ page: null, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), source: "native", status: "complete" }];
     if (!pages.some(page => page.text.trim())) throw new Error("The document contains no readable text.");
     return { hash, pages, complete: pages.every(page => page.status === "complete") };
