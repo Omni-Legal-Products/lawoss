@@ -144,8 +144,10 @@ export function CitedSources({ messages, automatic }: { messages: UIMessage[]; a
           const { state, result, quote } = worstCheck(source);
           return <li key={source.key}>
             <button type="button" onClick={() => openTab(legalSourceTab(source.target, source.label, quote), { preview: true, besideChat: true })}>
-              <b>{source.label}</b>
-              <small>{result?.effectiveFrom ? t("lawoss.source.version_from", { date: formatDay(result.effectiveFrom) }) : null}</small>
+              <span>
+                <b>{source.label}</b>
+                <small>{[result?.citation, result?.effectiveFrom ? t("lawoss.source.version_from", { date: formatDay(result.effectiveFrom) }) : null].filter(Boolean).join(" · ")}</small>
+              </span>
               <SourceStateBadge state={state} />
             </button>
           </li>;

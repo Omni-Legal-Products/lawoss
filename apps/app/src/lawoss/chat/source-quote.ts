@@ -1,8 +1,8 @@
 /**
  * LAWOSS (návrh č. 97): hľadanie citátu v úradnom texte.
  *
- * Porovnanie prehliada len to, čo nemení znenie: medzery, úvodzovky, druh pomlčky, veľkosť písmen, čísla odsekov
- * a značky poznámok pod čiarou. Slovo, ktoré v zákone nie je, chýba alebo je iné, znamená, že citát nesedí.
+ * Porovnanie prehliada len to, čo nemení znenie: medzery, úvodzovky, druh pomlčky, veľkosť písmen, čísla odsekov,
+ * písmená na začiatku riadku a značky poznámok pod čiarou. Slovo, ktoré v zákone nie je, chýba alebo je iné, znamená, že citát nesedí.
  */
 export type QuoteRange = { start: number; end: number };
 
@@ -11,10 +11,14 @@ export const MIN_QUOTE_CHARS = 12;
 
 type Folded = { text: string; at: number[] };
 
-function fold(value: string): Folded {
+// „(1)“, „12)“, „12a)“: číslo odseku a odkaz na poznámku pod čiarou.
+const NUMBER_MARKS = /(?<!\d)\(?\d{1,3}[a-z]?\s?\)/g;
+// „a)“, „ab)“, „1.“ na začiatku riadku: bod výpočtu, nie odkaz „podľa písm. a)“ vo vete.
+const LIST_MARKS = /^\s*(?:[a-z]{1,2}\)|\d{1,3}[a-z]?\.)(?=\s)/gm;
+
+function fold(value: string, listMarks = false): Folded {
   const skip = new Set<number>();
-  // „(1)“, „12)“, „12a)“: číslo odseku a odkaz na poznámku pod čiarou.
-  for (const match of value.matchAll(/(?<!\d)\(?\d{1,3}[a-z]?\s?\)/g)) {
+  for (const match of [...value.matchAll(NUMBER_MARKS), ...(listMarks ? value.matchAll(LIST_MARKS) : [])]) {
     for (let index = match.index; index < match.index + match[0].length; index++) skip.add(index);
   }
   let text = "";
@@ -39,7 +43,11 @@ export function findQuote(official: string, quote: string): QuoteRange[] | null 
     .map((part) => fold(part).text.replace(/^[.,;:]+|[.,;:]+$/g, ""))
     .filter(Boolean);
   if (!parts.length) return null;
-  const source = fold(official);
+  // Citát môže ísť cez výpočet s písmenami aj bez nich: „jestliže má a) více věřitelů“ aj „jestliže má více věřitelů“.
+  return locate(official, fold(official), parts) ?? locate(official, fold(official, true), parts);
+}
+
+function locate(official: string, source: Folded, parts: string[]): QuoteRange[] | null {
   const ranges: QuoteRange[] = [];
   let from = 0;
   for (const part of parts) {

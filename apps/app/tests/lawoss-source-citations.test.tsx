@@ -89,6 +89,14 @@ test("zmenené, doplnené alebo z polovice slova vybraté znenie nesedí", () =>
   expect(findQuote("Lehota je 12 mesiacov.", "Lehota je 1")).toBeNull();
 });
 
+test("citát cez výpočet nájde s písmenami aj bez nich, iné slová nie", () => {
+  const list = "(1) Dlužník je v úpadku, jestliže má\na) více věřitelů a\nb) peněžité závazky podle písm. a) po dobu delší 30 dnů.";
+  expect(findQuote(list, "Dlužník je v úpadku, jestliže má více věřitelů")).not.toBeNull();
+  expect(findQuote(list, "jestliže má a) více věřitelů a b) peněžité závazky")).not.toBeNull();
+  expect(findQuote(list, "jestliže má jednoho věřitele")).toBeNull();
+  expect(findQuote(list, "peněžité závazky podle písm. b) po dobu")).toBeNull();
+});
+
 test("text sedí, nesedí a citácia bez citátu ostane neoverená", async () => {
   const source = await load(() => official());
   expect(source.paths).toEqual(["/official-text?jurisdiction=sk&number=311&year=2001&provision=77&date=2026-12-30"]);
