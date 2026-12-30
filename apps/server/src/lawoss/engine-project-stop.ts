@@ -60,7 +60,10 @@ const contains = (root: string, path: string) => {
 export async function engineProjectStopsStale(config: ServerConfig): Promise<boolean> {
   const applied = config.managedEngineProjectStops;
   if (!applied) return false;
-  return (await engineProjectStopRoots(config)).some((path) => !applied.some((root) => contains(root, path)));
+  const current = await engineProjectStopRoots(config);
+  // Resolve every spelling on each check. Only unmatched paths need an ancestor search.
+  const exact = new Set(applied);
+  return current.some((path) => !exact.has(path) && !applied.some((root) => contains(root, path)));
 }
 
 export const PROJECT_STOP_SETTLE_MS = 300;
