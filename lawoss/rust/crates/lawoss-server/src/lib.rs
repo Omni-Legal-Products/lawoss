@@ -55,6 +55,11 @@ pub fn router(state: AppState) -> Router {
         .route("/lawoss/rust/health", get(health))
         .route("/lawoss/rust/whoami", get(whoami))
         .route("/lawoss/rust/auth-probe", get(auth_probe))
+        // WP 2.3: `apps/server/src/lawoss/deadlines/routes.ts` (`GET …/availability`, client auth, no scope).
+        .route(
+            "/workspace/{id}/lawoss/deadlines/availability",
+            get(deadline_availability),
+        )
         .fallback(fallback)
         .with_state(state)
 }
@@ -132,6 +137,54 @@ async fn whoami(State(state): State<AppState>, request: Request) -> Response {
         None => proxy(State(state), request).await,
         Some(Err(response)) => response,
         Some(Ok(actor)) => native_json(&state, &method, &headers, json!({ "actor": actor })),
+    }
+}
+
+/// The CZ/SK deadline workflow switch, read like Node (`LAWOSS_DEADLINE_WORKFLOW === "1"`).
+pub fn deadline_workflow_enabled() -> bool {
+    std::env::var("LAWOSS_DEADLINE_WORKFLOW").as_deref() == Ok("1")
+}
+
+/// Body of `GET /workspace/:id/lawoss/deadlines/availability`, same keys and order as Node.
+/// The workspace id is not resolved by Node either. `None` when the bundled catalogue fails its
+/// checksums (Node would fail to start; defer to it).
+pub fn deadline_availability_body(enabled: bool) -> Option<serde_json::Value> {
+    let catalogue = lawoss_deadlines_czsk::proposed_catalogue().ok()?;
+    let approved = |rule: &&serde_json::Value| rule["status"] == "approved";
+    let approved_profiles: Vec<_> = catalogue
+        .rules
+        .iter()
+        .filter(approved)
+        .map(|rule| json!({ "id": rule["id"], "jurisdiction": rule["jurisdiction"], "version": rule["version"] }))
+        .collect();
+    let proposed_profiles: Vec<_> = catalogue
+        .rules
+        .iter()
+        .map(|rule| {
+            json!({
+                "id": rule["id"], "jurisdiction": rule["jurisdiction"], "version": rule["version"],
+                "status": rule["status"], "sources": rule["sources"], "exclusions": rule["exclusions"],
+            })
+        })
+        .collect();
+    let legal_review_required = approved_profiles.is_empty();
+    Some(json!({
+        "enabled": enabled,
+        "approvedProfiles": approved_profiles,
+        "proposedProfiles": proposed_profiles,
+        "legalReviewRequired": legal_review_required,
+    }))
+}
+
+async fn deadline_availability(State(state): State<AppState>, request: Request) -> Response {
+    let (method, headers) = (request.method().clone(), request.headers().clone());
+    let Some(body) = deadline_availability_body(deadline_workflow_enabled()) else {
+        return proxy(State(state), request).await;
+    };
+    match auth_native(&state, AuthMode::Client, None, &method, &headers) {
+        None => proxy(State(state), request).await,
+        Some(Err(response)) => response,
+        Some(Ok(_)) => native_json(&state, &method, &headers, body),
     }
 }
 
@@ -238,5 +291,32 @@ async fn proxy(State(state): State<AppState>, mut request: Request) -> Response 
                 "The LAWOSS server is starting or unavailable. Try again shortly.",
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod availability_tests {
+    use super::deadline_availability_body;
+
+    #[test]
+    fn availability_lists_every_bundled_profile_and_requires_review() {
+        let body = deadline_availability_body(true).expect("bundled catalogue checksums");
+        assert_eq!(body["enabled"], true);
+        assert_eq!(body["approvedProfiles"].as_array().map(Vec::len), Some(0));
+        let proposed = body["proposedProfiles"].as_array().expect("array");
+        assert_eq!(proposed.len(), 4);
+        assert!(proposed.iter().all(|p| p["status"] == "synthetic_only"));
+        assert_eq!(body["legalReviewRequired"], true);
+        let keys: Vec<_> = body.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(
+            keys,
+            [
+                "enabled",
+                "approvedProfiles",
+                "proposedProfiles",
+                "legalReviewRequired"
+            ]
+        );
+        assert_eq!(deadline_availability_body(false).unwrap()["enabled"], false);
     }
 }

@@ -13,6 +13,7 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 lawoss-auth = { path = "../lawoss-auth" }
 lawoss-deadlines = { path = "../lawoss-deadlines" }
+lawoss-deadlines-czsk = { path = "../lawoss-deadlines-czsk" }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "io-std", "io-util"] }

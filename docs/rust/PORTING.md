@@ -97,7 +97,7 @@ A check mark means an implementation exists. [Phase acceptance](PLAN.md#acceptan
 | 2.0 ✅ | `lawoss-server` front, streamed proxy, health | all (proxy) | 69/69 GET identical, SSE live |
 | 2.1 ✅ | Auth: bearer/host tokens, scopes, CORS, native OPTIONS (`lawoss-auth`) | every route | 52 auth decisions + 8 CORS/OPTIONS cases identical to Node (`parity/auth.sh`) |
 | 2.2 🔨 | Store: projects, files, storage paths, atomic writes, watcher. **Done:** path boundary, viewer guard, root selection (`lawoss-store`, 50 000 cases identical, `parity/store.ts`); atomic writes + per-file locks (`lawoss-store::write`: byte primitives for `POST /files/raw`, `POST /files/sessions/:id/write-batch` and conditional writes; scripted sessions of 10 000 ops leave byte-identical trees, `parity/store-write.ts`). **Open:** text API `PUT /files/content`, project store, watcher, Windows path rules, native routes | `/workspace/:id/files…`, project routes | byte-identical files on disk after scripted sessions |
-| 2.3 | Calendar + deadlines routes natively | `/workspace/:id/calendar…` | Node vs. Rust route parity |
+| 2.3 🔨 | Calendar + deadlines routes natively. **Done:** `…/lawoss/deadlines/availability` (2026-12-30). **Next:** `GET …/calendar/rules` needs workspace resolution + calendar sharing (project-sync store, WP 2.2/2.10); writing routes after the calendar store | `/workspace/:id/calendar…`, `/workspace/:id/lawoss/deadlines…` | Node vs. Rust route parity |
 | 2.4 | Back office, time capture, tasks | back-office routes (36) | parity + e2e suites already in TS |
 | 2.5 | Engine supervisor: spawn/health/restart of opencode, generated config | engine/runtime modules | restart and crash-recovery e2e |
 | 2.6 | Sessions, queue, assistant, SSE sync events | session + `/sync/events` | queue semantics e2e; event-stream diff |
@@ -139,6 +139,7 @@ Agent sandbox and browser automation (`lawoss-sandbox`), WASM for the Word add-i
 | `OPTIONS *` (CORS preflight) | 2026-12-27 | Node pre-routing 204 + `withCors` | `parity/auth.sh`: 8/8 identical |
 | `GET /lawoss/rust/whoami` | 2026-12-27 | — (new, LAWOSS-only, client auth) | `lawoss-auth` matrix |
 | `GET /lawoss/rust/auth-probe` | 2026-12-27 | — (test-only, `LAWOSS_RUST_AUTH_PROBE=1`) | used by `parity/auth.sh` |
+| `GET /workspace/:id/lawoss/deadlines/availability` | 2026-12-30 | `lawoss/deadlines/routes.ts` | `parity/deadlines-availability.sh`: 24/24 identical (3 switch values × 2 ids × 4 credentials) |
 
 The desktop uses `--desktop-stdio` with private stdin credentials, an ephemeral loopback port and shutdown on EOF. The standalone front can take its configuration from `server.json` or the environment. Keep real credentials out of command arguments.
 Without them the front defers every authenticated route to Node. Engine/wiki agent tokens and Office `office_…` tokens always

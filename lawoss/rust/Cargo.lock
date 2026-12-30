@@ -415,6 +415,7 @@ dependencies = [
  "hyper-util",
  "lawoss-auth",
  "lawoss-deadlines",
+ "lawoss-deadlines-czsk",
  "serde",
  "serde_json",
  "tokio",

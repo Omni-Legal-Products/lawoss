@@ -49,7 +49,7 @@ def process(args, directory, env, log, *, pipe=False, shutdown_timeout=10):
 
 
 @contextmanager
-def servers(*, auth_probe=False):
+def servers(*, auth_probe=False, extra_env=None):
     subprocess.run(["cargo", "build", "--locked", "-q", "-p", "lawoss-server"], cwd=RUST, check=True)
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         home = Path(tmp)
@@ -58,7 +58,7 @@ def servers(*, auth_probe=False):
         env = {"HOME": tmp, "XDG_CONFIG_HOME": str(home / ".config"),
                "XDG_DATA_HOME": str(home / ".local/share"), "PATH": os.environ["PATH"],
                "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
-               "NO_PROXY": "127.0.0.1,localhost"}
+               "NO_PROXY": "127.0.0.1,localhost", **(extra_env or {})}
         token, host = "tok-e2e", "host-e2e"
         cors = "app://lawoss,https://allowed.example" if auth_probe else "*"
         node_log = home / "node.log"
