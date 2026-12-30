@@ -110,6 +110,7 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
   let starts = 0, active = 0, maximum = 0;
   const busy = new Set<string>(), stopped: string[] = [], captured: string[] = [], aborted: string[] = [];
   const guests = new Map<string, ProtectedVmOpen>();
+  let metadata: ((request: Request) => Promise<Response>) | undefined;
   let heldPath = "", releaseRead: () => void = () => {}, readStarted: () => void = () => {}, readAborted = false;
   const reading = new Promise<void>(resolve => { readStarted = resolve; });
   const terminals = new Map<string, () => void>(), fakes = new Map<string, ReturnType<typeof fakeProtectedGuest>>();
@@ -124,6 +125,7 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
         // Each accepted turn stays running until the test releases its guest wait barrier.
         beforeTerminal: () => new Promise<void>(resolve => { terminals.set(id, resolve); }),
         intercept: (request, path) => {
+          if (metadata && request.method === "GET" && path === `/api/session/${id}`) return metadata(request);
           if (path === "/_protected/checkpoint") captured.push(id);
           if (path.endsWith("/interrupt")) aborted.push(id);
           if (request.method !== "GET" || path !== heldPath) return undefined;
@@ -146,6 +148,47 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     for (let i = 0; i < 200; i++) { if ((await documents.list(workspace))[0]?.status === "readable") break; await Bun.sleep(10); }
     const input = { workspaceId: workspace.id, providerId: "fixture", modelId: "fixture", sources: [{ id: source.id, hash: source.hash }] };
     const first = await runtime.open(input, AbortSignal.timeout(3000)), second = await runtime.open(input, AbortSignal.timeout(3000));
+    if (readKind === "session") {
+      const { id, location } = first.session, url = `http://host/api/session/${id}`;
+      const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+      const proxy = (request: Request) => runtime.proxy({ workspaceId: workspace.id, sessionId: id, request });
+      let reads = 0;
+      metadata = async request => {
+        const title = `Snapshot ${++reads}`;
+        started.resolve();
+        await finish.promise;
+        request.signal.throwIfAborted();
+        return Response.json({ data: guestSession(id, title) });
+      };
+      const caller = new AbortController();
+      const firstRead = proxy(new Request(url, { signal: caller.signal }));
+      void firstRead.catch(() => {});
+      try {
+        await Promise.race([started.promise, firstRead]);
+        // Each SDK read supplies its cancellation signal after the asynchronous
+        // location checks. Keep the guest held until all four have reached it.
+        const followers = Array.from({ length: 4 }, () => {
+          const admitted = Promise.withResolvers<void>();
+          const response = proxy(new class extends Request {
+            override get signal() { admitted.resolve(); return super.signal; }
+          }(url));
+          return { response, ready: Promise.race([admitted.promise, response]) };
+        });
+        await Promise.all(followers.map(reader => reader.ready));
+        await expect(proxy(new Request(url + "?directory=" + encodeURIComponent(join(root, "unrelated")))))
+          .rejects.toMatchObject({ code: "protected_source_scope" });
+        expect(reads).toBe(1);
+        caller.abort(new Error("First SDK reader left"));
+        await expect(firstRead).rejects.toBe(caller.signal.reason);
+        finish.resolve();
+        const responses = await Promise.all(followers.map(reader => reader.response));
+        expect(new Set(responses).size).toBe(4);
+        for (const response of responses) expect(await response.json()).toEqual({ data: { ...guestSession(id, "Snapshot 1"), location } });
+        expect(reads).toBe(1);
+        expect(await (await proxy(new Request(url))).json()).toEqual({ data: { ...guestSession(id, "Snapshot 2"), location } });
+        expect(reads).toBe(2);
+      } finally { finish.resolve(); metadata = undefined; }
+    }
     // Engine v2: an accepted queued turn keeps its worker busy until its own terminal receipt.
     const turns = [first.session, second.session].map((session, index) => runtime.submitQueued({ workspaceId: workspace.id, sessionId: session.id,
       id: ["0f1d6a51-8d0e-4d4c-9d2b-3b1f6a0c2e11", "6b8f1c0e-2a3d-4f5e-8a9b-1c2d3e4f5a6b"][index]!, execution: { kind: "prompt", text: "Selected synthetic evidence only", model: { providerID: "fixture", id: "fixture" } } }));

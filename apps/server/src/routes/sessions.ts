@@ -148,7 +148,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       const protectedRuntime = protectedRuntimeForSession(config, workspaceId, sessionId);
       if (protectedRuntime) {
         // Engine v2 `session.active` shape: an idle protected session is absent.
-        const statuses: unknown = await (await protectedRuntime.workspaceStatus(workspaceId, new Request("http://protected/api/session/active"))).json();
+        const statuses: unknown = await (await protectedRuntime.workspaceStatus(workspaceId, new Request("http://protected/api/session/active"), sessionId)).json();
         return isRecord(statuses) && isRecord(statuses.data) && !Object.hasOwn(statuses.data, sessionId);
       }
       return nativeQueue.idle(workspaceId, sessionId);

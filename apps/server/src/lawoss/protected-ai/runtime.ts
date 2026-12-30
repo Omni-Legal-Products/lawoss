@@ -13,6 +13,7 @@ import type { LawossDocuments } from "../documents/service.js";
 import { resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { createHostDecisionPort } from "../host-decision.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
+import { readSessionMetadata, type MetadataOwner } from "./session-metadata.js";
 import { readSessionActivity, type PendingActivity } from "./session-activity.js";
 import { ProtectedAiTransport, protectedAiTarget } from "./transport.js";
 import { ProtectedVmEngine, type ProtectedVmOpen } from "./vm-engine.js";
@@ -60,14 +61,14 @@ const messagesEnvelope = z.object({ data: z.array(messageRecordSchema), cursor: 
 const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).passthrough();
 /** The terminal receipt of one delivered queued turn, read from the guest's own history. */
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
-type Entry = { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
+type Entry = MetadataOwner & { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
   pendingActivity?: PendingActivity;
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
-  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; checkpointRevision?: number; worker: WorkerSlot;
+  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; checkpointRevision?: number; worker: WorkerSlot;
   input: z.output<typeof protectedGenerationInputSchema>; initialSourceSetSha256: string; rootIdentity: string; egress: AbortController; snapshotting?: Promise<void>;
   providerId: string; modelId: string;
   engine: Engine; bundle: ProtectedGuestBundle; controller: AbortController; timer: ReturnType<typeof setTimeout>;
-  assertCurrent: () => Promise<void>; tools: Set<Promise<unknown>>; events?: Promise<void>; closing?: Promise<void> };
+  assertCurrent: () => Promise<void>; events?: Promise<void>; closing?: Promise<void> };
 type Subscriber = { controller: ReadableStreamDefaultController<Uint8Array>; close: () => void };
 // Native v2 queued intent (legacy v1 queue files are decoded into this shape by
 // @legalwork/types). Text and copies of selected originals only: no agents, skills,
@@ -523,6 +524,7 @@ export class ProtectedDocumentRuntime {
     const session = `/session/${entry.sessionId}`;
     // The original selected provider account is host-only. The guest sees one fixed
     // provider with no credential and no arbitrary destination.
+    delete entry.pendingMetadata;
     await (await guest(`${session}/model`, { method: "POST", body: { model: { providerID: GUEST_PROVIDER, id: entry.modelId, ...(payload.variant ? { variant: payload.variant } : {}) } } })).body?.cancel();
     entry.busy = true; entry.activityRevision++;
     const admitted = z.object({ data: z.object({ id: z.string() }).passthrough() }).safeParse(await (await guest(`${session}/prompt`, { method: "POST", body: { id: messageID, text: payload.text, delivery: "queue" } })).json());
@@ -624,16 +626,20 @@ export class ProtectedDocumentRuntime {
     if (request.method !== "GET" || suffix === "/interrupt") throw new ApiError(403, "protected_route_denied", "Unsupported protected engine method.");
     const target = new URL(`http://protected/api/session/${sessionId}${suffix}`);
     if (suffix === "/message") target.search = query.toString();
-    const response = await entry.engine.fetch(new Request(target, { headers: { accept: request.headers.get("accept") ?? "application/json" }, signal }));
-    if (suffix === "" && response.ok) {
-      const session = sessionEnvelope.parse(await response.json()).data;
-      if (session.id !== sessionId || session.location.directory !== entry.directory) throw new ApiError(409, "protected_session_stale", "The confined session directory changed.");
-      return Response.json({ data: hostSession(session, entry.hostDirectory) });
-    }
-    // SDK reads are finite JSON under the VM bridge's existing 16 MiB bound.
-    // Keep ownership through EOF so eviction cannot abort an accepted body.
-    const bytes = await response.arrayBuffer();
-    return new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
+    const accept = request.headers.get("accept") ?? "application/json";
+    const read = async (active: AbortSignal) => {
+      const response = await entry.engine.fetch(new Request(target, { headers: { accept }, signal: active }));
+      if (suffix === "" && response.ok) {
+        const session = sessionEnvelope.parse(await response.json()).data;
+        if (session.id !== sessionId || session.location.directory !== entry.directory) throw new ApiError(409, "protected_session_stale", "The confined session directory changed.");
+        return () => Response.json({ data: hostSession(session, entry.hostDirectory) });
+      }
+      // Finite SDK reads stay owned through EOF. Each caller gets its own body.
+      const bytes = await response.arrayBuffer();
+      return () => new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
+    };
+    if (suffix === "") return readSessionMetadata(entry, accept, signal, read);
+    return (await read(signal))();
   }
 
   workspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
@@ -695,6 +701,8 @@ export class ProtectedDocumentRuntime {
           if (!event) continue;
           const projected = projectEventFrame(event, entry);
           if (projected) {
+            // A refresh triggered by this event must not join an older lookup.
+            if (event.type === "session.updated" || event.type === "session.deleted") delete entry.pendingMetadata;
             // Multiplex complete real frames: byte chunks from separate workers
             // must never interleave halfway through another session's JSON.
             const frame = encoder.encode(projected);
