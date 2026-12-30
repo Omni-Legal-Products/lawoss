@@ -26,6 +26,9 @@ test('file-menu changes and CI filter maintenance do not rebuild the sandbox', (
 
 test('isolation, permissions, engine wiring and runtime dependencies retain real VM checks', () => {
   for (const path of ['apps/server/src/agent-sandbox/filesystem.ts', 'apps/server/src/agent-sandbox/vm.integration.test.ts',
+    'apps/server/src/lawoss/sandbox-kernel-command-line.ts', 'apps/server/src/lawoss/sandbox-runtime-pool.ts',
+    'apps/server/src/lawoss/sandbox-guest-disk.ts', 'apps/server/src/lawoss/sandbox-guest-disk.test.ts',
+    'apps/server/src/lawoss/protected-ai/session-metadata.ts', 'apps/server/src/lawoss/protected-ai/vm-engine.ts',
     'apps/server/resources/agent-sandbox/runtime.json', 'scripts/sandbox/host-windows.c', 'scripts/sandbox/build-runtime-source.sh',
     'apps/server/src/server.ts', 'apps/server/src/approvals.ts', 'apps/server/src/org-policy.ts',
     'apps/server/src/legalwork-runtime-config.ts', 'apps/server/src/opencode-plugins/legalwork-sandbox.ts',

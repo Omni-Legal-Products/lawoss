@@ -63,6 +63,7 @@ const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).pas
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
 type Entry = MetadataOwner & { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
   pendingActivity?: PendingActivity;
+  execution?: "submitted" | "running";
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
   turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; checkpointRevision?: number; worker: WorkerSlot;
   input: z.output<typeof protectedGenerationInputSchema>; initialSourceSetSha256: string; rootIdentity: string; egress: AbortController; snapshotting?: Promise<void>;
@@ -118,6 +119,11 @@ function guestEvent(frame: string): Record<string, unknown> | undefined {
   if (!data) return undefined;
   try { const value: unknown = JSON.parse(data); return record(value) ? value : undefined; } catch { return undefined; }
 }
+const metadataChanges = new Set([
+  "session.created", "session.updated", "session.deleted", "session.renamed", "session.metadata.updated",
+  "session.model.selected", "session.agent.selected", "session.archived", "session.unarchived", "session.moved",
+  "session.revert.staged", "session.revert.cleared", "session.revert.committed",
+]);
 const ownedEvent = (event: Record<string, unknown>, entry: Pick<Entry, "sessionId" | "directory">) =>
   record(event.data) && event.data.sessionID === entry.sessionId && (event.location === undefined || (record(event.location) && event.location.directory === entry.directory));
 function projectEventFrame(event: Record<string, unknown>, entry: Entry): string | undefined {
@@ -509,7 +515,7 @@ export class ProtectedDocumentRuntime {
       // a portable transfer grant, and a copied upload cannot select new content.
       const delivery = this.deliver(entry, normalized.payload, `msg_${id.replaceAll("-", "")}`, signal); entry.tools.add(delivery);
       try { return await delivery; } finally { entry.tools.delete(delivery); }
-    } finally { entry.submitting = false; }
+    } finally { delete entry.execution; entry.submitting = false; }
   }
   private async deliver(entry: Entry, payload: GuestPrompt, messageID: string, caller: AbortSignal): Promise<ProtectedTurnResult> {
     await entry.snapshotting;
@@ -526,10 +532,11 @@ export class ProtectedDocumentRuntime {
     // provider with no credential and no arbitrary destination.
     delete entry.pendingMetadata;
     await (await guest(`${session}/model`, { method: "POST", body: { model: { providerID: GUEST_PROVIDER, id: entry.modelId, ...(payload.variant ? { variant: payload.variant } : {}) } } })).body?.cancel();
-    entry.busy = true; entry.activityRevision++;
+    entry.busy = true; entry.activityRevision++; entry.execution = "submitted";
     const admitted = z.object({ data: z.object({ id: z.string() }).passthrough() }).safeParse(await (await guest(`${session}/prompt`, { method: "POST", body: { id: messageID, text: payload.text, delivery: "queue" } })).json());
     if (!admitted.success || admitted.data.data.id !== messageID) throw new ApiError(502, "protected_queue_delivery", "The protected engine admitted a different message.");
     await (await guest(`/experimental${session}/wait`, { method: "POST" })).body?.cancel();
+    delete entry.execution;
     const history = await this.readMessages(entry.engine, entry.sessionId, signal);
     const start = history.findIndex(message => message.id === messageID && message.type === "user");
     const turn = start < 0 ? [] : history.slice(start + 1);
@@ -613,6 +620,7 @@ export class ProtectedDocumentRuntime {
       // A plain stop only: `resume` would continue pending work outside a queued delivery.
       if (new URL(request.url).searchParams.has("resume")) throw new ApiError(403, "protected_route_denied", "Only stopping this protected operation is available.");
       await boundedBody(request, 1024, AbortSignal.any([entry.controller.signal, entry.egress.signal]));
+      delete entry.execution;
       return entry.engine.fetch(new Request(`http://protected/api/session/${sessionId}/interrupt`, { method: "POST", signal }));
     }
     if (request.method === "PATCH" && suffix === "") {
@@ -701,8 +709,9 @@ export class ProtectedDocumentRuntime {
           if (!event) continue;
           const projected = projectEventFrame(event, entry);
           if (projected) {
+            if (event.type === "session.execution.started" && entry.execution === "submitted") entry.execution = "running";
             // A refresh triggered by this event must not join an older lookup.
-            if (event.type === "session.updated" || event.type === "session.deleted") delete entry.pendingMetadata;
+            if (typeof event.type === "string" && metadataChanges.has(event.type)) delete entry.pendingMetadata;
             // Multiplex complete real frames: byte chunks from separate workers
             // must never interleave halfway through another session's JSON.
             const frame = encoder.encode(projected);
@@ -716,6 +725,7 @@ export class ProtectedDocumentRuntime {
             // Never credit a checkpoint already in flight for a later turn.
             const completed = entry.busy === true && !entry.snapshotting;
             const revision = entry.activityRevision;
+            delete entry.execution;
             entry.busy = false;
             void this.persistEntry(entry).then(() => {
               if (completed && entry.activityRevision === revision) entry.checkpointRevision = revision;

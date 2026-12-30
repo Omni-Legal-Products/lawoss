@@ -149,13 +149,14 @@ export class DocumentExports {
       if (!isMissing(error))
         throw error;
     }
-    const all = await this.documents.list(workspace), selected: Array<{
+    const ids = [...new Set(documentIds)];
+    const { evidence, descendants } = await this.documents.selectedEvidence(workspace, ids, { includeDescendants: true });
+    const selected: Array<{
       record: DocumentEvidence;
       reference: z.infer<typeof manifestSchema>["documents"][number];
       children: DocumentEvidence[];
     }> = [];
-    for (const id of new Set(documentIds)) {
-      const record = await this.documents.evidence(workspace, id);
+    for (const record of evidence.slice(0, ids.length)) {
       if (record.provenance.parentId)
         throw new ApiError(400, "source_selection", "Select original source IDs only; descendants are included automatically and attachment citations remain separate.");
       const reference = sourceKind === "isir" ? await this.reference(workspace, record, manifest.documents) : { file: record.path, documentId: record.id, url: "", sha256: record.hash };
@@ -164,13 +165,7 @@ export class DocumentExports {
         throw new Error("Manifest source hash differs.");
       if (sourceKind === "isir" && selected.some(item => item.record.hash === record.hash && (item.reference.documentId !== reference.documentId || item.reference.url !== reference.url)))
         throw new Error("Selected identical bytes have ambiguous official references.");
-      const children: DocumentEvidence[] = [];
-      const descendants = new Set([id]);
-      for (const item of all)
-        if (item.provenance.parentId && descendants.has(item.provenance.parentId)) {
-          children.push(await this.documents.evidence(workspace, item.id));
-          descendants.add(item.id);
-        }
+      const children = evidence.filter(item => descendants.get(item.id) === record.id);
       if (!selected.some(item => item.reference.documentId === reference.documentId || item.record.hash === record.hash))
         selected.push({ record, reference, children });
     }

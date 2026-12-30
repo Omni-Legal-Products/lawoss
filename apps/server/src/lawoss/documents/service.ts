@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { CORPUS_EXTENSIONS, extractCorpusText, type CorpusAttachment } from "../../corpus/extract.js";
@@ -15,6 +17,9 @@ import { DOCUMENT_LIMITS as LIMIT, documentRecordSchema, type DocumentEvidence, 
 const outputRecordSchema = z.object({ sourceKind:z.enum(["isir","workspace"]), identityPath:z.string().nullable(), identityHash:z.string().nullable(), documentIds:z.array(z.string().uuid()).min(1).max(20), owned:z.boolean(), workspaceId:z.string(), path:z.string(), hash:z.string().regex(/^[a-f0-9]{64}$/), sourceHash:z.string(), verifiedHash:z.string().nullable(), kind:z.enum(["registry","summary"]), outputLanguage:z.enum(["cs","sk","en"]), verified:z.literal(false), legalApproval:z.literal(false), identity:z.object({caseNumber:z.string().nullable(),company:z.string().nullable(),sourceUrl:z.string().nullable(),project:z.string()}) });
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const summary = ({ pages, ...record }: DocumentRecord): DocumentSummary => ({ ...record, pageCount: new Set(pages.map(page => page.page).filter(page => page !== null)).size || (pages.length ? 1 : 0), readablePages: new Set(pages.filter(page => page.status === "complete").map(page => page.page)).size });
+const evidenceOf = (record: DocumentRecord): DocumentEvidence => ({
+  ...summary(record), pages: record.pages.map(({ text, ...page }) => page),
+});
 function originalRecord(records: DocumentRecord[], record: DocumentRecord): DocumentRecord {
   const seen = new Set<string>();
   while (record.provenance.parentId) {
@@ -93,7 +98,7 @@ export class LawossDocuments {
     if (!folders.some(folder => within(folder, absolute))) throw notLinked();
     return absolute;
   }
-  private async source(workspace: WorkspaceInfo, path: string, availableBytes = LIMIT.bytes) {
+  private async sourceFile(workspace: WorkspaceInfo, path: string, availableBytes = LIMIT.bytes) {
     const root = await realpath(workspace.path), requested = resolve(root, path);
     // Klient zaregistrovaný vnútri tohto klienta (N-A3-1): požadovaná cesta sa overí pred čítaním, cieľ odkazu po `realpath`;
     // na macOS a Windows bez ohľadu na veľkosť písmen. Nič sa nečíta.
@@ -117,22 +122,30 @@ export class LawossDocuments {
     if (!info.isFile()) throw new ApiError(400, "document_not_file", "This path is not a regular file. Nothing was read. Prepare a regular file instead.");
     if (info.size > LIMIT.bytes) throw new ApiError(400, "document_size", "Document exceeds 64 MiB.");
     if (info.size > availableBytes) throw new ApiError(429, "document_queue_bytes", "Queued documents exceed 128 MiB; narrow the batch.");
+    return { absolute, requested, info, path: linked ?? relative(root, requested).replaceAll("\\", "/") };
+  }
+  private async source(workspace: WorkspaceInfo, path: string, availableBytes = LIMIT.bytes) {
+    const { absolute, path: sourcePath } = await this.sourceFile(workspace, path, availableBytes);
     const bytes = await readFile(absolute);
     if (bytes.length > availableBytes) throw new ApiError(429, "document_queue_bytes", "Queued documents exceed 128 MiB; narrow the batch.");
     if (bytes.length > LIMIT.bytes) throw new Error("Document exceeds 64 MiB.");
-    return { path: linked ?? relative(root, requested).replaceAll("\\", "/"), bytes, hash: hash(bytes), extension: extname(absolute).toLowerCase() };
+    return { path: sourcePath, bytes, hash: hash(bytes), extension: extname(absolute).toLowerCase() };
+  }
+  private async recoveredRecords(workspace: WorkspaceInfo) {
+    const records = await this.records(workspace); let changed = false;
+    for (const record of records) if (["uploaded", "preparing"].includes(record.status) && !this.active.has(originalRecord(records, record).id)) {
+      record.status = record.pages.length ? "partial" : "failed"; record.complete = false; record.issue = "Preparation interrupted; retry the original source."; changed = true;
+    }
+    if (changed) {
+      const directory = await this.directory(workspace);
+      for (const record of records) if (!record.provenance.parentId && !this.active.has(record.id)) await rm(join(directory, `scratch-${record.id}`), { recursive: true, force: true });
+      await this.save(workspace, records);
+    }
+    return records;
   }
   async list(workspace: WorkspaceInfo): Promise<DocumentSummary[]> {
     return this.lock(async () => {
-      const records = await this.records(workspace); let changed = false;
-      for (const record of records) if (["uploaded", "preparing"].includes(record.status) && !this.active.has(originalRecord(records, record).id)) {
-        record.status = record.pages.length ? "partial" : "failed"; record.complete = false; record.issue = "Preparation interrupted; retry the original source."; changed = true;
-      }
-      if (changed) {
-        const directory = await this.directory(workspace);
-        for (const record of records) if (!record.provenance.parentId && !this.active.has(record.id)) await rm(join(directory, `scratch-${record.id}`), { recursive: true, force: true });
-        await this.save(workspace, records);
-      }
+      const records = await this.recoveredRecords(workspace);
       const hashes = new Map<string, string | undefined>();
       const reviewedRoots = new Set(records.filter(item => item.visualReview).map(item => originalRecord(records, item).id));
       for (const record of records.filter(item => reviewedRoots.has(item.id))) {
@@ -275,11 +288,67 @@ export class LawossDocuments {
     for (const page of record.pages) { const pageEnd = start + page.text.length; if (pageEnd > offset && start < end) pages.push({ ...page, text: page.text.slice(Math.max(0, offset - start), Math.min(page.text.length, end - start)) }); start = pageEnd + 2; }
     return { ...summary(record), text: text.slice(offset, end), pages, offset, nextOffset: end < text.length ? end : null, untrusted: true };
   }
-  async evidence(workspace:WorkspaceInfo,id:string):Promise<DocumentEvidence> {
-    const fresh=await this.read(workspace,id);
-    const record=await this.lock(async()=>(await this.records(workspace)).find(item=>item.id===id));
-    if(!record || record.hash!==fresh.hash || record.updatedAt!==fresh.updatedAt) throw new ApiError(409,"document_stale","Evidence changed during inspection.");
-    return {...summary(record),pages:record.pages.map(({text,...page})=>page)};
+  async evidence(workspace: WorkspaceInfo, id: string): Promise<DocumentEvidence> {
+    return (await this.selectedEvidence(workspace, [id])).evidence[0];
+  }
+  /** One binding inspects a single selection. Release the registry lock while
+   * hashing, then reject revisions or attachment changes before returning. */
+  async selectedEvidence(workspace: WorkspaceInfo, ids: readonly string[], options: { includeDescendants?: boolean } = {}) {
+    const selection = z.array(z.string().uuid()).min(1).max(LIMIT.records).parse(ids);
+    const selected = new Set(selection);
+    const capture = () => this.lock(async () => {
+      const records = await this.recoveredRecords(workspace);
+      const byId = new Map(records.map(record => [record.id, record]));
+      if (byId.size !== records.length) throw new ApiError(409, "document_stale", "Duplicate document identity.");
+      const descendants = new Map<string, string>();
+      for (const record of records) {
+        if (!record.provenance.parentId) continue;
+        const owner = originalRecord(records, record);
+        if (selected.has(owner.id)) descendants.set(record.id, owner.id);
+      }
+      const include = options.includeDescendants ? new Set([...selection, ...descendants.keys()]) : selected;
+      const originals = new Map<string, { path: string; hash: string }>();
+      const evidence = [...include].map(id => {
+        const record = byId.get(id);
+        if (!record) throw new ApiError(404, "document_missing", "Document record not found.");
+        const original = originalRecord(records, record);
+        if (this.active.has(original.id) || ["uploaded", "preparing"].includes(record.status))
+          throw new ApiError(409, "document_pending", "Preparation is not finished.");
+        if (original.path !== record.provenance.sourcePath)
+          throw new ApiError(409, "document_stale", "Document provenance changed.");
+        originals.set(original.id, { path: original.path, hash: original.hash });
+        return evidenceOf(record);
+      });
+      return { evidence, originals, descendants };
+    });
+    const before = await capture();
+    const files = [];
+    for (const original of before.originals.values()) {
+      const file = await this.sourceFile(workspace, original.path);
+      const digest = createHash("sha256");
+      let size = 0;
+      for await (const chunk of createReadStream(file.absolute)) {
+        size += chunk.length;
+        if (size > LIMIT.bytes) throw new ApiError(400, "document_size", "Document exceeds 64 MiB.");
+        digest.update(chunk);
+      }
+      if (digest.digest("hex") !== original.hash) throw new ApiError(409, "document_stale", "Source has changed; prepare it again.");
+      files.push(file);
+    }
+    const after = await capture();
+    // Re-admission only reorders an unchanged preparation in the list.
+    const semantic = ({ admittedAt, ...record }: DocumentEvidence) => record;
+    if (!isDeepStrictEqual(before.evidence.map(semantic), after.evidence.map(semantic)) ||
+        !isDeepStrictEqual(before.originals, after.originals) || !isDeepStrictEqual(before.descendants, after.descendants))
+      throw new ApiError(409, "document_stale", "Evidence changed during inspection.");
+    for (const { requested, absolute, info } of files) {
+      const current = await stat(absolute);
+      if (current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size ||
+          current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs ||
+          (await realpath(requested)).normalize("NFC") !== absolute.normalize("NFC"))
+        throw new ApiError(409, "document_stale", "Source changed during inspection.");
+    }
+    return { evidence: after.evidence, descendants: after.descendants };
   }
   async reviewDecorativePages(workspace: WorkspaceInfo, id: string, input: { expectedHash: string; expectedUpdatedAt: number; pages: number[]; confirmation: "decorative-only" }) {
     return this.lock(async () => {

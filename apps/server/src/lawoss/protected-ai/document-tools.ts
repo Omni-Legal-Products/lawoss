@@ -55,9 +55,11 @@ export class ProtectedDocumentTools {
     const root = await selectedRoot(this.rootReference, this.directoryReference);
     if (digest([this.workspace.id, ...root.identity]) !== this.rootIdentity)
       throw new ApiError(409, "protected_source_stale", "The selected project or case directory changed.");
+    const ids = this.sources.map(source => source.id);
+    const { evidence: inspected, descendants } = await this.documents.selectedEvidence(this.workspace, ids);
     const evidence = [];
-    for (const source of this.sources) {
-      const current = await this.documents.evidence(this.workspace, source.id);
+    for (const [index, current] of inspected.entries()) {
+      const source = this.sources[index];
       if (current.hash !== source.hash || current.workspaceId !== this.workspace.id)
         throw new ApiError(409, "protected_source_stale", "The selected prepared evidence changed.");
       const physical = await resolveWorkspaceFilePath(this.workspace.path, current.provenance.sourcePath);
@@ -70,10 +72,9 @@ export class ProtectedDocumentTools {
       const { admittedAt: _admittedAt, ...semanticEvidence } = current;
       evidence.push(semanticEvidence);
     }
-    const selected = new Set(this.sources.map(source => source.id));
-    const all = await this.documents.list(this.workspace);
+    const selected = new Set(ids);
     if (evidence.some(record => record.provenance.parentId && !selected.has(record.provenance.parentId))
-      || all.some(record => record.provenance.parentId && selected.has(record.provenance.parentId) && !selected.has(record.id)))
+      || [...descendants.keys()].some(id => !selected.has(id)))
       throw new ApiError(409, "protected_source_selection", "Select the original sources and their complete prepared attachment tree.");
     return { sourceSetSha256: digest(evidence.sort((a, b) => a.id.localeCompare(b.id))), rootIdentity: this.rootIdentity };
   }

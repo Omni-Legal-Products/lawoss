@@ -3,10 +3,73 @@ import { access, mkdir, mkdtemp, readFile, writeFile, rm, symlink } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LawossDocuments } from "../documents/service.js";
+import type { DocumentRecord } from "../documents/types.js";
 import { DocumentPreparation } from "../../document-preparation/service.js";
 import { OcrManager } from "../../ocr/manager.js";
 import type { WorkspaceInfo } from "../../types.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
+
+test("a protected binding checks each original once, includes every attachment and rejects changes during inspection", async () => {
+  const root = await mkdtemp(join(tmpdir(), "protected-document-batch-"));
+  const workspace: WorkspaceInfo = { id: "synthetic", name: "Synthetic", path: root, preset: "", workspaceType: "local" };
+  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr);
+  let checks = 0, onSecond: (() => Promise<void>) | undefined;
+  const documents = new LawossDocuments({ configPath: join(root, "config.json") }, preparation, undefined, async () => {
+    if (++checks === 2) await onSecond?.();
+    return [];
+  });
+  try {
+    await writeFile(join(root, "mail.eml"), [
+      "From: sender@example.invalid", "MIME-Version: 1.0", 'Content-Type: multipart/mixed; boundary="parts"', "",
+      "--parts", "Content-Type: text/plain", "", "Synthetic mail",
+      "--parts", "Content-Type: text/plain", 'Content-Disposition: attachment; filename="child.txt"', "",
+      "Synthetic attachment", "--parts--", "",
+    ].join("\r\n"));
+    await writeFile(join(root, "other.txt"), "Second original");
+    const [mail, other] = await documents.prepare(workspace, ["mail.eml", "other.txt"]);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if ((await documents.list(workspace)).every(record => record.status === "readable")) break;
+      await Bun.sleep(10);
+    }
+    const child = (await documents.list(workspace)).find(record => record.provenance.parentId === mail.id);
+    if (!child) throw new Error("Missing prepared attachment");
+    const sources = [mail, child, other].map(({ id, hash }) => ({ id, hash }));
+    await expect(ProtectedDocumentTools.open({ documents, workspace, sources: sources.filter(source => source.id !== child.id) })).rejects.toMatchObject({ code: "protected_source_selection" });
+    const tools = await ProtectedDocumentTools.open({ documents, workspace, sources });
+    checks = 0;
+    const before = await tools.currentBinding();
+    expect(checks).toBe(2);
+    const signal = new AbortController().signal;
+    await tools.invoke("lawoss_documents_export", {
+      path: "mail-summary.md", kind: "summary", outputLanguage: "cs", documentIds: [mail.id, other.id], entries: [],
+    }, signal);
+    const saved = await readFile(join(root, "mail-summary.md"), "utf8");
+    const summary: unknown = JSON.parse(saved.slice(saved.lastIndexOf("```json\n") + 8, saved.lastIndexOf("```")));
+    expect(summary).toMatchObject({ sources: [
+      { documentId: mail.id, coverage: { children: [{ hash: child.hash, provenance: child.provenance }] } },
+      { documentId: other.id, coverage: { children: [] } },
+    ] });
+    const path = join(root, ".legalwork", "lawoss-documents", "records.json");
+    const original = await readFile(path, "utf8");
+    checks = 0;
+    onSecond = async () => {
+      const records: DocumentRecord[] = JSON.parse(original);
+      records[0].updatedAt++;
+      await writeFile(path, JSON.stringify(records));
+    };
+    await expect(tools.currentBinding()).rejects.toMatchObject({ code: "document_stale" });
+    await writeFile(path, original);
+    expect(await tools.currentBinding()).toEqual(before);
+    const mailPath = join(root, "mail.eml"), originalMail = await readFile(mailPath);
+    checks = 0;
+    onSecond = () => writeFile(mailPath, "Changed while inspecting second original");
+    await expect(tools.currentBinding()).rejects.toMatchObject({ code: "document_stale" });
+    await writeFile(mailPath, originalMail);
+    onSecond = undefined;
+    await writeFile(join(root, "other.txt"), "Changed original");
+    await expect(tools.currentBinding()).rejects.toMatchObject({ code: "document_stale" });
+  } finally { await documents.stop(); preparation.stop(); ocr.stop(); await rm(root, { recursive: true, force: true }); }
+});
 
 test("protected document tools read only the selected prepared evidence and reject a foreign source and arbitrary execution", async () => {
   const root = await mkdtemp(join(tmpdir(), "protected-document-tools-"));

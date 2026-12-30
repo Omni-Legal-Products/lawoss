@@ -4,6 +4,7 @@ type LiveSession = {
   sessionId: string;
   activityRevision: number;
   busy?: boolean;
+  execution?: "submitted" | "running";
   pendingActivity?: PendingActivity;
   assertCurrent(): Promise<void>;
 };
@@ -15,6 +16,10 @@ export async function readSessionActivity(entry: LiveSession, signal: AbortSigna
   signal.throwIfAborted();
   await entry.assertCurrent();
   signal.throwIfAborted();
+  // The owned v2 event stream reports running for the submitted turn.
+  // Stop using that evidence on interrupt, terminal, or wait completion.
+  // Idle, admission, and checkpoint decisions still require a guest read.
+  if (entry.busy && entry.execution === "running") return { [entry.sessionId]: { type: "running" } };
   const pending = entry.pendingActivity;
   if (entry.busy && pending && !pending.joined && !pending.signal.aborted && entry.activityRevision === pending.revision) {
     // At most one extra waiter, even if a guest stalls and readers disconnect.

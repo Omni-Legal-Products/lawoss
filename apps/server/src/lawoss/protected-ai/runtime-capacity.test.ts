@@ -110,6 +110,7 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
   let starts = 0, active = 0, maximum = 0;
   const busy = new Set<string>(), stopped: string[] = [], captured: string[] = [], aborted: string[] = [];
   const guests = new Map<string, ProtectedVmOpen>();
+  let statusReads = 0;
   let metadata: ((request: Request) => Promise<Response>) | undefined;
   let heldPath = "", releaseRead: () => void = () => {}, readStarted: () => void = () => {}, readAborted = false;
   const reading = new Promise<void>(resolve => { readStarted = resolve; });
@@ -125,6 +126,7 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
         // Each accepted turn stays running until the test releases its guest wait barrier.
         beforeTerminal: () => new Promise<void>(resolve => { terminals.set(id, resolve); }),
         intercept: (request, path) => {
+          if (path === "/api/session/active") statusReads++;
           if (metadata && request.method === "GET" && path === `/api/session/${id}`) return metadata(request);
           if (path === "/_protected/checkpoint") captured.push(id);
           if (path.endsWith("/interrupt")) aborted.push(id);
@@ -156,7 +158,7 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
       metadata = async request => {
         const title = `Snapshot ${++reads}`;
         started.resolve();
-        await finish.promise;
+        if (reads === 1) await finish.promise;
         request.signal.throwIfAborted();
         return Response.json({ data: guestSession(id, title) });
       };
@@ -180,13 +182,22 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
         expect(reads).toBe(1);
         caller.abort(new Error("First SDK reader left"));
         await expect(firstRead).rejects.toBe(caller.signal.reason);
+        const observing = new AbortController(), events = runtime.events(workspace.id, observing.signal).body!.getReader();
+        try {
+          fakes.get(id)!.emit({ id: "evt_renamed", type: "session.renamed", data: { sessionID: id, title: "Snapshot 2" } });
+          expect(new TextDecoder().decode((await events.read()).value)).toContain("evt_renamed");
+          // A consumer of the published rename must see a new guest read
+          // while older subscribers still own their in-flight snapshot.
+          expect(await (await proxy(new Request(url, { signal: AbortSignal.timeout(1000) }))).json())
+            .toEqual({ data: { ...guestSession(id, "Snapshot 2"), location } });
+        } finally { observing.abort(); await events.cancel(); events.releaseLock(); }
         finish.resolve();
         const responses = await Promise.all(followers.map(reader => reader.response));
         expect(new Set(responses).size).toBe(4);
         for (const response of responses) expect(await response.json()).toEqual({ data: { ...guestSession(id, "Snapshot 1"), location } });
-        expect(reads).toBe(1);
-        expect(await (await proxy(new Request(url))).json()).toEqual({ data: { ...guestSession(id, "Snapshot 2"), location } });
         expect(reads).toBe(2);
+        expect(await (await proxy(new Request(url))).json()).toEqual({ data: { ...guestSession(id, "Snapshot 3"), location } });
+        expect(reads).toBe(3);
       } finally { finish.resolve(); metadata = undefined; }
     }
     // Engine v2: an accepted queued turn keeps its worker busy until its own terminal receipt.
@@ -195,6 +206,24 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     for (const turn of turns) void turn.catch(() => {});
     for (let i = 0; i < 200 && terminals.size < 2; i++) await Bun.sleep(5);
     expect(terminals.size).toBe(2);
+    if (readKind === "session") {
+      const sessionID = first.session.id;
+      const status = async () => (await runtime.workspaceStatus(workspace.id, new Request("http://host/api/session/active"), sessionID)).json();
+      const observing = new AbortController(), events = runtime.events(workspace.id, observing.signal).body!.getReader();
+      const emit = async (type: string, id: string) => {
+        fakes.get(id)!.emit({ id: "evt_activity", type, data: { sessionID: id } });
+        expect(new TextDecoder().decode((await events.read()).value)).toContain(type);
+      };
+      try {
+        const before = statusReads;
+        await emit("session.execution.started", second.session.id);
+        expect(await status()).toEqual({ data: {} });
+        expect(statusReads).toBe(before + 1);
+        await emit("session.execution.started", sessionID);
+        expect(await status()).toEqual({ data: { [sessionID]: { type: "running" } } });
+        expect(statusReads).toBe(before + 1);
+      } finally { observing.abort(); await events.cancel(); events.releaseLock(); }
+    }
     busy.add(first.session.id); busy.add(second.session.id);
     await expect(runtime.open(input, AbortSignal.timeout(3000))).rejects.toMatchObject({ code: "protected_runtime_capacity" });
     expect(starts).toBe(2); expect(stopped).toEqual([]); expect(aborted).toEqual([]);
@@ -205,6 +234,12 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     busy.add(first.session.id);
     terminals.get(first.session.id)!();
     expect(await turns[0]).toMatchObject({ outcome: "succeeded" });
+    if (readKind === "session") {
+      const before = statusReads;
+      const current = await runtime.workspaceStatus(workspace.id, new Request("http://host/api/session/active"), first.session.id);
+      expect(await current.json()).toEqual({ data: { [first.session.id]: { type: "busy" } } });
+      expect(statusReads).toBe(before + 1);
+    }
     const observing = new AbortController(), reader = runtime.events(workspace.id, observing.signal).body!.getReader();
     try {
       fakes.get(first.session.id)!.emit({ id: "evt_idle", type: "session.idle", location: { directory: "/tmp/home/protected-engine/workspace" }, data: { sessionID: first.session.id } });
