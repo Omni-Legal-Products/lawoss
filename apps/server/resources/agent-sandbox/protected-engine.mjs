@@ -4,7 +4,7 @@
  * LAWOSS v2: the guest engine is the reviewed OpenCode 2 derivative (`/api/...`). */
 import { spawn } from "node:child_process";
 import { Agent, createServer, request } from "node:http";
-import { copyFile, chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, chmod, lstat, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { once } from "node:events";
@@ -212,11 +212,19 @@ async function initializeEngine(port, authorization, modelId) {
 
 async function fileDigest(file, limit = MAX_RESPONSE) {
   const hash = createHash("sha256"); let bytes = 0;
-  for await (const chunk of createReadStream(file)) {
-    bytes += chunk.length;
-    if (bytes > limit) throw new Error("Measured file exceeds its bound");
-    hash.update(chunk);
-  }
+  // Reuse a single fixed-size buffer while measuring the executable.
+  // Allocating a new buffer per read touches fresh guest RAM under TCG.
+  const source = await open(file, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(256 * 1024);
+    for (;;) {
+      const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      bytes += bytesRead;
+      if (bytes > limit) throw new Error("Measured file exceeds its bound");
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally { await source.close(); }
   return hash.digest("hex");
 }
 
@@ -272,6 +280,20 @@ finally:
   }
 }
 
+// A response already parsed in full needs no second relay request for
+// headers and no third for its sole chunk. Never wait here for more bytes.
+function completeJson(command, response, headers) {
+  if (command.completeJson !== true || command.method !== "GET" || !command.path.startsWith("/api/session/") ||
+      response.statusCode !== 200 || !response.complete || response.aborted || response.errored ||
+      response.headers["transfer-encoding"] || response.headers["content-encoding"] ||
+      !/^application\/json(?:\s*;|$)/i.test(headers["content-type"] ?? "")) return;
+  const bytes = response.readableLength;
+  if (bytes < 1 || bytes > CHUNK || response.headers["content-length"] !== String(bytes)) return;
+  const body = response.read(bytes);
+  if (!Buffer.isBuffer(body) || body.length !== bytes) throw new Error("Incomplete protected session reply");
+  return { status: 200, headers, bytes, data: body.toString("base64") };
+}
+
 async function execute(command, enginePort, authorization) {
   if (!command || !/^[0-9a-f-]{36}$/.test(command.id)) throw new Error("Invalid host request identity");
   if (command.kind === "cancel") { tasks.get(command.id)?.abort(); return; }
@@ -299,20 +321,25 @@ async function execute(command, enginePort, authorization) {
     if (body.length > MAX_BODY) throw new Error("Host request exceeds bound");
     const response = await privateRequest(enginePort, target.pathname + target.search, command.method, headers, body,
       AbortSignal.any([lifetime.signal, controller.signal]));
-    let size = 0;
+    let complete;
     try {
-      await capability("/rpc/result", { kind: "head", id: command.id, status: response.statusCode ?? 502,
-        headers: Object.fromEntries(Object.entries(response.headers).filter(([name, value]) => ["content-type", "cache-control"].includes(name) && typeof value === "string")) });
-      for await (const part of response) {
-        size += part.byteLength; if (size > MAX_RESPONSE) throw new Error("Private engine response exceeds bound");
-        for (let offset = 0; offset < part.byteLength; offset += CHUNK) {
-          controller.signal.throwIfAborted();
-          await capability("/rpc/result", { kind: "chunk", id: command.id, data: Buffer.from(part.subarray(offset, offset + CHUNK)).toString("base64") }, AbortSignal.any([lifetime.signal, controller.signal]));
+      const responseHeaders = Object.fromEntries(Object.entries(response.headers).filter(([name, value]) => ["content-type", "cache-control"].includes(name) && typeof value === "string"));
+      complete = completeJson(command, response, responseHeaders);
+      if (!complete) {
+        await capability("/rpc/result", { kind: "head", id: command.id, status: response.statusCode ?? 502, headers: responseHeaders });
+        let size = 0;
+        for await (const part of response) {
+          size += part.byteLength; if (size > MAX_RESPONSE) throw new Error("Private engine response exceeds bound");
+          for (let offset = 0; offset < part.byteLength; offset += CHUNK) {
+            controller.signal.throwIfAborted();
+            await capability("/rpc/result", { kind: "chunk", id: command.id, data: Buffer.from(part.subarray(offset, offset + CHUNK)).toString("base64") }, AbortSignal.any([lifetime.signal, controller.signal]));
+          }
         }
       }
     } finally { await closePrivateResponse(response); }
+    if (complete) controller.signal.throwIfAborted();
     terminalAttempted = true;
-    await capability("/rpc/result", { kind: "end", id: command.id });
+    await capability("/rpc/result", { kind: "end", id: command.id, complete });
   } catch (error) {
     // A failed terminal ACK is ambiguous; never emit a second terminal frame.
     if (terminalAttempted) throw error;

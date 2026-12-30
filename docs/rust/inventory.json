@@ -27230,7 +27230,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/vm-engine.test.ts",
-"lines": 450,
+"lines": 540,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27240,7 +27240,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/vm-engine.ts",
-"lines": 365,
+"lines": 385,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",

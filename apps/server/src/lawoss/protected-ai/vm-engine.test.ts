@@ -42,6 +42,11 @@ async function harness(options: { manualReady?: boolean; drain?: Promise<void>; 
   return { opening, started, send, cancel: () => controller.abort(), stopped: () => stopped, close: async () => { try { await (await opening).stop(); } finally { await rm(root, { recursive: true }); } } };
 }
 function decoded(response: OutboundResponse): unknown { return JSON.parse(Buffer.from(response.bodyBase64, "base64").toString()); }
+function completeJson(text: string) {
+  const bytes = Buffer.from(text);
+  return { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    bytes: bytes.length, data: bytes.toString("base64") };
+}
 async function holdReads(engine: ProtectedVmEngine, h: Awaited<ReturnType<typeof harness>>, count = 12) {
   const reads: Array<Promise<Response>> = [], commands: Array<{id:string}> = [];
   for (let i = 0; i < count; i++) {
@@ -216,6 +221,91 @@ describe("protected VM bridge protocol (stub worker, no VM confinement claim)", 
       expect(next).toMatchObject({kind:"request",method:"GET",path:"/api/session/ses_fixture/context"});
       await h.send("/rpc/result",{kind:"head",id:next.id,status:204,headers:{}});await h.send("/rpc/result",{kind:"end",id:next.id});await probe;
     } finally { await h.close(); await Promise.allSettled(reads); }
+  });
+
+  test("a complete session read needs only END and still occupies its guest credit until retirement", async () => {
+    const h = await harness(), engine = await h.opening;
+    const held = await holdReads(engine, h, 11);
+    let consumed = 0;
+    try {
+      const read = engine.fetch(new Request("http://private-engine/api/session/active"));
+      void read.catch(() => {});
+      const command = decoded(await h.send("/rpc/next"));
+      expect(command).toMatchObject({ kind: "request", completeJson: true });
+      if (!command || typeof command !== "object" || !("id" in command)) throw new Error("Missing session read");
+      const body = new ReadableStream<Uint8Array>({ pull(controller) { consumed++; controller.close(); } }, { highWaterMark: 0 });
+      const queued = engine.fetch(new Request("http://private-engine/api/session", { method: "POST", body }));
+      void queued.catch(() => {});
+      const text = '{"data":{"ses_1":{"type":"running","label":"čítanie"}}}';
+      const end = { kind: "end", id: command.id, complete: completeJson(text) };
+      await h.send("/rpc/result", end);
+      const response = await read;
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe(text);
+      await expect(h.send("/rpc/result", end)).rejects.toThrow("identity");
+      expect(consumed).toBe(0);
+      await h.send("/rpc/result", { kind: "retired", id: command.id });
+      expect(decoded(await h.send("/rpc/next"))).toMatchObject({ method: "POST" });
+      expect(consumed).toBe(1);
+    } finally { await h.close(); await Promise.allSettled(held.reads); }
+  });
+
+  test("malformed or late complete frames cannot replace a streaming read", async () => {
+    const h = await harness(), engine = await h.opening;
+    try {
+      const read = engine.fetch(new Request("http://private-engine/api/session/ses_one/message"));
+      void read.catch(() => {});
+      const command = decoded(await h.send("/rpc/next"));
+      if (!command || typeof command !== "object" || !("id" in command)) throw new Error("Missing session read");
+      const id = command.id, valid = completeJson("{}");
+      for (const complete of [
+        { ...valid, bytes: 1 }, { ...valid, data: "!" }, { ...valid, status: 204 }, completeJson("x".repeat(32769)),
+        { ...valid, headers: { "content-type": "text/event-stream" } },
+        { ...valid, headers: { ...valid.headers, "x-protected-sha256": "a".repeat(64) } },
+      ]) await expect(h.send("/rpc/result", { kind: "end", id, complete })).rejects.toThrow();
+      await h.send("/rpc/result", { kind: "head", id, status: 200, headers: {} });
+      const text = (await read).text();
+      await expect(h.send("/rpc/result", { kind: "end", id, complete: valid })).rejects.toThrow();
+      await h.send("/rpc/result", { kind: "chunk", id, data: valid.data });
+      await h.send("/rpc/result", { kind: "end", id });
+      expect(await text).toBe("{}");
+      await h.send("/rpc/result", { kind: "retired", id });
+    } finally { await h.close(); }
+  });
+
+  test("events, writes and checkpoints cannot use a complete session read", async () => {
+    const h = await harness(), engine = await h.opening;
+    try {
+      for (const path of ["/api/event", "/api/session", "/_protected/checkpoint"]) {
+        const read = engine.fetch(new Request("http://private-engine" + path, { method: path === "/api/session" ? "POST" : "GET" }));
+        void read.catch(() => {});
+        const command = decoded(await h.send("/rpc/next"));
+        if (!command || typeof command !== "object" || !("id" in command)) throw new Error("Missing request");
+        expect(command).not.toHaveProperty("completeJson");
+        await expect(h.send("/rpc/result", { kind: "end", id: command.id, complete: completeJson("{}") })).rejects.toThrow();
+        await h.send("/rpc/result", { kind: "error", id: command.id, message: "fixture" });
+        await expect(read).rejects.toThrow("fixture");
+        await h.send("/rpc/result", { kind: "retired", id: command.id });
+      }
+    } finally { await h.close(); }
+  });
+
+  test("a cancelled status read acknowledges a late complete body without resurrecting it", async () => {
+    const h = await harness(), engine = await h.opening, caller = new AbortController();
+    try {
+      const read = engine.fetch(new Request("http://private-engine/api/session/active", { signal: caller.signal }));
+      const command = decoded(await h.send("/rpc/next"));
+      if (!command || typeof command !== "object" || !("id" in command)) throw new Error("Missing request");
+      caller.abort(new Error("left"));
+      await expect(read).rejects.toBe(caller.signal.reason);
+      expect(decoded(await h.send("/rpc/next"))).toEqual({ kind: "cancel", id: command.id });
+      const end = { kind: "end", id: command.id, complete: completeJson("{}") };
+      expect(decoded(await h.send("/rpc/result", end))).toEqual({ ok: true });
+      await h.send("/rpc/result", { kind: "retired", id: command.id });
+      await expect(h.send("/rpc/result", end)).rejects.toThrow("identity");
+    } finally { await h.close(); }
   });
 
   test("retirement cannot release an active response and completed duplicate frames remain refused", async () => {

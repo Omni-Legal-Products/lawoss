@@ -19,7 +19,7 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 |---|---|---|---:|---:|---:|---:|---:|---|
 | 1 | Datové schránky (ISDS) | lawoss-isds | 31 | 5,760 | 16 | 23 | 0 | SOAP client, parity on recorded fixtures |
 | 1 | Core utilities, wiki text | lawoss-core | 43 | 5,681 | 34 | 0 | 0 | pure, property-tested |
-| 1 | Approvals, audit, AI governance | lawoss-governance | 33 | 4,079 | 38 | 12 | 0 | hash-chained ledger; human gate |
+| 1 | Approvals, audit, AI governance | lawoss-governance | 33 | 4,099 | 38 | 12 | 0 | hash-chained ledger; human gate |
 | 1 | Calendar, deadlines, calculations | lawoss-deadlines, lawoss-calendar | 37 | 2,581 | 22 | 7 | 0 | pure logic first, store in phase 2 |
 | 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,201 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
 | 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,853 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
@@ -43,7 +43,7 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 | — | Shared UI/types packages | — (stays TypeScript); types via ts-rs | 127 | 16,528 | 6 | 0 | 0 | generate TS types from Rust |
 | — | Engine plugins (run inside opencode) | — (stays TypeScript) | 101 | 13,031 | 89 | 0 | 0 | keep; opencode plugin API is JS |
 | — | Engine release tooling | — (build tooling) | 8 | 755 | 6 | 0 | 0 | keep |
-| | **Total** | | 3076 | 536,254 | 1019 | 671 | 64 | **to port: 206,678 lines** |
+| | **Total** | | 3076 | 536,274 | 1019 | 671 | 64 | **to port: 206,698 lines** |
 
 The React UI (≈299 k lines), the opencode engine plugins and the shared UI packages **stay TypeScript**: Tauri hosts the
 same UI build, and opencode loads JS plugins. Rust types are exported to TS with `ts-rs` so the UI keeps its contracts.

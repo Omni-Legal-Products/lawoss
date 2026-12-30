@@ -11,10 +11,18 @@ const MAX_WAITING = 64;
 const TOOL_NAMES = ["lawoss_documents_list", "lawoss_documents_read", "lawoss_documents_export", "lawoss_documents_validate"] as const;
 const idSchema = z.string().uuid();
 const headersSchema = z.record(z.string().max(128), z.string().max(8192)).refine((headers) => Object.keys(headers).length <= 64);
+const chunkSchema = z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
+const completeJsonSchema = z.object({
+  status: z.literal(200), bytes: z.number().int().positive().max(CHUNK_BYTES), data: chunkSchema,
+  headers: z.object({
+    "content-type": z.string().max(8192).regex(/^application\/json(?:\s*;|$)/i),
+    "cache-control": z.string().max(8192).optional(),
+  }).strict(),
+}).strict();
 const resultSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("head"), id: idSchema, status: z.number().int().min(200).max(599), headers: headersSchema }).strict(),
-  z.object({ kind: z.literal("chunk"), id: idSchema, data: z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) }).strict(),
-  z.object({ kind: z.literal("end"), id: idSchema }).strict(),
+  z.object({ kind: z.literal("chunk"), id: idSchema, data: chunkSchema }).strict(),
+  z.object({ kind: z.literal("end"), id: idSchema, complete: completeJsonSchema.optional() }).strict(),
   z.object({ kind: z.literal("error"), id: idSchema, message: z.string().max(1024) }).strict(),
   z.object({ kind: z.literal("retired"), id: idSchema }).strict(),
 ]);
@@ -34,7 +42,7 @@ export type ProtectedVmOpen = {
   handleOutbound: (request: OutboundRequest, signal: AbortSignal) => Promise<OutboundResponse>;
   handleTool: (request: ProtectedVmToolCall, signal: AbortSignal) => Promise<unknown>;
 };
-type Command = { kind: "request"; id: string; method: string; path: string; headers: Record<string, string>; bodyBase64: string } | { kind: "cancel"; id: string };
+type Command = { kind: "request"; id: string; method: string; path: string; headers: Record<string, string>; bodyBase64: string; completeJson?: true } | { kind: "cancel"; id: string };
 type Pending = {
   resolve: (response: Response) => void;
   reject: (error: Error) => void;
@@ -43,6 +51,7 @@ type Pending = {
   bytes: number;
   head: boolean;
   checkpoint: boolean;
+  completeJson: boolean;
   signal: AbortSignal;
   abort: () => void;
 };
@@ -248,8 +257,9 @@ export class ProtectedVmEngine {
       const headers: Record<string, string> = {};
       for (const name of ["content-type", "accept"]) { const value = request.headers.get(name); if (value) headers[name] = value; }
       const id = randomUUID();
+      const completeJson = request.method === "GET" && path.startsWith("/api/session/");
       const response = new Promise<Response>((resolve, reject) => {
-        const pending: Pending = { resolve, reject, bytes: 0, head: false, checkpoint: path === "/_protected/checkpoint", signal: request.signal,
+        const pending: Pending = { resolve, reject, bytes: 0, head: false, checkpoint: path === "/_protected/checkpoint", completeJson, signal: request.signal,
           abort: () => {
             if (!this.pending.has(id)) return;
             this.release(id, pending, failure(request.signal.reason), true);
@@ -258,7 +268,8 @@ export class ProtectedVmEngine {
         this.pending.set(id, pending);
         this.leases.set(id, "active"); this.reading--; reserved = false;
         request.signal.addEventListener("abort", pending.abort, { once: true });
-        this.enqueue({ kind: "request", id, method: request.method, path, headers, bodyBase64: Buffer.concat(chunks).toString("base64") });
+        this.enqueue({ kind: "request", id, method: request.method, path, headers, bodyBase64: Buffer.concat(chunks).toString("base64"),
+          ...(completeJson ? { completeJson: true } : {}) });
         if (request.signal.aborted) pending.abort();
       });
       return response;
@@ -279,6 +290,15 @@ export class ProtectedVmEngine {
       throw new Error("Unknown protected engine request identity.");
     }
     if (result.kind === "error") { this.release(result.id, pending, new Error(result.message)); return jsonResponse({ ok: true }); }
+    if (result.kind === "end" && result.complete) {
+      if (!pending.completeJson || pending.head) throw new Error("Unexpected complete protected engine response.");
+      const { status, headers, bytes, data } = result.complete;
+      const body = Buffer.from(data, "base64");
+      if (body.length !== bytes || body.toString("base64") !== data) throw new Error("Invalid complete protected engine body.");
+      pending.resolve(new Response(body, { status, headers }));
+      this.release(result.id, pending);
+      return jsonResponse({ ok: true });
+    }
     if (result.kind === "head") {
       if (pending.head) throw new Error("Duplicate protected engine response headers.");
       if (pending.checkpoint && (result.status !== 200 || result.headers["content-type"] !== "application/octet-stream" ||
