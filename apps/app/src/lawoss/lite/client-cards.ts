@@ -4,11 +4,10 @@
  * Stav práce prípadu ani stav kontroly súboru OKF neeviduje, preto tu nie sú.
  */
 import { daysBetween, isOfficeFile, type MatterInput, type MatterOverview, type UpcomingDeadline } from "../../../../../lawoss/okf/read";
-import { pendingInputs } from "../../../../../lawoss/okf/inputs";
 import type { MatterViews, SectionId, ViewFamily } from "../../../../../lawoss/okf/views";
 import { deadlineText, isCalendarDay } from "../okf/view-rules";
 import type { OkfClient } from "../okf/read-model";
-import { folderInputs, isFiled } from "./inputs-model";
+import { folderInputs, isFiled, overviewPendingInputs } from "./inputs-model";
 import { dayTone, type DayTone } from "./today-model";
 
 /** Najviac toľko kariet pred „Zobraziť všetky prípady“. */
@@ -171,7 +170,7 @@ export function inputCounts(matterInputs: readonly MatterInput[], matterPaths: r
       if (line.trim().split("|").slice(1, -1).map((cell) => cell.trim())[4] === "processed") processed++;
     }
   }
-  const pending = new Map(inputs.flatMap(pendingInputs).map((entry) => [`${entry.file}\u0000${entry.id}`, entry]));
+  const pending = new Map(overviewPendingInputs(inputs).map((entry) => [`${entry.file}\u0000${entry.id}`, entry]));
   // Vlastný priečinok prípadu na nezaradené (#241) platí aj tu, nie len na Dnes.
   const inboxes = new Map(matterInputs.flatMap((input) => input.inbox ? [[input.path, input.inbox] as const] : []));
   const unfiled = [...pending.values(), ...folder].filter((entry) => !isFiled(entry, matterPaths, inboxes)).length;
