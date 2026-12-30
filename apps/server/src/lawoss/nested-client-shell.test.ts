@@ -1,15 +1,17 @@
 // LAWOSS #264 (rozhodnutie MČ 31. 10. 2026): príkaz spravovaného shellu (`legalwork_shell` → `AgentSandboxService.run`)
 // z chatu nadradeného klienta, ktorý spomína priečinok vnoreného iného klienta, dostane kartu s varovaním aj v YOLO.
 // Vnorený priečinok bez karty pod kartou nadradeného je spis toho istého klienta: bez karty. Údaje sú syntetické.
-import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ApprovalService } from "../approvals.js";
 import { AgentSandboxService } from "../agent-sandbox/service.js";
+import { writeSessionSandbox } from "../agent-sandbox/settings.js";
 import { closeRuntimeOpencodeConfig, GLOBAL_TOOL_PERMISSIONS_ID, writeRuntimeOpencodeConfig } from "../runtime-opencode-config-store.js";
 import type { ApprovalRequest, ServerConfig } from "../types.js";
-import { nestedClientInCommand, separateNestedClientRoots } from "./linked-folders.js";
+import { nestedClientInCommand, officeProfilePath, separateNestedClientRoots } from "./linked-folders.js";
 import { writeYoloMode } from "./yolo-mode.js";
 import { nativeRow } from "./test-support/native-config.js";
 
@@ -56,7 +58,43 @@ test("nestedClientInCommand: absolútna aj relatívna cesta a pracovný priečin
   expect(await nestedClientInCommand(none.config, none.config.workspaces[0]!, { command: `ls "Dcéra s.r.o."` }, none.parent)).toBe(none.nested);
 });
 
-test("príkaz na tomto počítači do priečinka vnoreného iného klienta: karta s varovaním aj v YOLO, nezapamätá sa; vlastný príkaz v YOLO bez karty", async () => {
+test("only nested canonical roots need cards, preserving registration order and repeated roots", async () => {
+  const { config, parent, nested } = await setup("both");
+  const [owner, child] = config.workspaces;
+  const practice = dirname(parent);
+  const sibling = join(practice, "Tatran2");
+  const second = join(parent, "Second");
+  const alias = join(practice, "Alias");
+  const outside = join(parent, "Outside");
+  await mkdir(sibling);
+  await mkdir(second);
+  await writeFile(join(second, "klient.md"), "# Synthetic");
+  await symlink(nested, alias, process.platform === "win32" ? "junction" : "dir");
+  await symlink(sibling, outside, process.platform === "win32" ? "junction" : "dir");
+  await mkdir(dirname(officeProfilePath(config)), { recursive: true });
+  await writeFile(officeProfilePath(config), JSON.stringify({ officeRoot: practice }));
+  const other = { ...owner, id: "sibling", path: sibling };
+  const container = { ...owner, id: "practice", path: practice };
+  config.workspaces = [other, { ...child, path: alias }, container, owner, { ...owner, id: "second", path: second },
+    { ...child, id: "duplicate" }, { ...owner, id: "same-root" }];
+  const reads = spyOn(fs, "readdir");
+  try {
+    expect(await separateNestedClientRoots(config, other)).toEqual([]);
+    expect(await separateNestedClientRoots(config, container)).toEqual([]);
+    expect(reads).not.toHaveBeenCalled();
+    expect(await separateNestedClientRoots(config, owner)).toEqual([nested, second, nested]);
+    expect(new Set(reads.mock.calls.map(([path]) => path))).toEqual(new Set([parent, nested, second]));
+    expect(await separateNestedClientRoots(config, child)).toEqual([parent, parent]);
+    await rm(join(nested, "client.md"));
+    expect(await separateNestedClientRoots(config, owner)).toEqual([second]);
+    expect(await separateNestedClientRoots(config, child)).toEqual([]);
+    // All registered paths look nested, but the alias points out and the child now shares the owner's card.
+    config.workspaces = [owner, { ...other, path: outside }, child, { ...owner, id: "second", path: second }];
+    expect(await separateNestedClientRoots(config, owner)).toEqual([second]);
+  } finally { reads.mockRestore(); }
+});
+
+test("vnorený klient na hostiteľovi aj vo VM: varovanie aj v YOLO bez zapamätania, vlastný príkaz bez varovania", async () => {
   const { config, parent, nested } = await setup("both");
   await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, () => nativeRow({ permission: { edit: "ask", bash: "ask" } }));
   await writeYoloMode(config, true);
@@ -65,7 +103,7 @@ test("príkaz na tomto počítači do priečinka vnoreného iného klienta: kart
     for (const request of approvals.list()) { asked.push(request); approvals.respond(request.id, "deny"); }
   }));
   const service = new AgentSandboxService(config, approvals, { status: async () => ({ available: true }), prepare: async () => "fixture",
-    run: async () => { throw new Error("The protected environment is off in this test."); } });
+    run: async () => { throw new Error("A declined command must not reach the VM."); } });
   cleanups.push(() => service.stop());
   const run = (command: string) => service.run(config.workspaces[0]!, { command, sessionID: "ses_1", write: false, timeoutMs: 10000 }, { type: "host" }, AbortSignal.timeout(15000));
 
@@ -77,4 +115,8 @@ test("príkaz na tomto počítači do priečinka vnoreného iného klienta: kart
   asked.length = 0;
   expect(await run("echo syntetický > poznamka.txt")).toMatchObject({ sandbox: "host", exitCode: 0 });
   expect(asked).toEqual([]);
+
+  await writeSessionSandbox(config, config.workspaces[0]!.id, "ses_1", { enabled: true, networkMode: "block" });
+  await expect(run('ls "/workspace/Dcéra s.r.o."')).rejects.toMatchObject({ code: "sandbox_permission_declined" });
+  expect(asked).toMatchObject([{ action: "sandbox.external_directory", otherClientFolder: nested, canRemember: false }]);
 });
