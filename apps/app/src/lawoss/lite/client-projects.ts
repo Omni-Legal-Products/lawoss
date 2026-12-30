@@ -133,9 +133,35 @@ export function clientNavModel(workspaces: readonly Workspace[], practiceRoot: s
   const root = practiceRoot ? comparable(practiceRoot) : null;
   const practiceRootId = root === null ? null : local.find((w) => w.dir === root)?.id ?? null;
   const holdCandidates = (paths: readonly ProjectPath[]) => {
-    for (const { id, dir } of paths) {
-      if (paths.some((o) => o.id !== id && (strictlyWithin(o.dir, dir) || strictlyWithin(dir, o.dir)))) hidden.add(id);
+    if (paths.length < 2) return;
+    // A registered office followed by its descendants needs no index.
+    const first = paths[0];
+    if (paths.every(({ id, dir }, i) => i === 0 || (id !== first.id && strictlyWithin(first.dir, dir)))) {
+      for (const { id } of paths) hidden.add(id);
+      return;
     }
+    const ids = new Set<string>();
+    const dirs = new Set<string>();
+    for (const { id, dir } of paths) {
+      ids.add(id);
+      dirs.add(dir);
+    }
+    if (ids.size !== paths.length) {
+      // A repeated project cannot hide itself, even at a different path.
+      for (const { id, dir } of paths) {
+        if (paths.some((o) => o.id !== id && (strictlyWithin(o.dir, dir) || strictlyWithin(dir, o.dir)))) hidden.add(id);
+      }
+      return;
+    }
+    // Each registered ancestor is itself visited, so the nearest one suffices.
+    const nested = new Set<string>();
+    for (const dir of dirs) {
+      const parent = closestFolder(dirs, parentFolder(dir));
+      if (parent === null) continue;
+      nested.add(dir);
+      nested.add(parent);
+    }
+    for (const { id, dir } of paths) if (nested.has(dir)) hidden.add(id);
   };
   if (practiceRoot === undefined) {
     // Prax ešte nie je známa (len kým sa číta profil): ktorýkoľvek z vnorených by mohol byť koreň praxe alebo jeho vec.
