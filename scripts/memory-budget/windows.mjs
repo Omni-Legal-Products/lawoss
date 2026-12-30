@@ -8,9 +8,11 @@ import { buildWindowsSampler, parseFootprints } from "./memory.mjs";
 
 const failure = /^!(job-before|job-after|process-table|table-length|member-limit|private-size|table-offset)\t(\d{1,10})\t(\d{1,10})\t(\d{1,10})$/;
 
+const partial = /^~job\t(\d{1,4})\t(\d{1,4})\t(\d{1,4})\t(\d{1,4})$/;
+
 // Drain the entire response, even if an error follows valid process rows.
 // Otherwise a leftover terminator can be mistaken for the next exit status.
-export async function readWindowsFrame(line) {
+export async function readWindowsFrame(line, terminal = false) {
   const rows = [];
   for (;;) {
     const row = await line();
@@ -21,10 +23,23 @@ export async function readWindowsFrame(line) {
       const [, stage, code, actual, limit] = match;
       throw new Error(`Windows sampler ${stage} failed (code ${code}, observed ${actual}, expected ${limit})`);
     }
+    if (row.startsWith("~")) {
+      const match = partial.exec(row);
+      if (await line() || !match || terminal) throw new Error("Invalid or terminal Windows sampler partial frame");
+      const [before, assignedBefore, after, assignedAfter] = match.slice(1).map(Number);
+      // The same missing PID may affect both queries. Preserve the larger
+      // deficit separately from actual PIDs missing in the system table.
+      const unlisted = Math.max(assignedBefore - before, assignedAfter - after);
+      if (!before || (!after && assignedAfter) || before > assignedBefore || after > assignedAfter || !unlisted ||
+          rows.length < Math.max(before, after) || rows.length > before + after || rows.length + unlisted > 4096) {
+        throw new Error("Invalid Windows sampler membership counts");
+      }
+      return { rows, unlisted };
+    }
     if (rows.length >= 4096) throw new Error("Oversized process table");
     rows.push(row);
   }
-  return rows;
+  return { rows, unlisted: 0 };
 }
 
 export async function launchWindows(root, executable, env, onOutput) {
@@ -74,7 +89,7 @@ export async function launchWindows(root, executable, env, onOutput) {
   async function readTree(terminal = false) {
     return bounded(async () => {
       helper.stdin.write("?");
-      const rows = await readWindowsFrame(line);
+      const { rows, unlisted } = await readWindowsFrame(line, terminal);
       if (!rows.length && terminal) return { rows: [], footprints: new Map() };
       if (!rows.length) {
         await readExit();
@@ -82,7 +97,7 @@ export async function launchWindows(root, executable, env, onOutput) {
       }
       const result = parseFootprints(rows.join("\n"));
       if (!terminal && !result.footprints.has(pid)) await readExit();
-      return result;
+      return { ...result, unlisted };
     });
   }
   async function shutdown() {

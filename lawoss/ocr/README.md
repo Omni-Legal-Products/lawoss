@@ -93,7 +93,9 @@ It reads the job membership before and after each system snapshot and sums
 the private working sets of all members, including detached descendants.
 Targets are 100 ms normally and 20 ms during OCR, layout, workbook opening
 and final settling. A disappearing or newly started process can leave a
-partial reading. These readings still count toward the upper limit. Each run
+partial reading. If a successful job query returns fewer IDs than assigned
+processes, the sampler retains the union of both lists and records the
+larger ID deficit in `unlisted`. These readings still count toward the upper limit. Each run
 requires a live root, complete first and last readings, at least 99% complete
 readings and a complete peak strictly below 2,000,000,000 bytes. Read errors,
 a missing phase, forced shutdown or a surviving process fail the run.

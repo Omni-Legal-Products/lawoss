@@ -128,7 +128,9 @@ static BOOL failedFrame(const char *stage, ULONG code, ULONG actual, ULONG limit
 static BOOL jobMembers(HANDLE job, Members *out, const char *stage) {
     if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, out, (DWORD)sizeof(*out), NULL))
         return failedFrame(stage, GetLastError(), 0, (ULONG)_countof(out->ids));
-    if (out->count != out->assigned || out->count > _countof(out->ids))
+    // A successful query may count a process that exits before its PID is
+    // listed. Only a bounded, nonempty list can support a partial reading.
+    if (out->count > out->assigned || out->assigned > _countof(out->ids) || (!out->count && out->assigned))
         return failedFrame(stage, ERROR_INVALID_DATA, out->count, out->assigned);
     return TRUE;
 }
@@ -150,6 +152,7 @@ static BOOL snapshot(HANDLE job) {
     // both membership lists without counting a PID twice. If a member is
     // absent from the table, keep the reading as a lower bound.
     if (!jobMembers(job, &after, "job-after")) return FALSE;
+    const DWORD beforeCount = members.count;
     for (DWORD i = 0; i < after.count; i++) {
         DWORD j = 0;
         while (j < members.count && members.ids[j] != after.ids[i]) j++;
@@ -178,6 +181,10 @@ static BOOL snapshot(HANDLE job) {
     }
     for (DWORD i = 0; i < members.count; i++)
         if (members.ids[i]) printf("%lu\t0\t0\tunknown\n", (DWORD)members.ids[i]);
+    // Even when the union happens to cover both assigned counts we cannot
+    // know the identity of an omitted process. Preserve both counts.
+    if (beforeCount != members.assigned || after.count != after.assigned)
+        printf("~job\t%lu\t%lu\t%lu\t%lu\n", beforeCount, members.assigned, after.count, after.assigned);
     return TRUE;
 }
 

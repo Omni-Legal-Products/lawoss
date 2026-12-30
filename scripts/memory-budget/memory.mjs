@@ -117,8 +117,8 @@ export function parseFootprints(text) {
   return { rows, footprints };
 }
 
-export function treeSample(rows, footprints, rootPid, phase, t) {
-  let totalMb = 0, missing = 0;
+export function treeSample(rows, footprints, rootPid, phase, t, unlisted = 0) {
+  let totalMb = 0, missing = unlisted;
   const byKind = {};
   for (const row of rows) {
     const mb = footprints.get(row.pid);
@@ -128,7 +128,8 @@ export function treeSample(rows, footprints, rootPid, phase, t) {
     totalMb += mb;
   }
   for (const kind of Object.keys(byKind)) byKind[kind] = Math.round(byKind[kind]);
-  return { t, phase, processes: rows.length, byKind, totalMb, missing, rootPresent: rows.some(row => row.pid === rootPid) };
+  return { t, phase, processes: rows.length + unlisted, byKind, totalMb, missing,
+    ...(unlisted ? { unlisted } : {}), rootPresent: rows.some(row => row.pid === rootPid) };
 }
 
 function complete(sample) {

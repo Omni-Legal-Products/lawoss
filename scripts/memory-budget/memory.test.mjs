@@ -98,12 +98,12 @@ test("Windows frame rejects a failed snapshot without consuming the next exit re
   const row = "1234\t123\t8192\tlawoss.exe";
   const replies = [row, "", row, "!table-offset\t13\t1000\t128", "", "running", ""];
   const line = async () => replies.shift();
-  assert.deepEqual(await readWindowsFrame(line), [row]);
+  assert.deepEqual(await readWindowsFrame(line), { rows: [row], unlisted: 0 });
   await assert.rejects(readWindowsFrame(line), {
     message: "Windows sampler table-offset failed (code 13, observed 1000, expected 128)",
   });
   assert.equal(await line(), "running");
-  assert.deepEqual(await readWindowsFrame(line), []);
+  assert.deepEqual(await readWindowsFrame(line), { rows: [], unlisted: 0 });
   assert.equal(replies.length, 0);
 });
 
@@ -118,6 +118,44 @@ test("Windows sampler reports only known numeric diagnostics and bounds each fra
     await assert.rejects(readWindowsFrame(async () => replies.shift()), { message: "Invalid Windows sampler error frame" });
   }
   await assert.rejects(readWindowsFrame(async () => "1\t2\t3\tapp"), /Oversized process table/);
+});
+
+test("Windows keeps every measured member when a job loses a PID during enumeration", async () => {
+  const members = Array.from({ length: 21 }, (_, i) => `${100 + i}\t1\t1048576\tapp`);
+  for (const footer of ["~job\t21\t21\t20\t21", "~job\t20\t21\t21\t21", "~job\t20\t21\t20\t21"]) {
+    const replies = [...members, footer, "", "running"];
+    const { rows, unlisted } = await readWindowsFrame(async () => replies.shift());
+    assert.deepEqual(rows, members);
+    assert.equal(replies.shift(), "running");
+    const tree = parseFootprints(rows.join("\n"));
+    const partial = treeSample(tree.rows, tree.footprints, 100, "open", 1, unlisted);
+    assert.equal(partial.totalMb, 21);
+    assert.equal(partial.missing, 1);
+    assert.equal(partial.unlisted, 1);
+    const valid = Array.from({ length: 100 }, (_, i) => treeSample(tree.rows, tree.footprints, 100, "open", i));
+    assert.equal(windowsCoverage(valid.with(1, partial)), false, "a partial peak cannot certify a run");
+    valid[2].totalMb++;
+    assert.equal(windowsCoverage(valid.with(1, partial)), true);
+    assert.equal(windowsCoverage(valid.with(-1, partial)), false);
+    assert.equal(summarize(valid.with(1, partial), 20).incompleteSamples, 1);
+    tree.footprints.set(101, 0);
+    assert.equal(treeSample(tree.rows, tree.footprints, 100, "open", 1, unlisted).missing, 2);
+  }
+});
+
+test("Windows refuses unverified shutdown, malformed or oversized membership and real query failures", async () => {
+  const row = "100\t1\t1048576\tapp", footer = "~job\t1\t1\t1\t2";
+  for (const input of [
+    [footer], [row, footer, footer], [row, footer, row], [row, "~job\t1\t1\t1\t1"],
+    [row, "~job\t1\t1\t0\t1"], [row, "~job\t2\t1\t1\t2"], [row, "~job\t1\t1\t1\t4097"],
+    [row, "~job\t1\t1\t2\t3"], [row, "~job\t1\t1\t1\tsecret"], ["!job-after\t234\t0\t4096"],
+  ]) {
+    const replies = [...input, ""];
+    await assert.rejects(readWindowsFrame(async () => replies.shift()), /Windows sampler/);
+  }
+  const replies = [row, footer, "", "running"];
+  await assert.rejects(readWindowsFrame(async () => replies.shift(), true), /Windows sampler/);
+  assert.equal(replies.shift(), "running");
 });
 
 test("Windows requires complete endpoints, a complete peak and at least 99% complete samples", () => {
@@ -251,8 +289,7 @@ test("Windows job captures detached grandchildren after parent exit and reaps th
     assert.ok(pid > 0 && worker > 0);
     const snapshot = async () => {
       helper.stdin.write("?");
-      const frame = [];
-      for (let row = await line(); row; row = await line()) frame.push(row);
+      const { rows: frame } = await readWindowsFrame(line);
       assert.ok(!frame.some(row => row.includes("private-argument")));
       return parseFootprints(frame.join("\n"));
     };

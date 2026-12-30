@@ -199,9 +199,9 @@ async function measure() {
   const started = phase;
   const timeout = setTimeout(() => helper?.kill("SIGKILL"), 5000);
   try {
-    const { rows, footprints } = await readTree();
+    const { rows, footprints, unlisted } = await readTree();
     for (const row of rows) observed.add(row.pid);
-    samples.push(treeSample(rows, footprints, child.pid, started, seconds()));
+    samples.push(treeSample(rows, footprints, child.pid, started, seconds(), unlisted));
   } catch (error) {
     readFailures++;
     if (job && !samplerFailurePhase) {
