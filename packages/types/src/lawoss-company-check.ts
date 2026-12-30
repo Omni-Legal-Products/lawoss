@@ -150,6 +150,7 @@ export function skSubject(reply: RegistryReply, today: string): CompanySubject {
     .map((event) => ({ type: (text(event.type) ?? "").toLowerCase(), date: isoDay(event.date) }));
   const event = (type: string) => events.find((item) => item.type === type);
   const facts: CompanyFact[] = [];
+  const liquidation = !subject.terminated && (event("likvidaciazaciatok") ? !event("likvidaciakoniec") : subject.inLiquidation === true);
   let state: CompanyRowState = "info";
   if (subject.terminated) {
     state = "finding";
@@ -163,7 +164,7 @@ export function skSubject(reply: RegistryReply, today: string): CompanySubject {
       if (!end) state = "finding"; else if (state === "info") state = "verify";
       facts.push(fact(end ? "insolvency_noted_ended" : "insolvency_noted", { kind, date: (end ?? start)?.date }));
     }
-    if (event("likvidaciazaciatok") ? !event("likvidaciakoniec") : subject.inLiquidation === true) {
+    if (liquidation) {
       if (state === "info") state = "verify";
       facts.push(fact("liquidation", { date: event("likvidaciazaciatok")?.date }));
     }
@@ -182,11 +183,15 @@ export function skSubject(reply: RegistryReply, today: string): CompanySubject {
     return fact(from && from > limit ? "acting_recent" : "acting_person", { name: text(person.name), from });
   });
   persons.sort((left, right) => Number(right.code === "acting_recent") - Number(left.code === "acting_recent"));
-  const rules = isRecord(value.actingRules) ? records(value.actingRules.statutory).filter((rule) => rule.current === true) : [];
+  // V likvidácii ORSR vedie likvidátora medzi „stakeholders“ a pravidlo konateľa necháva platné; karta ukáže likvidátora prvého.
+  const liquidators = liquidation && isRecord(value.stakeholders)
+    ? records(value.stakeholders.current).filter((item) => item.typeCode === "Likvidator" && text(item.name))
+      .map((item) => fact("acting_person", { role: text(item.type), name: text(item.name), from: isoDay(item.functionCreationDate) })) : [];
+  const rules = isRecord(value.actingRules) ? records(liquidation ? value.actingRules.liquidator : value.actingRules.statutory).filter((rule) => rule.current === true) : [];
   const rule = rules.flatMap((item) => text(item.text) ?? [])[0];
   // Vymazaná firma štatutára nemá; samotný výmaz hlási riadok „Spoločnosť“.
-  const acting: CompanyRow = names.length
-    ? { id: "acting", state: persons.some((person) => person.code === "acting_recent") ? "verify" : "info", facts: [...listed(persons), ...(rule ? [fact("acting_rule", { text: rule.slice(0, 600) })] : [])] }
+  const acting: CompanyRow = names.length || liquidators.length
+    ? { id: "acting", state: liquidation || persons.some((person) => person.code === "acting_recent") ? "verify" : "info", facts: [...listed([...liquidators, ...persons]), ...(rule ? [fact("acting_rule", { text: rule.slice(0, 600) })] : [])] }
     : { id: "acting", state: subject.terminated ? "info" : "verify", facts: [fact("acting_nobody")] };
 
   // Záloha registra pri výpadku: údaje ukáž, stav nepotvrdzuj.

@@ -67,6 +67,22 @@ test("ORSR: výmaz a prebiehajúci konkurz sú nález, likvidácia a skončené 
   expect(state({ inLiquidation: true, legalStatusEvents: [event("LikvidaciaZaciatok"), event("LikvidaciaKoniec")] })).toEqual(["info", "registered"]);
 });
 
+test("ORSR: v likvidácii je prvý likvidátor a jeho pravidlo konania, nie pravidlo konateľa", () => {
+  const rest = {
+    stakeholders: { current: [{ type: "spoločník", typeCode: "Spolocnik", name: "Ján Vzorový" }, { type: "likvidátor", typeCode: "Likvidator", name: "Peter Skúšobný", functionCreationDate: "2024-05-01T00:00:00" }] },
+    actingRules: { statutory: [{ current: true, text: "Koná konateľ samostatne." }], proxy: [], liquidator: [{ current: true, text: "Koná likvidátor samostatne." }] },
+  };
+  const { acting } = skSubject(orsr({ inLiquidation: true, legalStatusEvents: [event("LikvidaciaZaciatok")] }, rest), "2027-06-30");
+  expect(acting.state).toBe("verify");
+  expect(acting.facts[0]).toEqual({ code: "acting_person", values: { role: "likvidátor", name: "Peter Skúšobný", from: "2024-05-01" } });
+  expect(acting.facts.at(-1)).toEqual({ code: "acting_rule", values: { text: "Koná likvidátor samostatne." } });
+  // Bez likvidácie sa historický likvidátor neukáže a platí pravidlo konateľa.
+  expect(codes(skSubject(orsr({}, rest), "2027-06-30").acting)).toEqual(["acting_person", "acting_person", "acting_rule"]);
+  // Likvidátor bez zapísaného štatutára nie je „bez štatutárneho orgánu“; neznámy likvidátor nezobrazí pravidlo konateľa.
+  expect(codes(skSubject(orsr({ inLiquidation: true }, { ...rest, statutoryBody: { current: [] } }), TODAY).acting)).toEqual(["acting_person", "acting_rule"]);
+  expect(codes(skSubject(orsr({ inLiquidation: true }, { ...rest, stakeholders: { current: [] }, actingRules: { statutory: rest.actingRules.statutory } }), "2027-06-30").acting)).toEqual(["acting_person", "acting_person"]);
+});
+
 test("ORSR: nenájdená firma, viac zápisov, bez štatutára a záloha registra", () => {
   expect(skSubject(answer(registers.orsrNotFound), TODAY)).toMatchObject({ company: { state: "verify" }, acting: { state: "unverified" }, people: null });
   expect(skSubject(answer({ error_code: "NOT_FOUND", error: "Subjekt nema validny fileReference." }), TODAY).company.state).toBe("unverified");
