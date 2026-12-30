@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import OpenCommentaryTools, { OPEN_COMMENTARY_SYSTEM } from "./lawoss-open-commentary-tools.js";
+import { sourceCitations } from "@legalwork/types/lawoss-source-citation";
+import OpenCommentaryTools, { OPEN_COMMENTARY_SYSTEM, SOURCE_CITATIONS_SYSTEM } from "./lawoss-open-commentary-tools.js";
 import { nativePluginTools } from "./native-plugin-test-support.js";
 
 const closers: Array<() => Promise<void>> = [];
@@ -86,5 +87,13 @@ describe("lawoss_open_commentary native tool", () => {
     expect(OPEN_COMMENTARY_SYSTEM).toContain("lawoss_open_commentary");
     expect(OPEN_COMMENTARY_SYSTEM).toContain("secondary unreviewed source");
     expect(OPEN_COMMENTARY_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  test("pokyn na citácie je pevný text a jeho vzor je platný odkaz", () => {
+    expect(SOURCE_CITATIONS_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(sourceCitations(SOURCE_CITATIONS_SYSTEM.replace("YYYY-MM-DD", "2026-12-30"))).toEqual([
+      { target: { jurisdiction: "sk", number: "311", year: "2001", provision: "77", date: "2026-12-30" }, label: "§ 77 Zákonníka práce", quote: "verbatim quote" },
+    ]);
+    expect(SOURCE_CITATIONS_SYSTEM).toContain("never in files, e-mails, documents or tool inputs");
   });
 });

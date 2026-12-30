@@ -1,5 +1,22 @@
 # LAWOSS downstream patches
 
+## Klikateľné citácie predpisov so zdrojom (2026-12-30)
+
+Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/markdown/markdown.tsx` | Odkaz `lawoss-zdroj:` vykreslí `sourceCitationHtml`, kliknutie a značku stavu pridá `useSourceCitationLinks`. `prepareSourceCitations` počas písania odpovede skryje nedopísaný odkaz. |
+| `apps/app/src/lib/sanitize-markdown.ts` | Povolené atribúty `data-lawoss-source` a `data-lawoss-quote`. |
+| `apps/app/src/components/chat/message-list.tsx` | Zoznam „Citované zdroje“ pod dokončenou odpoveďou. Kopírovanie správy zmení interný odkaz na adresu úradného zdroja. |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | To isté pri kopírovaní celého chatu. |
+| `apps/app/src/react-app/domains/session/panel/{panel-tab-store.ts,side-panel.tsx}` | Karta panela `legal-source`: uloženie, obnova, ikona a obsah `LegalSourcePanel`. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/source-citations`. |
+| `packages/types/package.json` | Export `./lawoss-source-citation`. |
+| `apps/server/package.json` | `build` pridá bundle `src/lawoss/source-citation-runtime.ts` (rovnaký vzor ako `input-register-runtime`): zabalená appka nemá balík `@legalwork/types`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary`.
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.

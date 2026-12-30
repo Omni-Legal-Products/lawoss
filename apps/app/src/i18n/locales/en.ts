@@ -17,6 +17,7 @@ import { ocrEn } from "../../lawoss/i18n/ocr";
 import { csvEditorEn } from "../../lawoss/i18n/csv-editor";
 import { commentaryEn } from "../../lawoss/i18n/commentary";
 import { chatCardsEn } from "../../lawoss/i18n/chat-cards";
+import { sourceCitationsEn } from "../../lawoss/i18n/source-citations";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
  * English translations
@@ -42,6 +43,7 @@ export default {
   ...csvEditorEn,
   ...commentaryEn,
   ...chatCardsEn,
+  ...sourceCitationsEn,
   "timesheets.allocation_upgrade": "Split minutes and individual participant times require a firm server with time allocation support.",
   "timesheets.columns": "Columns",
   "timesheets.reset_columns": "Default view",

@@ -1,4 +1,5 @@
 import type { CommentarySupplementKind } from "@legalwork/types/open-commentary";
+import { isIsoDay } from "../source-citation-runtime.js";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { addRoute, type RequestContext, type Route } from "../../routes/registry.js";
@@ -9,6 +10,13 @@ const REPO_PARAM = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/);
 const PROVISION_PARAM = z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/);
 const CARD_PARAM = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/);
 const SUPPLEMENT_KIND_PARAM: z.ZodType<CommentarySupplementKind> = z.enum(["uvod", "duvodova", "zasady", "otazky", "modality", "hloubkovy", "other"]);
+const OFFICIAL_TEXT_QUERY = z.object({
+  jurisdiction: z.enum(["sk", "cz"]),
+  number: z.string().regex(/^\d{1,4}$/),
+  year: z.string().regex(/^(?:18|19|20)\d{2}$/),
+  provision: z.string().regex(/^\d{1,4}[a-z]{0,3}$/),
+  date: z.string().refine(isIsoDay).optional(),
+});
 const PIN_BODY = z.strictObject({ pinned: z.boolean() });
 const NEWS_SEEN_BODY = z.strictObject({ repos: z.array(z.string().min(1).max(200)).max(2000).optional() });
 
@@ -86,6 +94,13 @@ export function registerOpenCommentaryRoutes(options: {
     const rawLimit = Number(ctx.url.searchParams.get("limit") ?? "8");
     const limit = Number.isFinite(rawLimit) ? rawLimit : 8;
     return jsonResponse(await service.resolveCitation({ q, jurisdiction, limit }));
+  });
+
+  // Návrh č. 97: úradný text citovaného ustanovenia. Von ide len číslo predpisu a deň, citát porovná okno.
+  readRoute(`${base}/official-text`, async (ctx) => {
+    const query = OFFICIAL_TEXT_QUERY.safeParse(Object.fromEntries(ctx.url.searchParams));
+    if (!query.success) throw new ApiError(400, "invalid_official_text_query", "Provide jurisdiction, number, year, provision and an optional date.");
+    return jsonResponse(await service.verifier.officialText(query.data));
   });
 
   readRoute(`${base}/laws/:repo`, async (ctx) => {

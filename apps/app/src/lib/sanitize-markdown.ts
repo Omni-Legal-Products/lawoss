@@ -27,6 +27,8 @@ export function sanitizeMarkdownHtml(value: string) {
       "data-legalwork-view-ref",
       "data-legalwork-wiki-ref",
       "data-legalwork-view-block",
+      "data-lawoss-source", // 🟡 LAWOSS návrh 97
+      "data-lawoss-quote", // 🟡 LAWOSS návrh 97
       "decoding",
       "disabled",
       "hidden",

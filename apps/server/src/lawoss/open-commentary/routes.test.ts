@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ApprovalService } from "../../approvals.js";
 import { ReloadEventStore } from "../../events.js";
 import { matchRoute, type Route } from "../../routes/registry.js";
+import { OfficialTextResultSchema } from "@legalwork/types/lawoss-source-citation";
 import { TokenService } from "../../tokens.js";
 import type { ServerConfig } from "../../types.js";
 import { registerOpenCommentaryRoutes } from "./routes.js";
@@ -175,6 +176,15 @@ describe("Open Commentary HTTP routes", () => {
     expect(verified.status).toBe(200);
     expect(verified.data.status).toBe("verified");
     expect(verified.data.officialText).toBe("§ 120 text");
+  });
+
+  test("úradný text citácie bez katalógu komentárov; neplatný dotaz sa von nepošle", async () => {
+    const { call } = createTestHarness();
+    const found = await call("GET", "/lawoss/commentary/official-text?jurisdiction=cz&number=99&year=1963&provision=120&date=2026-01-01");
+    expect(found.status).toBe(200);
+    expect(OfficialTextResultSchema.parse(found.data)).toMatchObject({ status: "found", text: "§ 120 text", date: "2026-01-01" });
+    for (const query of ["jurisdiction=sk&number=99&year=1963", "jurisdiction=pl&number=99&year=1963&provision=120", "jurisdiction=cz&number=99&year=1963&provision=../120", "jurisdiction=cz&number=99&year=1963&provision=120&date=2026-02-30"])
+      await expect(call("GET", `/lawoss/commentary/official-text?${query}`)).rejects.toMatchObject({ status: 400, code: "invalid_official_text_query" });
   });
 
   test("zákon zaindexovaný bez ustanovení sa pri otvorení stiahne znova (MČ 16. 12. 2026)", async () => {

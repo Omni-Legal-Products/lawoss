@@ -1,0 +1,2 @@
+// Zabalená appka nemá balík @legalwork/types: hodnoty z neho vloží Bun pri `build` do dist/lawoss/source-citation-runtime.js.
+export { isIsoDay, withoutSourceLinks } from "@legalwork/types/lawoss-source-citation";

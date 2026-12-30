@@ -74,6 +74,7 @@ import { classifyOpenTarget } from "../artifacts/open-target";
 import { confirmDiscardSessionDocuments, waitForDocumentDiscardPrompt } from "../artifacts/docx-document-state";
 import { ArtifactPanel } from "../artifacts/artifact-panel";
 import { DocumentActionsTarget } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
+import { LegalSourcePanel } from "@/lawoss/chat/legal-source-panel"; // 🟡 LAWOSS návrh 97
 import { ExpandedDocumentBar } from "../artifacts/expanded-document-bar";
 import { MAX_DOCUMENT_PANES, layoutLeaves, siblingPaneIds, topLayoutLeaves, type DocumentDropEdge, type DocumentLayoutNode } from "./document-layout";
 import { documentSplitDropEdge, fileExplorerSplitDropEdge } from "./document-split-drop";
@@ -458,7 +459,7 @@ function SidePanelTab({ tab, page, onReorder, workspaceId, fileSource, projectId
             ) : (
               <Globe />
             )
-          ) : tab.type === "requests" ? <ListTodo /> : tab.type === "workspace-page" ? page?.icon : tab.type === "project-view" ? <ProjectViewIcon view={tab.view} /> : tab.type === "chat" ? <ChatTabIcon workspaceId={workspaceId} sessionId={tab.sessionId} /> : tab.type === "review" ? <TableProperties /> : tab.type === "task" ? (
+          ) : tab.type === "legal-source" ? <BookOpen /> : tab.type === "requests" ? <ListTodo /> : tab.type === "workspace-page" ? page?.icon : tab.type === "project-view" ? <ProjectViewIcon view={tab.view} /> : tab.type === "chat" ? <ChatTabIcon workspaceId={workspaceId} sessionId={tab.sessionId} /> : tab.type === "review" ? <TableProperties /> : tab.type === "task" ? (
             <ListTodo />
           ) : tab.type === "workflow" ? (
             <Workflow />
@@ -1262,6 +1263,7 @@ function SidePanelContent({
           : tab.type === "project-view" ? (tab.view === "back-office" ? renderBackOffice?.(tab, visible) : renderProjectView?.(tab.view, visible))
           : tab.type === "chat" ? renderChat?.(tab.sessionId, active)
           : tab.type === "browser" ? <BrowserPanelContent tab={tab} visible={visible} onClose={() => closeDocumentTab(tab)} />
+          : tab.type === "legal-source" ? <LegalSourcePanel tab={tab} client={client} /> /* 🟡 LAWOSS návrh 97 */
           : tab.type === "recording" ? <RecordingTranscriptPanel sessionId={sessionId} tab={tab} onClose={() => closeDocumentTab(tab)} />
           : tab.type === "requests" ? renderRequests?.(tab.query,visible)
           : tab.type === "task" ? <TaskPanel projects={projects} sessionId={sessionId} tab={tab} client={client} workspaceId={workspaceId} onClose={() => closeDocumentTab(tab)} />
