@@ -1,0 +1,13 @@
+[package]
+name = "lawoss-core"
+description = "Pure LAWOSS utilities ported from apps/server/src (WP 1.3): text merge (diff3), …"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
