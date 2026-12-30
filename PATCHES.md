@@ -30,6 +30,14 @@ Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
 | `apps/app/src/lib/tool-activity.ts` (+ test `tests/tool-runs.test.tsx`) | `isToolPermissionDenied` pozná aj znenie enginu 2.x „The user declined this tool call“. Zamietnutá karta zápisu predtým hlásila „Akcia zlyhala“. Vhodné ponúknuť upstreamu. |
 | `apps/app/src/react-app/domains/views/{view-generation.ts,view-generation-sync.ts,view-tool-card.tsx}`, `packages/openui/src/runtime.tsx` (+ testy `tests/view-generation-sync.test.ts`, `tests/lawoss-view-v-chate.test.tsx`) | Návrh živého prehľadu, ktorý kontrola LAWOSS vráti asistentovi na opravu (`view_program_invalid`, `wiki_invalid_data`), neostane v chate ako zlyhaný prehľad s anglickým pokynom pre model. V paneli ho nahradí veta v jazyku appky a ďalší `view_create` pokračuje v tej istej karte. Preložený je aj názov karty počas vytvárania a „Loading data…“. |
 
+## Ukončenie aplikácie na zaťaženom Macu (2026-12-30)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | Po potvrdení ukončenia a úspešnom zastavení aplikačného prostredia pripraví pomoc pre vlákna Chromia. Spustí ju iba pri konečnej udalosti `quit` s kódom 0. Kontrola rozpracovaných dokumentov aj desaťsekundový limit na zastavenie služieb ostávajú zachované. |
+| `apps/desktop/native-notifications/notification-macos.mm`, `apps/desktop/scripts/build-notifications.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.h` | Existujúci natívny modul pre macOS sprístupní funkciu bez inicializácie oznámení. Po 250 ms môže najviac štyrom spustiteľným vláknam `ThreadPoolBackgroundWorker` vo vlastnom procese dočasne zvýšiť prioritu. Uvoľnenie naplánuje na ôsmu sekundu od ukončenia. |
+| `apps/desktop/electron/bounded-shutdown.test.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.test.cc` | Testy pokrývajú zrušené aj neúspešné ukončenie, chýbajúci modul a výber aj uvoľnenie natívnych zdrojov na skúšobnom vlákne. |
+
 ## Inštalácia Bunu pre macOS alfu (2026-12-27)
 
 | Súbor | Zmena |

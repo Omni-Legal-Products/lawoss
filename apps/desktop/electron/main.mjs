@@ -1095,10 +1095,11 @@ function syncBackgroundPresence() {
 const DESKTOP_NOTIFICATION_CLICK_EVENT = "legalwork:desktop-notification-click";
 const MAX_LIVE_NOTIFICATIONS = 50;
 const liveNotifications = new Map();
+const loadMacBridge = () => createRequire(import.meta.url)(app.isPackaged
+  ? path.join(process.resourcesPath, "helpers/LegalWorkNotifications.node")
+  : fileURLToPath(new URL("../resources/helpers/LegalWorkNotifications.node", import.meta.url)));
 const communicationNotifications = new CommunicationNotifications({
-  load: () => createRequire(import.meta.url)(app.isPackaged
-    ? path.join(process.resourcesPath, "helpers/LegalWorkNotifications.node")
-    : fileURLToPath(new URL("../resources/helpers/LegalWorkNotifications.node", import.meta.url))),
+  load: loadMacBridge,
   onClick: openNotificationTarget,
 });
 
@@ -1437,8 +1438,19 @@ async function disposeRuntimeBeforeQuit() {
   if (runtimeDisposedForQuit || runtimeDisposeInProgress) return;
   runtimeDisposeInProgress = true;
   try {
-    await runtimeManager.dispose().catch(() => undefined);
+    const disposed = await runtimeManager.dispose().then(() => true, () => false);
     runtimeDisposedForQuit = true;
+    if (disposed && shutdownApproved && appIsQuitting && process.platform === "darwin") {
+      // Only the final quit event is irrevocable. Load before Node teardown,
+      // without initializing notifications or changing the ordinary exit path.
+      try {
+        const { assistQuit } = loadMacBridge();
+        app.once("quit", (_event, code) => {
+          if (code !== 0) return;
+          try { assistQuit(); } catch { /* Optional scheduling hint. */ }
+        });
+      } catch { /* Development builds can lack the macOS bridge. */ }
+    }
   } finally {
     runtimeDisposeInProgress = false;
   }
