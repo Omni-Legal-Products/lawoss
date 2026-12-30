@@ -4,4 +4,5 @@
 pub mod diff3;
 pub mod jsonc;
 pub mod jsonc_edit;
+pub mod jsonc_file;
 pub mod text_merge;

@@ -28,7 +28,7 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
 - [x] jsonc read: `parse` + `printParseErrorCode` — 200 000 cases
 - [x] jsonc write (200 000 cases, 0 differences): `modify` (setProperty + format) + `applyEdits`, used by
       `updateJsoncTopLevel`/`updateJsoncPath` and the desktop opencode migration
-- [ ] `readJsoncFile` / `updateJsonc*` / `writeJsoncFile` file helpers in Rust (same 422 details)
+- [x] `readJsoncFile` / `updateJsonc*` / `writeJsoncFile` file helpers in Rust (same 422 details)
 - [ ] frontmatter (gray-matter + yaml subset actually used)
 - [ ] canonical paths, line diff, hashes
 

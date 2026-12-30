@@ -38,6 +38,7 @@ fn main() {
                 }
             }
             Some("jsoncModify") => jsonc_modify(&case),
+            Some("jsoncFile") => jsonc_file(&case),
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
@@ -101,5 +102,58 @@ fn jsonc_modify(case: &serde_json::Value) -> serde_json::Value {
                 Err(e) => thrown(e),
             }
         }
+    }
+}
+
+/// `{"op":"jsoncFile","kind":"read"|"updateTop"|"updatePath"|"write","path":..,...}`.
+fn jsonc_file(case: &serde_json::Value) -> serde_json::Value {
+    use lawoss_core::jsonc::json_parse;
+    use lawoss_core::jsonc_edit::Segment;
+    use lawoss_core::jsonc_file::*;
+    let path = std::path::PathBuf::from(case["path"].as_str().unwrap_or_default());
+    let val = |v: &serde_json::Value| v.as_str().map(|t| json_parse(t).expect("value json"));
+    let res = match case["kind"].as_str() {
+        Some("read") => {
+            match read_jsonc_file(&path, case["allowInvalid"].as_bool() == Some(true)) {
+                Ok(r) => {
+                    return serde_json::json!({ "data": r.data.map(|v| v.canonical()), "raw": r.raw, "invalid": r.invalid })
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Some("updateTop") => {
+            let updates: Vec<(Vec<u16>, Option<lawoss_core::jsonc::JsValue>)> = case["updates"]
+                .as_array()
+                .map(|a| a.iter().map(|p| (units(&p[0]), val(&p[1]))).collect())
+                .unwrap_or_default();
+            update_jsonc_top_level(&path, &updates)
+        }
+        Some("updatePath") => {
+            let segs: Vec<Segment> = case["jsonPath"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|s| match s {
+                            serde_json::Value::Number(n) => Segment::Index(n.as_i64().unwrap_or(0)),
+                            other => Segment::Key(units(other)),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            update_jsonc_path(&path, &segs, val(&case["value"]).as_ref())
+        }
+        Some("write") => write_jsonc_file(&path, &val(&case["value"]).expect("value")),
+        _ => return serde_json::json!({ "error": "unknown kind" }),
+    };
+    match res {
+        Ok(()) => serde_json::json!({ "ok": true }),
+        Err(JsoncFileError::Invalid(d)) => {
+            serde_json::json!({ "status": 422, "code": "invalid_jsonc",
+            "details": d.iter().map(|e| serde_json::json!({"code": e.code, "offset": e.offset, "length": e.length})).collect::<Vec<_>>() })
+        }
+        Err(JsoncFileError::Edit(lawoss_core::jsonc_edit::EditError::Thrown(m))) => {
+            serde_json::json!({ "thrown": m })
+        }
+        Err(e) => serde_json::json!({ "other": format!("{e:?}") }),
     }
 }
