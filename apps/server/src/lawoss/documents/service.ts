@@ -16,6 +16,16 @@ import { DOCUMENT_LIMITS as LIMIT, documentRecordSchema, type DocumentEvidence, 
 
 const outputRecordSchema = z.object({ sourceKind:z.enum(["isir","workspace"]), identityPath:z.string().nullable(), identityHash:z.string().nullable(), documentIds:z.array(z.string().uuid()).min(1).max(20), owned:z.boolean(), workspaceId:z.string(), path:z.string(), hash:z.string().regex(/^[a-f0-9]{64}$/), sourceHash:z.string(), verifiedHash:z.string().nullable(), kind:z.enum(["registry","summary"]), outputLanguage:z.enum(["cs","sk","en"]), verified:z.literal(false), legalApproval:z.literal(false), identity:z.object({caseNumber:z.string().nullable(),company:z.string().nullable(),sourceUrl:z.string().nullable(),project:z.string()}) });
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+export async function documentFileHash(absolute: string) {
+  const digest = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(absolute)) {
+    size += chunk.length;
+    if (size > LIMIT.bytes) throw new ApiError(400, "document_size", "Document exceeds 64 MiB.");
+    digest.update(chunk);
+  }
+  return digest.digest("hex");
+}
 const summary = ({ pages, ...record }: DocumentRecord): DocumentSummary => ({ ...record, pageCount: new Set(pages.map(page => page.page).filter(page => page !== null)).size || (pages.length ? 1 : 0), readablePages: new Set(pages.filter(page => page.status === "complete").map(page => page.page)).size });
 const evidenceOf = (record: DocumentRecord): DocumentEvidence => ({
   ...summary(record), pages: record.pages.map(({ text, ...page }) => page),
@@ -325,14 +335,7 @@ export class LawossDocuments {
     const files = [];
     for (const original of before.originals.values()) {
       const file = await this.sourceFile(workspace, original.path);
-      const digest = createHash("sha256");
-      let size = 0;
-      for await (const chunk of createReadStream(file.absolute)) {
-        size += chunk.length;
-        if (size > LIMIT.bytes) throw new ApiError(400, "document_size", "Document exceeds 64 MiB.");
-        digest.update(chunk);
-      }
-      if (digest.digest("hex") !== original.hash) throw new ApiError(409, "document_stale", "Source has changed; prepare it again.");
+      if (await documentFileHash(file.absolute) !== original.hash) throw new ApiError(409, "document_stale", "Source has changed; prepare it again.");
       files.push(file);
     }
     const after = await capture();

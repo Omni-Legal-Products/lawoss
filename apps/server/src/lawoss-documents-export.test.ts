@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { mkdtemp, writeFile, readFile, rm, symlink, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -188,6 +188,49 @@ test("listed-path hash mismatch cannot borrow another matching reference; ambigu
 
 // Removing unsupported-coverage rejection would endorse legacy model text,
 // scalar/array JSON or absent fields despite current failed/partial extraction.
+test("a changed selection at the final validation invalidates all saved outputs together", () => fixture(async (exports, w, root, id, documents) => {
+  const documentIds = [id];
+  const paths = ["rows.csv", "case.md"];
+  await exports.export(w, { path: paths[0], kind: "registry", outputLanguage: "cs", documentIds, entries: [] });
+  await exports.export(w, { path: paths[1], kind: "summary", outputLanguage: "cs", documentIds, entries: [] });
+  const inspect = documents.selectedEvidence.bind(documents);
+  let reads = 0;
+  const lookups = spyOn(documents, "selectedEvidence").mockImplementation(async (...args) => {
+    if (++reads === 2) await writeFile(join(root, "source.txt"), "changed between snapshots");
+    return inspect(...args);
+  });
+  try {
+    const result = await exports.validate(w, { paths, documentIds, outputLanguage: "cs" });
+    expect(reads).toBe(2);
+    expect(result.valid).toBe(false);
+    expect(result.outputs.map(item => item.verified)).toEqual([false, false]);
+    expect(result.issues.filter(issue => issue.code === "source_changed")).toHaveLength(2);
+  } finally { lookups.mockRestore(); }
+}));
+
+test("unverified outputs share only a listing's source fingerprint and never inherit verification", () => fixture(async (exports, w, root, id, documents) => {
+  await rm(join(root, "TEST_ZDROJE_ISIR.json"));
+  const documentIds = [id];
+  for (const path of ["a.csv", "b.csv"]) {
+    await exports.export(w, { path, kind: "registry", outputLanguage: "cs", documentIds, entries: [] });
+  }
+  await writeFile(join(root, "b.csv"), "edited");
+  const lookups = spyOn(documents, "selectedEvidence");
+  try {
+    const { outputs } = await exports.list(w);
+    expect(outputs).toHaveLength(2);
+    expect(outputs.every(row => !row.verified && row.owned && row.currentSourceHash === row.sourceHash)).toBe(true);
+    expect(outputs.find(row => row.path === "b.csv")?.currentHash).toBe(sha("edited"));
+    expect(lookups).toHaveBeenCalledTimes(1);
+    await writeFile(join(root, "source.txt"), "changed");
+    await rm(join(root, "a.csv"));
+    const refreshed = await exports.list(w);
+    expect(refreshed.outputs.every(row => !row.verified && row.currentSourceHash === null)).toBe(true);
+    expect(refreshed.outputs.find(row => row.path === "a.csv")?.currentHash).toBeNull();
+    expect(lookups).toHaveBeenCalledTimes(2);
+  } finally { lookups.mockRestore(); }
+}));
+
 test("ordinary saved CSV and summaries require provable coverage for actual failed, partial and readable sources",()=>fixture(async(exports,w,root,_id,documents)=>{
  await rm(join(root,"TEST_ZDROJE_ISIR.json"));
  await writeFile(join(root,"failed.txt"),"binary\0content");

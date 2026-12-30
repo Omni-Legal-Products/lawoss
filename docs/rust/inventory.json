@@ -24118,7 +24118,7 @@
 },
 {
 "path": "apps/server/src/lawoss-documents-export.test.ts",
-"lines": 267,
+"lines": 310,
 "test": true,
 "domain": "Server (unclassified)",
 "crate": "lawoss-services",
@@ -25419,7 +25419,7 @@
 },
 {
 "path": "apps/server/src/lawoss/documents/export.ts",
-"lines": 507,
+"lines": 534,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -25439,7 +25439,7 @@
 },
 {
 "path": "apps/server/src/lawoss/documents/service.ts",
-"lines": 418,
+"lines": 421,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",

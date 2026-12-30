@@ -7,7 +7,7 @@ import { ApiError } from "../../errors.js";
 import { within } from "../../reviews/storage.js";
 import type { WorkspaceInfo } from "../../types.js";
 import type { DocumentEvidence } from "./types.js";
-import type { LawossDocuments } from "./service.js";
+import { documentFileHash, type LawossDocuments } from "./service.js";
 import { outputLanguageSchema, SUMMARY_LABELS as labels, parseSavedSummary, renderSummaryVisible, summaryIdentityHeader, summaryRows, sidecarSchema, type SummaryData, type OutputIdentity, CSV_HEADER, parseCsv, serializeCsv, type ValidationIssue, type ValidationResult } from "./validation.js";
 const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -99,8 +99,8 @@ export class DocumentExports {
   }
   private async reference(workspace: WorkspaceInfo, record: DocumentEvidence, references: z.infer<typeof manifestSchema>["documents"]) {
     const selected = await this.sourceFile(workspace, record.path);
-    if (sha(await readFile(selected)) !== record.hash)
-      throw new Error("Selected source hash differs.");
+    // selectedEvidence streamed the selected bytes. A manifest can point
+    // to a different file, whose current bytes must independently match.
     const root = await realpath(workspace.path);
     let candidates = references.filter(d => resolve(root, d.file) === resolve(root, record.path));
     if (!candidates.length) {
@@ -120,7 +120,7 @@ export class DocumentExports {
       throw new Error("Source reference is missing, mismatched or ambiguous in selected manifest.");
     const reference = candidates[0];
     const original = await this.sourceFile(workspace, reference.file);
-    if (sha(await readFile(original)) !== reference.sha256)
+    if (await documentFileHash(original) !== reference.sha256)
       throw new Error("Manifest source hash differs.");
     return reference;
   }
@@ -160,9 +160,9 @@ export class DocumentExports {
       if (record.provenance.parentId)
         throw new ApiError(400, "source_selection", "Select original source IDs only; descendants are included automatically and attachment citations remain separate.");
       const reference = sourceKind === "isir" ? await this.reference(workspace, record, manifest.documents) : { file: record.path, documentId: record.id, url: "", sha256: record.hash };
-      const sourceFile = await this.sourceFile(workspace, reference.file);
-      if (sha(await readFile(sourceFile)) !== reference.sha256)
-        throw new Error("Manifest source hash differs.");
+      // Document preparation also accepts linked folders. Exports keep the
+      // stricter in-project boundary, including for native workspace sources.
+      if (sourceKind === "workspace") await this.sourceFile(workspace, record.path);
       if (sourceKind === "isir" && selected.some(item => item.record.hash === record.hash && (item.reference.documentId !== reference.documentId || item.reference.url !== reference.url)))
         throw new Error("Selected identical bytes have ambiguous official references.");
       const children = evidence.filter(item => descendants.get(item.id) === record.id);
@@ -235,7 +235,29 @@ export class DocumentExports {
     z.number().int().min(1).max(20).parse(limit);
     const records = await this.documents.outputRecords(workspace);
     const outputs: OutputStatus[] = [];
+    // One page has at most 20 outputs. Only unverified rows may reuse
+    // displayed fingerprints. Every verification still gets a fresh context.
+    const displayedSources = new Map<string, string | null>();
     for (const record of records.slice(offset, offset + limit)) {
+      const selection = JSON.stringify(record.documentIds);
+      const status: Omit<OutputStatus, "currentHash" | "currentSourceHash" | "verified"> = {
+        sourceKind: record.sourceKind, path: record.path, kind: record.kind, outputLanguage: record.outputLanguage,
+        documentIds: record.documentIds, identity: record.identity, hash: record.hash, sourceHash: record.sourceHash,
+        owned: record.owned, legalApproval: false,
+      };
+      if (record.verifiedHash === null) {
+        let currentHash: string | null = null;
+        try {
+          const file = await this.file(workspace, record.path);
+          currentHash = sha(await readFile(file.absolute));
+        } catch { /* Missing or unsafe outputs have no current hash. */ }
+        if (!displayedSources.has(selection)) {
+          const fingerprint = await this.context(workspace, record.documentIds).then(value => value.fingerprint, () => null);
+          displayedSources.set(selection, fingerprint);
+        }
+        outputs.push({ ...status, currentHash, currentSourceHash: displayedSources.get(selection) ?? null, verified: false });
+        continue;
+      }
       const inspection = await this.inspect(workspace, record.path);
       const currentHash = inspection.hash;
       let currentSourceHash: string | null = null;
@@ -272,10 +294,10 @@ export class DocumentExports {
           identityCurrent = false;
         }
       }
+      displayedSources.set(selection, currentSourceHash);
       outputs.push({
-        sourceKind: record.sourceKind, path: record.path, kind: record.kind, outputLanguage: record.outputLanguage, documentIds: record.documentIds, identity: record.identity,
-        hash: record.hash, currentHash, sourceHash: record.sourceHash, currentSourceHash, owned: record.owned,
-        verified: representationCurrent && identityCurrent && currentHash !== null && currentHash === record.verifiedHash && currentSourceHash === record.sourceHash, legalApproval: false,
+        ...status, currentHash, currentSourceHash,
+        verified: representationCurrent && identityCurrent && currentHash !== null && currentHash === record.verifiedHash && currentSourceHash === record.sourceHash,
       });
     }
     const end = Math.min(records.length, offset + limit);
@@ -381,8 +403,6 @@ export class DocumentExports {
       // Finish freshness checks before assigning dependency verification.
       for (const item of inspections) {
         try {
-          if (context && (await this.context(workspace, input.documentIds)).fingerprint !== context.fingerprint)
-            addIssue(item, "source_changed", "Sources changed during validation.");
           if (item.absolute && sha(await readFile(item.absolute)) !== item.hash)
             addIssue(item, "output_changed", "Output changed during validation.");
           if (item.identityPath) {
@@ -394,6 +414,13 @@ export class DocumentExports {
         catch {
           addIssue(item, "source_changed", "Output, identity dependency or sources changed during validation.");
         }
+      }
+      // All outputs in a validation share the same ordered selection.
+      // Recheck after the last output and invalidate the entire set together.
+      if (context) {
+        const latest = await this.context(workspace, input.documentIds).then(value => value.fingerprint, () => null);
+        if (latest !== context.fingerprint)
+          for (const item of inspections) addIssue(item, "source_changed", "Sources changed during validation.");
       }
       for (const item of inspections) {
         if (!item.identityPath)
