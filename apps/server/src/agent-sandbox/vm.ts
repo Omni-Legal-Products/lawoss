@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { SandboxFilesystem, filesystemError, filesystemRequestSchema } from "./f
 import { SharedVmRuntime } from "./runtime.js";
 import { bootWithFallback, canUseMacHypervisor, type Accelerator } from "./acceleration.js";
 import { sandboxKernelCommandLine } from "../lawoss/sandbox-kernel-command-line.js";
+import { SandboxRuntimePool } from "../lawoss/sandbox-runtime-pool.js";
 import { vmResources } from "./resources.js";
 import { backgroundWork } from "../background-work/scheduler.js";
 export { validateMounts, within, type SandboxMount } from "./files.js";
@@ -61,14 +62,13 @@ export function sandboxResources(): string {
 /** Brokered and unrestricted commands use separate shared VMs. Only the latter
  * has a NIC. Neither has host mounts; each command has its own folder broker. */
 export class VmSandbox {
-  private static runtimes = new Map<string, Promise<SharedVmRuntime>>();
+  private static readonly runtimes = new SandboxRuntimePool<SharedVmRuntime>();
   private static booting = new Set<SharedVmRuntime>();
   static async shutdown(): Promise<void> {
-    const runtimes = [...this.runtimes.values()];
+    const runtimes = this.runtimes.drain();
     const booting = [...this.booting];
-    this.runtimes.clear();
     this.booting.clear();
-    await shutdownSandboxRuntimes(runtimes, booting);
+    await Promise.all([shutdownSandboxRuntimes(runtimes, booting), this.runtimes.waitForClosures()]);
   }
   private prepared: Promise<z.infer<typeof manifestSchema>> | undefined;
   constructor(readonly resources = sandboxResources(), private readonly acceleration: "auto" | "software" = "auto",
@@ -108,21 +108,14 @@ export class VmSandbox {
     return manifest;
   }
 
-  private sharedRuntime(directNetwork: boolean): Promise<SharedVmRuntime> {
-    const key = `${this.resources}:${this.acceleration}:${directNetwork}`;
-    let runtime = VmSandbox.runtimes.get(key);
-    if (!runtime) {
-      // The boot (file check, QEMU start, guest boot: up to a minute without hardware acceleration) is work a chat
-      // turn waits for: it starts at once and holds OCR and transcription jobs back until the guest is ready.
-      runtime = backgroundWork().run({ kind: "sandbox-boot", origin: "interactive", label: "Protected environment" },
-        () => this.startRuntime(directNetwork, () => { if (VmSandbox.runtimes.get(key) === runtime) VmSandbox.runtimes.delete(key); }));
-      VmSandbox.runtimes.set(key, runtime);
-      void runtime.catch(() => { if (VmSandbox.runtimes.get(key) === runtime) VmSandbox.runtimes.delete(key); });
-    }
-    return runtime;
+  private sharedRuntime(directNetwork: boolean) {
+    // The boot waits for an idle peer to close before occupying a scheduler slot.
+    return VmSandbox.runtimes.acquire(`${this.resources}:${this.acceleration}`, directNetwork, (onClose, current) =>
+      backgroundWork().run({ kind: "sandbox-boot", origin: "interactive", label: "Protected environment" },
+        () => this.startRuntime(directNetwork, onClose, current)));
   }
 
-  private async startRuntime(directNetwork: boolean, onClose: () => void): Promise<SharedVmRuntime> {
+  private async startRuntime(directNetwork: boolean, onClose: () => void, current: () => boolean): Promise<SharedVmRuntime> {
     const executable = await this.prepare();
     const manifest = await this.prepared!;
     const arm = manifest.architecture === "aarch64";
@@ -137,6 +130,12 @@ export class VmSandbox {
     let published = false;
     const { runtime, accelerator } = await bootWithFallback(preferred, async (accelerator: Accelerator) => {
       const diagnostics = await mkdtemp(join(tmpdir(), "legalwork-vm-"));
+      // Shutdown or the last cancellation may retire the slot during setup,
+      // including while closing an unsuccessful hardware boot before fallback.
+      if (!current()) {
+        await rmdir(diagnostics);
+        throw new Error("Sandbox retired before launch.");
+      }
       const consolePath = join(diagnostics, "console.log");
       // QEMU's Windows stdio drops input when the guest cannot accept a byte.
       // Its named-pipe backend preserves backpressure for binary file transfers.
@@ -180,11 +179,12 @@ export class VmSandbox {
     const active = new Set<string>(), activeFilesystem = new Set<string>();
     const networkWork = new Set<Promise<void>>();
     let filesystemWork = Promise.resolve();
+    const lease = this.sharedRuntime(networkMode === "allow");
     try {
       const runtime = await new Promise<SharedVmRuntime>((resolve, reject) => {
         const abort = () => reject(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
-        void this.sharedRuntime(networkMode === "allow").then(resolve, reject)
+        void lease.ready.then(resolve, reject)
           .finally(() => signal.removeEventListener("abort", abort));
         if (signal.aborted) abort();
       });
@@ -247,6 +247,7 @@ export class VmSandbox {
       await filesystem.commit(input.signal);
       return { output: input.capture === "complete" ? Buffer.concat(completeOutput).toString("utf8") : output, exitCode, truncated };
     } finally {
+      lease.release();
       controller.abort();
       filesystem.cancel();
       await filesystemWork;
