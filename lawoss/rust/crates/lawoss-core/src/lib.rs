@@ -2,4 +2,5 @@
 //! module byte for byte and is checked against it by a parity script in `lawoss/rust/parity/`.
 
 pub mod diff3;
+pub mod jsonc;
 pub mod text_merge;

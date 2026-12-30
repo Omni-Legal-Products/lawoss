@@ -18,6 +18,25 @@ fn main() {
             Some("mergeableText") => {
                 serde_json::json!(lawoss_core::text_merge::mergeable_text(&s("path")))
             }
+            Some("jsoncParse") => {
+                let units: Vec<u16> = case["units"]
+                    .as_array()
+                    .map(|a| a.iter().map(|u| u.as_u64().unwrap_or(0) as u16).collect())
+                    .unwrap_or_else(|| s("text").encode_utf16().collect());
+                match lawoss_core::jsonc::parse_utf16(
+                    &units,
+                    lawoss_core::jsonc::ParseOptions::READ_JSONC_FILE,
+                ) {
+                    Ok(p) => serde_json::json!({
+                        "value": p.value.map(|v| v.canonical()),
+                        "errors": p.errors.iter().map(|e| serde_json::json!({
+                            "code": lawoss_core::jsonc::print_parse_error_code(u32::from(e.error.code())),
+                            "error": e.error.code(), "offset": e.offset, "length": e.length,
+                        })).collect::<Vec<_>>(),
+                    }),
+                    Err(_) => serde_json::json!({ "tooDeep": true }),
+                }
+            }
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
