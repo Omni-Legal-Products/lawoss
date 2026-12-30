@@ -19253,7 +19253,7 @@
 },
 {
 "path": "apps/server/src/agent-sandbox/vm.ts",
-"lines": 258,
+"lines": 259,
 "test": false,
 "domain": "Agent sandbox, browser automation",
 "crate": "lawoss-sandbox",
@@ -27401,6 +27401,26 @@
 {
 "path": "apps/server/src/lawoss/sandbox-kernel-command-line.ts",
 "lines": 11,
+"test": false,
+"domain": "Engine supervisor (opencode)",
+"crate": "lawoss-engine",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/sandbox-runtime-pool.test.ts",
+"lines": 228,
+"test": true,
+"domain": "Engine supervisor (opencode)",
+"crate": "lawoss-engine",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/server/src/lawoss/sandbox-runtime-pool.ts",
+"lines": 67,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
