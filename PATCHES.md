@@ -1,5 +1,11 @@
 # LAWOSS downstream patches
 
+## Prototyp: zaradenie dokumentov modelom v tomto počítači (2026-12-29)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` (LAWOSS `lawoss/triage-local-model.ts`, `lawoss/triage.ts`, + test `lawoss-triage.e2e.test.ts`) | Trasy roztriedenia dostanú čítanie textu dokumentu (`readDocumentText`, len natívny text, bez OCR) a zastavenie servera ukončí bežiaci návrh (`producerStops`, +1 import). |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.

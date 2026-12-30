@@ -16,6 +16,7 @@ import { ensureSkillAvailable, workspaceSkillEngine } from "../../okf/skill-avai
 
 const ROZTRIED_SPIS_SKILL = "roztried-spis";
 import { plansPreview, statusAfterFailedApply, toggledLeave, undoableRun, triageApply, triagePlan, triageReplan, triageStatus, triageTargetRoot, triageUndo, type TriageClient, type TriageMoveView, type TriagePreview, type TriageRun, type TriageStatus, type TriageUndoResult } from "./api";
+import { LocalModelPanel } from "./local-model-panel";
 import { OFFICE_CONFIG_ENCODING_CODE } from "../../../../../../lawoss/okf/src/profile";
 import { MAX_TRIAGE_MATTERS, TOO_MANY_MATTERS_CODE } from "../../../../../../lawoss/okf/src/triage/types";
 import "../../lite/pages/okf-glass.css";
@@ -229,7 +230,10 @@ function TriageFlow({ root, connection, locale }: { root: string; connection: Ok
 
       {busy ? <p className="lw-triage-quiet" aria-live="polite">{phase.label}</p> : null}
       {phase.kind !== "applied" && !askUndo && preview ? <TriagePreviewView preview={preview} text={text} busy={busy} inPlace={inPlace} onKeep={toggleKeep} onLeave={toggleLeave} onConfirm={confirm} onModel={(useModel) => void load(useModel, useModel ? undefined : preview.leaveInPlace)}
-        model={<ModelPanel root={root} connection={connection} locale={locale} preview={preview} busy={busy} inPlace={inPlace} onOpen={(path) => navigate(path)} onError={(message) => setError(message)} />} /> : null}
+        model={<>
+          {client ? <LocalModelPanel client={client} root={root} preview={preview} busy={busy} text={text} onReady={() => void load(true)} onError={(failure) => setError(friendlyError(failure, text))} /> : null}
+          <ModelPanel root={root} connection={connection} locale={locale} preview={preview} busy={busy} inPlace={inPlace} onOpen={(path) => navigate(path)} onError={(message) => setError(message)} />
+        </>} /> : null}
     </>
   );
 }

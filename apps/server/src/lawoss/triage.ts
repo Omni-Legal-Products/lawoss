@@ -7,7 +7,9 @@ import { z } from "zod";
 import { ApiError } from "../errors.js";
 import { addRoute, type RequestContext, type Route } from "../routes/registry.js";
 import type { ServerConfig } from "../types.js";
-import { applyTriagePlan, grantInPlaceReorganize, listTriageRuns, parseClassification, prepareTriage, replanTriage, undoTriage, verifyTriageTarget, type TriageClassification, type TriageInventory, type TriagePlan, type TriageTargetOptions } from "./onboarding-runtime.js";
+import { applyTriagePlan, grantInPlaceReorganize, listTriageRuns, parseClassification, prepareTriage, replanTriage, saveTriageClassification, undoTriage, verifyTriageTarget, type TriageClassification, type TriageInventory, type TriagePlan, type TriageTargetOptions } from "./onboarding-runtime.js";
+import { requireAiBoundariesAdmission } from "./ai-governance-engine.js";
+import { cancelLocalTriage, listLocalModels, localTriageJob, startLocalTriage, type LocalText } from "./triage-local-model.js";
 
 /**
  * Roztriedenie dokumentov v skúšobnom klone (host-only). Klient potvrdzuje uložený náhľad podľa
@@ -49,6 +51,7 @@ export function registerTriageRoutes(options: {
   readJsonBodyLimited: (request: Request, maxBytes: number) => Promise<Record<string, unknown>>;
   ensureWritable: (config: ServerConfig) => void;
   jurisdiction: () => Promise<"sk" | "cz" | undefined>;
+  readDocumentText: (root: string, path: string, signal: AbortSignal) => Promise<LocalText>;
 }): void {
   const { config } = options;
   const tickets = join(options.storage, "triage");
@@ -170,6 +173,38 @@ export function registerTriageRoutes(options: {
     const { inventory, plan, proposal, classification } = await prepareTriage(input.root, { trialJournalDirectory, useModelProposal: input.useModel === true, jurisdiction: await options.jurisdiction(), ...(input.leaveInPlace ? { leaveInPlace: input.leaveInPlace } : {}), ...consent });
     if (input.useModel === true && !classification) throw new ApiError(409, "triage_no_model_proposal", "No current model proposal for this folder.");
     return view(await store(inventory.root, inventory, classification, [], plan, plan.matters.filter(matter => matter.left).map(matter => matter.key)), proposal);
+  });
+  // Prototyp: návrh zaradenia modelom v Ollame na tomto počítači (triage-local-model.ts). Výsledok je bežný návrh modelu,
+  // ktorý appka ukáže v náhľade; presun stále potvrdzuje advokát.
+  route("local-models", async ctx => {
+    const { root } = z.strictObject({ root: rootSchema }).parse(await body(ctx));
+    return { models: await listLocalModels(ctx.request.signal), job: localTriageJob(config, resolve(root)) };
+  });
+  route("local-status", async ctx => {
+    const { root } = z.strictObject({ root: rootSchema }).parse(await body(ctx));
+    return { job: localTriageJob(config, resolve(root)) };
+  });
+  route("local-start", async ctx => {
+    options.ensureWritable(config);
+    const input = z.strictObject({ root: rootSchema, model: z.string().min(1).max(200), leaveInPlace: LEAVE_SCHEMA.optional(), confirm: z.literal(true) }).parse(await body(ctx));
+    await requireAiBoundariesAdmission(config, "chat");
+    if (!(await listLocalModels(ctx.request.signal)).some(model => model.name === input.model)) throw new ApiError(409, "local_model_missing", "The model is not installed in Ollama on this computer.");
+    const { inventory, plan } = await prepareTriage(input.root, { trialJournalDirectory, jurisdiction: await options.jurisdiction(), ...(input.leaveInPlace ? { leaveInPlace: input.leaveInPlace } : {}), ...await hostConsent(input.root, { plan: true }) });
+    return { job: startLocalTriage(config, {
+      inventory, plan, model: input.model,
+      readText: async (path, signal) => { await requireAiBoundariesAdmission(config, "chat"); return options.readDocumentText(inventory.root, path, signal); },
+      // Beh trvá minúty: súhlas s usporiadaním na mieste mohol medzitým zaniknúť.
+      save: async value => {
+        const target = await hostConsent(inventory.root, { plan: true });
+        await verifyTriageTarget(inventory.root, trialJournalDirectory, target);
+        await saveTriageClassification(inventory, value);
+      },
+    }) };
+  });
+  route("local-cancel", async ctx => {
+    const { root } = z.strictObject({ root: rootSchema }).parse(await body(ctx));
+    await cancelLocalTriage(config, resolve(root));
+    return { job: localTriageJob(config, resolve(root)) };
   });
   route("replan", async ctx => {
     options.ensureWritable(config);

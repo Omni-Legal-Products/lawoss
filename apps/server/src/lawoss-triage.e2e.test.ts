@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyTriagePlan, inspectOnboardingRoot, prepareTriage } from "./lawoss/onboarding-runtime.js";
 import { startServer } from "./server.js";
+import { writeAiBoundaries } from "./lawoss/ai-boundaries.js";
+import { localTriageJob, stopLocalTriage } from "./lawoss/triage-local-model.js";
 import type { ServerConfig } from "./types.js";
 import { removeTestDir } from "./lawoss/test-support/remove-test-dir.js";
 
@@ -346,3 +348,90 @@ test("N-A4-2: návrh onboardingu v usporiadanej kancelárii menuje klientov náz
   // Klient otvorený priamo.
   expect((await f.success("onboarding/suggest", { root: join(office, "Klienti/C001-syn-tatran-automatika-s-r-o") })).rootTitle).toBe("SYN Tatran Automatika, s. r. o.");
 });
+
+/** Zástupná Ollama na loopbacku; ostatné požiadavky idú skutočným `fetch`. */
+function fakeOllama(answer: (content: string) => unknown) {
+  const original = globalThis.fetch, asked: string[] = [], seen: string[] = [];
+  const state = { hold: false };
+  globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith("http://127.0.0.1:11434/")) return original(input, init);
+    seen.push(new URL(url).pathname);
+    if (url.endsWith("/api/tags")) return Response.json({ models: [{ name: "gemma4:12b-mlx", size: 8e9 }, { name: "velky:cloud", size: 1, remote_host: "https://ollama.com:443" }, { name: "iny-cloud", size: 1 }] });
+    if (url.endsWith("/api/generate")) return Response.json({ done: true });
+    if (state.hold) await new Promise((_, reject) => {
+      const abort = () => reject(new DOMException("aborted", "AbortError"));
+      if (init?.signal?.aborted) abort(); else init?.signal?.addEventListener("abort", abort, { once: true });
+    });
+    const content = String(JSON.parse(String(init?.body)).messages[1].content);
+    asked.push(content);
+    const value = answer(content);
+    return value instanceof Response ? value : Response.json({ message: { content: typeof value === "string" ? value : JSON.stringify(value) } });
+  }, { preconnect: original.preconnect });
+  stops.push(() => { globalThis.fetch = original; });
+  return { asked, seen, state };
+}
+async function localFixture() {
+  const f = await convertedFixture();
+  await writeFile(join(f.client, "a.txt"), "Mestský súd Vymyslené Mesto\nUznesenie o nariadení pojednávania zo dňa 1. 2. 2026.");
+  await writeFile(join(f.client, "b.txt"), "Interný text bez zaradenia, ktorý model opíše nesprávne.");
+  await writeFile(join(f.client, "Vyjadrenie 8C_1_2024.txt"), "Vyjadrenie žalovaného k žalobe vo veci samej, podané súdu.");
+  await f.success("triage/grant", { root: f.client, confirm: true });
+  const settled = async () => { for (;;) { const { job } = await f.success("triage/local-status", { root: f.client }); if (job?.state !== "running") return job; await Bun.sleep(20); } };
+  return { ...f, settled };
+}
+
+test("lokálny model: návrh prejde do náhľadu, neoverenú vetu nahradia pravidlá a značka prípadu ostane", async () => {
+  const f = await localFixture();
+  const ollama = fakeOllama(content => content.includes("a.txt") ? { role: "important_mail", quote: "uznesenie o nariadení   pojednávania" }
+    : content.includes("b.txt") ? { role: "research", quote: "Vymyslená veta so značkou 99C 1/2025" }
+    : { role: "outputs", quote: "Vyjadrenie žalovaného k žalobe" });
+  expect((await f.success("triage/local-models", { root: f.client })).models).toEqual([{ name: "gemma4:12b-mlx", size: 8e9 }]);
+  expect((await f.call("triage/local-start", { root: f.client, model: "gemma4:12b-mlx" })).status).toBe(400);
+  expect((await f.call("triage/local-start", { root: f.client, model: "velky:cloud", confirm: true })).status).toBe(409);
+  expect(ollama.asked).toEqual([]);
+
+  const rules = await f.success("triage/plan", { root: f.client });
+  await f.success("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true });
+  expect(await f.settled()).toMatchObject({ state: "done", classified: 2, total: rules.moves.filter((item: { confidence: string }) => item.confidence !== "high").length + rules.stays.length });
+  expect(ollama.asked.some(content => content.includes("odpoved.eml"))).toBe(false);
+  expect(ollama.seen.at(-1)).toBe("/api/generate");
+
+  const preview = await f.success("triage/plan", { root: f.client, useModel: true });
+  const move = (from: string) => preview.moves.find((item: { from: string }) => item.from === from);
+  expect(move("a.txt")).toMatchObject({ role: "important_mail", source: "model", confidence: "medium", reason: "„Uznesenie o nariadení pojednávania“" });
+  expect(move("b.txt") ?? { source: "rules" }).toMatchObject({ source: "rules" });
+  expect(JSON.stringify(preview)).not.toContain("99C");
+  // Prípad zo spisovej značky v názvoch ostáva a dokument zaradený modelom doň patrí.
+  expect(preview.matters).toEqual([expect.objectContaining({ caseNumber: "8C 1/2024", documents: 3 })]);
+  expect(move("Vyjadrenie 8C_1_2024.txt")).toMatchObject({ role: "outputs", source: "model", matter: preview.matters[0].key });
+  // Nič sa nepresunulo, kým advokát nepotvrdí náhľad.
+  expect(await exists(join(f.client, "a.txt"))).toBe(true);
+}, transactionTimeout);
+
+test("lokálny model: zrušenie, výpadok a AI hranice nič neuložia", async () => {
+  const f = await localFixture();
+  const ollama = fakeOllama(() => new Response("out of memory", { status: 500 }));
+  await f.success("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true });
+  expect(await f.settled()).toMatchObject({ state: "failed" });
+  expect(ollama.asked.length).toBe(3);
+
+  ollama.state.hold = true;
+  await f.success("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true });
+  expect((await f.call("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true })).status).toBe(409);
+  expect((await f.success("triage/local-cancel", { root: f.client })).job).toMatchObject({ state: "cancelled" });
+
+  await writeAiBoundaries(f.config, true);
+  expect((await f.call("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true })).status).toBeGreaterThanOrEqual(400);
+  expect(ollama.asked.length).toBe(3);
+  expect((await f.call("triage/plan", { root: f.client, useModel: true })).status).toBe(409);
+}, transactionTimeout);
+
+test("lokálny model: zastavenie servera ukončí bežiaci návrh", async () => {
+  const f = await localFixture();
+  fakeOllama(() => ({})).state.hold = true;
+  await f.success("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true });
+  await stopLocalTriage(f.config);
+  expect(localTriageJob(f.config, f.client)).toMatchObject({ state: "cancelled" });
+  expect((await f.call("triage/local-start", { root: f.client, model: "gemma4:12b-mlx", confirm: true })).status).toBe(503);
+}, transactionTimeout);

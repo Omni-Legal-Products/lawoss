@@ -8,6 +8,8 @@ import { friendlyError, TriagePreviewView, TriageTopline, TriageUndoSummary } fr
 import { LegalworkServerError } from "../src/app/lib/legalwork-server";
 import { MAX_TRIAGE_MATTERS } from "../../../lawoss/okf/src/triage/types";
 import { offersTriageEntry, plansPreview, triageApply, triageGrant, triageLink, triageTargetRoot, triagePlan, triageReplan, triageUndo, type TriageApiPath, type TriageClient, type TriagePreview, type TriageRun, type TriageStatus } from "../src/lawoss/domains/roztriedenie/api";
+import { LocalModelView } from "../src/lawoss/domains/roztriedenie/local-model-panel";
+import { triageLocalStart, type LocalTriageJob } from "../src/lawoss/domains/roztriedenie/api";
 import { LAWOSS_ROUTES } from "../src/lawoss/shell/routes";
 
 const BANNED = /workspace|session|skill|\bMCP\b|\bOKF\b|opencode|plugin|treeDigest|fingerprint/i;
@@ -382,4 +384,28 @@ test("zdôvodnenie modelu pri existujúcom priečinku je v prvom kroku (MČ 15. 
   const out = html(<TriagePreviewView preview={judged} text={text} busy={false} onKeep={() => {}} onLeave={() => {}} onConfirm={() => {}} onModel={() => {}} />);
   expect(out).toContain("Tematický priečinok so zmluvami viacerých vecí.");
   expect(out).toContain("Priečinok ostane presne tak, ako je.");
+});
+
+describe("prototyp: zaradenie modelom v tomto počítači", () => {
+  const job = { id: "1", model: "gemma4:12b-mlx", state: "running", total: 40, done: 12, classified: 11 } as const;
+  const view = (locale: "sk" | "cs" | "en" | "de", state: LocalTriageJob | null) => html(<LocalModelView models={[{ name: "gemma4:12b-mlx", size: 8e9 }]} model="gemma4:12b-mlx" job={state} documents={42} busy={false}
+    text={(key, params) => t(`lawoss.triage.${key}`, locale, params)} onModel={() => {}} onStart={() => {}} onCancel={() => {}} />);
+  test("povie, kam ide text, a že presun čaká na potvrdenie", () => {
+    const out = view("sk", null);
+    expect(out).toContain("gemma4:12b-mlx (8 GB)");
+    expect(out).toContain("len Ollame v tomto počítači");
+    expect(out).toContain("kým náhľad nepotvrdíte");
+    expect(out.replace(/<[^>]+>/g, " ")).not.toMatch(BANNED);
+  });
+  test("priebeh, výsledok aj chyba majú text vo všetkých jazykoch", () => {
+    expect(view("sk", job)).toContain("Prečítané 12 z 40");
+    expect(view("sk", { ...job, state: "done", classified: 36 })).toContain("Model zaradil 36 z 42 dokumentov");
+    for (const locale of ["sk", "cs", "en", "de"] as const) for (const state of ["running", "done", "cancelled", "failed"] as const) expect(view(locale, { ...job, state })).not.toContain("lawoss.triage.");
+  });
+  test("spustenie pošle len priečinok, model, odškrtnuté priečinky a potvrdenie", async () => {
+    const calls: unknown[] = [];
+    const client: TriageClient = { lawossTriage: async (path: TriageApiPath, body: unknown) => { calls.push([path, body]); return { job } as never; } };
+    await triageLocalStart(client, "/x", "gemma4:12b-mlx", ["existing-0123456789ab"]);
+    expect(calls).toEqual([["local-start", { root: "/x", model: "gemma4:12b-mlx", leaveInPlace: ["existing-0123456789ab"], confirm: true }]]);
+  });
 });

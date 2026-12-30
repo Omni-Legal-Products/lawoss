@@ -249,6 +249,7 @@ import { readCurrentHistory } from "./current-history-state.js";
 import { assertManagedCommandIntegration, interruptEngineSession } from "./native-command-control.js";
 import { isInternalSession } from "./native-shared-values.js";
 import { registerWorkspaceRoutes } from "./routes/workspaces.js";
+import { stopLocalTriage } from "./lawoss/triage-local-model.js";
 import { registerOnboardingRoutes, type OnboardingApplyCheckpoint } from "./lawoss/onboarding.js";
 import { LawossOcrManager, registerLawossOcrRoutes } from "./lawoss/ocr-opt-in.js";
 import { registerLawossMarketplaceRoutes } from "./lawoss/marketplace-routes.js";
@@ -1079,6 +1080,7 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   cleanups.push(() => { benchmarkRunner.dispose(); ocr.stop(); });
   const preparation = new DocumentPreparation(ocr, { layout: runtimeOptions.documentLayout });
   cleanups.push(() => preparation.stop());
+  producerStops.push(() => stopLocalTriage(config));
   // LAWOSS: príprava dokumentov číta aj z pripojených priečinkov klienta, overených pri každom čítaní (alfa2 A3);
   // klient zaregistrovaný vnútri tohto klienta je cudzí (N-A3-1).
   const folderIntakes = new FolderIntakes(config, preparation);
@@ -2547,7 +2549,9 @@ function createRoutes(
     createOpenAiRealtimeVoiceCall: (env, input) => createOpenAiRealtimeVoiceCall(config, env, input),
   });
 
-  registerOnboardingRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, onWorkspacesChanged, applyCheckpoint: onboardingApplyCheckpoint, serializeWorkspace: (workspace) => serializeWorkspace(workspace, "owner") });
+  registerOnboardingRoutes({ routes, config, jsonResponse, readJsonBodyLimited, ensureWritable, onWorkspacesChanged,
+    readDocumentText: async (root, path, signal) => { const { pages } = await extractCorpusText(root, path, preparation, signal, { scans: "native-only" }); return { text: pages.map(page => page.text).join("\n"), complete: pages.every(page => page.text.trim() !== "") }; },
+    applyCheckpoint: onboardingApplyCheckpoint, serializeWorkspace: (workspace) => serializeWorkspace(workspace, "owner") });
   // LAWOSS: LAWOSS Marketplace pre všetkých klientov a aktualizácie (lawoss/marketplace-routes.ts).
   // Po zmene globálnych pluginov sa nečinné inštancie enginu obnovia (nové skilly a MCP), pri bežiacej úlohe len MCP a výzva na obnovu.
   // LAWOSS (RAM 2 GB, #367 N9): balík inštaluje pluginy po jednom; zmeny, ktoré prídu, kým čaká

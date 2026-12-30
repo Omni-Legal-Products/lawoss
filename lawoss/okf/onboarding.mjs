@@ -9,3 +9,4 @@ export const executeOnboarding = (preview, options) => applyOnboarding(preview, 
 export const recoverOnboardingOperation = (preview, options, action) => recoverOnboarding(preview, options, action);
 // Roztriedenie dokumentov v skúšobnom klone (server appky).
 export { applyTriagePlan, grantInPlaceReorganize, listTriageRuns, parseClassification, prepareTriage, replanTriage, undoTriage, verifyTrialClone, verifyTriageTarget } from "./src/triage/index.ts";
+export { saveTriageClassification } from "./src/triage/save.ts";
