@@ -745,7 +745,9 @@ export type LegalworkClaudePluginPreview = {
 };
 
 function arrayBufferToBase64(data: ArrayBuffer): string {
-  const bytes = new Uint8Array(data);
+  const bytes: Uint8Array & { toBase64?: () => string } = new Uint8Array(data);
+  if (typeof bytes.toBase64 === "function") return bytes.toBase64();
+
   let binary = "";
   const chunkSize = 0x8000;
   for (let index = 0; index < bytes.length; index += chunkSize) {
