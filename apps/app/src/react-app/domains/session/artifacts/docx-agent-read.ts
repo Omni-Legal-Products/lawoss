@@ -13,18 +13,19 @@ import { wordDocumentAreas, wordPageLayout } from "./docx-agent-layout";
  * reports omitted paragraphs; reading never selects or changes the editor. */
 export function readWordDocument(doc: Node, document: Document, layout: Layout | null, metadata: WordMetadata, rawArgs: Record<string, unknown>, liveStories?: Map<string, Node>) {
   const args = docxReadSchema.parse(rawArgs);
-  const full = readWordStructure(doc, document, layout, metadata);
-  const matches = args.paraId ? full.paragraphs.filter(item => item.paraId === args.paraId) : [];
+  const view = args.view ?? "all";
+  // Structure projects these same writing locations and also resolves every note and field.
+  const full = view === "text" || view === "formatting" ? undefined : readWordStructure(doc, document, layout, metadata);
+  const writing = wordWritingLocations(doc, layout);
+  const matches = args.paraId ? writing.filter(item => item.paraId === args.paraId) : [];
   const focused = matches.length === 1 ? matches[0] : undefined;
   if (args.paraId && !focused) throw new Error("Paragraph is missing or ambiguous. Read the live document again.");
   const from = focused?.index ?? args.fromIndex ?? 0;
-  const limit = focused ? 1 : args.toIndex !== undefined ? args.toIndex - from + 1 : args.limit ?? Math.max(1, full.paragraphs.length - from);
-  const paragraphs = full.paragraphs.slice(from, from + limit);
+  const limit = focused ? 1 : args.toIndex !== undefined ? args.toIndex - from + 1 : args.limit ?? Math.max(1, writing.length - from);
+  const paragraphs = writing.slice(from, from + limit);
   const ids = new Set(paragraphs.map(item => item.paraId));
-  const view = args.view ?? "all";
-  const writing = wordWritingLocations(doc, layout);
-  const structure = view === "all" || view === "structure" || view === "layout" ? {
-    ...full, paragraphs,
+  const structure = full ? {
+    ...full, paragraphs: full.paragraphs.slice(from, from + limit),
     fields: full.fields.filter(item => ids.has(item.paraId)),
     bookmarks: full.bookmarks.filter(item => ids.has(item.paraId)),
     headings: full.headings.filter(item => ids.has(item.paraId)),
@@ -38,10 +39,10 @@ export function readWordDocument(doc: Node, document: Document, layout: Layout |
   return {
     view, structure,
     formattingWarnings: readWordFormatting(doc, document, { fromIndex: from, limit }).paragraphs.flatMap(item => item.warnings.map(message => ({ paraId: item.paraId, message }))),
-    text: view === "all" || view === "text" ? wordParagraphText(writing.slice(from, from + limit)) : undefined,
+    text: view === "all" || view === "text" ? wordParagraphText(paragraphs) : undefined,
     layout: view === "layout" ? wordPageLayout(doc, document, layout, args.page ?? 1, liveStories) : undefined,
     formatting: view === "all" || view === "formatting" ? readWordFormatting(doc, document, { ...args, fromIndex: from, limit }) : undefined,
-    coverage: { fromIndex: from, toIndex: paragraphs.at(-1)?.index ?? null, totalParagraphs: full.paragraphs.length, nextIndex: !focused && from + paragraphs.length < full.paragraphs.length ? from + paragraphs.length : null },
+    coverage: { fromIndex: from, toIndex: paragraphs.at(-1)?.index ?? null, totalParagraphs: writing.length, nextIndex: !focused && from + paragraphs.length < writing.length ? from + paragraphs.length : null },
     textArgs: { fromIndex: from, ...(focused || args.toIndex !== undefined || args.limit !== undefined ? { toIndex: from + limit - 1 } : {}) },
   };
 }

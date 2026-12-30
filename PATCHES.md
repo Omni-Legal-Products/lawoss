@@ -301,6 +301,12 @@ Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kance
 
 Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
 
+## Čítanie textu a formátovania v otvorenom DOCX (2026-12-29)
+
+V `apps/app/src/react-app/domains/session/artifacts/docx-agent-read.ts` používa `readWordDocument` na výber odsekov a stránkovanie rovnaké pozície ako čítanie štruktúry. Pri `view: "text"` a `view: "formatting"` vynechá zostavenie štruktúry vrátane vyhodnotenia polí v poznámkach. Predvolené čítanie, `all`, `structure` a `layout` vracajú štruktúru aj naďalej.
+
+Test `apps/app/tests/docx-agent-read.test.ts` kontroluje prístup k poznámkam, odseky v tabuľke, rozsahy, štýly, upozornenia a chyby pri chýbajúcich alebo duplicitných identifikátoroch. Po prevzatí rovnakej úpravy z upstreamu možno lokálnu zmenu vypustiť.
+
 ## Čítanie kariet v koreňoch priečinkov (2026-12-26)
 
 Pri obnove názvov klientov a otvorení spisu stačí overiť súbory s názvami kariet. Pri 47 syntetických priečinkoch s 1 000 ďalšími súbormi v každom klesol počet položiek vo výpisoch zo 47 032 na 32. Počet požiadaviek ostal 79.
