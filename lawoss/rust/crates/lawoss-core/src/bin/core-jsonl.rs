@@ -37,8 +37,69 @@ fn main() {
                     Err(_) => serde_json::json!({ "tooDeep": true }),
                 }
             }
+            Some("jsoncModify") => jsonc_modify(&case),
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
+    }
+}
+
+fn units(v: &serde_json::Value) -> Vec<u16> {
+    v.as_array()
+        .map(|a| a.iter().map(|u| u.as_u64().unwrap_or(0) as u16).collect())
+        .unwrap_or_default()
+}
+
+/// `{"op":"jsoncModify","units":[..],"path":[..],"value":"<json>"|null,"formatting":{..}|null}`
+/// → `{"edits":[{offset,length,content:[units]}],"result":[units]}` or `{"thrown":"msg"}`.
+fn jsonc_modify(case: &serde_json::Value) -> serde_json::Value {
+    use lawoss_core::jsonc_edit::{apply_edits, modify, EditError, FormattingOptions, Segment};
+    let text = units(&case["units"]);
+    let path: Vec<Segment> = case["path"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|s| match s {
+                    serde_json::Value::Number(n) => Segment::Index(n.as_i64().unwrap_or(0)),
+                    other => Segment::Key(units(other)),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let value = case["value"]
+        .as_str()
+        .map(|v| lawoss_core::jsonc::json_parse(v).expect("value json"));
+    let fmt = case["formatting"].as_object().map(|f| FormattingOptions {
+        tab_size: f.get("tabSize").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+        insert_spaces: f
+            .get("insertSpaces")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        eol: f.get("eol").map(units),
+        insert_final_newline: f
+            .get("insertFinalNewline")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        keep_lines: f
+            .get("keepLines")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    });
+    let thrown = |e: EditError| match e {
+        EditError::Thrown(m) => serde_json::json!({ "thrown": m }),
+        EditError::NestingTooDeep => serde_json::json!({ "tooDeep": true }),
+    };
+    match modify(&text, &path, value.as_ref(), fmt.as_ref()) {
+        Err(e) => thrown(e),
+        Ok(edits) => {
+            let list: Vec<_> = edits
+                .iter()
+                .map(|e| serde_json::json!({ "offset": e.offset, "length": e.length, "content": e.content }))
+                .collect();
+            match apply_edits(&text, &edits) {
+                Ok(r) => serde_json::json!({ "edits": list, "result": r }),
+                Err(e) => thrown(e),
+            }
+        }
     }
 }

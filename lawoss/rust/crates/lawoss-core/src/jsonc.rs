@@ -125,6 +125,16 @@ impl JsObject {
         }
     }
 
+    /// `CreateDataProperty` (`JSON.parse`, object literals): `__proto__` is an ordinary key.
+    pub fn define(&mut self, key: Vec<u16>, value: JsValue) {
+        if let Some(&i) = self.index.get(&key) {
+            self.entries[i].1 = value;
+        } else {
+            self.index.insert(key.clone(), self.entries.len());
+            self.entries.push((key, value));
+        }
+    }
+
     /// Own property lookup.
     pub fn get(&self, key: &[u16]) -> Option<&JsValue> {
         self.index.get(key).map(|&i| &self.entries[i].1)
@@ -331,9 +341,11 @@ pub fn js_number_to_string(x: f64) -> String {
 // ---------------------------------------------------------------------------------------------
 // Scanner
 // ---------------------------------------------------------------------------------------------
+// Scanner
+// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
+pub(crate) enum Tok {
     OpenBrace,
     CloseBrace,
     OpenBracket,
@@ -354,7 +366,7 @@ enum Tok {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ScanError {
+pub(crate) enum ScanError {
     None,
     UnexpectedEndOfComment,
     UnexpectedEndOfString,
@@ -374,16 +386,26 @@ fn is_digit(c: Option<u16>) -> bool {
     matches!(c, Some(48..=57))
 }
 
-struct Scanner<'a> {
-    text: &'a [u16],
-    pos: usize,
-    value: Vec<u16>,
-    token: Tok,
-    token_offset: usize,
-    scan_error: ScanError,
+pub(crate) struct Scanner<'a> {
+    pub(crate) text: &'a [u16],
+    pub(crate) pos: usize,
+    pub(crate) value: Vec<u16>,
+    pub(crate) token: Tok,
+    pub(crate) token_offset: usize,
+    pub(crate) scan_error: ScanError,
 }
 
 impl<'a> Scanner<'a> {
+    pub(crate) fn new(text: &'a [u16]) -> Self {
+        Self {
+            text,
+            pos: 0,
+            value: Vec::new(),
+            token: Tok::Unknown,
+            token_offset: 0,
+            scan_error: ScanError::None,
+        }
+    }
     fn at(&self, p: usize) -> Option<u16> {
         self.text.get(p).copied()
     }
@@ -523,7 +545,7 @@ impl<'a> Scanner<'a> {
         !matches!(c, Some(125 | 93 | 123 | 91 | 34 | 58 | 44 | 47))
     }
 
-    fn scan(&mut self) -> Tok {
+    pub(crate) fn scan(&mut self) -> Tok {
         self.token = self.scan_inner();
         self.token
     }
@@ -652,36 +674,36 @@ impl<'a> Scanner<'a> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// visit() + parse()
+// visit()
 // ---------------------------------------------------------------------------------------------
 
-enum Attach {
-    Push,
-    Key(Vec<u16>),
-    Drop,
+/// Callbacks of `visit()` (offset/length of the current token, in UTF-16 units).
+pub(crate) trait Visitor {
+    fn object_begin(&mut self, offset: usize, length: usize);
+    fn object_property(&mut self, name: Vec<u16>, offset: usize, length: usize);
+    fn object_end(&mut self, offset: usize, length: usize);
+    fn array_begin(&mut self, offset: usize, length: usize);
+    fn array_end(&mut self, offset: usize, length: usize);
+    fn literal(&mut self, value: JsValue, offset: usize, length: usize);
+    fn separator(&mut self, sep: u16, offset: usize, length: usize);
+    fn error(&mut self, error: ParseErrorCode, offset: usize, length: usize);
 }
 
-struct Frame {
-    container: JsValue,
-    attach: Attach,
-}
-
-struct Parser<'a> {
+struct Parser<'a, V: Visitor> {
     sc: Scanner<'a>,
     opts: ParseOptions,
-    errors: Vec<ParseError>,
-    current_property: Option<Vec<u16>>,
-    stack: Vec<Frame>,
+    v: V,
     depth: usize,
 }
 
-impl Parser<'_> {
+impl<V: Visitor> Parser<'_, V> {
+    fn off(&self) -> (usize, usize) {
+        (self.sc.token_offset, self.sc.pos - self.sc.token_offset)
+    }
+
     fn error(&mut self, error: ParseErrorCode) {
-        self.errors.push(ParseError {
-            error,
-            offset: self.sc.token_offset,
-            length: self.sc.pos - self.sc.token_offset,
-        });
+        let (o, l) = self.off();
+        self.v.error(error, o, l);
     }
 
     fn scan_next(&mut self) -> Tok {
@@ -740,58 +762,22 @@ impl Parser<'_> {
         }
     }
 
-    fn top(&mut self) -> &mut Frame {
-        self.stack.last_mut().expect("root frame")
-    }
-
-    fn on_value(&mut self, value: JsValue) {
-        let prop = self.current_property.clone();
-        match &mut self.top().container {
-            JsValue::Array(a) => a.push(value),
-            JsValue::Object(o) => {
-                if let Some(k) = prop {
-                    o.set(k, value);
-                }
-            }
-            _ => unreachable!("containers only"),
-        }
-    }
-
-    fn begin(&mut self, container: JsValue) -> Result<(), NestingTooDeep> {
+    fn deeper(&mut self) -> Result<(), NestingTooDeep> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(NestingTooDeep);
-        }
-        let attach = match (
-            &self.stack.last().expect("root frame").container,
-            &self.current_property,
-        ) {
-            (JsValue::Array(_), _) => Attach::Push,
-            (_, Some(k)) => Attach::Key(k.clone()),
-            (_, None) => Attach::Drop,
-        };
-        self.stack.push(Frame { container, attach });
-        self.current_property = None;
-        Ok(())
-    }
-
-    fn end(&mut self) {
-        self.depth -= 1;
-        let frame = self.stack.pop().expect("frame");
-        let parent = &mut self.top().container;
-        match (parent, frame.attach) {
-            (JsValue::Array(a), Attach::Push) => a.push(frame.container),
-            (JsValue::Object(o), Attach::Key(k)) => o.set(k, frame.container),
-            _ => {}
+            Err(NestingTooDeep)
+        } else {
+            Ok(())
         }
     }
 
     fn parse_string(&mut self, is_value: bool) {
         let value = std::mem::take(&mut self.sc.value);
+        let (o, l) = self.off();
         if is_value {
-            self.on_value(JsValue::String(value));
+            self.v.literal(JsValue::String(value), o, l);
         } else {
-            self.current_property = Some(value);
+            self.v.object_property(value, o, l);
         }
         self.scan_next();
     }
@@ -814,7 +800,8 @@ impl Parser<'_> {
             Tok::False => JsValue::Bool(false),
             _ => return false,
         };
-        self.on_value(v);
+        let (o, l) = self.off();
+        self.v.literal(v, o, l);
         self.scan_next();
         true
     }
@@ -827,6 +814,8 @@ impl Parser<'_> {
         }
         self.parse_string(false);
         if self.sc.token == Tok::Colon {
+            let (o, l) = self.off();
+            self.v.separator(58, o, l);
             self.scan_next();
             if !self.parse_value()? {
                 self.handle_error(ParseErrorCode::ValueExpected, &[], RECOVER);
@@ -838,7 +827,9 @@ impl Parser<'_> {
     }
 
     fn parse_object(&mut self) -> Result<bool, NestingTooDeep> {
-        self.begin(JsValue::Object(JsObject::default()))?;
+        self.deeper()?;
+        let (o, l) = self.off();
+        self.v.object_begin(o, l);
         self.scan_next();
         let mut needs_comma = false;
         while self.sc.token != Tok::CloseBrace && self.sc.token != Tok::Eof {
@@ -846,6 +837,8 @@ impl Parser<'_> {
                 if !needs_comma {
                     self.handle_error(ParseErrorCode::ValueExpected, &[], &[]);
                 }
+                let (o, l) = self.off();
+                self.v.separator(44, o, l);
                 self.scan_next();
                 if self.sc.token == Tok::CloseBrace && self.opts.allow_trailing_comma {
                     break;
@@ -862,7 +855,9 @@ impl Parser<'_> {
             }
             needs_comma = true;
         }
-        self.end();
+        let (o, l) = self.off();
+        self.v.object_end(o, l);
+        self.depth -= 1;
         if self.sc.token != Tok::CloseBrace {
             self.handle_error(ParseErrorCode::CloseBraceExpected, &[Tok::CloseBrace], &[]);
         } else {
@@ -872,7 +867,9 @@ impl Parser<'_> {
     }
 
     fn parse_array(&mut self) -> Result<bool, NestingTooDeep> {
-        self.begin(JsValue::Array(Vec::new()))?;
+        self.deeper()?;
+        let (o, l) = self.off();
+        self.v.array_begin(o, l);
         self.scan_next();
         let mut needs_comma = false;
         while self.sc.token != Tok::CloseBracket && self.sc.token != Tok::Eof {
@@ -880,6 +877,8 @@ impl Parser<'_> {
                 if !needs_comma {
                     self.handle_error(ParseErrorCode::ValueExpected, &[], &[]);
                 }
+                let (o, l) = self.off();
+                self.v.separator(44, o, l);
                 self.scan_next();
                 if self.sc.token == Tok::CloseBracket && self.opts.allow_trailing_comma {
                     break;
@@ -896,7 +895,9 @@ impl Parser<'_> {
             }
             needs_comma = true;
         }
-        self.end();
+        let (o, l) = self.off();
+        self.v.array_end(o, l);
+        self.depth -= 1;
         if self.sc.token != Tok::CloseBracket {
             self.handle_error(
                 ParseErrorCode::CloseBracketExpected,
@@ -940,6 +941,120 @@ impl Parser<'_> {
     }
 }
 
+pub(crate) fn visit<V: Visitor>(
+    text: &[u16],
+    v: V,
+    opts: ParseOptions,
+) -> Result<V, NestingTooDeep> {
+    let mut p = Parser {
+        sc: Scanner::new(text),
+        opts,
+        v,
+        depth: 0,
+    };
+    p.run()?;
+    Ok(p.v)
+}
+
+// ---------------------------------------------------------------------------------------------
+// parse()
+// ---------------------------------------------------------------------------------------------
+
+enum Attach {
+    Push,
+    Key(Vec<u16>),
+    Drop,
+}
+
+struct Frame {
+    container: JsValue,
+    attach: Attach,
+}
+
+struct ValueBuilder {
+    errors: Vec<ParseError>,
+    current_property: Option<Vec<u16>>,
+    stack: Vec<Frame>,
+    /// `JSON.parse` semantics (`__proto__` is an own property) instead of `obj[k] = v`.
+    define: bool,
+}
+
+impl ValueBuilder {
+    fn top(&mut self) -> &mut Frame {
+        self.stack.last_mut().expect("root frame")
+    }
+    fn put(o: &mut JsObject, k: Vec<u16>, v: JsValue, define: bool) {
+        if define {
+            o.define(k, v)
+        } else {
+            o.set(k, v)
+        }
+    }
+    fn on_value(&mut self, value: JsValue) {
+        let prop = self.current_property.clone();
+        let define = self.define;
+        match &mut self.top().container {
+            JsValue::Array(a) => a.push(value),
+            JsValue::Object(o) => {
+                if let Some(k) = prop {
+                    Self::put(o, k, value, define);
+                }
+            }
+            _ => unreachable!("containers only"),
+        }
+    }
+    fn begin(&mut self, container: JsValue) {
+        let attach = match (
+            &self.stack.last().expect("root frame").container,
+            &self.current_property,
+        ) {
+            (JsValue::Array(_), _) => Attach::Push,
+            (_, Some(k)) => Attach::Key(k.clone()),
+            (_, None) => Attach::Drop,
+        };
+        self.stack.push(Frame { container, attach });
+        self.current_property = None;
+    }
+    fn end(&mut self) {
+        let define = self.define;
+        let frame = self.stack.pop().expect("frame");
+        match (&mut self.top().container, frame.attach) {
+            (JsValue::Array(a), Attach::Push) => a.push(frame.container),
+            (JsValue::Object(o), Attach::Key(k)) => Self::put(o, k, frame.container, define),
+            _ => {}
+        }
+    }
+}
+
+impl Visitor for ValueBuilder {
+    fn object_begin(&mut self, _: usize, _: usize) {
+        self.begin(JsValue::Object(JsObject::default()));
+    }
+    fn object_property(&mut self, name: Vec<u16>, _: usize, _: usize) {
+        self.current_property = Some(name);
+    }
+    fn object_end(&mut self, _: usize, _: usize) {
+        self.end();
+    }
+    fn array_begin(&mut self, _: usize, _: usize) {
+        self.begin(JsValue::Array(Vec::new()));
+    }
+    fn array_end(&mut self, _: usize, _: usize) {
+        self.end();
+    }
+    fn literal(&mut self, value: JsValue, _: usize, _: usize) {
+        self.on_value(value);
+    }
+    fn separator(&mut self, _: u16, _: usize, _: usize) {}
+    fn error(&mut self, error: ParseErrorCode, offset: usize, length: usize) {
+        self.errors.push(ParseError {
+            error,
+            offset,
+            length,
+        });
+    }
+}
+
 /// Result of [`parse`]: the value (`undefined` → `None`) and the collected errors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
@@ -947,42 +1062,90 @@ pub struct Parsed {
     pub errors: Vec<ParseError>,
 }
 
-/// `parse(text, errors, options)` on UTF-16 code units.
-pub fn parse_utf16(text: &[u16], opts: ParseOptions) -> Result<Parsed, NestingTooDeep> {
-    let mut p = Parser {
-        sc: Scanner {
-            text,
-            pos: 0,
-            value: Vec::new(),
-            token: Tok::Unknown,
-            token_offset: 0,
-            scan_error: ScanError::None,
-        },
-        opts,
+fn parse_with(text: &[u16], opts: ParseOptions, define: bool) -> Result<Parsed, NestingTooDeep> {
+    let b = ValueBuilder {
         errors: Vec::new(),
         current_property: None,
         stack: vec![Frame {
             container: JsValue::Array(Vec::new()),
             attach: Attach::Drop,
         }],
-        depth: 0,
+        define,
     };
-    p.run()?;
-    let root = p.stack.swap_remove(0).container;
+    let mut b = visit(text, b, opts)?;
+    let root = b.stack.swap_remove(0).container;
     let value = match root {
         JsValue::Array(mut a) if !a.is_empty() => Some(a.swap_remove(0)),
         _ => None,
     };
     Ok(Parsed {
         value,
-        errors: p.errors,
+        errors: b.errors,
     })
+}
+
+/// `parse(text, errors, options)` on UTF-16 code units.
+pub fn parse_utf16(text: &[u16], opts: ParseOptions) -> Result<Parsed, NestingTooDeep> {
+    parse_with(text, opts, false)
 }
 
 /// `parse(text, errors, options)` on a Rust string.
 pub fn parse(text: &str, opts: ParseOptions) -> Result<Parsed, NestingTooDeep> {
     let units: Vec<u16> = text.encode_utf16().collect();
     parse_utf16(&units, opts)
+}
+
+/// Strict JSON text to a value with `JSON.parse` object semantics (own `__proto__`); `None`
+/// when the text is not valid JSON. Used for values handed to `modify`.
+pub fn json_parse(text: &str) -> Option<JsValue> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let opts = ParseOptions {
+        disallow_comments: true,
+        allow_trailing_comma: false,
+        allow_empty_content: false,
+    };
+    let p = parse_with(&units, opts, true).ok()?;
+    if p.errors.is_empty() {
+        p.value
+    } else {
+        None
+    }
+}
+
+/// `JSON.stringify(value)` (compact).
+pub fn json_stringify(value: &JsValue) -> String {
+    fn go(v: &JsValue, out: &mut String) {
+        match v {
+            JsValue::Number(n) if !n.is_finite() => out.push_str("null"),
+            JsValue::Number(n) => out.push_str(&js_number_to_string(*n)),
+            JsValue::Array(a) => {
+                out.push('[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    go(x, out);
+                }
+                out.push(']');
+            }
+            JsValue::Object(o) => {
+                out.push('{');
+                for (i, (k, x)) in o.entries().into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    js_quote(k, out);
+                    out.push(':');
+                    go(x, out);
+                }
+                out.push('}');
+            }
+            other => other.write_canonical(out),
+        }
+    }
+    let mut out = String::new();
+    go(value, &mut out);
+    out
 }
 
 #[cfg(test)]
