@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 // Návrh č. 97: citácia vo vykreslenej odpovedi. Stav sa doplní bez nového vykreslenia textu, klik otvorí panel.
 import { afterAll, expect, test } from "bun:test";
+import DOMPurify from "dompurify";
 import { Window } from "happy-dom";
 import type { PanelTab } from "../src/react-app/domains/session/panel/panel-tab-store";
 
@@ -8,7 +9,13 @@ const window = new Window();
 const previous = new Map(["window", "document", "navigator", "HTMLElement", "Element", "Node", "HTMLImageElement", "HTMLButtonElement", "HTMLAnchorElement", "KeyboardEvent", "IS_REACT_ACT_ENVIRONMENT"]
   .map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const));
 for (const key of previous.keys()) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === "window" ? window : key === "IS_REACT_ACT_ENVIRONMENT" ? true : Reflect.get(window, key) });
+// Iný test mohol DOMPurify načítať bez okna; tu čistí skutočný sanitizer nad oknom tohto súboru.
+const previousSanitize = Object.getOwnPropertyDescriptor(DOMPurify, "sanitize");
+const purifier = DOMPurify(globalThis.window);
+Object.defineProperty(DOMPurify, "sanitize", { configurable: true, value: purifier.sanitize });
 afterAll(() => {
+  if (previousSanitize) Object.defineProperty(DOMPurify, "sanitize", previousSanitize);
+  else Reflect.deleteProperty(DOMPurify, "sanitize");
   for (const [key, descriptor] of previous) descriptor ? Object.defineProperty(globalThis, key, descriptor) : Reflect.deleteProperty(globalThis, key);
 });
 
