@@ -4,6 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 
 import type { ReloadReason } from "./types.js";
 import { exists } from "./utils.js";
+import { withProjectSkillTree } from "./workspace-files.js";
 
 export const fingerprintedReloadReasons: ReloadReason[] = [
   "config",
@@ -114,6 +115,11 @@ async function collectFiles(workspaceRoot: string, reason: ReloadReason): Promis
 export type ReloadFileHints = { files?: Map<string, string> };
 
 export async function computeReloadFingerprint(workspaceRoot: string, reason: ReloadReason, hints?: ReloadFileHints): Promise<string> {
+  const scan = () => fingerprintTree(workspaceRoot, reason, hints);
+  return reason === "skills" ? withProjectSkillTree(workspaceRoot, scan) : scan();
+}
+
+async function fingerprintTree(workspaceRoot: string, reason: ReloadReason, hints?: ReloadFileHints) {
   const root = resolve(workspaceRoot);
   let hash = createHash("sha256");
   hash.update(`reason:${reason}\0`);

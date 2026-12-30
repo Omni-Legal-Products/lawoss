@@ -23888,7 +23888,7 @@
 },
 {
 "path": "apps/server/src/github-skills.ts",
-"lines": 351,
+"lines": 359,
 "test": false,
 "domain": "Skills, plugins, marketplace",
 "crate": "lawoss-skills",
@@ -33033,7 +33033,7 @@
 },
 {
 "path": "apps/server/src/reload-fingerprint.ts",
-"lines": 159,
+"lines": 165,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -35180,7 +35180,7 @@
 },
 {
 "path": "apps/server/src/server.ts",
-"lines": 7073,
+"lines": 7075,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",
@@ -37747,7 +37747,7 @@
 },
 {
 "path": "apps/server/src/workspace-files.ts",
-"lines": 63,
+"lines": 71,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",

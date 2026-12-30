@@ -21,8 +21,8 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 | 1 | Core utilities, wiki text | lawoss-core | 43 | 5,681 | 34 | 0 | 0 | pure, property-tested |
 | 1 | Approvals, audit, AI governance | lawoss-governance | 32 | 3,996 | 37 | 12 | 0 | hash-chained ledger; human gate |
 | 1 | Calendar, deadlines, calculations | lawoss-deadlines, lawoss-calendar | 37 | 2,581 | 22 | 7 | 0 | pure logic first, store in phase 2 |
-| 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,199 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
-| 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,839 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
+| 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,201 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
+| 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,853 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
 | 2 | Data service | lawoss-data-service | 170 | 20,591 | 36 | 0 | 0 | axum service |
 | 2 | Back office, time capture, firm data | lawoss-backoffice | 84 | 17,360 | 61 | 36 | 0 | schemas from zod JSON Schema |
 | 2 | Providers, models, platform, research | lawoss-platform | 71 | 12,930 | 50 | 5 | 0 | HTTP clients (reqwest+rustls) |
@@ -30,7 +30,7 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 | 2 | Sessions, assistant, events | lawoss-sessions | 63 | 8,793 | 50 | 1 | 0 | SSE relay; queue semantics tested e2e |
 | 2 | Engine supervisor (opencode) | lawoss-engine | 70 | 8,556 | 88 | 0 | 0 | spawn/health/restart; config generation |
 | 2 | Documents, OCR, PDF, Office | lawoss-documents | 54 | 8,207 | 40 | 4 | 0 | pdf/ocr via native libs; napi-rs if needed |
-| 2 | Skills, plugins, marketplace | lawoss-skills | 44 | 8,092 | 32 | 7 | 0 | package format unchanged |
+| 2 | Skills, plugins, marketplace | lawoss-skills | 44 | 8,100 | 32 | 7 | 0 | package format unchanged |
 | 2 | Orchestrator CLI | lawoss-cli | 6 | 6,437 | 3 | 0 | 0 | clap + ratatui |
 | 2 | MCP and connectors | lawoss-connectors | 40 | 5,054 | 33 | 0 | 0 | rmcp crate; OAuth |
 | 2 | LAWOSS domain (other) | lawoss-domain | 21 | 1,401 | 24 | 0 | 0 | review individually |
@@ -43,7 +43,7 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 | — | Shared UI/types packages | — (stays TypeScript); types via ts-rs | 127 | 16,528 | 6 | 0 | 0 | generate TS types from Rust |
 | — | Engine plugins (run inside opencode) | — (stays TypeScript) | 101 | 13,031 | 89 | 0 | 0 | keep; opencode plugin API is JS |
 | — | Engine release tooling | — (build tooling) | 8 | 755 | 6 | 0 | 0 | keep |
-| | **Total** | | 3074 | 536,131 | 1017 | 671 | 64 | **to port: 206,555 lines** |
+| | **Total** | | 3074 | 536,155 | 1017 | 671 | 64 | **to port: 206,579 lines** |
 
 The React UI (≈299 k lines), the opencode engine plugins and the shared UI packages **stay TypeScript**: Tauri hosts the
 same UI build, and opencode loads JS plugins. Rust types are exported to TS with `ts-rs` so the UI keeps its contracts.

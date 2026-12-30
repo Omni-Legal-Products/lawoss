@@ -5378,13 +5378,15 @@ function createRoutes(
       summary: `Mark ${name} as a workflow`,
       paths: [approvedLeaf, approved],
     });
-    if (await resolveSkillDir(root, name) !== skillDir) throw new ApiError(409, "path_changed", "Skill directory changed while awaiting approval");
-    await recheckWorkspaceFilePath(skillDir, requested, approved);
-    await recheckWorkspaceFilePath(root, base, approvedBase);
-    if (await resolveWorkspaceFilePath(root, source, { preserveLeaf: true }) !== approvedLeaf) {
-      throw new ApiError(409, "path_changed", "Workflow source changed while awaiting approval");
-    }
-    const result = await promoteSkillToWorkflow(workspaceAppFilesRoot(config, workspace), name);
+    const result = await promoteSkillToWorkflow(root, name, async () => {
+      if (workspaceAppFilesRoot(config, workspace) !== root) throw new ApiError(409, "path_changed", "Workflow root changed while awaiting approval");
+      if (await resolveSkillDir(root, name) !== skillDir) throw new ApiError(409, "path_changed", "Skill directory changed while awaiting approval");
+      await recheckWorkspaceFilePath(skillDir, requested, approved);
+      await recheckWorkspaceFilePath(root, base, approvedBase);
+      if (await resolveWorkspaceFilePath(root, source, { preserveLeaf: true }) !== approvedLeaf) {
+        throw new ApiError(409, "path_changed", "Workflow source changed while awaiting approval");
+      }
+    });
     emitReloadEvent(ctx.reloadEvents, workspace, "skills", {
       type: "skill",
       name: result.name,

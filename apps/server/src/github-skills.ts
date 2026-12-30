@@ -15,7 +15,7 @@ import { ApiError } from "./errors.js";
 import { parseFrontmatter, buildFrontmatter } from "./frontmatter.js";
 import { exists } from "./utils.js";
 import { validateDescription, validateSkillName } from "./validators.js";
-import { projectSkillsDir } from "./workspace-files.js";
+import { projectSkillsDir, withProjectSkillTree } from "./workspace-files.js";
 import { parseClaudePluginSource, type ClaudePluginSource } from "./claude-plugin-bundle.js";
 import { fitSkillName } from "./skill-tool-content.js";
 
@@ -319,7 +319,15 @@ export async function installGithubSkills(input: {
 // Rename a project-installed skill to the `workflow-assistant-` prefix. Kept for
 // project-scoped server API; the desktop global path encodes the
 // workflow prefix in the name directly.
-export async function promoteSkillToWorkflow(
+export function promoteSkillToWorkflow(workspaceRoot: string, skillName: string, recheck?: () => Promise<void>) {
+  return withProjectSkillTree(workspaceRoot, async () => {
+    // The path approved by the host may have changed while waiting for a scan.
+    if (recheck) await recheck();
+    return promoteInstalledSkill(workspaceRoot, skillName);
+  });
+}
+
+async function promoteInstalledSkill(
   workspaceRoot: string,
   skillName: string,
 ): Promise<{ name: string; path: string; alreadyWorkflow: boolean }> {
