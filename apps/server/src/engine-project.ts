@@ -13,7 +13,7 @@ import { nativeEngineProjectRegistrySchema } from "./native-engine-project-regis
 import { engineStorageDir } from "./engine-storage.js";
 import { isGeneratedProjectionText } from "./lawoss/outside-stale-projection.js";
 import { renameWithRetry } from "./lawoss/windows-rename-retry.js"; // 🟡 LAWOSS: register číta bežiaci engine, na Windows ho krátko drží
-import { archiveForeignProjection, isForeignProjectionText } from "./lawoss/foreign-projection.js"; // 🟡 LAWOSS #509
+import { archiveForeignProjection, isForeignProjectionText, projectionLibrary } from "./lawoss/foreign-projection.js"; // 🟡 LAWOSS #509
 import type { ServerConfig, WorkspaceInfo } from "./types.js";
 
 const recordSchema = z.object({
@@ -96,7 +96,55 @@ function sameShape(left: unknown, right: unknown): boolean {
   }
   return left === right;
 }
+/** LAWOSS #509 (oprava 30. 12. 2026): another installation of a different version generates other entries (skills,
+ * MCP servers, permissions, agents). Entries present in both documents must agree exactly (every non-text value, every
+ * key), as in `sameShape`; only whole entries of a map of entries, and arrays holding text references only, may differ.
+ * A lawyer's change of a value, an added or removed key inside an entry, stays a conflict. */
+function textOnly(value: unknown): boolean {
+  if (typeof value === "string") return true;
+  if (Array.isArray(value)) return value.every(textOnly);
+  if (value && typeof value === "object") return Object.values(value).every(textOnly);
+  return false;
+}
+const entryMap = (value: object) => Object.values(value).every(item => item !== null && typeof item === "object" && !Array.isArray(item));
+function compatibleForeignShape(left: unknown, right: unknown): boolean {
+  if (typeof left === "string" || typeof right === "string") return typeof left === typeof right;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) return false;
+    if (textOnly(left) && textOnly(right)) return true;
+    return left.length === right.length && left.every((item, index) => compatibleForeignShape(item, right[index]));
+  }
+  if (left && right && typeof left === "object" && typeof right === "object") {
+    const keys = Object.keys(left), other = Object.keys(right);
+    const sameKeys = keys.length === other.length && keys.every(key => Object.hasOwn(right, key));
+    if (!sameKeys && !(entryMap(left) && entryMap(right))) return false;
+    return keys.filter(key => Object.hasOwn(right, key)).every(key => compatibleForeignShape(Reflect.get(left, key), Reflect.get(right, key)));
+  }
+  return left === right;
+}
 const projectionJson = (text: string): unknown => JSON.parse(text.slice(text.indexOf("\n") + 1));
+/** LAWOSS #509 (oprava 30. 12. 2026): earlier releases wrote a second generated file (opencode.jsonc beside another
+ * installation's opencode.json). OpenCode would load both, including references into a library that may no longer
+ * exist. After publication, a generated document under the other name (own or foreign, never an authored one) is kept
+ * in this installation's private archive and removed from the client's folder. */
+async function retireDuplicateProjections(config: ServerConfig, workspace: WorkspaceInfo, directory: string, published: string): Promise<void> {
+  for (const name of names) {
+    const path = join(directory, ".opencode", name);
+    if (path === published) continue;
+    await withFileWriteLock(path, async () => {
+      const generated = await unreceiptedProjection(config, path).catch(() => undefined);
+      if (!generated) return;
+      // Another installation's document stays while its private library exists on this computer: that installation is
+      // alive here (for example the regular LAWOSS beside a test build) and would only write it again.
+      const library = generated.foreign ? projectionLibrary(generated.text) : undefined;
+      if (generated.foreign && (!library || await lstat(library).then(() => true, () => false))) return;
+      await archiveForeignProjection(config, workspace.id, generated.text);
+      if ((await readFile(path, "utf8").catch(() => undefined)) !== generated.text) return;
+      await rm(path, { force: true });
+      console.info(`[native-project-config] Removed duplicate generated settings ${path}; contents kept in the private archive.`);
+    });
+  }
+}
 // 🟡 LAWOSS #509
 const foreignDiagnostic = "Another LegalWork installation (another computer or user profile) that opened this folder replaced the OpenCode settings file in .opencode with its own generated file. LegalWork takes it over when it next publishes settings (restart or Refresh), if its structure matches these settings. If it does not match, or you edited it, move your edits into another native OpenCode config file, remove .opencode/opencode.json and retry.";
 const unreceiptedDiagnostic = "LegalWork generated the OpenCode settings file in .opencode, but its private receipt is missing (app data was reset, or the folder was opened on another computer). LegalWork takes it over when it next publishes settings, if the file still matches them. If you edited it, move your edits into another native OpenCode config file, remove .opencode/opencode.json and retry.";
@@ -355,7 +403,15 @@ async function writeProjectProjection(config: ServerConfig, workspace: Workspace
   const candidates = record.projection ? [record.projection.path] : [
     ...names.map(name => join(directory, ".opencode", name)),
   ];
+  // LAWOSS #509 (oprava 30. 12. 2026): without a receipt, a generated document already present under either name is
+  // taken over in place first, never a second generated file created beside it.
+  if (!record.projection) {
+    const present = await Promise.all(candidates.map(path => unreceiptedProjection(config, path).then(found => found !== undefined, () => false)));
+    const ordered = [...candidates.filter((_, index) => present[index]), ...candidates.filter((_, index) => !present[index])];
+    candidates.splice(0, candidates.length, ...ordered);
+  }
   let unreceipted = false, foreign = false; // 🟡 LAWOSS #509
+  let blocked = false;
   for (const path of candidates) {
     if (![...names.map(name => join(directory, name)), ...names.map(name => join(opencodeDirectory, name))].includes(path)) continue;
     const written = await withFileWriteLock(path, async () => {
@@ -373,7 +429,10 @@ async function writeProjectProjection(config: ServerConfig, workspace: Workspace
       // in this installation's private archive (alternating installs would litter the client's folder).
       const found = current !== undefined && (!record.projection || (record.projection.path === path && digest(current) !== record.projection.digest)) ? await unreceiptedProjection(config, path) : undefined;
       const generated = found;
-      const adopted = generated !== undefined && generated.text === current && sameShape(projectionJson(current), projectionJson(content));
+      const adopted = generated !== undefined && generated.text === current
+        && (sameShape(projectionJson(current), projectionJson(content)) || (generated.foreign && compatibleForeignShape(projectionJson(current), projectionJson(content))));
+      // A generated document that cannot be taken over blocks the other file name: never a second generated file beside it.
+      if (generated !== undefined && !adopted) blocked = true;
       const elsewhere = generated !== undefined && (generated.foreign || record.projection !== undefined);
       if (elsewhere) foreign = true; else if (generated !== undefined) unreceipted = true;
       if (adopted && current !== undefined && current !== content) {
@@ -420,7 +479,8 @@ async function writeProjectProjection(config: ServerConfig, workspace: Workspace
         if (transitioning) await publishProjectionTransition(config, path, current === undefined ? undefined : digest(current), current === undefined ? undefined : digest(current));
       }
     });
-    if (written) return path;
+    if (written) { await retireDuplicateProjections(config, workspace, directory, path); return path; }
+    if (blocked) break;
   }
   throw new ApiError(409, "project_engine_configuration_conflict", foreign ? foreignDiagnostic : unreceipted ? unreceiptedDiagnostic : record.projection
     ? "The LegalWork-generated OpenCode file contains edits. Preserve them in an authored config file, remove the generated file and retry."
