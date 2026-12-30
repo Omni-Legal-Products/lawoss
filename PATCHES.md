@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Karta overenia firmy (2026-12-30)
+
+Issue #876, [návrh č. 99](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-overenia-firmy.md). Nástroj `lawoss_company_check` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`) zavolá doplnky registrov z Marketplace sám cez `ctx.tool.list()` (`lawoss-registry-calls.ts`), povolenia ďalej vyhodnocuje engine. Stav riadku určuje z odpovede registra spoločná funkcia `packages/types/src/lawoss-company-check.ts`; register, ktorý neodpovedal, je vždy „neoverené“. Karta je `apps/app/src/lawoss/chat/company-check-card.{tsx,css}` v jestvujúcej skupine `chat-card`. Nový proces nepribúda.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/company-check`. |
+| `packages/types/package.json` | Export `./lawoss-company-check`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-company-check.test.ts tests/lawoss-company-check-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-company-check.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
 ## Karta výpočtu úroku z omeškania (2026-12-30)
 
 Issue #875, [návrh č. 98](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-vypoctu-uroku.md). Nástroj `lawoss_late_interest` a karta v chate počítajú slovenský a český úrok z omeškania tou istou funkciou `packages/types/src/lawoss-late-interest.ts`. Karta je `apps/app/src/lawoss/chat/late-interest-card.{tsx,css}` a zobrazuje sa cez jestvujúcu skupinu `chat-card` (nápad 88), chat sa preto nemení. Sadzby ECB a ČNB obnovuje `apps/server/src/lawoss/key-rates.ts` cez `GET /lawoss/commentary/key-rates`.
