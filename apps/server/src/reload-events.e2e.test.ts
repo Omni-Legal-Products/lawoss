@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -69,6 +70,41 @@ async function waitForEvents(base: string, token: string): Promise<ReloadEvent[]
 }
 
 describe("reload event API", () => {
+  test.skipIf(process.platform !== "darwin")("default macOS server reports the exact nested skill edit without native watches", async () => {
+    const root = await realpath(await createWorkspaceRoot());
+    const skill = join(root, ".opencode", "skills", "synthetic");
+    const path = join(skill, "resources", "SKILL.md");
+    await mkdir(join(skill, "resources"), { recursive: true });
+    await writeFile(join(skill, "SKILL.md"), "Unchanged parent skill\n");
+    await writeFile(path, "First revision\n");
+
+    const previous = process.env.LAWOSS_RUST_POLL_RELOAD;
+    const nativeWatch = spyOn(fs, "watch").mockImplementation(() => { throw new Error("Unexpected native watch"); });
+    try {
+      delete process.env.LAWOSS_RUST_POLL_RELOAD;
+      const { base, token } = await startLegalworkServer(root);
+      const stop = stops.pop();
+      try {
+        // Workspace bootstrap refreshes the bundled skill baseline before returning.
+        const config = await fetch(`${base}/workspace/ws_1/config`, { headers: auth(token) });
+        expect(config.status).toBe(200);
+        await config.json();
+        expect(await readEvents(base, token)).toEqual([]);
+        await writeFile(path, "Second revision\n");
+        const items = await waitForEvents(base, token);
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+          reason: "skills", trigger: { type: "skill", name: "synthetic", path },
+        });
+      } finally { await stop?.(); }
+      expect(nativeWatch).not.toHaveBeenCalled();
+    } finally {
+      nativeWatch.mockRestore();
+      if (previous === undefined) delete process.env.LAWOSS_RUST_POLL_RELOAD;
+      else process.env.LAWOSS_RUST_POLL_RELOAD = previous;
+    }
+  });
+
   test("does not expose internal workspace bootstrap writes as reload events", async () => {
     const root = await createWorkspaceRoot();
     const { base, token } = await startLegalworkServer(root);

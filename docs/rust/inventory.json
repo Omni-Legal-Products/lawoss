@@ -22928,7 +22928,7 @@
 },
 {
 "path": "apps/server/src/engine-client.ts",
-"lines": 232,
+"lines": 234,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -26986,7 +26986,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/app-flow.e2e.test.ts",
-"lines": 322,
+"lines": 343,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -33023,7 +33023,7 @@
 },
 {
 "path": "apps/server/src/reload-events.e2e.test.ts",
-"lines": 136,
+"lines": 172,
 "test": true,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -33033,7 +33033,7 @@
 },
 {
 "path": "apps/server/src/reload-fingerprint.ts",
-"lines": 138,
+"lines": 159,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -33043,7 +33043,7 @@
 },
 {
 "path": "apps/server/src/reload-watcher.test.ts",
-"lines": 703,
+"lines": 725,
 "test": true,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -33053,7 +33053,7 @@
 },
 {
 "path": "apps/server/src/reload-watcher.ts",
-"lines": 741,
+"lines": 765,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -34615,7 +34615,7 @@
 },
 {
 "path": "apps/server/src/routes/sessions.ts",
-"lines": 805,
+"lines": 811,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",
@@ -35180,7 +35180,7 @@
 },
 {
 "path": "apps/server/src/server.ts",
-"lines": 7068,
+"lines": 7073,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",
@@ -35573,7 +35573,7 @@
 },
 {
 "path": "apps/server/src/session-read-model.e2e.test.ts",
-"lines": 778,
+"lines": 813,
 "test": true,
 "domain": "Sessions, assistant, events",
 "crate": "lawoss-sessions",

@@ -4,7 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 
 import type { ReloadEventStore } from "./events.js";
 import { createConcurrencyLimiter } from "./lawoss/concurrency-limiter.js";
-import { computeReloadFingerprint, fingerprintedReloadReasons } from "./reload-fingerprint.js";
+import { computeReloadFingerprint, fingerprintedReloadReasons, type ReloadFileHints } from "./reload-fingerprint.js";
 import type { ReloadReason, ReloadTrigger, ServerConfig, WorkspaceInfo } from "./types.js";
 import { activeEngineProjects } from "./legalwork-runtime-config.js";
 
@@ -75,7 +75,7 @@ export function startReloadWatchers(input: {
   debounceMs?: number;
   reconcileDelayMs?: number;
   fingerprint?: typeof computeReloadFingerprint;
-  /** Explicit polling cadence for isolated tests. The desktop opt-in uses three seconds. */
+  /** Poll only after the previous sweep completes. Omit for native notifications. */
   pollIntervalMs?: number;
 }) {
   const { config, reloadEvents } = input;
@@ -166,6 +166,23 @@ export function startReloadWatchers(input: {
   };
 }
 
+type ReloadBaseline = { digest: string; hints?: Map<string, string> };
+
+function pollTrigger(root: string, reason: ReloadReason, before?: Map<string, string>, after?: Map<string, string>): ReloadTrigger | undefined {
+  if (!before || !after) return;
+  const path = [...after.keys()].find(file => before.get(file) !== after.get(file))
+    ?? [...before.keys()].find(file => !after.has(file));
+  if (!path) return;
+  const action = "updated";
+  if (reason === "config") return { type: "config", action, path, name: basename(path) };
+  if (reason === "plugins") return { type: "plugin", action, path };
+  const parts = relative(root, path).split(/[\\/]+/);
+  const name = parts[0] === ".opencode" ? parts[2] : parts[1];
+  if (reason === "skills") return { type: "skill", action, path, name };
+  if (reason === "commands") return { type: "command", action, path, name: name?.replace(/\.md$/i, "") };
+  if (reason === "agents") return { type: "agent", action, path, name };
+}
+
 function startWorkspaceReloadWatcher(input: {
   workspace: WorkspaceInfo;
   reloadEvents: ReloadEventStore;
@@ -181,7 +198,7 @@ function startWorkspaceReloadWatcher(input: {
   const opencodeRoot = join(root, ".opencode");
 
   const trees: DirectoryTreeWatcher[] = [];
-  const baselines = new Map<ReloadReason, string>();
+  const baselines = new Map<ReloadReason, ReloadBaseline>();
   const baselineRevisions = new Map<ReloadReason, number>();
   const pendingChecks = new Map<ReloadReason, { timer: ReturnType<typeof setTimeout>; trigger?: ReloadTrigger }>();
 
@@ -193,6 +210,7 @@ function startWorkspaceReloadWatcher(input: {
   const closeAll = () => {
     closed = true;
     clearTimeout(pollTimer);
+    baselines.clear();
     for (const pending of pendingChecks.values()) {
       clearTimeout(pending.timer);
     }
@@ -208,7 +226,12 @@ function startWorkspaceReloadWatcher(input: {
   };
 
   // Úloha zatvoreného sledovania čakajúca vo fronte už súbory nečíta.
-  const queuedFingerprint = (reason: ReloadReason) => limitFingerprint(async () => closed ? null : fingerprint(root, reason));
+  const queuedFingerprint = (reason: ReloadReason) => limitFingerprint(async () => {
+    if (closed) return null;
+    const hints: ReloadFileHints | undefined = input.pollIntervalMs === undefined ? undefined : {};
+    const digest = await fingerprint(root, reason, hints);
+    return { digest, hints: hints?.files };
+  });
 
   const refreshBaseline = async (reasons: ReloadReason[] = fingerprintedReloadReasons) => {
     for (const reason of reasons) {
@@ -280,12 +303,13 @@ function startWorkspaceReloadWatcher(input: {
     const previous = baselines.get(reason);
     baselines.set(reason, current);
 
-    if (previous === undefined || previous === current) return;
-    reloadEvents.recordDebounced(workspace.id, reason, resolveTrigger(reason, trigger), debounceMs);
+    if (!previous || previous.digest === current.digest) return;
+    const changed = trigger ?? pollTrigger(root, reason, previous.hints, current.hints);
+    reloadEvents.recordDebounced(workspace.id, reason, resolveTrigger(reason, changed), debounceMs);
   };
 
   // macOS can block the desktop main thread in FSEvents registration or close.
-  // In the opt-in build, reuse the bounded fingerprint queue without opening
+  // Reuse the bounded fingerprint queue in polling mode without opening
   // any native watchers. Schedule the next sweep only once this one settles.
   if (input.pollIntervalMs !== undefined) {
     const report = (error: unknown) => logger?.log("warn", "Reload fingerprint failed", {

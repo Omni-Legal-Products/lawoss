@@ -184,14 +184,23 @@ for (const [name, bin, foreignFirst] of [
     const measurement = { engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64) };
     const sessionHint = "ses_protectedAppFlow";
     const guest = bin ? await hostGuest(bin, folders.root) : await protocolGuest(folders.root, sessionHint);
-    const runtime = new ProtectedDocumentRuntime({ config, approvals, documents, openEngine: guest.open,
+    let guestReads: URL[] | undefined;
+    const runtime = new ProtectedDocumentRuntime({ config, approvals, documents, openEngine: async () => {
+      const engine = await guest.open();
+      return { ...engine, fetch: (request: Request) => {
+        if (request.method === "GET") guestReads?.push(new URL(request.url));
+        return engine.fetch(request);
+      } };
+    },
       getGuestBundle: async () => ({ directory: folders.root, emptyDirectory: folders.root, measurements: measurement, currentBinding: async () => measurement }) });
     const unregister = registerProtectedRuntime(config, runtime);
-    cleanups.push(async () => { guest.release(); unregister(); await runtime.close(); });
+    cleanups.push(async () => { unregister(); await runtime.close(); });
     const privateStreams = spyOn(runtime, "events");
     cleanups.push(() => privateStreams.mockRestore());
     const server = await startServer(config);
     cleanups.push(() => server.stop());
+    // Unblock a held turn before server shutdown waits for queue delivery.
+    cleanups.push(guest.release);
     const base = `http://127.0.0.1:${server.port}`;
     const headers = { authorization: "Bearer client", "x-legalwork-host-token": "host", "content-type": "application/json" };
     const call = async (path: string, init: RequestInit = {}) => {
@@ -251,9 +260,21 @@ for (const [name, bin, foreignFirst] of [
     let busy: Record<string, unknown> = {};
     for (let i = 0; i < 300 && !Object.hasOwn(busy, protectedId); i++) { busy = await active("klient"); if (!Object.hasOwn(busy, protectedId)) await Bun.sleep(20); }
     expect(Object.keys(busy)).toContain(protectedId);
-    const during = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`);
+    // The generation panel needs the real tail and active state. A protected
+    // guest cannot run todowrite, so it needs no second assistant-history walk.
+    const reads: URL[] = [];
+    guestReads = reads;
+    const during = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`).finally(() => { guestReads = undefined; });
     expect(during.status).toBe(200);
     expect(during.body.item.status.type).toBe("busy");
+    expect(during.body.item.session.id).toBe(protectedId);
+    expect(during.body.item.messages).toContainEqual(expect.objectContaining({ id: messageId }));
+    expect(during.body.item.todos).toEqual([]);
+    const sessionPath = `/api/session/${protectedId}`;
+    expect(reads.map(url => url.pathname)).toEqual(expect.arrayContaining([sessionPath, "/api/session/active"]));
+    const history = reads.filter(url => url.pathname === `${sessionPath}/message`);
+    expect(history.some(url => url.searchParams.get("limit") === "20" && url.searchParams.get("order") === "desc")).toBe(true);
+    expect(history.map(url => url.searchParams.get("type"))).not.toContain("assistant");
     expect(Object.keys(await active("cudzi"))).not.toContain(protectedId);
     const listed = await call("/workspace/klient/sessions");
     expect(listed.body.items).toContainEqual(expect.objectContaining({ id: protectedId, location: expect.objectContaining({ directory: folders.matter }) }));

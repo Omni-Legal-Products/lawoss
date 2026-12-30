@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ReloadEventStore } from "./events.js";
-import { computeReloadFingerprint } from "./reload-fingerprint.js";
+import { computeReloadFingerprint, type ReloadFileHints } from "./reload-fingerprint.js";
 import { startReloadWatchers } from "./reload-watcher.js";
 import type { ReloadReason, ServerConfig, WorkspaceInfo } from "./types.js";
 import { ensureWorkspaceFiles } from "./workspace-init.js";
@@ -424,6 +425,27 @@ async function buildWorkspaces(root: string, count: number) {
 const reconcilesOnThisPlatform = process.platform === "darwin";
 
 describe("reload polling", () => {
+  test("streamed fingerprints preserve the byte contract and detect edits beyond the named file limit", async () => {
+    await withWorkspace(async root => {
+      const dir = join(root, ".opencode", "plugins");
+      await mkdir(dir, { recursive: true });
+      const file = join(dir, "large.bin");
+      const bytes = Buffer.alloc(160 * 1024 + 1, 0x85);
+      await writeFile(file, bytes);
+      const hints: ReloadFileHints = {};
+      const expected = createHash("sha256").update("reason:plugins\0file\0.opencode/plugins/large.bin\0")
+        .update(String(bytes.length)).update("\0").update(bytes).update("\0").digest("hex");
+      expect(await computeReloadFingerprint(root, "plugins", hints)).toBe(expected);
+      expect(hints.files?.get(file)).toBe(createHash("sha256").update(bytes).digest("hex"));
+      for (let n = 0; n < 256; n++) await writeFile(join(dir, String(n)), "plugin");
+      const before = await computeReloadFingerprint(root, "plugins", hints);
+      expect(hints.files).toBeUndefined();
+      bytes[bytes.length - 1] = 0;
+      await writeFile(file, bytes);
+      expect(await computeReloadFingerprint(root, "plugins", hints)).not.toBe(before);
+      expect(hints.files).toBeUndefined();
+    });
+  });
   test.skipIf(process.platform !== "darwin")("desktop opt-in registers no native watches and detects a real edit on its first sweep", async () => {
     await withWorkspace(async root => {
       const { config, workspace } = buildConfig(root);

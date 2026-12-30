@@ -1028,7 +1028,12 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
     config.refreshManagedEngineProjectStops?.(); // 🟡 LAWOSS #530
     if (!backgroundStarted) return;
     if (watcherHandle) watcherHandle.syncWorkspaces();
-    else watcherHandle = startReloadWatchers({ config, reloadEvents, logger });
+    else watcherHandle = startReloadWatchers({
+      config, reloadEvents, logger,
+      // Registering or closing a native directory watch can block the Mac server
+      // in FSEvents. Keep the explicit Rust cadence and the native opt-out.
+      pollIntervalMs: process.platform === "darwin" && process.env.LAWOSS_RUST_POLL_RELOAD === undefined ? 1_500 : undefined,
+    });
   };
   // Register change handlers now; background writers start after engine
   // initialization has completed (see the end of startServer).
