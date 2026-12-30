@@ -18,6 +18,24 @@ test("visual review client binds native host capability and exact source revisio
   } finally { server.stop(true); }
 });
 
+test("output requests never send paths, duplicate or unbounded selections", async () => {
+  const requests: string[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    requests.push(new URL(request.url).search);
+    return Response.json({ outputs: [], nextOffset: null, legalApproval: false });
+  } });
+  try {
+    const client = createLegalworkServerClient({ baseUrl: `http://127.0.0.1:${server.port}` });
+    const ids = Array.from({ length: 20 }, () => crypto.randomUUID());
+    for (const selection of [[], [ids[0], "private/path.pdf"], [ids[0], ids[0]], [...ids, crypto.randomUUID()]]) {
+      await client.listLawossOutputs("selected", 1, 2, selection);
+    }
+    expect(requests).toEqual(Array(4).fill("?offset=1&limit=2"));
+    await client.listLawossOutputs("selected", 1, 2, ids);
+    expect(new URLSearchParams(requests[4]).getAll("documentId")).toEqual(ids);
+  } finally { server.stop(true); }
+});
+
 test("native document client sends exact selected runtime scope and prepare/read/cancel/export/validate bodies", async () => {
   const calls: Array<{ path: string; method: string; body: unknown }> = [];
   const server = Bun.serve({ port: 0, fetch: async request => {
