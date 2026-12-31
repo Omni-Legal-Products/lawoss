@@ -11,6 +11,73 @@
 // riadka pri spustení. Na to je potrebné server vyčleniť do vlastného procesu.
 
 export const DEFAULT_RENDERER_HEAP_MB = 512;
+const MAC_GPU_TILE_MB = 488;
+const GPU_TILE_SWITCH = "force-gpu-mem-available-mb";
+const DOUBLE_BUFFER = "double-buffer-compositing";
+const GRAPHITE_SWITCHES = ["enable-skia-graphite", "disable-skia-graphite"];
+const RENDERER_SWITCHES = [
+  "skia-graphite-dawn-backend", "use-angle", "use-gl", "use-vulkan", "disable-gpu", "disable-gpu-compositing",
+];
+
+const selectsGraphite = (value) => value.split(",").some((feature) => /^\*?SkiaGraphite(?:[<.:]|$)/.test(feature.trim()));
+
+// Chromium gives disable-skia-graphite precedence over an explicit enable.
+// Check both feature lists and direct switches before choosing the fallback.
+function preferAlternateRenderer(commandLine, args) {
+  const cliChoice = GRAPHITE_SWITCHES.some((name) => commandLine.hasSwitch(name)) ||
+    ["enable-features", "disable-features"].some((name) => selectsGraphite(commandLine.getSwitchValue(name)));
+  let selected = cliChoice || RENDERER_SWITCHES.some((name) => commandLine.hasSwitch(name));
+  // Defer writes so hasSwitch sees only the CLI while the last extra value wins.
+  const overrides = new Map();
+  const rest = args.filter((arg) => {
+    const cleaned = arg.replace(/^--/, "");
+    const [name] = cleaned.split("=", 1);
+    const value = cleaned.slice(name.length + 1);
+    if (name === "enable-features" || name === "disable-features") {
+      selected ||= selectsGraphite(value);
+      return true;
+    }
+    const graphite = GRAPHITE_SWITCHES.includes(name);
+    if (!graphite && !RENDERER_SWITCHES.includes(name) && name !== DOUBLE_BUFFER) return true;
+    if (name !== DOUBLE_BUFFER) selected = true;
+    if (!(graphite && cliChoice) && !commandLine.hasSwitch(name)) overrides.set(name, value);
+    return false;
+  });
+  for (const [name, value] of overrides) commandLine.appendSwitch(name, value);
+  if (!selected) {
+    if (!commandLine.hasSwitch(GPU_TILE_SWITCH)) commandLine.appendSwitch(GPU_TILE_SWITCH, String(MAC_GPU_TILE_MB));
+    commandLine.appendSwitch("disable-skia-graphite");
+    if (!commandLine.hasSwitch(DOUBLE_BUFFER)) commandLine.appendSwitch(DOUBLE_BUFFER);
+  }
+  return rest;
+}
+
+/**
+ * Respect explicit macOS tile budgets. Apply the tested compositor defaults
+ * together only on native Apple Silicon with no renderer selection.
+ *
+ * @param {{ commandLine: { hasSwitch(name: string): boolean, getSwitchValue(name: string): string, appendSwitch(name: string, value?: string): void } }} app
+ * @param {string[]} args
+ * @param {string} platform
+ * @param {string} arch
+ */
+export function applyMacGpuDefaults(app, args, platform, arch) {
+  if (platform !== "darwin") return args;
+  let value = "";
+  const rest = args.filter((arg) => {
+    const cleaned = arg.replace(/^--/, "");
+    if (cleaned !== GPU_TILE_SWITCH && !cleaned.startsWith(`${GPU_TILE_SWITCH}=`)) return true;
+    value = cleaned.slice(GPU_TILE_SWITCH.length + 1);
+    return false;
+  });
+  if (!app.commandLine.hasSwitch(GPU_TILE_SWITCH)) {
+    // Chromium can assign zero bytes to tiles for an invalid explicit switch.
+    const bytes = Number(value) * 1024 * 1024;
+    const valid = /^\d+$/.test(value) && bytes > 0 && Number.isSafeInteger(bytes);
+    if (valid) app.commandLine.appendSwitch(GPU_TILE_SWITCH, value);
+  }
+  return arch === "arm64" ? preferAlternateRenderer(app.commandLine, rest) : rest;
+}
 
 /** Limit haldy rendererov v MB; `LAWOSS_RENDERER_HEAP_MB=0` ho vypne. */
 export function rendererHeapLimitMb(env = process.env) {

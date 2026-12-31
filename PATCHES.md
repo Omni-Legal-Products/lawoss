@@ -1,5 +1,15 @@
 # LAWOSS downstream patches
 
+## Pamäť pri zmene veľkosti okna na macOS (2026-12-30)
+
+Pri zväčšovaní okna na displeji s vysokým rozlíšením si Chromium ponechávalo rastrové dlaždice pre viacero rozmerov okna súčasne. Pri príliš nízkom limite zostala časť okna dočasne prázdna.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/lawoss-memory-budget.mjs`, `apps/desktop/electron/main.mjs` | V natívnej verzii pre Apple Silicon pred prvým oknom nastavíme pre dlaždice Chromia 488 MiB spolu s prepínačmi `--disable-skia-graphite` a `--double-buffer-compositing`. Na Intel Macoch, cez Rosettu alebo pri výslovnej voľbe vykresľovania vrátane vypnutia GPU či GPU kompozície tieto nastavenia nepridávame. Na každom Macu rešpektujeme priamy prepínač `--force-gpu-mem-available-mb`, potom kladnú celočíselnú hodnotu v `ELECTRON_EXTRA_LAUNCH_ARGS`. Limit haldy V8 ostáva zachovaný. |
+| `apps/desktop/electron/lawoss-memory-budget.mjs` | Grafický proces môže celkovo použiť viac pamäte ako samotné dlaždice. V skúške ostala hardvérová akcelerácia zapnutá. Alternatívne vykresľovanie a dve vyrovnávacie pamäte obrazu môžu zmeniť detaily obrazu aj plynulosť. Výsledok závisí od počítača a verzie Electronu. |
+| `apps/desktop/electron/lawoss-memory-budget.test.mjs` | Testy poradia pri štarte, voľby vykresľovania, parametrov funkcií, limitu pamäte a nezmeneného správania na Windows a Linuxe. Pri zmene Electronu overiť účinok prepínačov, plynulosť zväčšenia aj zobrazenie dokumentov. |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.
@@ -29,6 +39,14 @@ Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
 | `apps/server/src/server.ts` (LAWOSS `lawoss/engine-mcp-budget.ts`, + testy `lawoss/engine-mcp-budget.test.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`) | Čítanie stavu nástrojov, modelov, poskytovateľov a integrácií priečinka klienta ide z priečinka jeho prípadu, ktorý už beží alebo sa práve otvára (`residentWithin`; po prechode na engine v2 ho nič nevolalo). Predtým popri chate prípadu vznikla druhá sada MCP procesov. |
 | `apps/app/src/lib/tool-activity.ts` (+ test `tests/tool-runs.test.tsx`) | `isToolPermissionDenied` pozná aj znenie enginu 2.x „The user declined this tool call“. Zamietnutá karta zápisu predtým hlásila „Akcia zlyhala“. Vhodné ponúknuť upstreamu. |
 | `apps/app/src/react-app/domains/views/{view-generation.ts,view-generation-sync.ts,view-tool-card.tsx}`, `packages/openui/src/runtime.tsx` (+ testy `tests/view-generation-sync.test.ts`, `tests/lawoss-view-v-chate.test.tsx`) | Návrh živého prehľadu, ktorý kontrola LAWOSS vráti asistentovi na opravu (`view_program_invalid`, `wiki_invalid_data`), neostane v chate ako zlyhaný prehľad s anglickým pokynom pre model. V paneli ho nahradí veta v jazyku appky a ďalší `view_create` pokračuje v tej istej karte. Preložený je aj názov karty počas vytvárania a „Loading data…“. |
+
+## Ukončenie aplikácie na zaťaženom Macu (2026-12-30)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | Po potvrdení ukončenia a úspešnom zastavení aplikačného prostredia pripraví pomoc pre vlákna Chromia. Spustí ju iba pri konečnej udalosti `quit` s kódom 0. Kontrola rozpracovaných dokumentov aj desaťsekundový limit na zastavenie služieb ostávajú zachované. |
+| `apps/desktop/native-notifications/notification-macos.mm`, `apps/desktop/scripts/build-notifications.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.h` | Existujúci natívny modul pre macOS sprístupní funkciu bez inicializácie oznámení. Po 250 ms môže najviac štyrom spustiteľným vláknam `ThreadPoolBackgroundWorker` vo vlastnom procese dočasne zvýšiť prioritu. Uvoľnenie naplánuje na ôsmu sekundu od ukončenia. |
+| `apps/desktop/electron/bounded-shutdown.test.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.test.cc` | Testy pokrývajú zrušené aj neúspešné ukončenie, chýbajúci modul a výber aj uvoľnenie natívnych zdrojov na skúšobnom vlákne. |
 
 ## Inštalácia Bunu pre macOS alfu (2026-12-27)
 

@@ -10,7 +10,7 @@ if (process.platform === "darwin") {
   const source = resolve(desktopRoot, "native-notifications");
   const build = resolve(desktopRoot, "dist-electron/native-notifications");
   const target = resolve(desktopRoot, "resources/helpers/LegalWorkNotifications.node");
-  const inputs = ["CMakeLists.txt", "notification-macos.mm"].map(name => resolve(source, name));
+  const inputs = ["CMakeLists.txt", "notification-macos.mm", "quit-worker-assist.h"].map(name => resolve(source, name));
   if (!existsSync(target) || inputs.some(file => statSync(file).mtimeMs > statSync(target).mtimeMs)) {
     const electronVersion = JSON.parse(readFileSync(require.resolve("electron/package.json"), "utf8")).version;
     const addonInclude = dirname(require.resolve("node-addon-api/package.json"));
