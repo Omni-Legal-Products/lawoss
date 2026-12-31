@@ -8923,7 +8923,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/artifact-panel.tsx",
-"lines": 983,
+"lines": 1001,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -8943,7 +8943,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/artifact-query.ts",
-"lines": 91,
+"lines": 94,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9703,7 +9703,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/use-pdf-visual-source.ts",
-"lines": 59,
+"lines": 74,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -19253,7 +19253,7 @@
 },
 {
 "path": "apps/server/src/agent-sandbox/vm.ts",
-"lines": 262,
+"lines": 268,
 "test": false,
 "domain": "Agent sandbox, browser automation",
 "crate": "lawoss-sandbox",
@@ -27410,7 +27410,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-guest-disk.test.ts",
-"lines": 20,
+"lines": 41,
 "test": true,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -27420,7 +27420,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-guest-disk.ts",
-"lines": 13,
+"lines": 28,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -27470,7 +27470,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-runtime-pool.test.ts",
-"lines": 228,
+"lines": 281,
 "test": true,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -27480,7 +27480,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-runtime-pool.ts",
-"lines": 67,
+"lines": 82,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",

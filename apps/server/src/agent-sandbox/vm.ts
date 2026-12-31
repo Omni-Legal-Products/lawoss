@@ -12,9 +12,9 @@ import { validateMounts, type SandboxMount } from "./files.js";
 import { SandboxFilesystem, filesystemError, filesystemRequestSchema } from "./filesystem.js";
 import { SharedVmRuntime } from "./runtime.js";
 import { bootWithFallback, canUseMacHypervisor, type Accelerator } from "./acceleration.js";
-import { sandboxGuestDisk } from "../lawoss/sandbox-guest-disk.js";
+import { sandboxGuestDisk, sandboxMachine } from "../lawoss/sandbox-guest-disk.js";
 import { sandboxKernelCommandLine } from "../lawoss/sandbox-kernel-command-line.js";
-import { SandboxRuntimePool } from "../lawoss/sandbox-runtime-pool.js";
+import { SandboxRuntimePool, type SandboxMode } from "../lawoss/sandbox-runtime-pool.js";
 import { vmResources } from "./resources.js";
 import { backgroundWork } from "../background-work/scheduler.js";
 export { validateMounts, within, type SandboxMount } from "./files.js";
@@ -111,12 +111,15 @@ export class VmSandbox {
 
   private sharedRuntime(directNetwork: boolean) {
     // The boot waits for an idle peer to close before occupying a scheduler slot.
-    return VmSandbox.runtimes.acquire(`${this.resources}:${this.acceleration}`, directNetwork, (onClose, current) =>
+    const mode: SandboxMode = directNetwork ? "direct"
+      : this.broker && process.platform === "darwin" && process.arch === "arm64" ? "protected" : "restricted";
+    return VmSandbox.runtimes.acquire(`${this.resources}:${this.acceleration}`, mode, (onClose, current) =>
       backgroundWork().run({ kind: "sandbox-boot", origin: "interactive", label: "Protected environment" },
-        () => this.startRuntime(directNetwork, onClose, current)));
+        () => this.startRuntime(mode, onClose, current)));
   }
 
-  private async startRuntime(directNetwork: boolean, onClose: () => void, current: () => boolean): Promise<SharedVmRuntime> {
+  private async startRuntime(mode: SandboxMode, onClose: () => void, current: () => boolean): Promise<SharedVmRuntime> {
+    const directNetwork = mode === "direct";
     const executable = await this.prepare();
     const manifest = await this.prepared!;
     const arm = manifest.architecture === "aarch64";
@@ -129,6 +132,7 @@ export class VmSandbox {
     const preferred = nativeMac ? "hvf" : windowsHardware ? "whpx" : "tcg";
     const disk = sandboxGuestDisk(this.resources, manifest.files);
     const resources = vmResources();
+    const machine = (accelerator: Accelerator) => sandboxMachine({ mode, accelerator, arm, disk: disk.length > 0, ...resources });
     let published = false;
     const { runtime, accelerator } = await bootWithFallback(preferred, async (accelerator: Accelerator) => {
       const diagnostics = await mkdtemp(join(tmpdir(), "legalwork-vm-"));
@@ -142,9 +146,10 @@ export class VmSandbox {
       // QEMU's Windows stdio drops input when the guest cannot accept a byte.
       // Its named-pipe backend preserves backpressure for binary file transfers.
       const pipeName = process.platform === "win32" ? `legalwork-${randomUUID()}` : undefined;
+      const config = machine(accelerator);
       const args = ["-no-user-config", "-nodefaults", "-L", this.resources, "-machine", arm ? "virt" : "q35",
-        "-accel", accelerator === "tcg" && disk.length ? "tcg,tb-size=64" : accelerator, "-cpu", accelerator !== "tcg" ? "host" : arm ? "cortex-a72" : "max",
-        "-m", String(resources.memoryMiB), "-smp", String(resources.cpus), "-display", "none", "-monitor", "none", "-serial", `file:${consolePath}`, "-no-reboot",
+        "-accel", config.accel, "-cpu", config.cpu,
+        "-m", String(config.memoryMiB), "-smp", String(config.cpus), "-display", "none", "-monitor", "none", "-serial", `file:${consolePath}`, "-no-reboot",
         "-device", `${arm ? "virtio-balloon-device" : "virtio-balloon-pci"},free-page-reporting=on`,
         // Direct kernel boot needs no PCI network boot ROM.
         ...(directNetwork ? ["-netdev", "user,id=outbound", "-device", `${arm ? "virtio-net-device" : "virtio-net-pci,romfile="},netdev=outbound`] : ["-nic", "none"]),
@@ -161,7 +166,8 @@ export class VmSandbox {
       VmSandbox.booting.add(vm);
       return vm;
     });
-    console.info(`[sandbox] ${accelerator}, ${resources.cpus} CPUs, ${resources.memoryMiB} MiB ceiling, ${directNetwork ? "unrestricted" : "restricted"} network`);
+    const config = machine(accelerator);
+    console.info(`[sandbox] ${config.accel}, ${config.cpus} CPUs, ${config.memoryMiB} MiB ceiling, ${directNetwork ? "unrestricted" : "restricted"} network`);
     published = true;
     return runtime;
   }

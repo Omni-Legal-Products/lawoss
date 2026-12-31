@@ -3,17 +3,27 @@ type Slot<T> = {
   users: number;
 };
 
-/** Restricted and unrestricted VMs never share a transport. Keep the current
- * mode warm, but reclaim an unused peer before allocating a second guest. */
+// A brokered engine may have a smaller memory ceiling than a general
+// restricted command. Neither profile may use the direct network transport.
+export type SandboxMode = "restricted" | "direct" | "protected";
+const modes: SandboxMode[] = ["restricted", "direct", "protected"];
+
 export class SandboxRuntimePool<T extends { close(): Promise<void> }> {
   private readonly slots = new Map<string, Slot<T>>();
   private readonly closing = new Map<string, Promise<void>>();
 
-  acquire(scope: string, direct: boolean, start: (onClose: () => void, current: () => boolean) => Promise<T>) {
-    const key = `${scope}:${direct}`;
-    const other = `${scope}:${!direct}`;
-    const peer = this.slots.get(other);
-    if (peer && !peer.users) {
+  acquire(scope: string, mode: SandboxMode, start: (onClose: () => void, current: () => boolean) => Promise<T>) {
+    const key = `${scope}:${mode}`;
+    let activePeers = 0;
+    for (const candidate of modes) {
+      if (candidate === mode) continue;
+      const other = `${scope}:${candidate}`;
+      const peer = this.slots.get(other);
+      if (!peer) continue;
+      if (peer.users) {
+        activePeers++;
+        continue;
+      }
       this.slots.delete(other);
       // Two warm peers can retire in quick succession after concurrent use.
       // The last waiter may have cancelled while the guest was booting.
@@ -25,6 +35,11 @@ export class SandboxRuntimePool<T extends { close(): Promise<void> }> {
     }
     let slot = this.slots.get(key);
     if (!slot) {
+      // Keep the existing two-guest ceiling. Do not evict an active command,
+      // borrow a NIC, or start a third VM when both other profiles are busy.
+      if (activePeers >= 2) {
+        return { ready: Promise.reject<T>(new Error("Both sandbox environments are in use.")), release() {} };
+      }
       // A caller switching back during close must also wait for process exit.
       const barrier = this.closing.get(scope);
       const current = (): boolean => this.slots.get(key) === created;
