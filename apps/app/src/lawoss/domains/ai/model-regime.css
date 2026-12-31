@@ -1,0 +1,27 @@
+/* Štítok režimu pri modeli (návrh č. 101). V úzkom chate ostane len ikona, celý názov má v popise. */
+.lw-regime { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--lw-text-primary, #e9e4da) 18%, transparent); border-radius: 999px; background: none; font-size: 12px; white-space: nowrap; color: var(--lw-text-secondary); cursor: pointer; }
+.lw-regime:hover { color: var(--lw-text-primary); }
+.lw-regime svg { flex: none; }
+.lw-regime[data-regime="unset"] { border-style: dashed; color: var(--lw-text-tertiary); }
+.lw-regime[data-regime="client_consent"] { border-color: color-mix(in srgb, var(--lw-gold, #c9a24a) 60%, transparent); color: var(--lw-gold-hi, #f2d788); }
+@container (max-width: 40rem) {
+  .lw-regime { width: 28px; padding: 0; justify-content: center; }
+  .lw-regime span { display: none; }
+}
+
+.lw-regime-panel { gap: 2px; width: min(23rem, calc(100vw - 2rem)); padding: 14px; font-size: 13px; line-height: 1.45; }
+.lw-regime-panel header { display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 8px; }
+.lw-regime-panel header b { font-size: 13.5px; font-weight: 600; }
+.lw-regime-panel small { font-size: 12px; color: var(--lw-text-secondary); }
+.lw-regime-panel ul { margin: 0; padding: 0; list-style: none; }
+.lw-regime-panel li button { display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.lw-regime-panel li button:hover { background: color-mix(in srgb, var(--lw-text-primary, #e9e4da) 7%, transparent); }
+.lw-regime-panel li button[aria-pressed="true"] { background: color-mix(in srgb, var(--lw-gold, #c9a24a) 12%, transparent); }
+.lw-regime-panel li button :is(b, small) { display: block; }
+.lw-regime-panel li button b { font-weight: 600; }
+.lw-regime-panel li svg { margin-top: 2px; }
+.lw-regime-panel :is(button):focus-visible { outline: 2px solid var(--lw-focus-ring, var(--lw-gold, #c9a24a)); outline-offset: 1px; }
+.lw-regime-panel > p { margin: 8px 8px 0; font-size: 12px; color: var(--lw-text-secondary); }
+.lw-regime-panel > p[data-local] { color: var(--lw-gold-hi, #f2d788); }
+.lw-regime-panel footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 8px 0; font-size: 12px; color: var(--lw-text-tertiary); }
+.lw-regime-panel footer button { padding: 0; border: 0; background: none; font: inherit; color: var(--lw-text-secondary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

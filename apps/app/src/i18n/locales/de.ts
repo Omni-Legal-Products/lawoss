@@ -20,6 +20,7 @@ import { chatCardsDe } from "../../lawoss/i18n/chat-cards";
 import { lateInterestDe } from "../../lawoss/i18n/late-interest";
 import { companyCheckDe } from "../../lawoss/i18n/company-check";
 import { contractReviewDe } from "../../lawoss/i18n/contract-review";
+import { modelRegimeDe } from "../../lawoss/i18n/model-regime";
 import { sourceCitationsDe } from "../../lawoss/i18n/source-citations";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
@@ -59,6 +60,7 @@ const de = {
   ...lateInterestDe,
   ...companyCheckDe,
   ...contractReviewDe,
+  ...modelRegimeDe,
   ...sourceCitationsDe,
   "timesheets.allocation_upgrade": "Für getrennte Minuten oder individuelle Teilnehmerzeiten muss der Kanzleiserver die Zeitaufteilung unterstützen.",
   "timesheets.columns": "Spalten",

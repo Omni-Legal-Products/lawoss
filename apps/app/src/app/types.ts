@@ -6,7 +6,7 @@ import type { ConnectorConfig, ConnectorDisplayItem } from "@legalwork/types/con
 
 export type Client = ReturnType<typeof createClient>;
 
-export type ProviderListItem = { id:string;name:string;source:"custom"|"config"|"env"|"api";models:Record<string,ModelInfo>;env?:string[];api?:string;settings?:ProviderSettings;integrationID?:string;editableAsCustom?:boolean;configurationReadOnly?:boolean;hasCustomEndpoint?:boolean };
+export type ProviderListItem = { id:string;name:string;source:"custom"|"config"|"env"|"api";models:Record<string,ModelInfo>;env?:string[];api?:string;settings?:ProviderSettings;integrationID?:string;editableAsCustom?:boolean;configurationReadOnly?:boolean;hasCustomEndpoint?:boolean;endpointMark?:string;localEndpoint?:boolean };
 /** Model-picker presentation assembled from the native provider/model/integration catalogs. */
 export type ProviderListView = { all: ProviderListItem[]; connected: string[]; default: Record<string, string> };
 

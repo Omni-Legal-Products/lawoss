@@ -20,6 +20,7 @@ import { chatCardsEn } from "../../lawoss/i18n/chat-cards";
 import { lateInterestEn } from "../../lawoss/i18n/late-interest";
 import { companyCheckEn } from "../../lawoss/i18n/company-check";
 import { contractReviewEn } from "../../lawoss/i18n/contract-review";
+import { modelRegimeEn } from "../../lawoss/i18n/model-regime";
 import { sourceCitationsEn } from "../../lawoss/i18n/source-citations";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
@@ -49,6 +50,7 @@ export default {
   ...lateInterestEn,
   ...companyCheckEn,
   ...contractReviewEn,
+  ...modelRegimeEn,
   ...sourceCitationsEn,
   "timesheets.allocation_upgrade": "Split minutes and individual participant times require a firm server with time allocation support.",
   "timesheets.columns": "Columns",

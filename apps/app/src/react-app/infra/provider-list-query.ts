@@ -88,6 +88,7 @@ export async function fetchProviderList(input: {
       // filter and the free-model rule (zero catalogue price is not a public free endpoint) depend on it.
       source: nativeConnectionSource(integration),
       settings: provider.settings, integrationID: provider.integrationID, hasCustomEndpoint: display.legalwork?.hasCustomEndpoint,
+      endpointMark: display.legalwork?.endpointMark, localEndpoint: display.legalwork?.localEndpoint,
       env: integration?.methods.flatMap(method => method.type === "env" ? method.names : []) ?? [],
       models: provider.activation === "disabled" ? {} : Object.fromEntries(
         models.data.filter(model => model.enabled !== false && model.providerID === provider.id).map(model => [model.id, model]),

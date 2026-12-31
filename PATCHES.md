@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Štítok režimu pri modeli (2026-12-31)
+
+Issue #880, [návrh č. 101](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-stitok-rezimu-pri-modeli.md). Pri modeli v chate je vlastná poznámka advokáta, v akom režime smie poskytovateľ pracovať s údajmi klienta (uznesenie Predsedníctva SAK č. 12/4/2025, čl. 4). Appka režim neháda, nič nepovoľuje ani neblokuje a poznámka ostáva v tomto počítači (`apps/app/src/lawoss/domains/ai/model-regime.ts`, `model-regime-badge.tsx`). Adresu poskytovateľa appka ďalej nevidí: server z nej posiela len krátky odtlačok a údaj, či mieri na tento počítač (`apps/server/src/lawoss/model-endpoint.ts`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/surface/composer/composer.tsx` | Import a `<ModelRegimeBadge>` pred odznakom YOLO. |
+| `apps/server/src/native-client-projection.ts` | `endpointMark` a `localEndpoint` v údajoch poskytovateľa. |
+| `packages/types/src/native-model-display.ts`, `apps/app/src/app/types.ts` | Dve voliteľné polia. |
+| `apps/app/src/react-app/infra/provider-list-query.ts` | Prevzatie oboch polí. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/model-regime`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-model-regime.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/model-endpoint.test.ts src/native-provider-display.released.test.ts src/native-secret-boundary.released.test.ts`.
+
 ## Kontrola jednej zmluvy (2026-12-31)
 
 Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.

@@ -21,6 +21,7 @@ import { chatCardsCs } from "../../lawoss/i18n/chat-cards";
 import { lateInterestCs } from "../../lawoss/i18n/late-interest";
 import { companyCheckCs } from "../../lawoss/i18n/company-check";
 import { contractReviewCs } from "../../lawoss/i18n/contract-review";
+import { modelRegimeCs } from "../../lawoss/i18n/model-regime";
 import { sourceCitationsCs } from "../../lawoss/i18n/source-citations";
 /**
  * LAWOSS česká lokalizace — celé rozhraní. Právní názvosloví podle českého práva (ČAK, o. s. ř., IZ);
@@ -50,6 +51,7 @@ export default {
   ...lateInterestCs,
   ...companyCheckCs,
   ...contractReviewCs,
+  ...modelRegimeCs,
   ...sourceCitationsCs,
   "office_addins.tab_label": "Doplňky Office",
   "office_addins.tab_description": "LegalWork v aplikacích Word, Excel a PowerPoint",
