@@ -26986,7 +26986,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/app-flow.e2e.test.ts",
-"lines": 343,
+"lines": 365,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27026,7 +27026,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/dispatch.ts",
-"lines": 140,
+"lines": 149,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27160,7 +27160,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime.ts",
-"lines": 881,
+"lines": 887,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27560,7 +27560,7 @@
 },
 {
 "path": "apps/server/src/lawoss/session-list-isolation.e2e.test.ts",
-"lines": 415,
+"lines": 444,
 "test": true,
 "domain": "LAWOSS domain (other)",
 "crate": "lawoss-domain",
@@ -35240,7 +35240,7 @@
 },
 {
 "path": "apps/server/src/server.ts",
-"lines": 7075,
+"lines": 7078,
 "test": false,
 "domain": "HTTP server, routing, native API",
 "crate": "lawoss-server (axum)",

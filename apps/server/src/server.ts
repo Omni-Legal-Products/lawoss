@@ -1202,11 +1202,12 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
     return !!directory && resolve(session.location.directory) === resolve(directory);
   };
   registerAgentSandboxRoutes({ routes, config, sandbox: agentSandbox, resolveWorkspace, requireClientScope, readJsonBodyLimited, jsonResponse,
-    sessionFolder: async (workspace, sessionID) => sessionFolder(workspace,
+    currentSessionFolder: async (workspace, sessionID) => sessionFolder(workspace,
       { directory: (await createWorkspaceOpencodeClient(config, workspace).session.get({ sessionID }, { signal: AbortSignal.timeout(10000) })).location.directory }),
     sessionLineage: async (workspace, sessionID) => {
       const client = createWorkspaceOpencodeClient(config, workspace);
       const lineage: string[] = [];
+      let directory: string | undefined;
       let id: string | undefined = sessionID;
       while (id) {
         if (lineage.includes(id) || lineage.length >= 64) throw new ApiError(400, "sandbox_session", "Invalid chat ancestry.");
@@ -1214,10 +1215,12 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
         const session = await client.session.get({ sessionID: currentId }, { signal: AbortSignal.timeout(10000) });
         // Upstream contract (getWorkspaceEngineSession): a chat of another project is indistinguishable from a missing one.
         if (!(await sandboxOwnsSession(workspace, session))) throw new ApiError(404, "session_not_found", "This chat does not belong to the project.");
+        if (id === sessionID) directory = session.location.directory;
         lineage.push(id);
         id = session.parentID;
       }
-      return lineage;
+      if (directory === undefined) throw new ApiError(400, "sandbox_session", "Invalid chat ancestry.");
+      return { lineage, directory };
     },
     agentRules: async (workspace, sessionID, agentName) => {
       const client = createWorkspaceOpencodeClient(config, workspace);

@@ -135,22 +135,23 @@ async function hostGuest(bin: string, root: string): Promise<Guest> {
   } };
 }
 
-async function office() {
+async function office(caseDirectory: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-protected-app-flow-")));
   cleanups.push(() => removeTestDir(root));
-  const client = join(root, "prax", "Klient"), matter = join(client, "spis"), foreign = join(root, "prax", "Cudzí");
+  const client = join(root, "prax", "Klient"), matter = join(client, caseDirectory), foreign = join(root, "prax", "Cudzí");
   await mkdir(matter, { recursive: true }); await mkdir(foreign, { recursive: true });
   await writeFile(join(matter, "podklad.txt"), "SYNTETICKÝ PODKLAD CHRÁNENÉHO SPISU");
   return { root, client, matter: await realpath(matter), foreign };
 }
 
-for (const [name, bin, foreignFirst] of [
+for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
+  ["chránený chat priamo v koreňovom priečinku klienta", undefined, false, ""],
   ["falošný engine v2 a protokolový hosť", undefined, false],
   ["prvý prúd otvorí iný klient spoločného enginu", undefined, true],
   ...(binary ? [["skutočný engine v2 (bežný aj hosť na hostiteľovi)", binary, true] as const] : []),
 ] as const) {
   test(`${name}: so zapnutými AI hranicami fronta prijme chránenú úlohu, proxy ukáže jej udalosti, stav a chat a iný klient ho nevidí`, async () => {
-    const folders = await office();
+    const folders = await office(caseDirectory);
     // Ordinary engine shared by both clients, as the managed engine is.
     let engineUrl: string, auth: { opencodeUsername: string; opencodePassword: string } | undefined, createOrdinary: (directory: string) => Promise<string>;
     let ordinarySubscriptions: (() => number) | undefined;
@@ -208,9 +209,9 @@ for (const [name, bin, foreignFirst] of [
       return { status: response.status, body: await response.json().catch(() => null) as any };
     };
 
-    const [source] = await documents.prepare(config.workspaces[0]!, ["spis/podklad.txt"]);
+    const [source] = await documents.prepare(config.workspaces[0]!, [caseDirectory ? `${caseDirectory}/podklad.txt` : "podklad.txt"]);
     for (let i = 0; i < 300 && (await documents.list(config.workspaces[0]!))[0]?.status !== "readable"; i++) await Bun.sleep(10);
-    const opened = await runtime.open({ workspaceId: "klient", caseDirectory: "spis", providerId: "fixture", modelId: "fixture", sources: [{ id: source!.id, hash: source!.hash }] }, AbortSignal.timeout(60_000));
+    const opened = await runtime.open({ workspaceId: "klient", caseDirectory, providerId: "fixture", modelId: "fixture", sources: [{ id: source!.id, hash: source!.hash }] }, AbortSignal.timeout(60_000));
     const protectedId = opened.session.id;
     if (!bin) expect(protectedId).toBe(sessionHint);
     expect(opened.session.location.directory).toBe(folders.matter);
@@ -276,10 +277,31 @@ for (const [name, bin, foreignFirst] of [
     expect(history.some(url => url.searchParams.get("limit") === "20" && url.searchParams.get("order") === "desc")).toBe(true);
     expect(history.map(url => url.searchParams.get("type"))).not.toContain("assistant");
     expect(Object.keys(await active("cudzi"))).not.toContain(protectedId);
-    const listed = await call("/workspace/klient/sessions");
+    // The host composes a root list and a nested list. One such HTTP read
+    // needs just one guest lookup. The next listing must consult it again.
+    const list = async (query = "") => {
+      const observed: URL[] = [];
+      guestReads = observed;
+      const result = await call(`/workspace/klient/sessions${query}`).finally(() => { guestReads = undefined; });
+      expect(result.status).toBe(200);
+      expect(observed.filter(url => url.pathname === sessionPath)).toHaveLength(1);
+      return result;
+    };
+    const listed = await list();
     expect(listed.body.items).toContainEqual(expect.objectContaining({ id: protectedId, location: expect.objectContaining({ directory: folders.matter }) }));
     expect(listed.body.items.map((item: { id: string }) => item.id)).toContain(ordinary);
+    expect((await list()).body.items).toContainEqual(expect.objectContaining({ id: protectedId }));
+    expect((await list("?search=NO_MATCH_91e2")).body.items).toEqual([]);
     expect((await call("/workspace/cudzi/sessions")).body.items.map((item: { id: string }) => item.id)).not.toContain(protectedId);
+    const otherDirectory = caseDirectory ? folders.client : join(folders.client, "other");
+    if (!caseDirectory) await mkdir(otherDirectory);
+    const excludedReads: URL[] = [];
+    guestReads = excludedReads;
+    const excluded = await call(`/workspace/klient/opencode/api/session?${new URLSearchParams({ directory: otherDirectory })}`)
+      .finally(() => { guestReads = undefined; });
+    expect(excluded.status).toBe(200);
+    expect(excluded.body.data.map((item: { id: string }) => item.id)).not.toContain(protectedId);
+    expect(excludedReads.filter(url => url.pathname === sessionPath)).toHaveLength(0);
     const proxied = await call(`/workspace/klient/opencode/api/session?${new URLSearchParams({ directory: folders.matter })}`);
     expect(proxied.body.data.map((item: { id: string }) => item.id)).toContain(protectedId);
     expect((await call(`/workspace/cudzi/opencode/api/session?${new URLSearchParams({ directory: folders.foreign })}`)).body.data.map((item: { id: string }) => item.id)).not.toContain(protectedId);

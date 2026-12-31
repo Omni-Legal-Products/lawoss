@@ -83,7 +83,8 @@ function sharedEventResponse(client: OpenCodeClient, signal: AbortSignal) {
 
 /** Add actual confined sessions to the existing SDK read model without granting
  * ordinary engine execution any of the confined transport's capabilities. */
-export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch, eventSource?: EngineEventSource): typeof fetch {
+export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch, eventSource?: EngineEventSource,
+    sessionListRoot?: string): typeof fetch {
   return Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const request = new Request(input, init);
     const direct = await protectedSessionResponse(config, workspaceId, request);
@@ -122,13 +123,21 @@ export function protectedEngineFetch(config: ServerConfig, workspaceId: string, 
       const physical = directory ? await realpath(directory).catch(() => directory) : undefined;
       const merged = new Map(current.data.map(session => [session.id, session]));
       for (const runtime of runtimes) for (const id of runtime.sessionIds(workspaceId)) {
-        const target = new URL(`/session/${id}`, request.url);
+        request.signal.throwIfAborted();
+        // A live guest is bound to a single canonical case directory. In the
+        // workspace route only, the second list excludes exact root matches.
+        // Captured history always resolves its current mapping through proxy().
+        const live = runtime.liveSessionDirectory(workspaceId, id);
+        if (live && (physical ? live !== physical : live === sessionListRoot)) continue;
         try {
+          const target = new URL(`/session/${id}`, request.url);
           const session = await runtime.proxy({workspaceId, sessionId: id, request: new Request(target, {signal: request.signal})});
           if (!session.ok) {await session.body?.cancel(); continue;}
           const actual = sessionEnvelope.parse(await session.json()).data;
+          request.signal.throwIfAborted();
           if (search && !(typeof actual.title === "string" && actual.title.toLocaleLowerCase().includes(search))) continue;
-          if (physical && await realpath(actual.location.directory).catch(() => actual.location.directory) !== physical) continue;
+          const location = actual.location.directory;
+          if (physical && await realpath(location).catch(() => location) !== physical) continue;
           merged.set(actual.id, actual);
         } catch {request.signal.throwIfAborted();}
       }

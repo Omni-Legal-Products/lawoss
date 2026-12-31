@@ -411,6 +411,12 @@ export class ProtectedDocumentRuntime {
 
   ownsSession(workspaceId: string, sessionId: string) { return !this.closed && (this.entries.get(sessionId)?.workspaceId === workspaceId || this.ownership.known.get(workspaceId)?.has(sessionId) === true); }
   sessionIds(workspaceId: string) { return this.closed ? [] : [...new Set([...this.entries.values()].filter(entry => entry.workspaceId === workspaceId).map(entry => entry.sessionId).concat([...this.ownership.known.get(workspaceId) ?? []]))].filter(id => { const owner = activeProtectedRuntime(this.options.config, workspaceId, id); return !owner || owner === this; }); }
+  /** A hint for excluding unrelated list results only. All included chats
+   * still go through proxy() for current authority, mapping and metadata. */
+  liveSessionDirectory(workspaceId: string, sessionId: string) {
+    const entry = this.entries.get(sessionId);
+    return entry?.workspaceId === workspaceId && !entry.closing && !entry.evicting ? entry.hostDirectory : undefined;
+  }
   private entry(workspaceId: string, sessionId: string) {
     const entry = this.entries.get(sessionId);
     if (!entry || entry.closing || entry.workspaceId !== workspaceId) throw new ApiError(404, "protected_session_missing", "This project does not own that protected session.");

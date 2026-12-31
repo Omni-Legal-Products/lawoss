@@ -5,6 +5,7 @@ import { join, relative, sep } from "node:path";
 import { OpenCode } from "@opencode/client";
 import { z } from "zod";
 import { AI_BOUNDARIES_DENIAL_SOURCE } from "@legalwork/types/ai-governance";
+import { writeSessionSandbox } from "../agent-sandbox/settings.js";
 import { startServer } from "../server.js";
 import type { ServerConfig } from "../types.js";
 import { ensureWikiAgentToken } from "../wiki/agent-access.js";
@@ -51,7 +52,7 @@ type Title = typeof titles[number][0];
 
 type Engine = { url: string; auth?: { username: string; password: string }; ids: Record<Title, string>; fake?: FakeEngineV2; create: (directory: string, title: string) => Promise<string> };
 
-function fake(folders: Office): Engine {
+function fake(folders: Office): Engine & { fake: FakeEngineV2 } {
   const engine = fakeEngineV2({ sessions: titles.map(([title, key], index) => ({ id: `ses_${index}`, title, directory: folders[key], created: index + 1, updated: 100 - index })) });
   cleanups.push(() => engine.stop());
   const ids = Object.fromEntries(titles.map(([title], index) => [title, `ses_${index}`])) as Record<Title, string>;
@@ -122,6 +123,34 @@ test("passive MCP reads do not wake inactive locations and still enforce directo
   // Same-client matters share the resident catalog. Other clients remain inactive.
   expect((await get(`${route}?${other}`, passive)).status).toBe(200);
   expect((await get("/workspace/klient-b/opencode/api/mcp", passive)).status).toBe(409);
+}, 60_000);
+
+test("sandbox GET reads each ancestor once and uses the child's current case folder", async () => {
+  const folders = await office();
+  const engine = fake(folders);
+  const { get, config } = await serve(folders, engine);
+  const parentID = engine.ids["A koreň"];
+  const child = engine.fake.create({ id: "ses_child", title: "Podúloha", directory: folders.matterA, parentID });
+  await writeSessionSandbox(config, "klient-a", parentID, { enabled: true, networkMode: "block" });
+  const read = async (id: string, ...ancestors: string[]) => {
+    const start = engine.fake.requests.length;
+    const response = await get(`/workspace/klient-a/sandbox/session/${id}`);
+    const reads = engine.fake.requests.slice(start).filter(r => r.method === "GET" && r.path.startsWith("/api/session/"));
+    expect(reads.map(r => r.path)).toEqual([id, ...ancestors].map(session => `/api/session/${session}`));
+    return response;
+  };
+  expect(await read(parentID)).toMatchObject({ status: 200, body: { source: "session", chatFolder: "", cwd: "/workspace" } });
+  const folder = relative(folders.clientA, folders.matterA).split(sep).join("/");
+  expect(await read(child.id, parentID)).toMatchObject({ status: 200, body: {
+    source: "parent", networkMode: "block", chatFolder: folder, cwd: `/workspace/${folder}`,
+  } });
+
+  child.directory = folders.clientA;
+  expect(await read(child.id, parentID)).toMatchObject({ status: 200, body: { chatFolder: "", cwd: "/workspace" } });
+  child.parentID = engine.ids["Vnorený tajné"];
+  expect((await read(child.id, child.parentID)).status).toBe(404);
+  child.parentID = child.id;
+  expect((await read(child.id)).status).toBe(400);
 }, 60_000);
 
 for (const [name, bin] of engines) {

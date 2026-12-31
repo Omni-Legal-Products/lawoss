@@ -276,8 +276,8 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     return items.filter((_, index) => kept[index]);
   }
   async function listWorkspaceSessions(workspace: WorkspaceInfo, input: { roots?: boolean; start?: number; search?: string; limit?: number }, signal?: AbortSignal) {
-    const client = createEngineClient(config, workspace);
     const root = workspaceEngineLocation(workspace).directory;
+    const client = createEngineClient(config, workspace, { sessionListRoot: root });
     // LAWOSS: validate engine payloads before reading their location (malformed list → 502, not 500).
     const scoped = buildSessionList(await listEngineSessions(client, { directory: root,
       ...(input.roots ? { parentID: null } : {}), search: input.search,

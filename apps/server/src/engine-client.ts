@@ -39,7 +39,7 @@ function abortableAdmission<T>(operation: () => Promise<T>, signal?: AbortSignal
  * Location is explicit on location-scoped operations; a session routes through
  * its saved location. Never change a process-global default for another project. */
 /** 🟡 LAWOSS: `duringActivation` pre požiadavky pluginu počas aktivácie lokality (routes/native-command-definitions.ts). */
-export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move"; fileReferences?: boolean; eventSource?: EngineEventSource } = {}): OpenCodeClient {
+export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move"; fileReferences?: boolean; eventSource?: EngineEventSource; sessionListRoot?: string } = {}): OpenCodeClient {
   const { baseUrl, authHeader } = resolveWorkspaceOpencodeConnection(config, workspace);
   if (!baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available for this project.");
   // LAWOSS: a protected document chat of this client is answered by its own runtime, and its
@@ -113,7 +113,7 @@ export function createEngineClient(config: ServerConfig, workspace: WorkspaceInf
       }
       finally { releaseMcp?.(); }
       return response;
-    }, { preconnect: fetch.preconnect }), options.eventSource)),
+    }, { preconnect: fetch.preconnect }), options.eventSource, options.sessionListRoot)),
   });
   engineClientConfigs.set(client, config);
   return client;
