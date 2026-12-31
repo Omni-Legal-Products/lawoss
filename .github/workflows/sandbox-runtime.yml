@@ -89,15 +89,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24.22.1
+      # PR package-only runtimes use Node built-ins and native tools. Test jobs need the workspace.
       - uses: oven-sh/setup-bun@v2
+        if: &needs-workspace inputs.run_tests || github.event_name != 'pull_request'
         with:
           bun-version: 1.4.4
           # ARM64 runners may restore a C: workspace cache on D:, leaving bun.exe outside the user profile.
           no-cache: ${{ matrix.os == 'windows-11-arm' }}
       - uses: pnpm/action-setup@v4
+        if: *needs-workspace
         with:
           version: 11.4.0
       - run: pnpm install --frozen-lockfile
+        if: *needs-workspace
       - name: Prepare checksum-pinned Node for worker tests
         if: inputs.run_tests
         run: node apps/desktop/scripts/prepare-node-runtime.mjs
@@ -170,6 +174,8 @@ jobs:
           node scripts/sandbox/package-runtime.mjs "$(cygpath -w /${{ matrix.prefix }}/bin/qemu-system-${{ matrix.qemu }}.exe)"
       - name: Build QEMU (Linux)
         if: runner.os == 'Linux'
+        env:
+          QEMU_JOBS: ${{ github.event_name == 'pull_request' && !inputs.run_tests && '4' || '2' }}
         shell: bash
         run: |
           sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 update
@@ -179,7 +185,7 @@ jobs:
           tar -xf "$RUNNER_TEMP/qemu.tar.xz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/qemu-11.1.2"
           ./configure --prefix="$RUNNER_TEMP/qemu" --target-list=${{ matrix.qemu }}-softmmu --without-default-features --enable-tcg --enable-slirp
-          make -j2
+          make -j"$QEMU_JOBS"
           make install
       - name: Bundle QEMU (macOS and Linux)
         if: runner.os != 'Windows'
