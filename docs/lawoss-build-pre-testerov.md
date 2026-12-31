@@ -164,7 +164,7 @@ Podrobný postup je v [D1, časť Klienti, veci a skilly](lawoss-d1-zabalena-app
 2. V pohľade **Dnes** pozrite lehoty a úlohy. Dátumy sú z októbra 2026, takže niektoré môžu byť po lehote. To je očakávané. Sedia s kartami vecí?
 3. V pohľade **Klienti a veci** otvorte klienta a jeho vec. Je tam to, čo čakáte?
 4. V prehľade klienta skontrolujte **Údaje o klientovi**. Doplňte jedno chýbajúce pole a overte, že sa uložilo. Tlačidlom **Overiť v registri** pripravte overenie v chate a zmenu karty schváľte alebo odmietnite.
-5. Karty prípadov porovnajte s druhom veci. Pri veci, ktorá nie je spor, karta nemá ukazovať protistranu, súd ani sumu.
+5. Karty prípadov porovnajte s druhom veci. Pri veci, ktorá nie je spor, karta nemá ukazovať „proti“, súd ani sumu. Zaznamenanú druhú stranu ukázať môže, označenú ako „druhá strana“.
 
 ### Cesta 3: otázka nad PDF a e-mailom (EML)
 
@@ -214,7 +214,7 @@ Otvorte skúšobné PDF cez **Súbory** klienta. Na čítanie údajov o podpisoc
 | Poškodená skúšobná kópia podpísaného súboru | Očakávajte neúplný výsledok, chybu kontroly alebo chybu náhľadu. Poškodenie sa nesmie vyhodnotiť ako potvrdená neprítomnosť podpisu. |
 | Rovnaký názov PDF v dvoch klientoch | V prvom použite nepodpísaný originál, v druhom kópiu s dvomi podpismi. Otvorte ich postupne a prepnite sa späť. Počet a osoby musia zakaždým zodpovedať otvorenému súboru. |
 
-Pri otvorenom chate rozšírte čítačku PDF a vráťte ju späť. Skontrolujte meno súboru, zlaté pero Chevron7 na Macu a ponuku súboru pod tromi bodkami. V desktope zobrazte **Nástroje PDF**, zmeňte zväčšenie a otvorte náhľad tlače. Rozbaľte podpisy, porovnajte osoby v detaile a klávesom Escape sa vráťte k dokumentu. Vyskúšajte tiež úzky panel a svetlý motív. Na obrazovke Dnes zväčšite okno za šírku stĺpca s kartami a skontrolujte plynulé pozadie za pozdravom.
+Pri otvorenom chate rozšírte čítačku PDF a vráťte ju späť. Skontrolujte meno súboru, zlaté pero Chevron7 na Macu a ponuku súboru pod tromi bodkami. V desktope zobrazte **Nástroje PDF**, zmeňte zväčšenie a otvorte náhľad tlače. Rozbaľte podpisy, porovnajte osoby v detaile a klávesom Escape sa vráťte k dokumentu. Vyskúšajte tiež úzky panel. Na obrazovke Dnes zväčšite okno za šírku stĺpca s kartami a skontrolujte plynulé pozadie za pozdravom.
 
 Na prípravu sady spustite z koreňa zdrojového repozitára nasledujúci príkaz. Nahraďte posledný argument cestou do pracovnej kópie testovacieho klienta. Nástroj `uv` pri prvom behu potrebuje prístup k závislostiam. Vypíše názov nového priečinka `LAWOSS-PDF-…` so štyrmi súbormi. Pre poškodený variant vytvorte ďalšiu kópiu a skráťte ju na prvých desať bajtov.
 
@@ -260,6 +260,7 @@ Tieto problémy poznáme. Ak narazíte na iný prejav, nahláste ho podľa čast
 - **Prípady zaevidované staršou alfou sa nezlúčia.** Ak ste rovnaký priečinok zaevidovali v alfe `bd7737a99` alebo staršej, prípad môže mať kartu v `Spisy/spis-…` aj v priečinku s dokumentmi. Na skúšku novej verzie pripojte čerstvú kópiu klienta.
 - **Šablóny kariet pre trestné, rodinné, občianske a správne veci** ešte nie sú. Karta takej veci ukáže len zúčastnené osoby. Sumy karta prípadu zatiaľ neukazuje.
 - **Chránený režim ISIR na Windows x64** môže pri čakaní na pripravenosť virtuálneho stroja doraziť na časový limit ([issue 384](https://github.com/Omni-Legal-Products/lawoss/issues/384)).
+- **Alfa má len tmavý motív.** Prepínač svetlého motívu v Nastaveniach → Vzhľad zatiaľ nie je.
 - **OZ 2027: report závisí od modelu.** Pri GPT-6.2 Sol sa report LAWOSS v teste zobrazil v režime A aj B. Slabší model (napríklad GPT-5.6 Luna) pri krátkej otázke na konkrétnu zmluvu niekedy odpovie len textom. Vecný záver je aj tak uvedený; report si vyžiadate vetou „Zobraz výsledok ako report LAWOSS.“
 - **Datové schránky a schránka slovensko.sk len v testovacom prostredí.** Alfa sa pripojí len k czebox.cz a UPVS FIX. Produkčné schránky prídu v neskoršej verzii.
 - **Autor zmien vo Worde.** Ak asistent neuvedie autora, sledované zmeny majú meno „Eigenwelt Reviewer“. Iné meno uveďte v zadaní a pred odoslaním dokumentu ho skontrolujte. V ďalšej verzii tam bude LAWOSS.
@@ -282,8 +283,8 @@ Inštalátory z osobnej pozvánky zo zdrojového commitu `a0b79ed45` si môžete
 | `lawoss-win-x64-0.2.1-alpha.54.ga0b79ed.exe` | 671327948 | `44e4f77d8ada3481c1a1429fe5e71916a5b34ffe5e40c193e4aff2fa4398fbc2` |
 | `lawoss-win-arm64-0.2.1-alpha.54.ga0b79ed.exe` | 639619790 | `ef8d31938de67e1f4c89c5d3b3dcf4e3c204b14f06592ff2a23e9b5b603913aa` |
 
-V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
-`unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
+V **Nastavenia → Aktualizácie** prečítajte verziu a kanál. Celý commit a target sú v balíku v súbore `build-info.json` medzi zdrojmi appky (na macOS `LAWOSS.app/Contents/Resources/build-info.json`). Obrazovka Debug je len vo vývojárskom režime, ktorý alfa v Nastaveniach neponúka.
+Hodnota `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
 
 Postup dokladovania podpisu, oboch profilov a publikácie je v [release evidence](release-evidence.md).
 Draft nie je verejná distribúcia. Verejný ukazovateľ sa neposunie bez prijatej platformovej akceptácie.
