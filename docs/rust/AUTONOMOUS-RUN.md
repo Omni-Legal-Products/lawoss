@@ -50,7 +50,10 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
 - [x] approvals + remembered approvals (`lawoss-governance`: `ApprovalService` on tokio, SQLite store
       with the same schema/statements via rusqlite; `parity/approvals.ts` 5 000 random step scenarios —
       respond/always, native, abort, timeout, host handlers, failing storage, dispose — 0 differences)
-- [ ] AI-governance policy evaluation
+- [x] AI-governance policy evaluation (`lawoss-governance::ai_governance`: governed engine routes,
+      „AI hranice“ read/admission/dispatch/capabilities, profile + intent schemas, eligibility and
+      `evaluateTransfer`; `parity/ai-governance.ts` 100 000 cases with storage mocked, 0 differences)
+- [ ] org policy (`org-policy*.ts`, `packages/types/src/org-policy.ts`): merge, applied keys, engine layer
 
 ### WP 2.2 / 2.3 store and calendar routes
 - [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`
