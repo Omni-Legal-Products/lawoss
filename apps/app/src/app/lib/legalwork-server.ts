@@ -3733,11 +3733,11 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
         },
       ),
 
-    downloadWorkspaceFile: (workspaceId: string, path: string) =>
+    downloadWorkspaceFile: (workspaceId: string, path: string, options?: { signal?: AbortSignal }) =>
       requestBinary(
         baseUrl,
         `/workspace/${encodeURIComponent(workspaceId)}/files/raw?path=${encodeURIComponent(path)}`,
-        { token, hostToken, timeoutMs: timeouts.binary },
+        { token, hostToken, timeoutMs: timeouts.binary, signal: options?.signal },
       ),
 
     listArtifacts: (workspaceId: string) =>
