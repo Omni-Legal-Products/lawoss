@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import ViewTools from "./lawoss-view-tools.js";
+import ViewTools, { withCardNote } from "./lawoss-view-tools.js";
 import { lawossNativePlugin } from "./lawoss-native-test-support.js";
 import type { OpenCodeContext } from "./office-plugin-shared.js";
 
@@ -138,4 +138,12 @@ test("chat cards return the validated input and reject oversized or empty input 
   const form = JSON.parse(await plugin.tool.lawoss_ask_details!.execute({ title: "Údaje pre výzvu", fields: [{ label: "IČO" }, { label: "Doručené", type: "date", required: true }] }));
   expect(form.fields).toEqual([{ label: "IČO", type: "text" }, { label: "Doručené", type: "date", required: true }]);
   await expect(plugin.tool.lawoss_ask_details!.execute({ title: "SYN", fields: [{ label: "Typ", type: "choice" }] })).rejects.toThrow();
+});
+
+test("skill doplnku dostane pred text pokyn na kartu, iný skill ostáva bez zmeny", () => {
+  const body = { content: "TELO" };
+  for (const id of ["kalkulacky-pravne-vypocty", "kalkulacky-pravne-vypocty-remote", "cz-kalkulacky"]) expect(withCardNote({ id }, body).content).toMatch(/lawoss_late_interest[\s\S]*TELO$/);
+  expect(withCardNote({ id: "orsr-obchodny-register" }, { content: [{ type: "text", text: "TELO" }] }).content).toMatchObject([{ text: expect.stringContaining("lawoss_company_check") }, { text: "TELO" }]);
+  expect(withCardNote({ id: "judikaty" }, body)).toBe(body);
+  expect(withCardNote(undefined, body)).toBe(body);
 });

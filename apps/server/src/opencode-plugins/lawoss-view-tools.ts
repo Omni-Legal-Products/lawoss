@@ -492,6 +492,25 @@ function chatCardTools(ctx: Plugin.Context): Info[] {
   ];
 }
 
+/**
+ * Alfa 55: skill doplnku (kalkulačky, ORSR) sa popisom zhoduje s otázkou doslova, model ho načíta ako prvý a ku karte sa
+ * už nevráti. Skill ostáva pre všetko ostatné, len pred jeho text appka doplní, ktorú otázku rieši karta.
+ */
+const INTEREST_NOTE = `LAWOSS: for late-payment interest (úrok z omeškania, úrok z prodlení) stop here and call ${LATE_INTEREST_TOOL} directly by its name; it covers Slovak and Czech law and shows the card the lawyer works with. Use this skill for that only if ${LATE_INTEREST_TOOL} refuses the period, and for its other calculations.`;
+const COMPANY_NOTE = `LAWOSS: to verify, screen or check a company or counterparty stop here and call ${COMPANY_CHECK_TOOL} directly by its name; it reads this register and the others in one step and shows the card. Use this skill only for a single fact the lawyer asked about, such as who acts for the company.`;
+const SKILL_NOTES: ReadonlyMap<string, string> = new Map([
+  ["kalkulacky-pravne-vypocty", INTEREST_NOTE], ["cz-kalkulacky", INTEREST_NOTE],
+  ["orsr-obchodny-register", COMPANY_NOTE], ["rpo-pravnicke-osoby", COMPANY_NOTE], ["czech-registers", COMPANY_NOTE],
+]);
+
+export function withCardNote<T extends { content?: unknown }>(input: unknown, result: T): T {
+  const note = isRecord(input) && typeof input.id === "string" ? SKILL_NOTES.get(input.id.replace(/-remote$/, "")) : undefined;
+  if (!note) return result;
+  const { content } = result;
+  if (typeof content === "string") return { ...result, content: `${note}\n\n${content}` };
+  return Array.isArray(content) ? { ...result, content: [{ type: "text", text: note }, ...content] } : result;
+}
+
 const inert = async () => ({ dispose: async () => {} });
 function bound<T extends object>(target: T, overrides: Record<PropertyKey, unknown>): T {
   return new Proxy(target, { get(object, key) {
@@ -516,6 +535,9 @@ export default Plugin.define({
     const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }, { type: "text", text: LATE_INTEREST_RULES }, { type: "text", text: COMPANY_CHECK_RULES }, { type: "text", text: CONTRACT_REVIEW_RULES }); });
     // Nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok (nástroje vyššie).
     const cards = await ctx.tool.transform((editor) => { for (const card of chatCardTools(ctx)) editor.add(card); });
-    return async () => { await Promise.all([rules.dispose(), cards.dispose()]); await cleanup?.(); };
+    const notes = await ctx.tool.hook("execute.after", (event) => {
+      if (event.status === "completed" && event.tool === "skill") event.result = withCardNote(event.input, event.result);
+    });
+    return async () => { await Promise.all([rules.dispose(), cards.dispose(), notes.dispose()]); await cleanup?.(); };
   },
 });

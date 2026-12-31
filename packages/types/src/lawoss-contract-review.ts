@@ -26,7 +26,7 @@ const FindingInputSchema = z.object({
   reason: z.string().trim().min(1).max(1_500).describe("Why it matters to the client."),
   counterargument: z.string().trim().max(1_000).optional().describe("The strongest argument the other party would make. Internal, never sent out."),
   law: z.array(LawInputSchema).max(3).optional(),
-  proposal: z.string().trim().max(6_000).optional().describe("Replacement wording. For conflict and risk it replaces exactly the quoted passage, so repeat the parts that stay. For missing it is the complete new paragraph."),
+  proposal: z.string().trim().max(6_000).optional().describe("Replacement wording. For conflict and risk it replaces exactly the quoted passage, so repeat the parts that stay. For missing it is the complete new paragraph. Plain final text as it should stand in the contract: simply leave out what should be deleted, no strikethrough, Markdown or HTML."),
   comment: z.string().trim().max(600).optional().describe("One neutral sentence for the other party that justifies the change, without the client's strategy or weak points."),
 });
 export type ContractFindingInput = z.infer<typeof FindingInputSchema>;
@@ -101,6 +101,8 @@ const href = (target: SourceCitationTarget & { date: string }): string =>
   `lawoss-zdroj://${target.jurisdiction}/predpis/${target.number}/${target.year}/${target.provision}?k=${target.date}`;
 
 const END_MARK = /[.,;:]$/;
+/** Značky Markdownu a HTML by sa do Wordu zapísali ako text; prečiarknutá veta by v zmluve ostala. Podčiarkovníky sú miesta na doplnenie. */
+const MARKUP = /~~|\*\*|<\/?(?:s|del|ins|b|i|u|strong|em|strike|mark|br|p)\b[^>]*>/i;
 const LEAD_MARK = /^\s*(\(?\d{1,3}[a-z]?\)|[a-z]{1,2}\)|\d{1,3}(?:\.\d{1,3})*\.?)\s/;
 
 /** Citát slovo od slova aj s číslom odseku a bodkou na konci; medzery, úvodzovky a pomlčky sa môžu líšiť. */
@@ -181,6 +183,8 @@ export function reviewContract(input: ContractReviewInput, contract: ContractTex
       else if (END_MARK.test(place.text) && !/[.,;:!?]$/.test(mark)) proposal += place.text.at(-1);
     }
     if (place && proposal && finding.kind !== "missing" && proposal === place.text) reject("proposal", "The proposal repeats the contract without a change. Reword it, or leave the proposal out.");
+    // Aj pri PDF: na karte by značky čítal advokát.
+    if (proposal && MARKUP.test(proposal) && !MARKUP.test(place?.text ?? "")) reject("proposal", "The proposal contains Markdown or HTML marks such as ~~, which would be written into the contract as text. Give the plain final wording and simply leave out what should be deleted.");
     if (place && proposal && contract.format === "docx") {
       if (place.text.includes("\n\n")) reject("proposal", "The quoted passage spans several paragraphs. Quote and reword one paragraph, or split the finding.");
       else if (place.repeated && finding.kind !== "missing") reject("proposal", "The quoted passage occurs more than once in the contract. Quote more of the sentence so that it is unique.");

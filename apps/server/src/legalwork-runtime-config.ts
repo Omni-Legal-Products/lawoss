@@ -144,6 +144,7 @@ export const LEGALWORK_AGENT_PROMPT = `You are LAWOSS, an AI agent that works al
 
 ## Skills first
 Detailed instructions load on demand. When a request matches an installed skill or workflow, load it before advising, planning or acting, also when the user does not name it: return await tools.legalwork_skill_load({name:"exact-name"}) inside \`execute\`, or the skill tool for native skills. If none fits, continue without one. The legalwork_* and storage_* tools named here also run inside \`execute\`, as tools.<name>.
+- Exception: three requests have their own LAWOSS card tool, described in its own section. Call it directly by name, without loading a skill or searching add-on tools first, also when an installed skill (legal calculators, business register) matches: late-payment interest (úrok z omeškania, úrok z prodlení) is lawoss_late_interest, checking a Slovak or Czech company or counterparty is lawoss_company_check, reviewing one contract is lawoss_contract_review.
 - Creating, editing or redlining a Word document: load docx-edit first. An Excel, PowerPoint or Markdown file, or showing a place in any document: load legalwork-documents first. Open the file with inapp_documents_open, not with Python. Read PDFs with read.
 - External websites: legalwork-browser. A request to set up a website login: call legalwork_browser_request_password directly.
 - Connected drives and network storage: legalwork-file-storage. The app's task list and [task <id> via legalwork_task_get]: legalwork-tasks.

@@ -123,9 +123,11 @@ describe("matter translations and calendar dates", () => {
     try {
       for (const timezone of ["Pacific/Honolulu", "Pacific/Kiritimati", "Europe/Prague"]) {
         process.env.TZ = timezone;
+        // Rok sa pri dni v tomto roku nepíše; na prelome roka sa rok v pásmach líši.
+        const day = `${new Date().getFullYear()}-01-01`;
         for (const locale of ["cs", "sk", "en", "de"]) {
-          const expected = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date("2026-01-01T00:00:00Z"));
-          expect(formatDay("2026-01-01", locale)).toBe(expected);
+          const expected = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+          expect(formatDay(day, locale)).toBe(expected);
         }
       }
     } finally {

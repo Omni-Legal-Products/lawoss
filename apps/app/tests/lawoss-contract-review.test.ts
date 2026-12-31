@@ -59,6 +59,15 @@ describe("overenie nálezov", () => {
     expect(run(input(due), twice)).toMatchObject({ ok: false, rejected: [{ field: "proposal" }] });
   });
 
+  test("návrh so značkami Markdownu alebo HTML sa vráti, miesta na doplnenie ostanú", () => {
+    // Alfa 55: model vetu na vypustenie prečiarkol a appka ju zapísala do Wordu aj so znakmi ~~.
+    for (const proposal of [`${DUE.replace("90", "30")} ~~Lehota je obvyklá.~~`, DUE.replace("90", "**30**"), DUE.replace("90", "<del>90</del> 30"), `${DUE.replace("90", "30")}</s>`])
+      expect(run(input({ ...due, proposal }))).toMatchObject({ ok: false, rejected: [{ index: 1, field: "proposal" }] });
+    expect(run(input({ kind: "missing", title: "Práce navyše", reason: "Neupravené.", proposal: "**Práce navyše** len písomne." }))).toMatchObject({ ok: false, rejected: [{ field: "proposal" }] });
+    expect(card(input({ ...due, proposal: DUE.replace("90", "______") })).findings[0].proposal).toContain("______");
+    expect(card(input({ ...due, proposal: DUE.replace("90 dní", "30 dní (< 60 dní, 5 * 6)") })).findings).toHaveLength(1);
+  });
+
   test("v PDF sa nájde aj bod cez dve strany a nesie číslo strany", () => {
     const [first, second] = [DUE.slice(0, 34), DUE.slice(34)];
     const pdf: ContractText = { ...contract, format: "pdf", complete: false, sections: [{ part: "body", page: 3, text: first, complete: true }, { part: "body", page: 4, text: second, complete: false }] };
