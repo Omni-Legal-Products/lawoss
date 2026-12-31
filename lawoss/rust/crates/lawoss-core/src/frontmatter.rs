@@ -6,6 +6,7 @@
 use crate::jsonc::{json_parse_utf16, JsValue};
 use crate::text_merge::js_whitespace;
 use crate::yaml::{safe_load_utf16, YamlError, YamlValue};
+use std::rc::Rc;
 
 /// Result of [`parse_frontmatter`].
 #[derive(Debug, Clone, PartialEq)]
@@ -149,19 +150,19 @@ fn js_to_yaml(v: JsValue) -> YamlValue {
         JsValue::Bool(b) => YamlValue::Bool(b),
         JsValue::Number(n) => YamlValue::Number(n),
         JsValue::String(s) => YamlValue::String(s),
-        JsValue::Array(a) => YamlValue::Seq(a.into_iter().map(js_to_yaml).collect()),
-        JsValue::Object(o) => YamlValue::Map(
+        JsValue::Array(a) => YamlValue::Seq(Rc::new(a.into_iter().map(js_to_yaml).collect())),
+        JsValue::Object(o) => YamlValue::Map(Rc::new(
             o.entries()
                 .into_iter()
                 .map(|(k, v)| (k.to_vec(), js_to_yaml(v.clone())))
                 .collect(),
-        ),
+        )),
     }
 }
 
 /// `matter(input, safeOptions)` → (data, content).
 fn matter(input: &[u16]) -> Result<(YamlValue, Vec<u16>), FrontmatterError> {
-    let empty = || YamlValue::Map(Vec::new());
+    let empty = || YamlValue::Map(Rc::new(Vec::new()));
     if input.is_empty() {
         return Ok((empty(), Vec::new()));
     }

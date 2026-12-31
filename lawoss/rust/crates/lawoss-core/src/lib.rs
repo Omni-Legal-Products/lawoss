@@ -8,3 +8,4 @@ pub mod jsonc_edit;
 pub mod jsonc_file;
 pub mod text_merge;
 pub mod yaml;
+pub mod yaml_stringify;

@@ -50,6 +50,7 @@ fn main() {
                     Err(e) => serde_json::json!({ "other": format!("{e:?}") }),
                 }
             }
+            Some("buildFrontmatter") => build_frontmatter(&case),
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
@@ -167,4 +168,43 @@ fn jsonc_file(case: &serde_json::Value) -> serde_json::Value {
         }
         Err(e) => serde_json::json!({ "other": format!("{e:?}") }),
     }
+}
+
+/// `{"op":"buildFrontmatter","units":[..],"extra":[[key,value]..]}` →
+/// `buildFrontmatter({...parseFrontmatter(text).data, ...extra})` as `{"out":[units]}`,
+/// `{"skip":true}` when the text does not parse to a mapping.
+fn build_frontmatter(case: &serde_json::Value) -> serde_json::Value {
+    use lawoss_core::frontmatter::parse_frontmatter_utf16;
+    use lawoss_core::yaml::YamlValue;
+    use lawoss_core::yaml_stringify::build_frontmatter;
+    let Ok(f) = parse_frontmatter_utf16(&units(&case["units"])) else {
+        return serde_json::json!({ "skip": true });
+    };
+    // Object spread `{...data}`: own enumerable properties (arrays/Buffers by index, Date none).
+    let idx = |i: usize| -> Vec<u16> { i.to_string().encode_utf16().collect() };
+    let mut entries: Vec<(Vec<u16>, YamlValue)> = match &f.data {
+        YamlValue::Map(m) => (**m).clone(),
+        YamlValue::Seq(a) => a
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (idx(i), v.clone()))
+            .collect(),
+        YamlValue::Binary(b) => b
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (idx(i), YamlValue::Number(f64::from(*v))))
+            .collect(),
+        YamlValue::Date(_) => Vec::new(),
+        _ => return serde_json::json!({ "skip": true }),
+    };
+    for kv in case["extra"].as_array().into_iter().flatten() {
+        let k: Vec<u16> = kv[0].as_str().unwrap_or("").encode_utf16().collect();
+        let v = YamlValue::String(units(&kv[1]));
+        match entries.iter_mut().find(|(ek, _)| *ek == k) {
+            Some(e) => e.1 = v,
+            None => entries.push((k, v)),
+        }
+    }
+    let data = YamlValue::Map(std::rc::Rc::new(entries));
+    serde_json::json!({ "out": build_frontmatter(&data) })
 }

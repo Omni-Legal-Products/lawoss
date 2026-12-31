@@ -16,12 +16,15 @@ use serde_json::{json, Value};
 
 const CZ: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/cz.json");
 const SK: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/sk.json");
-const CZ_2027: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/cz-2027-2033.json");
-const SK_2027: &str = include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/sk-2027-2033.json");
+const CZ_2027: &str =
+    include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/cz-2027-2033.json");
+const SK_2027: &str =
+    include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/sk-2027-2033.json");
 const HOLIDAYS: &str =
     include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/holidays-2026.json");
-const HOLIDAYS_2027: &str =
-    include_str!("../../../../../apps/server/src/lawoss/deadlines/rule-packs/holidays-2027-2033.json");
+const HOLIDAYS_2027: &str = include_str!(
+    "../../../../../apps/server/src/lawoss/deadlines/rule-packs/holidays-2027-2033.json"
+);
 
 #[derive(Debug)]
 pub struct Catalogue {

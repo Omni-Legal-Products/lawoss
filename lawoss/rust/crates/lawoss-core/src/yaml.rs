@@ -21,7 +21,9 @@
 //! [`YamlError::Cyclic`] / [`YamlError::TooLarge`] instead of returning a cyclic object; nesting
 //! deeper than [`MAX_DEPTH`] gives [`YamlError::TooDeep`] (js-yaml overflows the JS stack).
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::jsonc::{js_number_to_string, js_quote};
 
@@ -37,13 +39,14 @@ pub enum YamlValue {
     Bool(bool),
     Number(f64),
     String(Vec<u16>),
-    /// `Date` time value in ms since the epoch (`NaN` = Invalid Date).
-    Date(f64),
+    /// `Date` time value in ms since the epoch (`NaN` = Invalid Date). The `Rc` carries
+    /// JavaScript object identity (aliases share one allocation).
+    Date(Rc<f64>),
     /// `Buffer` from `!!binary`.
-    Binary(Vec<u8>),
-    Seq(Vec<YamlValue>),
+    Binary(Rc<Vec<u8>>),
+    Seq(Rc<Vec<YamlValue>>),
     /// Own properties in `Object.keys` order.
-    Map(Vec<(Vec<u16>, YamlValue)>),
+    Map(Rc<Vec<(Vec<u16>, YamlValue)>>),
 }
 
 impl YamlValue {
@@ -71,12 +74,12 @@ impl YamlValue {
             YamlValue::String(s) => js_quote(s, out),
             YamlValue::Date(t) => {
                 out.push_str("d(");
-                out.push_str(&iso_string(*t).unwrap_or_else(|| "NaN".into()));
+                out.push_str(&iso_string(**t).unwrap_or_else(|| "NaN".into()));
                 out.push(')');
             }
             YamlValue::Binary(b) => {
                 out.push_str("b(");
-                for x in b {
+                for x in b.iter() {
                     out.push_str(&format!("{x:02x}"));
                 }
                 out.push(')');
@@ -115,8 +118,8 @@ impl YamlValue {
             YamlValue::Bool(b) => V::Bool(*b),
             YamlValue::Number(n) => crate::jsonc::JsValue::Number(*n).to_serde(),
             YamlValue::String(s) => V::String(String::from_utf16_lossy(s)),
-            YamlValue::Date(t) => iso_string(*t).map_or(V::Null, V::String),
-            YamlValue::Binary(b) => serde_json::json!({ "type": "Buffer", "data": b }),
+            YamlValue::Date(t) => iso_string(**t).map_or(V::Null, V::String),
+            YamlValue::Binary(b) => serde_json::json!({ "type": "Buffer", "data": &**b }),
             YamlValue::Seq(a) => V::Array(a.iter().map(YamlValue::to_serde).collect()),
             YamlValue::Map(m) => V::Object(
                 m.iter()
@@ -252,8 +255,9 @@ enum Node {
     Bool(bool),
     Num(f64),
     Str(Vec<u16>),
-    Date(f64),
-    Bin(Vec<u8>),
+    /// Time value plus object id (identity for aliases).
+    Date(f64, usize),
+    Bin(Vec<u8>, usize),
     Seq(usize),
     Map(usize),
 }
@@ -1041,6 +1045,7 @@ struct State {
     total_merge_keys: u32,
     arena: Vec<Container>,
     depth: usize,
+    obj_ids: Cell<usize>,
 }
 
 impl State {
@@ -1064,6 +1069,11 @@ impl State {
         Err(self.error(reason))
     }
 
+    fn obj_id(&self) -> usize {
+        let id = self.obj_ids.get();
+        self.obj_ids.set(id + 1);
+        id
+    }
     fn new_seq(&mut self) -> usize {
         self.arena.push(Container::Seq(Vec::new()));
         self.arena.len() - 1
@@ -1135,8 +1145,8 @@ impl State {
             Node::Bool(b) => u(if *b { "true" } else { "false" }),
             Node::Num(x) => u(&js_number_to_string(*x)),
             Node::Str(s) => s.clone(),
-            Node::Date(t) => u(&date_to_string(*t)),
-            Node::Bin(b) => u(&String::from_utf8_lossy(b)),
+            Node::Date(t, _) => u(&date_to_string(*t)),
+            Node::Bin(b, _) => u(&String::from_utf8_lossy(b)),
             Node::Map(_) => u("[object Object]"),
             Node::Seq(id) => {
                 let Container::Seq(items) = &self.arena[*id] else {
@@ -1178,12 +1188,12 @@ impl State {
                     .map(|(i, v)| (u(&i.to_string()), v.clone()))
                     .collect()
             }
-            Node::Bin(b) => b
+            Node::Bin(b, _) => b
                 .iter()
                 .enumerate()
                 .map(|(i, v)| (u(&i.to_string()), Node::Num(f64::from(*v))))
                 .collect(),
-            Node::Date(_) => Vec::new(),
+            Node::Date(..) => Vec::new(),
             _ => {
                 return self
                     .err("cannot merge mappings; the provided source object is unacceptable")
@@ -2214,7 +2224,10 @@ impl State {
                 } else if resolve_float(d) {
                     Some((Node::Num(construct_float(d.expect("float"))), "float"))
                 } else if d.is_some_and(|s| match_timestamp(s).is_some()) {
-                    Some((Node::Date(construct_timestamp(d.expect("ts"))), "timestamp"))
+                    Some((
+                        Node::Date(construct_timestamp(d.expect("ts")), self.obj_id()),
+                        "timestamp",
+                    ))
                 } else if d.is_none() || d.is_some_and(|s| is_str(s, "<<")) {
                     Some((self.result.clone(), "merge"))
                 } else {
@@ -2274,7 +2287,10 @@ impl State {
             _ => None,
         };
         Ok(match name {
-            "null" => resolve_null(s).then_some(Node::Null),
+            // `resolveYamlNull(data)`: only `null` or a matching string (a number or object from an
+            // implicitly resolved/composed node has no `length` → false).
+            "null" => (matches!(data, Node::Null) || (s.is_some() && resolve_null(s)))
+                .then_some(Node::Null),
             "bool" => resolve_bool(s).then(|| {
                 let s = s.expect("bool");
                 Node::Bool(is_str(s, "true") || is_str(s, "True") || is_str(s, "TRUE"))
@@ -2283,9 +2299,10 @@ impl State {
             "float" => resolve_float(s).then(|| Node::Num(construct_float(s.expect("float")))),
             "timestamp" => s
                 .filter(|s| match_timestamp(s).is_some())
-                .map(|s| Node::Date(construct_timestamp(s))),
+                .map(|s| Node::Date(construct_timestamp(s), self.obj_id())),
             "merge" => (s.is_none() || s.is_some_and(|s| is_str(s, "<<"))).then_some(data.clone()),
-            "binary" => resolve_binary(s).then(|| Node::Bin(construct_binary(s.expect("bin")))),
+            "binary" => resolve_binary(s)
+                .then(|| Node::Bin(construct_binary(s.expect("bin")), self.obj_id())),
             "str" => Some(match data {
                 Node::Null => Node::Str(Vec::new()),
                 d => d,
@@ -2485,44 +2502,68 @@ impl State {
         Ok(())
     }
 
-    fn materialize(&self, n: &Node, stack: &mut Vec<usize>, count: &mut usize) -> R<YamlValue> {
+    fn materialize(
+        &self,
+        n: &Node,
+        stack: &mut Vec<usize>,
+        count: &mut usize,
+        memo: &mut HashMap<(u8, usize), YamlValue>,
+    ) -> R<YamlValue> {
+        let key = match n {
+            Node::Date(_, id) => Some((0, *id)),
+            Node::Bin(_, id) => Some((1, *id)),
+            Node::Seq(id) | Node::Map(id) => Some((2, *id)),
+            _ => None,
+        };
+        if let Some(v) = key.and_then(|k| memo.get(&k)) {
+            if let Node::Seq(id) | Node::Map(id) = n {
+                if stack.contains(id) {
+                    return Err(YamlError::Cyclic);
+                }
+            }
+            return Ok(v.clone());
+        }
         *count += 1;
         if *count > MAX_NODES {
             return Err(YamlError::TooLarge);
         }
-        Ok(match n {
+        let v = match n {
             Node::Null => YamlValue::Null,
             Node::Bool(b) => YamlValue::Bool(*b),
             Node::Num(x) => YamlValue::Number(*x),
             Node::Str(s) => YamlValue::String(s.clone()),
-            Node::Date(t) => YamlValue::Date(*t),
-            Node::Bin(b) => YamlValue::Binary(b.clone()),
+            Node::Date(t, _) => YamlValue::Date(Rc::new(*t)),
+            Node::Bin(b, _) => YamlValue::Binary(Rc::new(b.clone())),
             Node::Seq(id) | Node::Map(id) => {
                 if stack.contains(id) {
                     return Err(YamlError::Cyclic);
                 }
                 stack.push(*id);
                 let v = match &self.arena[*id] {
-                    Container::Seq(items) => YamlValue::Seq(
+                    Container::Seq(items) => YamlValue::Seq(Rc::new(
                         items
                             .iter()
-                            .map(|x| self.materialize(x, stack, count))
+                            .map(|x| self.materialize(x, stack, count, memo))
                             .collect::<R<_>>()?,
-                    ),
-                    Container::Map(m) => YamlValue::Map(
+                    )),
+                    Container::Map(m) => YamlValue::Map(Rc::new(
                         m.keys_in_order()
                             .into_iter()
                             .map(|i| {
                                 let (k, v) = &m.entries[i];
-                                Ok((k.clone(), self.materialize(v, stack, count)?))
+                                Ok((k.clone(), self.materialize(v, stack, count, memo)?))
                             })
                             .collect::<R<_>>()?,
-                    ),
+                    )),
                 };
                 stack.pop();
                 v
             }
-        })
+        };
+        if let Some(k) = key {
+            memo.insert(k, v.clone());
+        }
+        Ok(v)
     }
 }
 
@@ -2603,6 +2644,7 @@ pub fn safe_load_utf16(input: &[u16]) -> R<Option<YamlValue>> {
         total_merge_keys: 0,
         arena: Vec::new(),
         depth: 0,
+        obj_ids: Cell::new(0),
     };
     if let Some(p) = st.input.iter().position(|c| *c == 0) {
         st.position = p;
@@ -2620,7 +2662,12 @@ pub fn safe_load_utf16(input: &[u16]) -> R<Option<YamlValue>> {
         0 => Ok(None),
         1 => {
             let doc = st.documents[0].clone();
-            Ok(Some(st.materialize(&doc, &mut Vec::new(), &mut 0)?))
+            Ok(Some(st.materialize(
+                &doc,
+                &mut Vec::new(),
+                &mut 0,
+                &mut HashMap::new(),
+            )?))
         }
         _ => Err(YamlError::Exception(
             "expected a single document in the stream, but found more".into(),

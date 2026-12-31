@@ -33,7 +33,7 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       (engine selection, `---lang`, excerpt off, JS engine disabled) over **js-yaml 3.15.2
       `safeLoad`** (loader ~1 900 lines + DEFAULT_SAFE schema: timestamps → Date, merge keys,
       binary, omap/pairs/set) + the OpenCode `sanitize` retry.
-- [ ] `buildFrontmatter` = `yaml` 2 `stringify`. Parity: corpus of all SKILL.md/agent/command files in the repo + fuzz.
+- [x] `buildFrontmatter` = `yaml` 2 `stringify` (`lawoss-core::yaml_stringify`, `parity/frontmatter-build.ts`, 205 592 cases, 0 differences).
       Then `wiki/properties.ts` (`yaml` 2 `parseDocument`/CST) separately.
 - [ ] canonical paths, line diff, hashes
 
