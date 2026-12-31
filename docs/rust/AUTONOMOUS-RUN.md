@@ -57,8 +57,16 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       `orgPolicyIssues`, `orgPolicySecretRefs`; zod 4 semantics incl. trim, defaults, shape key order,
       `__proto__` skipping and WHATWG URL checks; `parity/org-policy.ts` 100 000 cases, 0 differences under
       both bun and Node 24)
-- [ ] org policy state (`org-policy.ts`: active/lapsed, applied + locked, view, release, changed scopes)
-      and engine layer (`org-policy-engine.ts`); the platform pull follows with the network layer
+- [x] org policy state (`lawoss-governance::org_policy_state`: stored row, active/lapsed/none, applied +
+      locked, release, view, requireOrgPolicy*, secrets, syncOnce/pull/pullSecrets with ETags behind a
+      `Host` trait; `parity/org-policy-state.ts` 10 000 scenarios with mocked connection/DB/fetch, 0 differences)
+- [x] engine layer + AI/items helpers (`lawoss-governance::org_policy_engine`: permission matching,
+      enforced minimum, layer + exact file text, engine ids, model selection, enabled providers, OCR view,
+      connectors, hub kinds; `parity/org-policy-engine.ts` 20 000 cases, 0 differences)
+
+WP 1.4 closed 31. 12. 2026. Still with the I/O layers (WP 2.x): real Host (HTTP, runtime DB,
+Eigenweltu connection), provider definitions and model discovery (`orgChatProviderBlocks`),
+Firm Hub connector blocks, and opening TS-created `remembered-approvals.sqlite` from Rust.
 
 ### WP 2.2 / 2.3 store and calendar routes
 - [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`

@@ -9,10 +9,10 @@ use lawoss_core::text_merge::js_whitespace;
 
 type U = Vec<u16>;
 
-fn u(s: &str) -> U {
+pub(crate) fn u(s: &str) -> U {
     s.encode_utf16().collect()
 }
-fn s16(v: &[u16]) -> String {
+pub(crate) fn s16(v: &[u16]) -> String {
     String::from_utf16_lossy(v)
 }
 const PROTO: &str = "__proto__";
@@ -199,7 +199,7 @@ fn org_id_ok(s: &[u16]) -> bool {
             .all(|&c| lower_digit(c) || c == u16::from(b'-'))
 }
 /// `/^[a-z0-9][a-z0-9:_-]{0,127}$/`
-fn secret_ref_ok(s: &[u16]) -> bool {
+pub(crate) fn secret_ref_ok(s: &[u16]) -> bool {
     !s.is_empty()
         && s.len() <= 128
         && lower_digit(s[0])
