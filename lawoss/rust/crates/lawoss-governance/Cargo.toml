@@ -1,0 +1,18 @@
+[package]
+name = "lawoss-governance"
+description = "Governance (WP 1.4): approvals and remembered approvals, ported from apps/server/src/{approvals,remembered-approvals}.ts."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+lawoss-core = { path = "../lawoss-core" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "rt-multi-thread", "io-std", "io-util"] }
+uuid = { version = "1", features = ["v4"] }
+
+[lints]
+workspace = true

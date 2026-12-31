@@ -47,7 +47,9 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       per-workspace JSONL (`recordAudit`, `readLastAudit`, `readAuditEntries`, legacy path fallback).
       Ported as `lawoss-core::audit`, `parity/audit.ts` 10 000 mirrored temp-tree cases, 0 differences.
       A tamper-evident chain would be a new feature (needs an ADR and MČ decision), not a port.
-- [ ] approvals + remembered approvals
+- [x] approvals + remembered approvals (`lawoss-governance`: `ApprovalService` on tokio, SQLite store
+      with the same schema/statements via rusqlite; `parity/approvals.ts` 5 000 random step scenarios —
+      respond/always, native, abort, timeout, host handlers, failing storage, dispose — 0 differences)
 - [ ] AI-governance policy evaluation
 
 ### WP 2.2 / 2.3 store and calendar routes
