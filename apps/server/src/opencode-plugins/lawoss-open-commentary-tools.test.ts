@@ -91,8 +91,9 @@ describe("lawoss_open_commentary native tool", () => {
 
   test("pokyn na citácie je pevný text a jeho vzor je platný odkaz", () => {
     expect(SOURCE_CITATIONS_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
-    expect(sourceCitations(SOURCE_CITATIONS_SYSTEM.replace("YYYY-MM-DD", "2026-12-30"))).toEqual([
+    expect(sourceCitations(SOURCE_CITATIONS_SYSTEM.replace("YYYY-MM-DD", "2026-12-30").replace("rozhodnutie/ECLI", "rozhodnutie/ECLI:SK:NSSR:2026:9900000001.1"))).toEqual([
       { target: { jurisdiction: "sk", number: "311", year: "2001", provision: "77", date: "2026-12-30" }, label: "§ 77 Zákonníka práce", quote: "verbatim quote" },
+      { target: { jurisdiction: "sk", reference: "ECLI:SK:NSSR:2026:9900000001.1", point: "22" }, label: "4Cdo/3/2026, bod 22", quote: "verbatim quote" },
     ]);
     expect(SOURCE_CITATIONS_SYSTEM).toContain("never in files, e-mails, documents or tool inputs");
   });

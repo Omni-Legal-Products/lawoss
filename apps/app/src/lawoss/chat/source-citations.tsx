@@ -6,7 +6,7 @@
 import { useEffect, useMemo, type RefObject } from "react";
 import type { UIMessage } from "ai";
 import { Check, CircleHelp, Loader2, SearchX, TriangleAlert } from "lucide-react";
-import { parseSourceCitation, sourceCitations, type SourceCitationTarget } from "@legalwork/types/lawoss-source-citation";
+import { isDecisionTarget, parseCitation, sourceCitations, type CitedTarget, type OfficialTextResult } from "@legalwork/types/lawoss-source-citation";
 import { useMessageList } from "@/components/chat/message-list-provider";
 import { t } from "@/i18n";
 import { formatUiDate } from "@/lawoss/i18n/format-date";
@@ -27,6 +27,10 @@ const STATE_ICON = { match: Check, mismatch: TriangleAlert, not_found: SearchX, 
 
 export const formatDay = (day: string): string => formatUiDate(`${day}T12:00:00`);
 
+/** Súd, spisová značka a deň vydania, ako ich vrátil register. */
+export const decisionLine = (result: OfficialTextResult | null): string =>
+  result ? [result.lawTitle, result.citation, result.date ? formatDay(result.date) : null].filter(Boolean).join(" · ") : "";
+
 export function SourceStateBadge({ state }: { state: SourceState }) {
   const Icon = STATE_ICON[state];
   return <span className="lw-src-state" data-state={state}><Icon aria-hidden="true" />{STATE_LABEL[state]()}</span>;
@@ -41,7 +45,7 @@ const escapeAttribute = (value: string): string =>
  */
 export function sourceCitationHtml(href: string, title: string | null | undefined, inner: string): string | null {
   if (!/^lawoss-zdroj:/i.test(href)) return null;
-  if (!parseSourceCitation(href)) return inner;
+  if (!parseCitation(href)) return inner;
   return `<a role="button" tabindex="0" class="lw-src-link" data-lawoss-source="${escapeAttribute(href)}"${title ? ` data-lawoss-quote="${escapeAttribute(title)}"` : ""}>${inner}</a>`;
 }
 
@@ -54,7 +58,7 @@ export function useSourceCitationLinks(rootRef: RefObject<HTMLElement | null>, h
 
     const update = () => {
       for (const link of root.querySelectorAll<HTMLElement>("a[data-lawoss-source]")) {
-        const target = parseSourceCitation(link.dataset.lawossSource ?? "");
+        const target = parseCitation(link.dataset.lawossSource ?? "");
         if (!target) continue;
         const { state, result } = checkSource(target, link.dataset.lawossQuote ?? null);
         if (link.dataset.state === state) continue;
@@ -69,11 +73,11 @@ export function useSourceCitationLinks(rootRef: RefObject<HTMLElement | null>, h
     const open = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
       const link = event.target instanceof Element ? event.target.closest<HTMLElement>("a[data-lawoss-source]") : null;
-      const target = link && parseSourceCitation(link.dataset.lawossSource ?? "");
+      const target = link && parseCitation(link.dataset.lawossSource ?? "");
       if (!link || !target) return;
       event.preventDefault();
       event.stopPropagation();
-      openTab(legalSourceTab(target, link.textContent?.trim() || `§ ${target.provision}`, link.dataset.lawossQuote ?? null), { preview: true, besideChat: true });
+      openTab(legalSourceTab(target, link.textContent?.trim() || (isDecisionTarget(target) ? target.reference : `§ ${target.provision}`), link.dataset.lawossQuote ?? null), { preview: true, besideChat: true });
     };
 
     update();
@@ -88,7 +92,7 @@ export function useSourceCitationLinks(rootRef: RefObject<HTMLElement | null>, h
   }, [rootRef, html, openTab]);
 }
 
-type CitedSource = { key: string; target: SourceCitationTarget; label: string; quotes: Array<string | null> };
+type CitedSource = { key: string; target: CitedTarget; label: string; quotes: Array<string | null> };
 
 /** Každé ustanovenie raz; citáty z viacerých miest odpovede ostanú pri ňom. */
 export function citedSources(messages: UIMessage[]): CitedSource[] {
@@ -146,7 +150,7 @@ export function CitedSources({ messages, automatic }: { messages: UIMessage[]; a
             <button type="button" onClick={() => openTab(legalSourceTab(source.target, source.label, quote), { preview: true, besideChat: true })}>
               <span>
                 <b>{source.label}</b>
-                <small>{[result?.citation, result?.effectiveFrom ? t("lawoss.source.version_from", { date: formatDay(result.effectiveFrom) }) : null].filter(Boolean).join(" · ")}</small>
+                <small>{isDecisionTarget(source.target) ? decisionLine(result) : [result?.citation, result?.effectiveFrom ? t("lawoss.source.version_from", { date: formatDay(result.effectiveFrom) }) : null].filter(Boolean).join(" · ")}</small>
               </span>
               <SourceStateBadge state={state} />
             </button>

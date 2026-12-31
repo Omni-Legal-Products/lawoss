@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { UIMessage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parseSourceCitation, prepareSourceCitations, sourceCitations, withoutSourceLinks, type OfficialTextResult } from "@legalwork/types/lawoss-source-citation";
+import { parseCitation, parseSourceCitation, prepareSourceCitations, sourceCitations, withoutSourceLinks, type OfficialTextResult } from "@legalwork/types/lawoss-source-citation";
 import { currentLocale, setLocale } from "../src/i18n";
 import { MessageListProvider } from "../src/components/chat/message-list-provider";
 import { CitedSources, citedSources, sourceCitationHtml } from "../src/lawoss/chat/source-citations";
@@ -56,9 +56,9 @@ test("odkaz sa rozoberie aj s drobnými odchýlkami modelu", () => {
 test("neúplná alebo neznáma citácia nie je odkaz a neplatný dátum sa neopraví na dnešok", () => {
   for (const href of [
     "lawoss-zdroj://sk/predpis/311/2001/77?k=2026-02-30", "lawoss-zdroj://sk/predpis/311/2001/cl-5", "lawoss-zdroj://pl/predpis/311/2001/77",
-    "lawoss-zdroj://sk/rozhodnutie/ECLI:SK:NSSR:2026:1424201403.1", "lawoss-zdroj://sk/predpis/311/01/77", "https://example.com/predpis/311/2001/77",
+    "lawoss-zdroj://sk/rozhodnutie/ECLI:SK:NSSR:2026:9900000001.1", "lawoss-zdroj://sk/predpis/311/01/77", "https://example.com/predpis/311/2001/77",
   ]) expect(parseSourceCitation(href)).toBeNull();
-  expect(sourceCitationHtml("lawoss-zdroj://sk/rozhodnutie/X", null, "4CdoPr/3/2026")).toBe("4CdoPr/3/2026");
+  expect(sourceCitationHtml("lawoss-zdroj://sk/rozhodnutie/X", null, "99CdoPr/3/2026")).toBe("99CdoPr/3/2026");
   expect(sourceCitationHtml("https://example.com", null, "web")).toBeNull();
 });
 
@@ -186,4 +186,39 @@ test("karta panela sa po reštarte obnoví len s platnou citáciou", () => {
   expect(restoreLegalSourceTab({ ...tab })).toEqual(tab);
   expect(restoreLegalSourceTab({ ...tab, href: "https://example.com" })).toBeNull();
   expect(legalSourceTab({ ...target, date: null }, "§ 77 ZP", null).href).toMatch(/\?k=\d{4}-\d{2}-\d{2}$/);
+});
+
+const DECISION = "[99CdoPr/3/2026, bod 22](lawoss-zdroj://sk/rozhodnutie/ECLI:SK:NSSR:2026:9900000001.1?bod=22 \"lehoty pripadol na 30. januára 2024\")";
+const decision = parseCitation("lawoss-zdroj://sk/rozhodnutie/ECLI:SK:NSSR:2026:9900000001.1?bod=22")!;
+const DECISION_TEXT = "ROZSUDOK\n1. Žalobe vyhovuje.\n21. Súd uvádza.\n22. januára 2024 začala lehota.\n2 2. Posledný deň tejto lehoty pripadol na 30. januára 2024.\n23. Dovolanie je dôvodné.";
+const judgment = (value: Partial<OfficialTextResult> = {}) => official({ source: "judikaty", lawTitle: "Najvyšší súd SR", citation: "99CdoPr/3/2026", text: DECISION_TEXT, date: "2026-05-20", effectiveFrom: null, sourceUrl: "https://www.nsud.sk/x/", ...value });
+
+test("rozhodnutie sa cituje cez ECLI alebo spisovú značku, iné sa odkazom nestane", () => {
+  expect(decision).toEqual({ jurisdiction: "sk", reference: "ECLI:SK:NSSR:2026:9900000001.1", point: "22" });
+  for (const [written, reference] of [["4Cdo/3/2026", "4Cdo/3/2026"], ["4Cdo%2F3%2F2026", "4Cdo/3/2026"], ["III.%20%C3%9AS%20234/2020", "III.ÚS234/2020"], ["PL.ÚS10/2014", "PL.ÚS10/2014"], ["1Cdo23/2019", "1Cdo23/2019"], ["ecli:sk:USSR:2020:1.US.1.2020.1", "ECLI:SK:USSR:2020:1.US.1.2020.1"], ["ECLI:SK:OSBA1:2020:9900000001.1", "ECLI:SK:OSBA1:2020:9900000001.1"], ["ECLI:SK:SpSBA:2026:9900000001.2", "ECLI:SK:SpSBA:2026:9900000001.2"], ["K2-99Cpr/1/2023", "K2-99Cpr/1/2023"], ["BA-99S/1/2023", "BA-99S/1/2023"]])
+    expect(parseCitation(`lawoss-zdroj://sk/rozhodnutie/${written}`)).toEqual({ jurisdiction: "sk", reference, point: null });
+  for (const href of ["sk/rozhodnutie/X", "cz/rozhodnutie/4Cdo/3/2026", "sk/rozhodnutie/ECLI:CZ:NS:2020:1.1", "sk/rozhodnutie/4Cdo/3"]) expect(parseCitation(`lawoss-zdroj://${href}`)).toBeNull();
+  expect(sourceCitations(DECISION)).toEqual([{ target: decision, label: "99CdoPr/3/2026, bod 22", quote: "lehoty pripadol na 30. januára 2024" }]);
+});
+
+test("rozhodnutie: citát sedí, bez citátu sa ukáže aspoň bod a dátum na začiatku riadka bod nie je", async () => {
+  const source = client(() => judgment());
+  requestSource(source.value, decision);
+  await settled(() => sourceEntry(decision)?.loading === false);
+  expect(source.paths).toEqual(["/decision-text?reference=ECLI%3ASK%3ANSSR%3A2026%3A9900000001.1"]);
+  expect(checkSource(decision, "lehoty pripadol na 30. januára 2024").state).toBe("match");
+  const point = checkSource(decision, null);
+  expect(point).toMatchObject({ state: "unverified", reason: "no_quote" });
+  expect(point.ranges.map(({ start, end }) => DECISION_TEXT.slice(start, end))).toEqual(["2 2."]);
+  expect(checkSource(decision, "lehoty pripadol na 31. januára 2024").state).toBe("mismatch");
+  expect(list(answer(DECISION))).toContain("Najvyšší súd SR · 99CdoPr/3/2026");
+});
+
+test("chýbajúci doplnok a viac rozhodnutí pod značkou nie sú „zdroj sa nenašiel“", async () => {
+  for (const status of ["plugin_missing", "ambiguous", "decision_not_found"] as const) {
+    resetSourcesForTest();
+    requestSource(client(() => judgment({ status, text: null })).value, decision);
+    await settled(() => sourceEntry(decision)?.loading === false);
+    expect(checkSource(decision, "čokoľvek dostatočne dlhé")).toMatchObject(status === "decision_not_found" ? { state: "not_found" } : { state: "unverified", reason: status });
+  }
 });

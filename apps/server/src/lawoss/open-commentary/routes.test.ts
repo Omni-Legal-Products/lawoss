@@ -113,6 +113,7 @@ function createTestHarness() {
     routes,
     config,
     service,
+    decisions: { officialText: async (reference) => ({ status: "plugin_missing", source: "judikaty", citation: reference, lawTitle: null, text: null, date: "", effectiveFrom: null, effectiveTo: null, sourceUrl: null, checkedAt: "2026-12-31T00:00:00.000Z" }) },
     jsonResponse: (value, status = 200) => Response.json(value, { status }),
     readJsonBodyLimited: async (req) => (await req.json()) as Record<string, unknown>,
     ensureWritable: () => undefined,
@@ -185,6 +186,14 @@ describe("Open Commentary HTTP routes", () => {
     expect(OfficialTextResultSchema.parse(found.data)).toMatchObject({ status: "found", text: "§ 120 text", date: "2026-01-01" });
     for (const query of ["jurisdiction=sk&number=99&year=1963", "jurisdiction=pl&number=99&year=1963&provision=120", "jurisdiction=cz&number=99&year=1963&provision=../120", "jurisdiction=cz&number=99&year=1963&provision=120&date=2026-02-30"])
       await expect(call("GET", `/lawoss/commentary/official-text?${query}`)).rejects.toMatchObject({ status: 400, code: "invalid_official_text_query" });
+  });
+
+  test("rozhodnutie sa hľadá podľa ECLI alebo značky; iný text sa doplnku nepošle", async () => {
+    const { call } = createTestHarness();
+    const one = await call("GET", "/lawoss/commentary/decision-text?reference=III.%20%C3%9AS%20234%2F2020");
+    expect(OfficialTextResultSchema.parse(one.data)).toMatchObject({ status: "plugin_missing", citation: "III.ÚS234/2020" });
+    for (const reference of ["", "Jozef Vymyslený", "ECLI:CZ:NS:2020:1.1", "--help"])
+      await expect(call("GET", `/lawoss/commentary/decision-text?reference=${encodeURIComponent(reference)}`)).rejects.toMatchObject({ status: 400, code: "invalid_decision_reference" });
   });
 
   test("zákon zaindexovaný bez ustanovení sa pri otvorení stiahne znova (MČ 16. 12. 2026)", async () => {

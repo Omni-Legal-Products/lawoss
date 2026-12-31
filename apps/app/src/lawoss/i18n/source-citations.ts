@@ -21,6 +21,12 @@ export const sourceCitationsSk = {
   "lawoss.source.loading": "Sťahujem úradný text…",
   "lawoss.source.official_text": "Úradný text ustanovenia",
   "lawoss.source.open_official": "Otvoriť úradný zdroj ({portal})",
+  "lawoss.source.decision_mismatch_detail": "Tento citát v rozhodnutí nie je. Môže byť nepresný alebo z iného rozhodnutia. Nižšie je skutočný text.",
+  "lawoss.source.decision_not_found_detail": "Databázy súdov také rozhodnutie nemajú. Staršie rozhodnutia v nich chýbať môžu, značka však môže byť aj vymyslená. Bez overenia ho necitujte.",
+  "lawoss.source.decision_no_quote_detail": "Rozhodnutie existuje, ale citácia nemá dosť dlhý doslovný citát. Nie je čo porovnať.",
+  "lawoss.source.plugin_missing_detail": "Na čítanie rozhodnutí treba doplnok Judikaty SK. Nainštalujete ho v Integráciách, potom skúste znova.",
+  "lawoss.source.ambiguous_detail": "Pod touto značkou je viac rozhodnutí, appka preto žiadne nevybrala. Presné rozhodnutie určí ECLI.",
+  "lawoss.source.open_decision": "Otvoriť rozhodnutie na webe súdu",
 } as const;
 
 export const sourceCitationsCs = {
@@ -45,6 +51,12 @@ export const sourceCitationsCs = {
   "lawoss.source.loading": "Stahuji úřední text…",
   "lawoss.source.official_text": "Úřední text ustanovení",
   "lawoss.source.open_official": "Otevřít úřední zdroj ({portal})",
+  "lawoss.source.decision_mismatch_detail": "Tento citát v rozhodnutí není. Může být nepřesný nebo z jiného rozhodnutí. Níže je skutečný text.",
+  "lawoss.source.decision_not_found_detail": "Databáze soudů takové rozhodnutí nemají. Starší rozhodnutí v nich chybět mohou, značka však může být i vymyšlená. Bez ověření ho necitujte.",
+  "lawoss.source.decision_no_quote_detail": "Rozhodnutí existuje, ale citace nemá dost dlouhý doslovný citát. Není co porovnat.",
+  "lawoss.source.plugin_missing_detail": "Ke čtení slovenských rozhodnutí je potřeba doplněk Judikaty SK. Nainstalujete ho v Integracích, pak to zkuste znovu.",
+  "lawoss.source.ambiguous_detail": "Pod touto značkou je více rozhodnutí, aplikace proto žádné nevybrala. Přesné rozhodnutí určí ECLI.",
+  "lawoss.source.open_decision": "Otevřít rozhodnutí na webu soudu",
 } as const;
 
 export const sourceCitationsEn = {
@@ -69,6 +81,12 @@ export const sourceCitationsEn = {
   "lawoss.source.loading": "Downloading the official text…",
   "lawoss.source.official_text": "Official text of the provision",
   "lawoss.source.open_official": "Open the official source ({portal})",
+  "lawoss.source.decision_mismatch_detail": "This quote is not in the decision. It may be inaccurate or come from another decision. The actual text is below.",
+  "lawoss.source.decision_not_found_detail": "The court databases have no such decision. Older decisions may be missing from them, but the reference may also be invented. Do not cite it unverified.",
+  "lawoss.source.decision_no_quote_detail": "The decision exists, but the citation has no verbatim quote long enough to compare.",
+  "lawoss.source.plugin_missing_detail": "Reading Slovak decisions needs the Judikaty SK add-on. Install it in Integrations, then try again.",
+  "lawoss.source.ambiguous_detail": "Several decisions share this case number, so the app picked none. The ECLI identifies the exact one.",
+  "lawoss.source.open_decision": "Open the decision on the court website",
 } as const;
 
 export const sourceCitationsDe = {
@@ -93,4 +111,10 @@ export const sourceCitationsDe = {
   "lawoss.source.loading": "Amtlicher Text wird geladen…",
   "lawoss.source.official_text": "Amtlicher Text der Bestimmung",
   "lawoss.source.open_official": "Amtliche Quelle öffnen ({portal})",
+  "lawoss.source.decision_mismatch_detail": "Dieses Zitat steht nicht in der Entscheidung. Es kann ungenau sein oder aus einer anderen Entscheidung stammen. Unten steht der tatsächliche Text.",
+  "lawoss.source.decision_not_found_detail": "Die Gerichtsdatenbanken enthalten keine solche Entscheidung. Ältere Entscheidungen können fehlen, das Aktenzeichen kann aber auch erfunden sein. Ungeprüft nicht zitieren.",
+  "lawoss.source.decision_no_quote_detail": "Die Entscheidung existiert, das Zitat ist aber zu kurz für einen Vergleich.",
+  "lawoss.source.plugin_missing_detail": "Zum Lesen slowakischer Entscheidungen ist die Erweiterung Judikaty SK nötig. Sie lässt sich unter Integrationen installieren.",
+  "lawoss.source.ambiguous_detail": "Unter diesem Aktenzeichen gibt es mehrere Entscheidungen, daher wurde keine ausgewählt. Die ECLI bestimmt die genaue Entscheidung.",
+  "lawoss.source.open_decision": "Entscheidung auf der Gerichtswebsite öffnen",
 } as const;

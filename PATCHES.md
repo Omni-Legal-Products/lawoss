@@ -1,5 +1,15 @@
 # LAWOSS downstream patches
 
+## Citácie slovenských rozhodnutí (2026-12-31)
+
+Issue #881, [návrh č. 97](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md), fáza 2. Odkaz `lawoss-zdroj://sk/rozhodnutie/<ECLI alebo značka>?bod=22` otvorí text rozhodnutia v tom istom paneli ako paragraf. Rozhodnutie nájde doplnok Judikaty SK z Marketplace, ktorý `apps/server/src/lawoss/decision-source.ts` spustí na chvíľu mimo enginu (najviac jeden naraz); PDF číta appka sama, `pdftotext` netreba.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `DecisionSourceService` odovzdaná cestám Open Commentary. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/decision-source.test.ts src/lawoss/open-commentary/routes.test.ts src/opencode-plugins/lawoss-open-commentary-tools.test.ts`.
+
 ## Štítok režimu pri modeli (2026-12-31)
 
 Issue #880, [návrh č. 101](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-stitok-rezimu-pri-modeli.md). Pri modeli v chate je vlastná poznámka advokáta, v akom režime smie poskytovateľ pracovať s údajmi klienta (uznesenie Predsedníctva SAK č. 12/4/2025, čl. 4). Appka režim neháda, nič nepovoľuje ani neblokuje a poznámka ostáva v tomto počítači (`apps/app/src/lawoss/domains/ai/model-regime.ts`, `model-regime-badge.tsx`). Adresu poskytovateľa appka ďalej nevidí: server z nej posiela len krátky odtlačok a údaj, či mieri na tento počítač (`apps/server/src/lawoss/model-endpoint.ts`).

@@ -1,5 +1,6 @@
 import type { CommentarySupplementKind } from "@legalwork/types/open-commentary";
-import { isIsoDay } from "../source-citation-runtime.js";
+import { isIsoDay, parseDecisionCitation } from "../source-citation-runtime.js";
+import type { DecisionSourceService } from "../decision-source.js";
 import { KeyRateService } from "../key-rates.js";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
@@ -33,11 +34,12 @@ export function registerOpenCommentaryRoutes(options: {
   routes: Route[];
   config: ServerConfig;
   service: OpenCommentaryService;
+  decisions?: Pick<DecisionSourceService, "officialText">;
   jsonResponse: (value: unknown, status?: number) => Response;
   readJsonBodyLimited: (request: Request, maxBytes: number) => Promise<Record<string, unknown>>;
   ensureWritable: (config: ServerConfig) => void;
 }): void {
-  const { routes, config, service, jsonResponse, readJsonBodyLimited, ensureWritable } = options;
+  const { routes, config, service, decisions, jsonResponse, readJsonBodyLimited, ensureWritable } = options;
   const base = "/lawoss/commentary";
 
   const readRoute = (path: string, handler: (ctx: RequestContext) => Promise<Response>) =>
@@ -102,6 +104,13 @@ export function registerOpenCommentaryRoutes(options: {
     const query = OFFICIAL_TEXT_QUERY.safeParse(Object.fromEntries(ctx.url.searchParams));
     if (!query.success) throw new ApiError(400, "invalid_official_text_query", "Provide jurisdiction, number, year, provision and an optional date.");
     return jsonResponse(await service.verifier.officialText(query.data));
+  });
+
+  // Návrh č. 97, fáza 2: text citovaného rozhodnutia. Von ide len ECLI alebo spisová značka.
+  if (decisions) readRoute(`${base}/decision-text`, async (ctx) => {
+    const target = parseDecisionCitation(`lawoss-zdroj://sk/rozhodnutie/${encodeURIComponent(ctx.url.searchParams.get("reference") ?? "")}`);
+    if (!target) throw new ApiError(400, "invalid_decision_reference", "Provide a Slovak ECLI or case number.");
+    return jsonResponse(await decisions.officialText(target.reference, ctx.request.signal));
   });
 
   // Návrh č. 98: sadzby ECB a ČNB pre kartu úroku z omeškania.
