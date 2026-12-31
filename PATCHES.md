@@ -32,6 +32,7 @@ Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-
 |---|---|
 | `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/contract-review`. |
 | `packages/types/package.json` | Exporty `./lawoss-contract-review` a `./lawoss-quote`. |
+| `apps/app/scripts/i18n-check.ts` | Pokyny kariet firmy a zmluvy pre AI sú medzi textami pre agenta; ARES je názov registra. |
 
 Testy: `cd apps/app && bun test tests/lawoss-contract-review.test.ts tests/lawoss-contract-review-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-contract-review.test.ts src/opencode-plugins/lawoss-view-tools.test.ts src/lawoss/documents`.
 
