@@ -7,7 +7,7 @@ import { DocumentExports, exportInputSchema, validateInputSchema } from "../docu
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { realpath } from "../canonical-path.js";
 import { isPathWithin } from "../path-within.js";
-import type { LawossDocuments } from "../documents/service.js";
+import { inspectDocumentPairs, type LawossDocuments } from "../documents/service.js";
 import type { WorkspaceInfo } from "../../types.js";
 
 const sourcesSchema = z.array(z.strictObject({ id: z.string().uuid(), hash: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(500);
@@ -57,8 +57,7 @@ export class ProtectedDocumentTools {
       throw new ApiError(409, "protected_source_stale", "The selected project or case directory changed.");
     const ids = this.sources.map(source => source.id);
     const { evidence: inspected, descendants } = await this.documents.selectedEvidence(this.workspace, ids);
-    const evidence = [];
-    for (const [index, current] of inspected.entries()) {
+    const evidence = await inspectDocumentPairs(inspected, async (current, index) => {
       const source = this.sources[index];
       if (current.hash !== source.hash || current.workspaceId !== this.workspace.id)
         throw new ApiError(409, "protected_source_stale", "The selected prepared evidence changed.");
@@ -70,8 +69,8 @@ export class ProtectedDocumentTools {
       // Re-admitting identical prepared evidence updates list ordering only.
       // Keep every extraction revision, hash, page and provenance field bound.
       const { admittedAt: _admittedAt, ...semanticEvidence } = current;
-      evidence.push(semanticEvidence);
-    }
+      return semanticEvidence;
+    });
     const selected = new Set(ids);
     if (evidence.some(record => record.provenance.parentId && !selected.has(record.provenance.parentId))
       || [...descendants.keys()].some(id => !selected.has(id)))

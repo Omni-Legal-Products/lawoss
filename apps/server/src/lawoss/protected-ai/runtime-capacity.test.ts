@@ -112,8 +112,9 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
   const guests = new Map<string, ProtectedVmOpen>();
   let statusReads = 0;
   let metadata: ((request: Request) => Promise<Response>) | undefined;
-  let heldPath = "", releaseRead: () => void = () => {}, readStarted: () => void = () => {}, readAborted = false;
-  const reading = new Promise<void>(resolve => { readStarted = resolve; });
+  const distinctAccept = "application/json;profile=custom";
+  let heldPath = "", releaseRead: () => void = () => {}, readAborted = false;
+  const reading = Promise.withResolvers<string | null>();
   const terminals = new Map<string, () => void>(), fakes = new Map<string, ReturnType<typeof fakeProtectedGuest>>();
   const runtime = new ProtectedDocumentRuntime({ config, approvals, documents,
     getGuestBundle: async () => ({ directory: root, emptyDirectory: root, measurements, currentBinding: async () => measurements }),
@@ -131,13 +132,16 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
           if (path === "/_protected/checkpoint") captured.push(id);
           if (path.endsWith("/interrupt")) aborted.push(id);
           if (request.method !== "GET" || path !== heldPath) return undefined;
+          if (readKind === "session" && request.headers.get("accept") === distinctAccept)
+            return Response.json({ data: guestSession(id, "Distinct representation") });
           const json = JSON.stringify(readKind === "message" ? { data: [], cursor: {} } : { data: guestSession(id, `Actual ${id}`) });
           return new Response(new ReadableStream<Uint8Array>({ start(controller) {
             let done = false;
             const abort = () => { if (!done) { done = true; readAborted = true; controller.error(request.signal.reason); } };
             request.signal.addEventListener("abort", abort, { once: true });
             releaseRead = () => { if (!done) { done = true; request.signal.removeEventListener("abort", abort); controller.enqueue(new TextEncoder().encode(json.slice(1))); controller.close(); } heldPath = ""; };
-            controller.enqueue(new TextEncoder().encode(json.slice(0, 1))); readStarted();
+            controller.enqueue(new TextEncoder().encode(json.slice(0, 1)));
+            reading.resolve(request.headers.get("accept"));
             if (request.signal.aborted) abort();
           } }), { headers: { "content-type": "application/json" } });
         } });
@@ -163,17 +167,17 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
         return Response.json({ data: guestSession(id, title) });
       };
       const caller = new AbortController();
-      const firstRead = proxy(new Request(url, { signal: caller.signal }));
+      const firstRead = proxy(new Request(url, { signal: caller.signal, headers: { accept: "*/*" } }));
       void firstRead.catch(() => {});
       try {
         await Promise.race([started.promise, firstRead]);
         // Each SDK read supplies its cancellation signal after the asynchronous
         // location checks. Keep the guest held until all four have reached it.
-        const followers = Array.from({ length: 4 }, () => {
+        const followers = [undefined, "application/json", "*/*", undefined].map(accept => {
           const admitted = Promise.withResolvers<void>();
           const response = proxy(new class extends Request {
             override get signal() { admitted.resolve(); return super.signal; }
-          }(url));
+          }(url, accept ? { headers: { accept } } : {}));
           return { response, ready: Promise.race([admitted.promise, response]) };
         });
         await Promise.all(followers.map(reader => reader.ready));
@@ -251,9 +255,16 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     expect(stopped).toEqual([]); expect(aborted).toEqual([]);
     busy.delete(first.session.id);
     heldPath = `/api/session/${first.session.id}${readKind === "message" ? "/message" : ""}`;
-    const read = runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id, request: new Request(`http://host${heldPath.slice(4)}`) }).then(response => response.json());
+    const heldUrl = `http://host${heldPath.slice(4)}`;
+    const read = runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id, request: new Request(heldUrl, { headers: { accept: "*/*" } }) }).then(response => response.json());
     void read.catch(() => {});
-    await reading;
+    expect(await reading.promise).toBe(readKind === "session" ? "application/json" : "*/*");
+    if (readKind === "session") {
+      // An explicit representation must not join the pending default read.
+      const distinct = await runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id,
+        request: new Request(heldUrl, { headers: { accept: distinctAccept }, signal: AbortSignal.timeout(1000) }) });
+      expect(await distinct.json()).toMatchObject({ data: { id: first.session.id, title: "Distinct representation" } });
+    }
     const waitForFrozen = (probe: Promise<unknown>) => {
       let done = false;
       const settled = probe.then(() => { done = true; return false; }, () => { done = true; return false; });

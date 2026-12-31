@@ -25439,7 +25439,7 @@
 },
 {
 "path": "apps/server/src/lawoss/documents/service.ts",
-"lines": 421,
+"lines": 438,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -27046,7 +27046,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.test.ts",
-"lines": 186,
+"lines": 242,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27056,7 +27056,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.ts",
-"lines": 133,
+"lines": 132,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27130,7 +27130,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime-capacity.test.ts",
-"lines": 297,
+"lines": 308,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27160,7 +27160,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime.ts",
-"lines": 915,
+"lines": 918,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27420,7 +27420,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-guest-disk.ts",
-"lines": 30,
+"lines": 28,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",

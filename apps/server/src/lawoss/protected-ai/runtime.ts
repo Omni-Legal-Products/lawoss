@@ -652,7 +652,10 @@ export class ProtectedDocumentRuntime {
     if (request.method !== "GET" || suffix === "/interrupt") throw new ApiError(403, "protected_route_denied", "Unsupported protected engine method.");
     const target = new URL(`http://protected/api/session/${sessionId}${suffix}`);
     if (suffix === "/message") target.search = query.toString();
-    const accept = request.headers.get("accept") ?? "application/json";
+    // Session metadata always projects JSON. Wildcard and default SDK reads
+    // can share the same in-flight request without changing message formats.
+    const requested = request.headers.get("accept") ?? "application/json";
+    const accept = suffix === "" && requested === "*/*" ? "application/json" : requested;
     const read = async (active: AbortSignal) => {
       const response = await entry.engine.fetch(new Request(target, { headers: { accept }, signal: active }));
       if (suffix === "" && response.ok) {

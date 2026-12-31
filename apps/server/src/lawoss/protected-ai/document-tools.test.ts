@@ -9,6 +9,62 @@ import { OcrManager } from "../../ocr/manager.js";
 import type { WorkspaceInfo } from "../../types.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
 
+test("a protected selection drains the active pair on failure and keeps the first input error", async () => {
+  const root = await mkdtemp(join(tmpdir(), "protected-document-pairs-"));
+  const workspace: WorkspaceInfo = { id: "synthetic", name: "Synthetic", path: root, preset: "", workspaceType: "local" };
+  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr);
+  let check: (() => Promise<void>) | undefined;
+  const documents = new LawossDocuments({ configPath: join(root, "config.json") }, preparation, undefined, async () => {
+    await check?.();
+    return [];
+  });
+  const held = Promise.withResolvers<void>();
+  try {
+    const names = ["first.txt", "second.txt", "third.txt"];
+    for (const name of names) await writeFile(join(root, name), name);
+    const prepared = await documents.prepare(workspace, names);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if ((await documents.list(workspace)).every(record => record.status === "readable")) break;
+      await Bun.sleep(10);
+    }
+    const sources = prepared.map(({ id, hash }) => ({ id, hash }));
+    const tools = await ProtectedDocumentTools.open({ documents, workspace, sources });
+    const refusal = new Error("Nested client check failed");
+    let checks = 0, pending = false, overlap = false;
+    check = async () => {
+      if (++checks === 1) {
+        pending = true;
+        await held.promise;
+        pending = false;
+      } else {
+        overlap = pending;
+        setImmediate(() => held.resolve());
+        throw refusal;
+      }
+    };
+    // A serial implementation must fail the overlap assertion without hanging.
+    const watchdog = setTimeout(() => held.resolve(), 1_000);
+    try {
+      await expect(tools.currentBinding()).rejects.toBe(refusal);
+      expect(pending).toBe(false);
+      expect(overlap).toBe(true);
+      expect(checks).toBe(2);
+    } finally { clearTimeout(watchdog); held.resolve(); }
+
+    checks = 0;
+    check = async () => {
+      if (++checks === 3) await writeFile(join(root, names[0]), "Changed after the first pair");
+    };
+    await expect(tools.currentBinding()).rejects.toMatchObject({ code: "document_stale" });
+    expect(checks).toBe(3);
+    check = undefined;
+    await rm(join(root, names[1]));
+    const ids = sources.map(source => source.id);
+    await expect(documents.selectedEvidence(workspace, ids)).rejects.toMatchObject({ code: "document_stale" });
+    await expect(documents.selectedEvidence(workspace, [ids[1], ids[0]])).rejects.toMatchObject({ code: "document_missing" });
+  } finally { await documents.stop(); preparation.stop(); ocr.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("a protected binding checks each original once, includes every attachment and rejects changes during inspection", async () => {
   const root = await mkdtemp(join(tmpdir(), "protected-document-batch-"));
   const workspace: WorkspaceInfo = { id: "synthetic", name: "Synthetic", path: root, preset: "", workspaceType: "local" };

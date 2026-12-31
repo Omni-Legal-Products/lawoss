@@ -26,6 +26,24 @@ export async function documentFileHash(absolute: string) {
   }
   return digest.digest("hex");
 }
+/** Bound open files per inspection. Drain both reads before propagating the
+ * first error in selection order or admitting the next pair. */
+export async function inspectDocumentPairs<T, R>(items: readonly T[], inspect: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += 2) {
+    if (start + 1 === items.length) {
+      results.push(await inspect(items[start], start));
+      break;
+    }
+    const pair = items.slice(start, start + 2);
+    const settled = await Promise.allSettled(pair.map(async (item, index) => inspect(item, start + index)));
+    for (const result of settled) {
+      if (result.status === "rejected") throw result.reason;
+      results.push(result.value);
+    }
+  }
+  return results;
+}
 const summary = ({ pages, ...record }: DocumentRecord): DocumentSummary => ({ ...record, pageCount: new Set(pages.map(page => page.page).filter(page => page !== null)).size || (pages.length ? 1 : 0), readablePages: new Set(pages.filter(page => page.status === "complete").map(page => page.page)).size });
 const evidenceOf = (record: DocumentRecord): DocumentEvidence => ({
   ...summary(record), pages: record.pages.map(({ text, ...page }) => page),
@@ -332,25 +350,24 @@ export class LawossDocuments {
       return { evidence, originals, descendants };
     });
     const before = await capture();
-    const files = [];
-    for (const original of before.originals.values()) {
+    const files = await inspectDocumentPairs([...before.originals.values()], async original => {
       const file = await this.sourceFile(workspace, original.path);
       if (await documentFileHash(file.absolute) !== original.hash) throw new ApiError(409, "document_stale", "Source has changed; prepare it again.");
-      files.push(file);
-    }
+      return file;
+    });
     const after = await capture();
     // Re-admission only reorders an unchanged preparation in the list.
     const semantic = ({ admittedAt, ...record }: DocumentEvidence) => record;
     if (!isDeepStrictEqual(before.evidence.map(semantic), after.evidence.map(semantic)) ||
         !isDeepStrictEqual(before.originals, after.originals) || !isDeepStrictEqual(before.descendants, after.descendants))
       throw new ApiError(409, "document_stale", "Evidence changed during inspection.");
-    for (const { requested, absolute, info } of files) {
+    await inspectDocumentPairs(files, async ({ requested, absolute, info }) => {
       const current = await stat(absolute);
       if (current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size ||
           current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs ||
           (await realpath(requested)).normalize("NFC") !== absolute.normalize("NFC"))
         throw new ApiError(409, "document_stale", "Source changed during inspection.");
-    }
+    });
     return { evidence: after.evidence, descendants: after.descendants };
   }
   async reviewDecorativePages(workspace: WorkspaceInfo, id: string, input: { expectedHash: string; expectedUpdatedAt: number; pages: number[]; confirmation: "decorative-only" }) {
