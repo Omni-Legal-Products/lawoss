@@ -50,9 +50,9 @@ test("Mac ARM64 zachová parametre V8 aj limit haldy a nemení voľbu používat
 });
 
 test("iná platforma alebo architektúra ponechá prepínače bez zmien", () => {
-  for (const [platform, arch] of [["darwin", "x64"], ["linux", "arm64"], ["win32", "arm64"]]) {
-    const app = fakeApp();
-    applyMacRendererBudget(app, platform, arch);
-    assert.equal(app.switches.size, 0);
-  }
+  const app = fakeApp();
+  applyMacRendererBudget(app, "darwin", "x64");
+  applyMacRendererBudget(app, "linux", "arm64");
+  applyMacRendererBudget(app, "win32", "arm64");
+  assert.equal(app.switches.size, 0);
 });
