@@ -64,7 +64,10 @@ const endpointRefresh=corpus.mode==='synthetic' && !debugPair;
 let cdp;
 const diagnostics = createNativeDiagnostics({ enabled: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS === '1', ci: Boolean(process.env.CI), mode: corpus.mode, outputFile: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS_FILE, readGenerationResponseBody: requestId => cdp.send('Network.getResponseBody',{requestId}) });
 const nativeFetch = diagnostics.fetch;
-const stop = child => stopNativeChild(child,3000,{observe:diagnostics.ownedProcess});
+const stop = child => stopNativeChild(child,3000,{
+  observe:diagnostics.ownedProcess,
+  leaderFirst:process.platform==='darwin' && child.isirNativeQuitAcceptance?.pid===child.pid,
+});
 // LAWOSS v2: the selected derivative (packages/opencode-release/generated/selection.json) defines
 // the engine version and exact artifact. An explicit fixture is preflighted and, only when the bundled
 // selected engine is absent, staged as a verified artifact into the owned profile. PATH discovery is not permitted.

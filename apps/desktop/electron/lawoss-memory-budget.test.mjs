@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRendererHeapLimit, DEFAULT_RENDERER_HEAP_MB, rendererHeapLimitMb } from "./lawoss-memory-budget.mjs";
+import { applyMacRendererBudget, applyRendererHeapLimit, DEFAULT_RENDERER_HEAP_MB, rendererHeapLimitMb } from "./lawoss-memory-budget.mjs";
 
 function fakeApp(initial = "") {
   const switches = new Map(initial ? [["js-flags", initial]] : []);
@@ -34,4 +34,25 @@ test("nastavenie z prostredia: 0 vypne, nezmysel a príliš malé číslo nie", 
   assert.equal(rendererHeapLimitMb({ LAWOSS_RENDERER_HEAP_MB: "abc" }), DEFAULT_RENDERER_HEAP_MB);
   assert.equal(rendererHeapLimitMb({ LAWOSS_RENDERER_HEAP_MB: "-5" }), DEFAULT_RENDERER_HEAP_MB);
   assert.equal(rendererHeapLimitMb({ LAWOSS_RENDERER_HEAP_MB: "64" }), 128);
+});
+
+test("Mac ARM64 zachová parametre V8 aj limit haldy a nemení voľbu používateľa", () => {
+  const app = fakeApp("--expose-gc");
+  applyMacRendererBudget(app, "darwin", "arm64");
+  applyRendererHeapLimit(app, {});
+  applyMacRendererBudget(app, "darwin", "arm64");
+  assert.equal(app.switches.get("js-flags"), "--expose-gc --optimize-for-size --max-old-space-size=512");
+  for (const flag of ["--no-optimize-for-size", "--nooptimize_for_size", "--optimize-for-size=false"]) {
+    const override = fakeApp(flag);
+    applyMacRendererBudget(override, "darwin", "arm64");
+    assert.equal(override.switches.get("js-flags"), flag);
+  }
+});
+
+test("iná platforma alebo architektúra ponechá prepínače bez zmien", () => {
+  for (const [platform, arch] of [["darwin", "x64"], ["linux", "arm64"], ["win32", "arm64"]]) {
+    const app = fakeApp();
+    applyMacRendererBudget(app, platform, arch);
+    assert.equal(app.switches.size, 0);
+  }
 });

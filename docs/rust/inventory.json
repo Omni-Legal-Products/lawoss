@@ -17302,7 +17302,7 @@
 },
 {
 "path": "apps/desktop/electron/lawoss-memory-budget.mjs",
-"lines": 40,
+"lines": 50,
 "test": false,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -17312,7 +17312,7 @@
 },
 {
 "path": "apps/desktop/electron/lawoss-memory-budget.test.mjs",
-"lines": 38,
+"lines": 59,
 "test": true,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -17482,7 +17482,7 @@
 },
 {
 "path": "apps/desktop/electron/main.mjs",
-"lines": 3855,
+"lines": 3856,
 "test": false,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -26141,7 +26141,7 @@
 },
 {
 "path": "apps/server/src/lawoss/linked-folders-config.test.ts",
-"lines": 426,
+"lines": 476,
 "test": true,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",
@@ -26191,7 +26191,7 @@
 },
 {
 "path": "apps/server/src/lawoss/linked-folders.ts",
-"lines": 393,
+"lines": 420,
 "test": false,
 "domain": "Projects, files, storage, OKF",
 "crate": "lawoss-store",

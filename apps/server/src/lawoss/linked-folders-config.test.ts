@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { buildLegalworkRuntimeConfigObject, keepLegalworkRuntimeConfigFileFresh, legalworkRuntimeConfigFilePath, mandatoryRuntimeConfigFilePath, writeLegalworkRuntimeConfigFile } from "../legalwork-runtime-config.js";
 import { readRuntimeOpencodeConfig, runtimeExternalDirectory, runtimeStorageDir, writeRuntimeOpencodeConfig } from "../runtime-opencode-config-store.js";
-import { clientCardFolder, documentLinkedFolders, linkableFolders, linkedFoldersMapPath, writeLinkedFoldersMap } from "./linked-folders.js";
+import { clientCardFolder, documentLinkedFolders, linkableFolders, linkedFoldersMapPath, nestedClientRoots, writeLinkedFoldersMap } from "./linked-folders.js";
 import { externalDirectoryOtherClient, parseLinkedFoldersMap } from "./linked-folders-rules.js";
 import { startServer } from "../server.js";
 import { writeYoloMode } from "./yolo-mode.js";
@@ -46,7 +46,7 @@ afterEach(async () => {
   }
 });
 
-async function practice() {
+async function practiceFolders() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-linked-")));
   roots.push(root);
   const client = join(root, "prax", "Klienti", "Tatran");
@@ -64,6 +64,11 @@ async function practice() {
     authorizedRoots: [client, other], readOnly: false, startedAt: Date.now(),
     tokenSource: "cli", hostTokenSource: "cli", logFormat: "pretty", logRequests: false,
   };
+  return { root, config, client, other, linked, practiceRoot };
+}
+
+async function practice() {
+  const { root, config, client, other, linked, practiceRoot } = await practiceFolders();
   const server = await startServer(config);
   stops.push(() => server.stop());
   const base = `http://127.0.0.1:${server.port}`;
@@ -97,6 +102,34 @@ const DEFAULT_FOLDER_RULE = { "*": "ask" };
 const engineToolOutput = (config: ServerConfig) => Object.fromEntries(engineToolOutputRules(config).map(rule => [rule.resource, rule.effect]));
 
 const code = async (response: Response) => ({ status: response.status, code: (await response.json() as { code?: string }).code });
+
+test("vnorené korene overia aktuálnych klientov a domov appky bez čítania konfigurácie a ciest wiki", async () => {
+  const { config, client } = await practiceFolders();
+  const owner = config.workspaces[0]!;
+  const nested = join(client, "Spisy", "Uhrada");
+  const home = join(client, "Profil", "lawoss-domov");
+  const wiki = join(runtimeStorageDir(config), "wiki");
+  await mkdir(home, { recursive: true });
+  await mkdir(wiki, { recursive: true });
+  let configReads = 0, wikiReads = 0;
+  const scope: ServerConfig = {
+    ...config,
+    get configPath() { configReads++; return config.configPath; },
+    workspaces: [
+      ...config.workspaces,
+      { ...owner, id: "ws_home", path: home },
+      { ...owner, id: "ws_wiki", preset: "wiki", get path() { wikiReads++; return wiki; } },
+    ],
+  };
+  expect(await nestedClientRoots(scope, owner)).toEqual([home]);
+  await writeFile(join(client, "Profil", "legalwork-workspaces.json"), "{}");
+  scope.workspaces.push({ ...owner, id: "ws_nested", path: nested });
+  expect(await nestedClientRoots(scope, owner)).toEqual([nested]);
+  expect({ configReads, wikiReads }).toEqual({ configReads: 0, wikiReads: 0 });
+
+  // Pri pripájaní priečinkov sa naďalej uplatní výnimka pre obsah wiki v dátach aplikácie.
+  expect(await linkableFolders(scope, owner, [wiki, runtimeStorageDir(config), nested, home])).toEqual([wiki]);
+});
 
 describe("pripojené priečinky klienta: spoločný súbor enginu a mapa pre plugin", () => {
   test("spoločný súbor nenesie priečinky žiadneho klienta (ani spúšťacieho); iné položky ostanú", async () => {
@@ -394,6 +427,23 @@ describe("pripojené priečinky klienta: alfa2 A3 (N-16, N-20)", () => {
 
 // N-A7-14 (review #295): klient v mape je priečinok s kartou klienta; registrovaný spis patrí svojmu klientovi.
 describe("klient v mape podľa karty klienta", () => {
+  test("iba skutočný súbor s presným názvom do štyroch úrovní, zmeny sa prejavia ihneď", async () => {
+    const { client, practiceRoot } = await practiceFolders();
+    const fourth = join(client, "Spisy", "Uhrada", "Podklady", "Listiny");
+    const fifth = join(fourth, "Prilohy");
+    await mkdir(fifth, { recursive: true });
+    await mkdir(join(fourth, "client.md"));
+    await writeFile(join(fifth, "Klient.md"), "# Nesprávna veľkosť písmen");
+    await writeFile(join(client, "klient.md"), "# Tatran");
+    await symlink(join(client, "klient.md"), join(fourth, "klient.md"), "file");
+    expect(await clientCardFolder(fourth, practiceRoot)).toBe(client);
+    expect(await clientCardFolder(fifth, practiceRoot)).toBeNull();
+    await writeFile(join(fifth, "client.md"), "# Iný klient");
+    expect(await clientCardFolder(fifth, practiceRoot)).toBe(fifth);
+    await rm(join(fifth, "client.md"));
+    expect(await clientCardFolder(fifth, practiceRoot)).toBeNull();
+  });
+
   test("registrované spisy toho istého klienta sú ten istý klient; iný klient s kartou je iný; bez karty nevie sa", async () => {
     const { config, client, other, practiceRoot, writeProfile, readMap } = await practice();
     await writeProfile();

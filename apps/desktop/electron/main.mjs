@@ -108,7 +108,7 @@ import { FORK_RELEASE_DOWNLOAD_BASE_URL, FORK_RELEASES_URL, brandAppName } from 
 import { canonicalTypedDirectory, pickedDirectories } from "./lawoss-picked-path.mjs";
 import { lawossFolderState } from "./lawoss-folder-state.mjs";
 import { withoutClaudeGlobalSkills } from "./lawoss-skill-roots.mjs";
-import { applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
+import { applyMacRendererBudget, applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
 import { ignoreClosedOutput } from "./lawoss-closed-output.mjs";
 
 // LAWOSS: skončený čitateľ stdout/stderr (EPIPE) nezhodí hlavný proces.
@@ -694,6 +694,7 @@ if (extraLaunchArgs) {
   }
 }
 // LAWOSS: limit haldy V8 rendererov, rozpočet RAM 2 GB (#367); po ELECTRON_EXTRA_LAUNCH_ARGS, tie majú prednosť.
+applyMacRendererBudget(app);
 applyRendererHeapLimit(app);
 // Browser automation uses the per-tab broker, not Chromium's global listener.
 configureRemoteDebugging(app);
