@@ -43,7 +43,10 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       with the filesystem layer in WP 2.2.
 
 ### WP 1.4 governance
-- [ ] audit hash chain (append, verify) with byte-identical records
+- [x] audit log (`apps/server/src/audit.ts`): the source has **no hash chain** — it is a plain
+      per-workspace JSONL (`recordAudit`, `readLastAudit`, `readAuditEntries`, legacy path fallback).
+      Ported as `lawoss-core::audit`, `parity/audit.ts` 10 000 mirrored temp-tree cases, 0 differences.
+      A tamper-evident chain would be a new feature (needs an ADR and MČ decision), not a port.
 - [ ] approvals + remembered approvals
 - [ ] AI-governance policy evaluation
 

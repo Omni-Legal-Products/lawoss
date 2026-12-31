@@ -51,6 +51,39 @@ fn main() {
                 }
             }
             Some("buildFrontmatter") => build_frontmatter(&case),
+            Some("audit") => {
+                use lawoss_core::audit::*;
+                let s = |k: &str| case[k].as_str().unwrap_or("").to_string();
+                let dir = data_dir(case["env"].as_str(), &s("home"));
+                let root = s("root");
+                let mut recorded = Vec::new();
+                for e in case["entries"].as_array().cloned().unwrap_or_default() {
+                    let v = lawoss_core::jsonc::json_parse(e.as_str().unwrap_or(""))
+                        .unwrap_or(lawoss_core::jsonc::JsValue::Null);
+                    recorded.push(match record_audit(&dir, &root, &v) {
+                        Ok(()) => "ok",
+                        Err(AuditError::InvalidWorkspaceId) => "type",
+                        Err(AuditError::Io(_)) => "io",
+                    });
+                }
+                let id = s("id");
+                let j = |v: &lawoss_core::jsonc::JsValue| lawoss_core::jsonc::json_stringify(v);
+                let last = read_last_audit(&dir, &root, &id)
+                    .ok()
+                    .flatten()
+                    .map(|v| j(&v));
+                let entries: Vec<String> = read_audit_entries(
+                    &dir,
+                    &root,
+                    &id,
+                    case["limit"].as_f64().unwrap_or(f64::NAN),
+                )
+                .unwrap_or_default()
+                .iter()
+                .map(j)
+                .collect();
+                serde_json::json!({ "dir": dir, "path": audit_log_path(&dir, &id), "legacy": legacy_audit_log_path(&root), "recorded": recorded, "last": last, "entries": entries })
+            }
             Some("lineChanges") => match lawoss_core::line_diff::line_changes(
                 &units(&case["before"]),
                 &units(&case["after"]),

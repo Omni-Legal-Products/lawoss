@@ -321,3 +321,44 @@ pub fn path_key_within(root: &str, child: &str) -> bool {
         child.len() > root.len() && child.starts_with(root) && child.as_bytes()[root.len()] == b'/'
     }
 }
+
+/// `path.posix.normalize(path)`.
+pub fn posix_normalize(path: &str) -> String {
+    if path.is_empty() {
+        return ".".into();
+    }
+    let absolute = path.starts_with('/');
+    let trailing = path.ends_with('/');
+    let c: Vec<char> = path.chars().collect();
+    let mut out: String = normalize_string(&c, !absolute, '/', is_sep_posix)
+        .into_iter()
+        .collect();
+    if out.is_empty() {
+        if absolute {
+            return "/".into();
+        }
+        return if trailing { "./".into() } else { ".".into() };
+    }
+    if trailing {
+        out.push('/');
+    }
+    if absolute {
+        format!("/{out}")
+    } else {
+        out
+    }
+}
+
+/// `path.posix.join(...args)`.
+pub fn posix_join(args: &[&str]) -> String {
+    let joined = args
+        .iter()
+        .filter(|a| !a.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("/");
+    if joined.is_empty() {
+        return ".".into();
+    }
+    posix_normalize(&joined)
+}
