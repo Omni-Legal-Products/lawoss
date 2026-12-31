@@ -1,5 +1,16 @@
 # LAWOSS downstream patches
 
+## Kontrola jednej zmluvy (2026-12-31)
+
+Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/contract-review`. |
+| `packages/types/package.json` | Exporty `./lawoss-contract-review` a `./lawoss-quote`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-contract-review.test.ts tests/lawoss-contract-review-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-contract-review.test.ts src/opencode-plugins/lawoss-view-tools.test.ts src/lawoss/documents`.
+
 ## Karta overenia firmy (2026-12-30)
 
 Issue #876, [návrh č. 99](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-overenia-firmy.md). Nástroj `lawoss_company_check` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`) zavolá doplnky registrov z Marketplace sám cez `ctx.tool.list()` (`lawoss-registry-calls.ts`), povolenia ďalej vyhodnocuje engine. Stav riadku určuje z odpovede registra spoločná funkcia `packages/types/src/lawoss-company-check.ts`; register, ktorý neodpovedal, je vždy „neoverené“. Karta je `apps/app/src/lawoss/chat/company-check-card.{tsx,css}` v jestvujúcej skupine `chat-card`. Nový proces nepribúda.

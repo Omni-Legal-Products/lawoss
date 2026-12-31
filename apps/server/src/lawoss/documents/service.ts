@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { CORPUS_EXTENSIONS, extractCorpusText, type CorpusAttachment } from "../../corpus/extract.js";
@@ -13,6 +13,7 @@ import { foldedPath, isPathWithin } from "../path-within.js";
 import { DOCUMENT_LIMITS as LIMIT, documentRecordSchema, type DocumentEvidence, type DocumentRead, type DocumentRecord, type DocumentSummary } from "./types.js";
 
 const outputRecordSchema = z.object({ sourceKind:z.enum(["isir","workspace"]), identityPath:z.string().nullable(), identityHash:z.string().nullable(), documentIds:z.array(z.string().uuid()).min(1).max(20), owned:z.boolean(), workspaceId:z.string(), path:z.string(), hash:z.string().regex(/^[a-f0-9]{64}$/), sourceHash:z.string(), verifiedHash:z.string().nullable(), kind:z.enum(["registry","summary"]), outputLanguage:z.enum(["cs","sk","en"]), verified:z.literal(false), legalApproval:z.literal(false), identity:z.object({caseNumber:z.string().nullable(),company:z.string().nullable(),sourceUrl:z.string().nullable(),project:z.string()}) });
+const IMAGES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const summary = ({ pages, ...record }: DocumentRecord): DocumentSummary => ({ ...record, pageCount: new Set(pages.map(page => page.page).filter(page => page !== null)).size || (pages.length ? 1 : 0), readablePages: new Set(pages.filter(page => page.status === "complete").map(page => page.page)).size });
 function originalRecord(records: DocumentRecord[], record: DocumentRecord): DocumentRecord {
@@ -121,6 +122,26 @@ export class LawossDocuments {
     if (bytes.length > availableBytes) throw new ApiError(429, "document_queue_bytes", "Queued documents exceed 128 MiB; narrow the batch.");
     if (bytes.length > LIMIT.bytes) throw new Error("Document exceeds 64 MiB.");
     return { path: linked ?? relative(root, requested).replaceAll("\\", "/"), bytes, hash: hash(bytes), extension: extname(absolute).toLowerCase() };
+  }
+  /**
+   * Návrh č. 100: celý text jednej zmluvy na overenie citátov. Platia hranice prípravy dokumentov. Pripravený dokument
+   * (aj OCR) sa použije tak, ako ho čítal asistent; inak sa číta len vlastný text súboru. Nič sa neukladá ani nespúšťa.
+   */
+  async sourceText(workspace: WorkspaceInfo, path: string, signal: AbortSignal): Promise<{ path: string; hash: string; extension: string; complete: boolean; pages: DocumentRecord["pages"] }> {
+    const source = await this.source(workspace, path);
+    const base = { path: source.path, hash: source.hash, extension: source.extension };
+    const prepared = (await this.lock(() => this.records(workspace))).find(record => !record.provenance.parentId && record.path === source.path && record.hash === source.hash && record.pages.length);
+    if (prepared) return { ...base, complete: prepared.pages.every(page => page.status === "complete"), pages: prepared.pages };
+    if (source.extension === ".pdf") {
+      const { inspectPdfText } = await import("../../document-preparation/render.js");
+      const pages = (await inspectPdfText(source.bytes, signal, false)).map((page, index) => ({ page: index + 1, text: page.text, source: "native" as const, status: page.needsOcr ? "needs-review" as const : "complete" as const }));
+      return { ...base, complete: pages.every(page => page.status === "complete"), pages };
+    }
+    if (!CORPUS_EXTENSIONS.has(source.extension) || IMAGES.has(source.extension)) return { ...base, complete: false, pages: [] };
+    const root = await realpath(workspace.path), absolute = resolve(root, source.path);
+    const { pages, complete, hash: read } = await extractCorpusText(dirname(absolute), basename(absolute), this.preparation, signal);
+    if (read !== source.hash) throw new ApiError(409, "document_changed", "The file changed while it was read. Try again.");
+    return { ...base, complete, pages: pages.map(({ page, text, source, status }) => ({ page, text, source, status })) };
   }
   async list(workspace: WorkspaceInfo): Promise<DocumentSummary[]> {
     return this.lock(async () => {

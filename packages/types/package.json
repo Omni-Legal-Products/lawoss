@@ -92,7 +92,9 @@
     "./lawoss-chat-cards": "./src/lawoss-chat-cards.ts",
     "./lawoss-source-citation": "./src/lawoss-source-citation.ts",
     "./lawoss-late-interest": "./src/lawoss-late-interest.ts",
-    "./lawoss-company-check": "./src/lawoss-company-check.ts"
+    "./lawoss-company-check": "./src/lawoss-company-check.ts",
+    "./lawoss-quote": "./src/lawoss-quote.ts",
+    "./lawoss-contract-review": "./src/lawoss-contract-review.ts"
   },
   "files": [
     "src",

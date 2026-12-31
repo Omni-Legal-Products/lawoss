@@ -20,6 +20,7 @@ import { commentarySk } from "../../lawoss/i18n/commentary";
 import { chatCardsSk } from "../../lawoss/i18n/chat-cards";
 import { lateInterestSk } from "../../lawoss/i18n/late-interest";
 import { companyCheckSk } from "../../lawoss/i18n/company-check";
+import { contractReviewSk } from "../../lawoss/i18n/contract-review";
 import { sourceCitationsSk } from "../../lawoss/i18n/source-citations";
 /**
  * LAWOSS slovenská lokalizácia — celé rozhranie. Právne názvoslovie podľa slovenského práva (SAK, CSP, ZKR);
@@ -48,6 +49,7 @@ export default {
   ...chatCardsSk,
   ...lateInterestSk,
   ...companyCheckSk,
+  ...contractReviewSk,
   ...sourceCitationsSk,
   "office_addins.tab_label": "Doplnky Office",
   "office_addins.tab_description": "LegalWork v aplikáciách Word, Excel a PowerPoint",

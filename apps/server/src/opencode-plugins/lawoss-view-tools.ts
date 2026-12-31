@@ -43,9 +43,23 @@ import {
   type CompanyRowId,
   type RegistryReply,
 } from "@legalwork/types/lawoss-company-check";
+import {
+  CONTRACT_REVIEW_TOOL,
+  ContractReviewInputSchema,
+  ContractTextSchema,
+  citedLaws,
+  contractCounts,
+  reviewContract,
+  type CitedLaw,
+  type ContractReviewInput,
+  type ContractReviewResult,
+  type ContractText,
+} from "@legalwork/types/lawoss-contract-review";
+import { OfficialTextResultSchema, type OfficialTextResult, type SourceCitationTarget } from "@legalwork/types/lawoss-source-citation";
+import { chatToolPath } from "./lawoss-case-paths.js";
 import { nativeTool, nativeToolContext } from "./native-tool.js";
 import { registryCaller, type RegistryResult, type RegistryTool } from "./lawoss-registry-calls.js";
-import { engineHeaders, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
+import { engineHeaders, resolveWorkspaceInfo, serverUrl, workspaceToolHeaders, type OpenCodeContext } from "./office-plugin-shared.js";
 
 // Reuse the upstream preview/stream/save protocol without enabling wiki tools,
 // wiki guidance, project discovery on every file access, or a second knowledge store.
@@ -393,6 +407,69 @@ function companyCheckTool(ctx: Plugin.Context): Info {
   });
 }
 
+/**
+ * Návrh č. 100: nástroj `lawoss_contract_review`. Nálezy píše model, appka si zmluvu aj citované ustanovenia prečíta sama
+ * a nález s textom, ktorý tam nie je, vráti na opravu. Nič nezapisuje; vybrané zmeny zapíše do kópie karta po potvrdení.
+ */
+/** Nemenný text (prompt caching). */
+const CONTRACT_REVIEW_RULES = `## Review of one contract in LAWOSS
+To review, check or comment on one contract (skontroluj zmluvu, pripomienkuj zmluvu, zkontroluj smlouvu), read the whole file first with lawoss_documents_prepare, lawoss_documents_list and lawoss_documents_read (no shell command, no Word skill, no editor), then call ${CONTRACT_REVIEW_TOOL} once with all findings; do not list the findings in prose. If it is not clear whom we represent, ask before reading. Report only what matters to that client, each finding once, the most serious first. A badly drafted contract has up to ten findings, a balanced one has one or two or none: leave out what the statute already fills, what is customary and fair to both sides, and what would only be more detailed wording. Quote the contract verbatim. For clauses on payment terms, penalties, notice, deposits, price changes, liability and dispute resolution check whether a provision limits them before you choose the kind. Use kind conflict only with the provision whose wording supports it, in the current official text, not from memory; without a tool for the official text cite the provision with its core wording and the app returns the official text for you to quote. A clause that is only one-sided is a risk. In a proposal keep the wording of the contract and change only what is needed. The app compares every quote with the file and with the official text; when it returns rejected findings, correct exactly those and call the tool again with the full list. Attachments the contract mentions but the file does not contain go to missingAttachments only, not among the findings. The card has its own buttons for writing the chosen changes into a copy, so do not edit the document unless the lawyer asks. Under the card write at most three sentences: what to decide first and why, and what was not checked. Never give a score or say that the contract is fine or safe to sign; without findings say that you found none.`;
+
+type LawTarget = SourceCitationTarget & { date: string };
+const contractSignal = (context: OpenCodeContext, timeoutMs: number) => context.abort ? AbortSignal.any([context.abort, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+
+async function contractText(context: OpenCodeContext, path: string): Promise<ContractText> {
+  const workspace = await resolveWorkspaceInfo(context, { requireDirectory: true });
+  const response = await fetch(`${serverUrl()}/workspace/${encodeURIComponent(workspace.id)}/lawoss/documents/source-text`, {
+    method: "POST", headers: { ...await workspaceToolHeaders(context), "Content-Type": "application/json" },
+    body: JSON.stringify({ path: await chatToolPath(context, path) }), signal: contractSignal(context, 120_000),
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : `The contract could not be read (HTTP ${response.status}).`);
+  return ContractTextSchema.parse(body);
+}
+
+/** Výpadok úradnej zbierky je `null`, nikdy nie „nenašlo sa“. */
+async function officialText(context: OpenCodeContext, target: LawTarget): Promise<OfficialTextResult | null> {
+  try {
+    const query = new URLSearchParams({ jurisdiction: target.jurisdiction, number: target.number, year: target.year, provision: target.provision, date: target.date });
+    const response = await fetch(`${serverUrl()}/lawoss/commentary/official-text?${query}`, { headers: await workspaceToolHeaders(context), signal: contractSignal(context, 60_000) });
+    return OfficialTextResultSchema.parse(await response.json());
+  } catch {
+    context.abort?.throwIfAborted();
+    return null;
+  }
+}
+
+export async function contractReview(input: ContractReviewInput, contract: ContractText, official: (target: LawTarget) => Promise<OfficialTextResult | null>, today: string): Promise<ContractReviewResult> {
+  const date = input.date ?? today;
+  const laws = new Map<string, CitedLaw>();
+  // Po jednom: úradné zbierky sa nemajú zahltiť a citovaných ustanovení je málo.
+  for (const [source, target] of citedLaws(input, date)) laws.set(source, { target, result: await official(target) });
+  return reviewContract(input, contract, laws, date);
+}
+
+export function contractReviewOutput(result: ContractReviewResult): string {
+  if (!result.ok) return JSON.stringify({ ok: false, shown: false, message: "No card was shown. Correct the rejected findings and call the tool again with all findings.", rejected: result.rejected });
+  const { review } = result;
+  const unverified = review.findings.filter((finding) => finding.lawUnverified).map((finding) => finding.n);
+  return JSON.stringify({ ok: true, shown: true, ...review, counts: contractCounts(review.findings),
+    ...(unverified.length ? { unverifiedLaw: `The official collection did not confirm the law in findings ${unverified.join(", ")}. The card shows them as unverified; say so.` } : {}) });
+}
+
+const contractReviewTool = (ctx: Plugin.Context) =>
+  directTool(nativeTool(ctx, {
+    name: CONTRACT_REVIEW_TOOL,
+    description: "Show the findings of a review of one contract as a card on which the lawyer picks what to write into a copy. Read the contract before calling. The app compares every quoted passage with the file and with the official text of the act, and returns findings that do not match. Reads only, writes nothing.",
+    schema: ContractReviewInputSchema,
+    permission: "domain",
+    execute: async (input, context) => {
+      const contract = await contractText(context, input.path);
+      if (!contract.sections.some((section) => section.text.trim())) return JSON.stringify({ ok: false, shown: false, message: "The file has no readable text, probably a scan. Prepare it with lawoss_documents_prepare first; if OCR is off, tell the lawyer that the contract could not be read." });
+      return contractReviewOutput(await contractReview(input, contract, (target) => officialText(context, target), isoToday()));
+    },
+  }));
+
 function chatCardTools(ctx: Plugin.Context): Info[] {
   return [
     directTool(nativeTool(ctx, {
@@ -411,6 +488,7 @@ function chatCardTools(ctx: Plugin.Context): Info[] {
     })),
     lateInterestTool(ctx),
     companyCheckTool(ctx),
+    contractReviewTool(ctx),
   ];
 }
 
@@ -435,7 +513,7 @@ export default Plugin.define({
     // The wiki plugin's prompt and context hooks carry only wiki guidance and wiki reminders.
     const session = bound(ctx.session, { hook: inert });
     const cleanup = await WikiTools.setup(bound(ctx, { tool, session }));
-    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }, { type: "text", text: LATE_INTEREST_RULES }, { type: "text", text: COMPANY_CHECK_RULES }); });
+    const rules = await registerPrimaryContext(ctx, (event) => { event.system.push({ type: "text", text: RULES }, { type: "text", text: CHAT_CARDS_RULES }, { type: "text", text: LATE_INTEREST_RULES }, { type: "text", text: COMPANY_CHECK_RULES }, { type: "text", text: CONTRACT_REVIEW_RULES }); });
     // Nápad 88: tlačidlá ďalších krokov a formulár namiesto otázok (nástroje vyššie).
     const cards = await ctx.tool.transform((editor) => { for (const card of chatCardTools(ctx)) editor.add(card); });
     return async () => { await Promise.all([rules.dispose(), cards.dispose()]); await cleanup?.(); };

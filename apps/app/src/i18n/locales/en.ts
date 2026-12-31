@@ -19,6 +19,7 @@ import { commentaryEn } from "../../lawoss/i18n/commentary";
 import { chatCardsEn } from "../../lawoss/i18n/chat-cards";
 import { lateInterestEn } from "../../lawoss/i18n/late-interest";
 import { companyCheckEn } from "../../lawoss/i18n/company-check";
+import { contractReviewEn } from "../../lawoss/i18n/contract-review";
 import { sourceCitationsEn } from "../../lawoss/i18n/source-citations";
 import { projectTemplateStrings } from "@legalwork/types/workspace";
 /**
@@ -47,6 +48,7 @@ export default {
   ...chatCardsEn,
   ...lateInterestEn,
   ...companyCheckEn,
+  ...contractReviewEn,
   ...sourceCitationsEn,
   "timesheets.allocation_upgrade": "Split minutes and individual participant times require a firm server with time allocation support.",
   "timesheets.columns": "Columns",
