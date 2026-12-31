@@ -18,7 +18,10 @@ use lawoss_auth::{
     apply_cors, authenticate, require_scope, AuthConfig, AuthMode, Decision, TokenScope,
 };
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
+
+pub mod calendar;
 
 pub const SERVED_BY: HeaderName = HeaderName::from_static("x-lawoss-served-by");
 
@@ -30,6 +33,11 @@ pub struct AppState {
     pub auth: Option<Arc<AuthConfig>>,
     /// Test-only decision probe (`LAWOSS_RUST_AUTH_PROBE=1`); never enabled in releases.
     pub auth_probe: bool,
+    /// `runtime.sqlite` of the Node server behind this front (`runtimeDbPath`). Without it, routes
+    /// that need workspace or project state defer to Node.
+    pub runtime_db: Option<Arc<PathBuf>>,
+    /// `LAWOSS_EIGENWELT_FIRM_SERVICES=1` (lawoss/commercial-services.ts).
+    pub firm_services: bool,
     client: Client<hyper_util::client::legacy::connect::HttpConnector, Body>,
 }
 
@@ -39,8 +47,14 @@ impl AppState {
             upstream: Arc::new(upstream),
             auth: None,
             auth_probe: false,
+            runtime_db: None,
+            firm_services: std::env::var("LAWOSS_EIGENWELT_FIRM_SERVICES").as_deref() == Ok("1"),
             client: Client::builder(TokioExecutor::new()).build_http(),
         }
+    }
+    pub fn with_runtime_db(mut self, path: PathBuf) -> Self {
+        self.runtime_db = Some(Arc::new(path));
+        self
     }
     pub fn with_auth(mut self, auth: AuthConfig) -> Self {
         self.auth = Some(Arc::new(auth));
@@ -60,6 +74,8 @@ pub fn router(state: AppState) -> Router {
             "/workspace/{id}/lawoss/deadlines/availability",
             get(deadline_availability),
         )
+        // WP 2.2/2.3: `apps/server/src/routes/calendar.ts` (`GET …/calendar/rules`, client auth, viewer).
+        .route("/workspace/{id}/calendar/rules", get(calendar_rules))
         .fallback(fallback)
         .with_state(state)
 }
@@ -185,6 +201,96 @@ async fn deadline_availability(State(state): State<AppState>, request: Request) 
         None => proxy(State(state), request).await,
         Some(Err(response)) => response,
         Some(Ok(_)) => native_json(&state, &method, &headers, body),
+    }
+}
+
+/// Native workspace + calendar-sharing gate of the calendar routes (`route()` in routes/calendar.ts).
+/// `Ok(None)` = defer to Node.
+fn calendar_gate(
+    state: &AppState,
+    id: &str,
+) -> Result<Option<()>, (u16, &'static str, &'static str)> {
+    use lawoss_store::runtime::{calendar_visible, runtime_dir, Outcome, Registry, RuntimeDb};
+    let Some(db_path) = state.runtime_db.as_deref() else {
+        return Ok(None);
+    };
+    let Some(registry) = Registry::load(&runtime_dir(&db_path.to_string_lossy())) else {
+        return Ok(None);
+    };
+    let workspace = match registry.resolve_workspace(id) {
+        Outcome::Ok(w) => w,
+        Outcome::Api {
+            status,
+            code,
+            message,
+        } => return Err((status, code, message)),
+        Outcome::Defer(_) => return Ok(None),
+    };
+    // Node also seeds a writable project on its first resolve. Rust never writes; the seeding is
+    // idempotent and runs on the next Node-served request of the project (PORTING.md, WP 2.2).
+    let Ok(db) = RuntimeDb::open(db_path) else {
+        return Ok(None);
+    };
+    let Ok(link) = db.project_link(&workspace.id) else {
+        return Ok(None);
+    };
+    match calendar_visible(link.as_ref(), state.firm_services) {
+        Outcome::Ok(true) => Ok(Some(())),
+        Outcome::Ok(false) => Err((
+            403,
+            "calendar_not_shared",
+            "Calendar sharing is disabled for this project.",
+        )),
+        _ => Ok(None),
+    }
+}
+
+async fn calendar_rules(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    let (method, headers) = (request.method().clone(), request.headers().clone());
+    let Some(body) = calendar::rules_body() else {
+        return proxy(State(state), request).await;
+    };
+    match auth_native(
+        &state,
+        AuthMode::Client,
+        Some(TokenScope::Viewer),
+        &method,
+        &headers,
+    ) {
+        None => proxy(State(state), request).await,
+        Some(Err(response)) => response,
+        Some(Ok(_)) => {
+            let gate = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || calendar_gate(&state, &id)).await
+            };
+            let mut r = match gate {
+                Ok(Ok(Some(()))) => (
+                    [(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/json"),
+                    )],
+                    body,
+                )
+                    .into_response(),
+                Ok(Err((status, code, message))) => (
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    Json(json!({ "code": code, "message": message })),
+                )
+                    .into_response(),
+                _ => return proxy(State(state), request).await,
+            };
+            r.headers_mut()
+                .insert(SERVED_BY, HeaderValue::from_static("rust"));
+            if let Some(config) = state.auth.as_deref() {
+                apply_cors(r.headers_mut(), &headers, &method, config);
+            }
+            r
+        }
     }
 }
 

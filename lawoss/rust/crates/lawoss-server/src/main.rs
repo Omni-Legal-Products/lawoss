@@ -12,6 +12,22 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 struct DesktopAuth {
     client_token: String,
     host_token: String,
+    /// Node's `--config` (server.json); locates `runtime.sqlite` for state-backed native routes.
+    #[serde(default)]
+    config_path: Option<String>,
+}
+
+/// `runtimeDbPath` for this front: Node's config path (`--config`, `LEGALWORK_SERVER_CONFIG`,
+/// else `~/.config/legalwork/server.json`) plus `LEGALWORK_RUNTIME_DB`.
+fn runtime_db(config_path: Option<&str>) -> Option<std::path::PathBuf> {
+    let env_config = std::env::var("LEGALWORK_SERVER_CONFIG").ok();
+    let home = std::env::var("HOME").ok()?;
+    lawoss_store::runtime::runtime_db_path(
+        config_path.or(env_config.as_deref()),
+        std::env::var("LEGALWORK_RUNTIME_DB").ok().as_deref(),
+        &home,
+    )
+    .map(Into::into)
 }
 
 async fn run_desktop(upstream: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -33,11 +49,14 @@ async fn run_desktop(upstream: &str) -> Result<(), Box<dyn std::error::Error>> {
     if credentials.client_token.trim().is_empty() || credentials.host_token.trim().is_empty() {
         return Err("missing desktop credentials".into());
     }
-    let state = AppState::new(upstream.parse()?).with_auth(AuthConfig {
+    let mut state = AppState::new(upstream.parse()?).with_auth(AuthConfig {
         token: credentials.client_token,
         host_token: credentials.host_token,
         cors_origins: vec!["*".into()],
     });
+    if let Some(db) = runtime_db(credentials.config_path.as_deref()) {
+        state = state.with_runtime_db(db);
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     println!("{}", listener.local_addr()?.port());
     std::io::stdout().flush()?;
@@ -81,6 +100,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .collect(),
                 )
             }
+            "--print-calendar-rules" => {
+                print!(
+                    "{}",
+                    lawoss_server::calendar::rules_body().ok_or("calendar rules unavailable")?
+                );
+                return Ok(());
+            }
             "--config" => config_path = Some(args.next().ok_or("--config needs a path")?),
             "-h" | "--help" => {
                 println!("lawoss-server --listen 127.0.0.1:4097 --upstream http://127.0.0.1:4096 [--config server.json] [--token T] [--host-token H] [--cors a,b]");
@@ -100,6 +126,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let (token, host_token, cors_origins) = resolve_config(token, host_token, cors, file.as_ref());
     let mut state = AppState::new(upstream.parse()?);
+    if let Some(db) = runtime_db(config_path.as_deref()) {
+        state = state.with_runtime_db(db);
+    }
     match (token, host_token) {
         (Some(token), Some(host_token)) => {
             state = state.with_auth(AuthConfig {

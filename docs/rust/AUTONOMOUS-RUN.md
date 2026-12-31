@@ -74,7 +74,10 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 `parity/approvals.ts --sqlite` (3 000 scenarios on real files, tables compared, 0 differences).
 
 ### WP 2.2 / 2.3 store and calendar routes
-- [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`
+- [x] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules` (31. 12. 2026,
+      registry snapshot from Node + read-only runtime.sqlite; real org-policy `RuntimeHost`)
+- [ ] calendar store read path (`GET …/calendar`, occurrences, export); Eigenwelt account path of the Host
+      (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher
 
 ### WP 1.5 / 1.6

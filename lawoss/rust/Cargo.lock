@@ -647,8 +647,10 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lawoss-auth",
+ "lawoss-core",
  "lawoss-deadlines",
  "lawoss-deadlines-czsk",
+ "lawoss-store",
  "serde",
  "serde_json",
  "tokio",
@@ -661,6 +663,7 @@ name = "lawoss-store"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rusqlite",
  "serde_json",
  "tokio",
 ]

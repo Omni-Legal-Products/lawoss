@@ -17,7 +17,7 @@ RUST = ROOT / "lawoss/rust"
 
 
 def wait_for_line(child, log, pattern):
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + float(os.environ.get("LAWOSS_PARITY_START_TIMEOUT", "60"))
     while time.monotonic() < deadline and child.poll() is None:
         match = re.search(pattern, log.read_text(encoding="utf-8"))
         if match:
@@ -49,7 +49,7 @@ def process(args, directory, env, log, *, pipe=False, shutdown_timeout=10):
 
 
 @contextmanager
-def servers(*, auth_probe=False, extra_env=None):
+def servers(*, auth_probe=False, extra_env=None, config_extra=None):
     subprocess.run(["cargo", "build", "--locked", "-q", "-p", "lawoss-server"], cwd=RUST, check=True)
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         home = Path(tmp)
@@ -63,10 +63,14 @@ def servers(*, auth_probe=False, extra_env=None):
         cors = "app://lawoss,https://allowed.example" if auth_probe else "*"
         node_log = home / "node.log"
         config = home / "server.json"
-        config.write_text(json.dumps({"workspaces": [{
+        file_config = {"workspaces": [{
             "id": "synthetic", "name": "Synthetic", "path": str(workspace),
             "workspaceType": "local", "appFiles": "outside", "appFilesStorageKey": "rust-parity",
-        }]}), encoding="utf-8")
+        }]}
+        if config_extra:
+            # Callable so tests can place folders under the disposable home.
+            file_config = config_extra(home.resolve(), file_config)
+        config.write_text(json.dumps(file_config), encoding="utf-8")
         # Node drains the real server's accepted background work. Hold its directory until exit.
         node = stack.enter_context(process(
             ["bun", "--no-install", "--no-env-file", "src/cli.ts", "--port", "0", "--host", "127.0.0.1",
@@ -81,11 +85,12 @@ def servers(*, auth_probe=False, extra_env=None):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            args += ["--listen", f"127.0.0.1:{port}", "--token", token, "--host-token", host, "--cors", cors]
+            args += ["--listen", f"127.0.0.1:{port}", "--token", token, "--host-token", host, "--cors", cors,
+                     "--config", str(config)]
             front = stack.enter_context(process(args, RUST, {**env, "LAWOSS_RUST_AUTH_PROBE": "1"}, rust_log))
         else:
             front = stack.enter_context(process(args + ["--desktop-stdio"], RUST, env, rust_log, pipe=True))
-            front.stdin.write((json.dumps({"clientToken": token, "hostToken": host}) + "\n").encode())
+            front.stdin.write((json.dumps({"clientToken": token, "hostToken": host, "configPath": str(config)}) + "\n").encode())
             front.stdin.flush()
             port = wait_for_line(front, rust_log, r"^(\d+)\n")
         for _ in range(100):

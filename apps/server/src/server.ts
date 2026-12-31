@@ -1,3 +1,4 @@
+import { publishWorkspaceRegistry } from "./lawoss/rust/workspace-registry.js";
 import { registerOwnWorkspaceWrites } from "./lawoss/own-workspace-writes.js";
 import { registerAiGovernanceRoutes } from "./lawoss/ai-governance-routes.js";
 import { registerYoloModeRoutes, yoloModeActive, yoloShellAgentRules } from "./lawoss/yolo-mode.js";
@@ -943,6 +944,8 @@ export async function startServer(config: ServerConfig, runtimeOptions: LawossSe
   const cleanups: Array<() => void | Promise<unknown>> = [];
   // LAWOSS: rozpočet RAM 2 GB – MCP len pre otvorených klientov (issue #367, ADR 0017).
   cleanups.push(installEngineMcpBudget(config));
+  // LAWOSS WP 2.2: snímok registra projektov pre Rust server (lawoss/rust/workspace-registry.ts).
+  cleanups.push(publishWorkspaceRegistry(config));
   const producerStops: Array<() => void | Promise<unknown>> = [];
   let stopping = false;
   let stopPromise: Promise<void> | undefined;
