@@ -107,7 +107,7 @@ import { FORK_RELEASE_DOWNLOAD_BASE_URL, FORK_RELEASES_URL, brandAppName } from 
 import { canonicalTypedDirectory, pickedDirectories } from "./lawoss-picked-path.mjs";
 import { lawossFolderState } from "./lawoss-folder-state.mjs";
 import { withoutClaudeGlobalSkills } from "./lawoss-skill-roots.mjs";
-import { applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
+import { applyMacGpuDefaults, applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
 import { ignoreClosedOutput } from "./lawoss-closed-output.mjs";
 
 // LAWOSS: skončený čitateľ stdout/stderr (EPIPE) nezhodí hlavný proces.
@@ -679,17 +679,15 @@ startupMark("main-module-loaded");
 
 // Apply extra Chromium flags from ELECTRON_EXTRA_LAUNCH_ARGS.
 // Used in headless environments to pass e.g. --disable-gpu.
-const extraLaunchArgs = (process.env.ELECTRON_EXTRA_LAUNCH_ARGS ?? "").trim();
-if (extraLaunchArgs) {
-  for (const arg of extraLaunchArgs.split(/\s+/)) {
-    const cleaned = arg.replace(/^--/, "");
-    if (!cleaned) continue;
-    const eqIdx = cleaned.indexOf("=");
-    if (eqIdx > 0 && isFeatureSwitch(cleaned.slice(0, eqIdx))) {
-      appendFeatures(app, cleaned.slice(0, eqIdx) === "enable-features" ? "enable-features" : "disable-features", cleaned.slice(eqIdx + 1).split(","));
-    } else if (eqIdx > 0) {
-      app.commandLine.appendSwitch(cleaned);
-    }
+const extraLaunchArgs = (process.env.ELECTRON_EXTRA_LAUNCH_ARGS ?? "").trim().split(/\s+/);
+for (const arg of applyMacGpuDefaults(app, extraLaunchArgs, process.platform, process.arch)) {
+  const cleaned = arg.replace(/^--/, "");
+  if (!cleaned) continue;
+  const eqIdx = cleaned.indexOf("=");
+  if (eqIdx > 0 && isFeatureSwitch(cleaned.slice(0, eqIdx))) {
+    appendFeatures(app, cleaned.slice(0, eqIdx) === "enable-features" ? "enable-features" : "disable-features", cleaned.slice(eqIdx + 1).split(","));
+  } else if (eqIdx > 0) {
+    app.commandLine.appendSwitch(cleaned);
   }
 }
 // LAWOSS: limit haldy V8 rendererov, rozpočet RAM 2 GB (#367); po ELECTRON_EXTRA_LAUNCH_ARGS, tie majú prednosť.
@@ -1095,10 +1093,11 @@ function syncBackgroundPresence() {
 const DESKTOP_NOTIFICATION_CLICK_EVENT = "legalwork:desktop-notification-click";
 const MAX_LIVE_NOTIFICATIONS = 50;
 const liveNotifications = new Map();
+const loadMacBridge = () => createRequire(import.meta.url)(app.isPackaged
+  ? path.join(process.resourcesPath, "helpers/LegalWorkNotifications.node")
+  : fileURLToPath(new URL("../resources/helpers/LegalWorkNotifications.node", import.meta.url)));
 const communicationNotifications = new CommunicationNotifications({
-  load: () => createRequire(import.meta.url)(app.isPackaged
-    ? path.join(process.resourcesPath, "helpers/LegalWorkNotifications.node")
-    : fileURLToPath(new URL("../resources/helpers/LegalWorkNotifications.node", import.meta.url))),
+  load: loadMacBridge,
   onClick: openNotificationTarget,
 });
 
@@ -1437,8 +1436,19 @@ async function disposeRuntimeBeforeQuit() {
   if (runtimeDisposedForQuit || runtimeDisposeInProgress) return;
   runtimeDisposeInProgress = true;
   try {
-    await runtimeManager.dispose().catch(() => undefined);
+    const disposed = await runtimeManager.dispose().then(() => true, () => false);
     runtimeDisposedForQuit = true;
+    if (disposed && shutdownApproved && appIsQuitting && process.platform === "darwin") {
+      // Only the final quit event is irrevocable. Load before Node teardown,
+      // without initializing notifications or changing the ordinary exit path.
+      try {
+        const { assistQuit } = loadMacBridge();
+        app.once("quit", (_event, code) => {
+          if (code !== 0) return;
+          try { assistQuit(); } catch { /* Optional scheduling hint. */ }
+        });
+      } catch { /* Development builds can lack the macOS bridge. */ }
+    }
   } finally {
     runtimeDisposeInProgress = false;
   }
