@@ -8,7 +8,7 @@ import { registerProtectedDocumentProfileRoutes } from "./lawoss/protected-ai/pr
 import { registerProtectedDocumentRoutes } from "./lawoss/protected-ai/routes.js";
 import { endpointChangeConflicts, type LegacyProviderRow, mergeProviderConflicts, providerOverwriteConflicts } from "./lawoss/provider-overwrite.js";
 import { documentLinkedFolders, linkedFoldersMapRefresher, nestedClientRoots, requireLinkableExternalDirectory, requireLinkableFolders } from "./lawoss/linked-folders.js";
-import { protectedEngineFetch, protectedSessionResponse, registerProtectedRuntime } from "./lawoss/protected-ai/dispatch.js";
+import { protectedEngineFetch, protectedSessionResponse, registerProtectedRuntime, type ProtectedStatusScopes } from "./lawoss/protected-ai/dispatch.js";
 import { retainWikiAgentRuntime } from "./wiki/agent-access.js";
 import { governedOcrTransport, requireGovernedEngineDispatch, requireAiBoundariesAdmission } from "./lawoss/ai-governance-engine.js";
 import { registerDeadlineRoutes } from "./lawoss/deadlines/routes.js";
@@ -1776,7 +1776,8 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
   if (!connection.baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available.");
   const preflight = method === "GET" && input.config.managedEngineAvailable && /^\/(?:model(?:\/default)?|provider|integration|mcp|session)$/.test(path)
     ? { id: workspace.id, path: resolve(workspace.path), managed: usesPublishedEngine(input.config, workspace) } : undefined;
-  const client = createEngineClient(input.config, workspace);
+  const statusScopes: ProtectedStatusScopes | undefined = method === "GET" && path === "/session/active" ? new Map() : undefined;
+  const client = createEngineClient(input.config, workspace, { statusScopes });
   const wikis = await new WikiStore(input.config).list();
   const root = workspaceEngineLocation(workspace).directory;
   // LAWOSS (#264): a folder of a client nested in this one belongs to that client (lawoss/session-ownership.ts).
@@ -1834,13 +1835,20 @@ async function forwardOpencodeRequest(input: NativeProxyInput, republished = fal
       reset();
     }), { events: sharedEngineEvents(input.config, workspace) });
   }
-  if (method === "GET" && path === "/session/active") {
-    const active = await client.session.active();
+  if (statusScopes) {
+    const { signal } = input.request;
+    const active = await client.session.active({ signal }).catch(error => { signal.throwIfAborted(); throw error; });
+    signal.throwIfAborted();
     const entries = await Promise.all(Object.entries(active).map(async ([id, value]) => {
-      const session = await client.session.get({ sessionID: id }).catch(() => null);
-      return session && await allowed(session.location.directory) ? [[id, value]] : [];
+      const scope = statusScopes.get(id);
+      const directory = scope ? scope() : await client.session.get({ sessionID: id }, { signal })
+        .then(session => session.location.directory, () => { signal.throwIfAborted(); return undefined; });
+      if (directory && await allowed(directory)) return { id, value, directory, scope };
     }));
-    return jsonResponse({ data: Object.fromEntries(entries.flat()) });
+    signal.throwIfAborted();
+    // Another status lookup may have outlived this protected worker.
+    return jsonResponse({ data: Object.fromEntries(entries.flatMap(item =>
+      item && (!item.scope || item.scope() === item.directory) ? [[item.id, item.value]] : [])) });
   }
   if (method === "GET" && path === "/project") {
     const projects = await client.project.list();

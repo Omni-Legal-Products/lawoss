@@ -20,7 +20,7 @@ import { fakeEngineV2, startRealEngineV2 } from "../test-support/fake-engine-v2.
 import { nativeRow } from "../test-support/native-config.js";
 import { fakeProtectedGuest, GUEST_DIRECTORY } from "../test-support/protected-guest.js";
 import { removeTestDir } from "../test-support/remove-test-dir.js";
-import { registerProtectedRuntime } from "./dispatch.js";
+import { protectedEngineFetch, registerProtectedRuntime } from "./dispatch.js";
 import { ProtectedDocumentRuntime } from "./runtime.js";
 
 /**
@@ -186,10 +186,15 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     const sessionHint = "ses_protectedAppFlow";
     const guest = bin ? await hostGuest(bin, folders.root) : await protocolGuest(folders.root, sessionHint);
     let guestReads: URL[] | undefined;
+    let onGuestStatus: (() => void) | undefined;
     const runtime = new ProtectedDocumentRuntime({ config, approvals, documents, openEngine: async () => {
       const engine = await guest.open();
       return { ...engine, fetch: (request: Request) => {
-        if (request.method === "GET") guestReads?.push(new URL(request.url));
+        if (request.method === "GET") {
+          const url = new URL(request.url);
+          guestReads?.push(url);
+          if (url.pathname === "/api/session/active") onGuestStatus?.();
+        }
         return engine.fetch(request);
       } };
     },
@@ -261,6 +266,52 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     let busy: Record<string, unknown> = {};
     for (let i = 0; i < 300 && !Object.hasOwn(busy, protectedId); i++) { busy = await active("klient"); if (!Object.hasOwn(busy, protectedId)) await Bun.sleep(20); }
     expect(Object.keys(busy)).toContain(protectedId);
+    const sessionPath = `/api/session/${protectedId}`;
+    // Let both event subscriptions finish their own initial scope reads.
+    const bothSubscribed = () => frames.klient.includes(protectedId) && frames.druhe.includes(protectedId);
+    for (let i = 0; i < 300 && !bothSubscribed(); i++) await Bun.sleep(20);
+    expect(bothSubscribed()).toBe(true);
+    const pollReads: URL[] = [];
+    guestReads = pollReads;
+    try {
+      expect(Object.keys(await active("klient"))).toContain(protectedId);
+      expect(Object.keys(await active("klient"))).toContain(protectedId);
+      expect(pollReads.filter(url => url.pathname === sessionPath)).toHaveLength(0);
+      // An explicit session inspection must still check the guest's ID and location.
+      expect((await call(`/workspace/klient/opencode${sessionPath}`)).status).toBe(200);
+      expect(pollReads.filter(url => url.pathname === sessionPath)).toHaveLength(1);
+    } finally { guestReads = undefined; }
+    if (caseDirectory) {
+      config.workspaces.push(workspace("nested", folders.matter));
+      try { expect(Object.keys(await active("klient"))).not.toContain(protectedId); }
+      finally { config.workspaces.pop(); }
+    }
+    // The ordinary engine is shared by clients. It cannot supply an active
+    // row for a foreign, stale or idle protected session by copying its ID.
+    const ordinaryStatus = { [ordinary]: { type: "running" } };
+    const spoofed = async (id: string) => {
+      const fallback = Object.assign(async () => Response.json({ data: { ...ordinaryStatus, [protectedId]: { type: "running" } } }),
+        { preconnect: fetch.preconnect });
+      return (await protectedEngineFetch(config, id, fallback)(`${engineUrl}/api/session/active`)).json();
+    };
+    expect(await spoofed("cudzi")).toEqual({ data: ordinaryStatus });
+    const originalHash = measurement.pluginSha256;
+    measurement.pluginSha256 = "f".repeat(64);
+    try {
+      expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+      expect(await spoofed("klient")).toEqual({ data: ordinaryStatus });
+    }
+    finally { measurement.pluginSha256 = originalHash; }
+    if (!bin) {
+      // The protocol guest reports busy by GET. Change the measured bundle
+      // after the initial authority check, while that lookup is in flight.
+      onGuestStatus = () => { measurement.pluginSha256 = "f".repeat(64); };
+      try {
+        expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+        expect(measurement.pluginSha256).not.toBe(originalHash);
+      } finally { onGuestStatus = undefined; measurement.pluginSha256 = originalHash; }
+    }
+    expect(Object.keys(await active("klient"))).toContain(protectedId);
     // The generation panel needs the real tail and active state. A protected
     // guest cannot run todowrite, so it needs no second assistant-history walk.
     const reads: URL[] = [];
@@ -271,7 +322,6 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     expect(during.body.item.session.id).toBe(protectedId);
     expect(during.body.item.messages).toContainEqual(expect.objectContaining({ id: messageId }));
     expect(during.body.item.todos).toEqual([]);
-    const sessionPath = `/api/session/${protectedId}`;
     expect(reads.map(url => url.pathname)).toEqual(expect.arrayContaining([sessionPath, "/api/session/active"]));
     const history = reads.filter(url => url.pathname === `${sessionPath}/message`);
     expect(history.some(url => url.searchParams.get("limit") === "20" && url.searchParams.get("order") === "desc")).toBe(true);
@@ -317,6 +367,7 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     expect(guest.prompts()).toBe(1);
     for (let i = 0; i < 300 && Object.hasOwn(await active("klient"), protectedId); i++) await Bun.sleep(20);
     expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+    expect(await spoofed("klient")).toEqual({ data: ordinaryStatus });
 
     // The live stream of this client carried the protected chat's status with the host case directory;
     // the other client's stream never named it, and no frame exposed the guest scratch path.

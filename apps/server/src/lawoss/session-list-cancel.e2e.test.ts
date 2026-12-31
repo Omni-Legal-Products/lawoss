@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "../server.js";
+import { proxyOpencodeRequest, startServer } from "../server.js";
 import type { ServerConfig } from "../types.js";
 import { removeTestDir } from "./test-support/remove-test-dir.js";
 
@@ -14,7 +14,7 @@ import { removeTestDir } from "./test-support/remove-test-dir.js";
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-test("an app that leaves the chat list cancels the engine's session list read too", async () => {
+test.each(["/api/session", "/api/session/active", "/api/session/ses_ordinary"])("leaving a chat list or active status poll cancels the engine read of %s", async heldPath => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-session-list-cancel-")));
   cleanups.push(() => removeTestDir(root));
   const client = join(root, "Klient"); await mkdir(client);
@@ -23,14 +23,14 @@ test("an app that leaves the chat list cancels the engine's session list read to
   const aborted = new Promise<void>(resolve => { cancelled = resolve; });
   const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     const path = new URL(request.url).pathname;
-    if (path === "/api/session" && request.method === "GET") {
+    if (path === heldPath && request.method === "GET") {
       request.signal.addEventListener("abort", () => cancelled(), { once: true });
       entered();
       // Held until the caller leaves; the engine then sees its own request cancelled.
       return new Promise<Response>(resolve => request.signal.addEventListener("abort", () => resolve(new Response(null, { status: 499 })), { once: true }));
     }
     if (path === "/api/info") return Response.json({ version: "2.1.4", pid: process.pid });
-    if (path === "/api/session/active") return Response.json({ data: {} });
+    if (path === "/api/session/active") return Response.json({ data: heldPath === "/api/session/ses_ordinary" ? { ses_ordinary: { type: "running" } } : {} });
     if (path === "/api/event") return new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "text/event-stream" } });
     return Response.json({ data: [] });
   } });
@@ -44,9 +44,14 @@ test("an app that leaves the chat list cancels the engine's session list read to
   const server = await startServer(config);
   cleanups.push(() => server.stop());
   const leave = new AbortController();
-  const listing = fetch(`http://127.0.0.1:${server.port}/workspace/klient/sessions`, { headers: { authorization: "Bearer client" }, signal: leave.signal }).catch(error => error);
-  await reading;
+  const active = heldPath !== "/api/session";
+  const url = new URL(`http://127.0.0.1:${server.port}/workspace/klient/${active ? "opencode/api/session/active" : "sessions"}`);
+  const request = new Request(url, { headers: { authorization: "Bearer client" }, signal: leave.signal });
+  const listing = (active ? proxyOpencodeRequest({ config, workspace: config.workspaces[0], url, request, proxyPath: "/api/session/active",
+    actor: { type: "remote", scope: "collaborator" } }) : fetch(request)).catch((error: unknown) => error);
+  expect(await Promise.race([reading, listing])).toBeUndefined();
   leave.abort();
   expect(await Promise.race([aborted.then(() => "cancelled"), Bun.sleep(5000).then(() => "still reading")])).toBe("cancelled");
-  expect(await listing).toBeInstanceOf(Error);
+  if (active) expect(await listing).toBe(request.signal.reason);
+  else expect(await listing).toBeInstanceOf(Error);
 });

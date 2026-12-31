@@ -42,6 +42,17 @@ const sessionKey = (workspaceId: string, sessionId: string) => JSON.stringify([w
 export function activeProtectedRuntime(config: ServerConfig, workspaceId: string, sessionId: string): ProtectedDocumentRuntime | undefined {
   return runtimeOwners.get(config)?.claims.get(sessionKey(workspaceId, sessionId))?.owner;
 }
+/** A matching ordinary engine ID must not supply a protected status, even
+ * when the owning worker is unavailable or belongs to a different project. */
+export function isProtectedSessionId(config: ServerConfig, id: string): boolean {
+  const ownership = runtimeOwners.get(config);
+  if (!ownership) return false;
+  for (const worker of ownership.workers) if (worker.entry?.sessionId === id) return true;
+  for (const known of ownership.known.values()) if (known.has(id)) return true;
+  return false;
+}
+/** Private to one active-list request. No host paths enter the SDK response. */
+export type ProtectedStatusScopes = Map<string, () => string | undefined>;
 type RuntimeOptions = { config: ServerConfig; approvals: ApprovalService; documents: LawossDocuments;
   getGuestBundle: (input: { modelId: string; operationId: string; checkpoint?: { path: string; sha256: string } }) => Promise<ProtectedGuestBundle>;
   /** Constructor-only protocol test seam, never supplied through HTTP or settings. */
@@ -656,13 +667,13 @@ export class ProtectedDocumentRuntime {
     return (await read(signal))();
   }
 
-  workspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
+  workspaceStatus(workspaceId: string, request: Request, sessionId?: string, scopes?: ProtectedStatusScopes): Promise<Response> {
     if (this.closed) return Promise.reject(new ApiError(409, "protected_runtime_closed", "The protected runtime is stopping."));
-    const work = this.readWorkspaceStatus(workspaceId, request, sessionId); this.opening.add(work);
+    const work = this.readWorkspaceStatus(workspaceId, request, sessionId, scopes); this.opening.add(work);
     void work.finally(() => this.opening.delete(work)).catch(() => {}); return work;
   }
   /** Engine v2 `session.active` shape: only active protected sessions are listed. */
-  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
+  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string, scopes?: ProtectedStatusScopes): Promise<Response> {
     const statuses: Record<string, unknown> = {};
     // Reading one chat must not depend on unrelated historical cases still being valid.
     if (sessionId !== undefined && !this.ownsSession(workspaceId, sessionId)) {
@@ -676,6 +687,7 @@ export class ProtectedDocumentRuntime {
       const entry = this.entry(workspaceId, id);
       const work = (async () => {
         const signal = AbortSignal.any([request.signal, entry.controller.signal, entry.egress.signal]);
+        const runningRevision = entry.busy && entry.execution === "running" ? entry.activityRevision : undefined;
         const active = await readSessionActivity(entry, signal, async () => {
           const response = await entry.engine.fetch(new Request("http://protected/api/session/active", { signal }));
           if (!response.ok) {
@@ -684,7 +696,22 @@ export class ProtectedDocumentRuntime {
           }
           return activeEnvelope.parse(await response.json()).data;
         });
-        if (Object.hasOwn(active, id)) statuses[id] = active[id];
+        signal.throwIfAborted();
+        if (!Object.hasOwn(active, id)) return;
+        // A guest status lookup may have stalled since the initial binding
+        // check. Recheck before exposing its scope. Confirmed running turns
+        // already validated locally without waiting on the guest.
+        if (scopes && (!entry.busy || entry.execution !== "running" || runningRevision !== entry.activityRevision)) {
+          await entry.assertCurrent();
+          signal.throwIfAborted();
+        }
+        statuses[id] = active[id];
+        // readSessionActivity revalidates the operation. Creation and restore
+        // verify the fixed guest directory, and the bridge cannot move it.
+        // A successor with the same session ID cannot inherit this decision.
+        scopes?.set(id, () => !signal.aborted && !this.closed && !entry.closing && !entry.evicting &&
+          this.entries.get(id) === entry && entry.directory === GUEST_DIRECTORY &&
+          activeProtectedRuntime(this.options.config, workspaceId, id) === this ? entry.hostDirectory : undefined);
       })();
       entry.tools.add(work); try { await work; } finally { entry.tools.delete(work); }
     }

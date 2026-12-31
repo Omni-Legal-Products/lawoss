@@ -4,6 +4,7 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/server/src/{server.ts,engine-client.ts,lawoss/session-list-cancel.e2e.test.ts,lawoss/protected-ai/{runtime,dispatch,app-flow.e2e.test}.ts}` | Pri čítaní stavu aktívnych chatov použije `ProtectedStatusScopes` adresár viazaný na aktuálneho overeného vlastníka len v rámci jedného volania. Zachová kontrolu vnorených klientov aj wiki, odmietne podvrhnuté ID a pri odchode zruší čítania. Samostatný dotaz na chat overuje aj naďalej ID aj adresár v hosťovi. |
 | `apps/server/src/{engine-client.ts,routes/sessions.ts,lawoss/protected-ai/{runtime,dispatch,app-flow.e2e.test}.ts}` | Pri výpise chatov klienta preskočí `liveSessionDirectory` hosťa mimo vybraného priečinka a v druhom priechode vynechá už načítaný koreň. Každý zahrnutý chat sa overí cez proxy. História sa stále mapuje podľa aktuálneho koreňa. |
 | `apps/server/src/{server.ts,routes/agent-sandbox.ts,lawoss/session-list-isolation.e2e.test.ts}` | GET stavu sandboxu prevezme priečinok z overeného záznamu chatu pri čítaní predkov. Kontrola fyzického priečinka ostáva a pred vykonaním príkazu sa umiestnenie znovu načíta. |
 | `apps/app/src/react-app/domains/session/chat/session-page.tsx` | Na macOS odstránenie celoplošného rozostrenia a zvýšenej sýtosti nad nepriehľadným podkladom pracovnej plochy. Priehľadnosť panela a natívny vzhľad okna ostávajú. |
