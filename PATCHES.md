@@ -298,7 +298,7 @@ Zadanie MČ 24. 12. 2026. Prvá požiadavka nového chatu niesla asi 226 tisíc 
 
 | Súbor | Zmena |
 |---|---|
-| `apps/server/src/legalwork-runtime-config.ts` | Kratší `LEGALWORK_AGENT_PROMPT` (exportovaný): zásady práce, dôvernosť, lehoty a smerovanie na skills. |
+| `apps/server/src/legalwork-runtime-config.ts` | Kratší `LEGALWORK_AGENT_PROMPT` (exportovaný): zásady práce, dôvernosť, lehoty a smerovanie na skills. Úrok z omeškania, overenie firmy a kontrola zmluvy idú priamo na nástroj karty, bez načítania skillu. |
 | `apps/server/src/opencode-plugins/legalwork-{calendar,digest,draft,excel,history-image,powerpoint,review,scheduled-task,skill,storage,support,task,word}-tools.ts`, `legalwork-tool-image-originals.ts`, `legalwork-capabilities-knowledge.ts`, `legalwork-extensions-preview.ts` | Nepridávajú stály systémový text; pravidlá sú v skills, popisoch nástrojov alebo v pripomienke otvoreného panela. |
 | `apps/server/src/opencode-plugins/legalwork-project-tools.ts` | V stálom texte ostali len dva riadky LAWOSS; pravidlá priečinkov idú s pripomienkou projektu. |
 | `apps/server/src/opencode-plugins/{legalwork-sandbox,legalwork-tool-output,recording-tools,pdf-reading}.ts`, `apps/server/src/calculations/guidance.ts`, `apps/server/src/pdf-read-schema.ts` | Kratšie texty a popisy. |
@@ -357,7 +357,7 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 |---|---|
 | `apps/server/src/server.ts` | Po prijatom zamietnutí bez komentára zavolá `releaseDeclinedChat` (3 riadky). |
 | `apps/server/src/managed-engine-lifecycle.ts`, `apps/server/src/types.ts` | Pripojenie na spravovaný engine; kým sa chat uvoľňuje, engine sa nevymení (1 import, jedna funkcia, 1 pole). |
-| `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
+| `scripts/ci/run-engine-tests.mjs` | Testy `lawoss/declined-chat.test.ts` a `opencode-plugins/lawoss-card-note.released.test.ts` bežia na vydanom engine. |
 | `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
 ## Rýchlejší prevod kópií dokumentov Word (29. 12. 2026)
