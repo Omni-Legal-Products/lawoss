@@ -4,7 +4,7 @@
  * zápis opravy typu a poctivé prázdne stavy lehôt v Dnes a na Domove klienta. SSR nad syntetickými
  * vstupmi; nedokazuje natívne otvorenie súboru v pracovnom priestore.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactElement } from "react";
@@ -25,6 +25,9 @@ import type { OkfScope } from "../src/lawoss/okf/read-model";
 import { shellCs, shellDe, shellEn, shellSk } from "../src/lawoss/i18n/shell";
 
 const TODAY = "2026-10-23";
+// Dátum z iného než tohto roku sa píše s rokom, preto testy potrebujú pevný dnešok aj po Novom roku.
+setSystemTime(new Date(`${TODAY}T09:00:00`));
+afterAll(() => { setSystemTime(); });
 const html = (node: ReactElement) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 /** Viditeľný text bez značiek a atribútov (title/aria nesú cesty a polia súborov). */
 const visible = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/&[a-z]+;/g, " ");
