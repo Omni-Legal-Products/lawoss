@@ -47,11 +47,11 @@ export class ProtectedDocumentTools {
     const selected = await selectedRoot(input.workspace.path, directory);
     const tools = new ProtectedDocumentTools(input.documents, { ...input.workspace, path: selected.path }, sources,
       digest([input.workspace.id, ...selected.identity]), input.workspace.path, directory, selected.scope);
-    await tools.currentBinding();
+    await tools.inspectSources();
     return tools;
   }
 
-  async currentBinding(): Promise<{ sourceSetSha256: string; rootIdentity: string }> {
+  private async inspectSources() {
     const root = await selectedRoot(this.rootReference, this.directoryReference);
     if (digest([this.workspace.id, ...root.identity]) !== this.rootIdentity)
       throw new ApiError(409, "protected_source_stale", "The selected project or case directory changed.");
@@ -66,15 +66,18 @@ export class ProtectedDocumentTools {
         || protectedMetadataPath(relative(this.workspace.path, physical))
         || (current.provenance.attachmentName !== undefined && protectedMetadataPath(current.provenance.attachmentName)))
         throw new ApiError(403, "protected_source_denied", "Select case evidence without credentials or application instructions.");
-      // Re-admitting identical prepared evidence updates list ordering only.
-      // Keep every extraction revision, hash, page and provenance field bound.
-      const { admittedAt: _admittedAt, ...semanticEvidence } = current;
-      return semanticEvidence;
+      return current;
     });
     const selected = new Set(ids);
     if (evidence.some(record => record.provenance.parentId && !selected.has(record.provenance.parentId))
       || [...descendants.keys()].some(id => !selected.has(id)))
       throw new ApiError(409, "protected_source_selection", "Select the original sources and their complete prepared attachment tree.");
+    return evidence;
+  }
+
+  async currentBinding(): Promise<{ sourceSetSha256: string; rootIdentity: string }> {
+    // Re-admission only changes list order. Keep all revisions, pages and provenance bound.
+    const evidence = (await this.inspectSources()).map(({ admittedAt: _admittedAt, ...record }) => record);
     return { sourceSetSha256: digest(evidence.sort((a, b) => a.id.localeCompare(b.id))), rootIdentity: this.rootIdentity };
   }
 
@@ -82,10 +85,10 @@ export class ProtectedDocumentTools {
     signal.throwIfAborted();
     if (!["lawoss_documents_list", "lawoss_documents_read", "lawoss_documents_export", "lawoss_documents_validate"].includes(name))
       throw new ApiError(403, "protected_tool_denied", "This operation is not a protected document capability.");
-    await this.currentBinding();
+    const sources = await this.inspectSources();
     signal.throwIfAborted();
     if (name === "lawoss_documents_export" || name === "lawoss_documents_validate") {
-      const originals = (await this.documents.list(this.workspace)).filter(record => this.sources.some(source => source.id === record.id) && !record.provenance.parentId).map(record => record.id);
+      const originals = sources.filter(record => !record.provenance.parentId).map(record => record.id);
       const input = name === "lawoss_documents_export" ? exportInputSchema.parse(arguments_) : validateInputSchema.parse(arguments_);
       if (input.documentIds.length !== originals.length || new Set(input.documentIds).size !== originals.length || input.documentIds.some(id => !originals.includes(id)))
         throw new ApiError(403, "protected_source_denied", "Outputs must use exactly the selected original sources.");
@@ -110,7 +113,7 @@ export class ProtectedDocumentTools {
       if (!this.sources.some(source => source.id === input.id))
         throw new ApiError(403, "protected_source_denied", "This source was not selected for the operation.");
       const content = await this.documents.read(this.workspace, input.id, input.offset, input.limit);
-      await this.currentBinding();
+      await this.inspectSources();
       signal.throwIfAborted();
       return content;
     }

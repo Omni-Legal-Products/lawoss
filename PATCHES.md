@@ -4,6 +4,7 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,app-flow.e2e.test}.ts` | Čítanie a overovanie výberu zdieľajú prúdovú kontrolu originálu. Pred vrátením textu sa znovu overia aj revízie príloh a ich predkov. Export a validácia pracujú s práve skontrolovanými identifikátormi. Test overuje potvrdený beh bez ďalšieho dopytu a samostatný dopyt pri nečinnosti. |
 | `apps/app/tests/lawoss-matter-language.test.tsx` | Test zobrazenia termínov používa pevný okamih na prelome rokov. Overuje deň aj uvedenie roka pre Honolulu, Kiritimati a Prahu vo všetkých štyroch jazykoch. |
 | `apps/server/src/lawoss/documents/service.ts`, `apps/server/src/lawoss/protected-ai/{runtime,runtime-capacity.test,document-tools,document-tools.test}.ts` | Metadáta relácie majú vždy formát JSON. Súbežné čítania s predvolenou alebo všeobecnou požiadavkou zdieľajú jediný dopyt. Pri overovaní výberu sa kontrolujú najviac dva zdroje súčasne. Každý prejde čerstvou kontrolou vlastníka, odtlačku a cesty. Pred ohlásením chyby sa dokončia obe čítania. |
 | `apps/server/src/lawoss/protected-ai/{runtime,transport,transport.test}.ts`, `scripts/test-isir-native.mjs` | Pri každom overení pred odoslaním aj po odpovedi sa účet načíta len raz a jeho odtlačok sa porovná s pôvodným výberom. Zmena účtu pred pripojením zastaví prenos. Syntetický natívny test meria čas po prijatie úspešnej validácie v každom prípade pri pôvodnom limite 90 s. |

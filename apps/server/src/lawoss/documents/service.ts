@@ -301,15 +301,7 @@ export class LawossDocuments {
   }
   async read(workspace: WorkspaceInfo, id: string, offset = 0, limit = LIMIT.read): Promise<DocumentRead> {
     z.string().uuid().parse(id); z.number().int().nonnegative().parse(offset); z.number().int().min(1).max(LIMIT.read).parse(limit);
-    await this.list(workspace);
-    const record = await this.lock(async () => (await this.records(workspace)).find(record => record.id === id));
-    if (!record) throw new ApiError(404, "document_missing", "Document record not found.");
-    const source = await this.source(workspace, record.provenance.sourcePath);
-    // All descendants are tied to the top-level source; check the ancestor chain.
-    const records = await this.lock(() => this.records(workspace)), ancestor = originalRecord(records, record);
-    if (this.active.has(ancestor.id)) throw new ApiError(409, "document_pending", "Preparation is not finished.");
-    if (source.hash !== ancestor.hash) throw new ApiError(409, "document_stale", "Source has changed; prepare it again.");
-    if (["uploaded", "preparing"].includes(record.status)) throw new ApiError(409, "document_pending", "Preparation is not finished.");
+    const { records: [record] } = await this.inspectSelection(workspace, [id]);
     const text = record.pages.map(page => page.text).join("\n\n"), end = Math.min(text.length, offset + limit);
     if (offset > text.length) throw new ApiError(400, "document_offset", "Offset exceeds document text.");
     let start = 0; const pages: DocumentRecord["pages"] = [];
@@ -319,9 +311,13 @@ export class LawossDocuments {
   async evidence(workspace: WorkspaceInfo, id: string): Promise<DocumentEvidence> {
     return (await this.selectedEvidence(workspace, [id])).evidence[0];
   }
-  /** One binding inspects a single selection. Release the registry lock while
-   * hashing, then reject revisions or attachment changes before returning. */
   async selectedEvidence(workspace: WorkspaceInfo, ids: readonly string[], options: { includeDescendants?: boolean } = {}) {
+    const { records, descendants } = await this.inspectSelection(workspace, ids, options.includeDescendants);
+    return { evidence: records.map(evidenceOf), descendants };
+  }
+  /** Reads and bindings share one inspection. Hash only the requested originals,
+   * outside the lock, and check the selected records and ancestors again. */
+  private async inspectSelection(workspace: WorkspaceInfo, ids: readonly string[], includeDescendants = false) {
     const selection = z.array(z.string().uuid()).min(1).max(LIMIT.records).parse(ids);
     const selected = new Set(selection);
     const capture = () => this.lock(async () => {
@@ -334,9 +330,10 @@ export class LawossDocuments {
         const owner = originalRecord(records, record);
         if (selected.has(owner.id)) descendants.set(record.id, owner.id);
       }
-      const include = options.includeDescendants ? new Set([...selection, ...descendants.keys()]) : selected;
+      const include = includeDescendants ? new Set([...selection, ...descendants.keys()]) : selected;
       const originals = new Map<string, { path: string; hash: string }>();
-      const evidence = [...include].map(id => {
+      const revisions = new Map<string, Omit<DocumentRecord, "admittedAt">>();
+      const chosen = [...include].map(id => {
         const record = byId.get(id);
         if (!record) throw new ApiError(404, "document_missing", "Document record not found.");
         const original = originalRecord(records, record);
@@ -345,9 +342,16 @@ export class LawossDocuments {
         if (original.path !== record.provenance.sourcePath)
           throw new ApiError(409, "document_stale", "Document provenance changed.");
         originals.set(original.id, { path: original.path, hash: original.hash });
-        return evidenceOf(record);
+        // Ancestry was validated above. Re-admission affects list order only.
+        let current: DocumentRecord | undefined = record;
+        while (current && !revisions.has(current.id)) {
+          const { admittedAt: _admittedAt, ...revision } = current;
+          revisions.set(current.id, revision);
+          current = current.provenance.parentId ? byId.get(current.provenance.parentId) : undefined;
+        }
+        return record;
       });
-      return { evidence, originals, descendants };
+      return { chosen, revisions, originals, descendants };
     });
     const before = await capture();
     const files = await inspectDocumentPairs([...before.originals.values()], async original => {
@@ -356,9 +360,7 @@ export class LawossDocuments {
       return file;
     });
     const after = await capture();
-    // Re-admission only reorders an unchanged preparation in the list.
-    const semantic = ({ admittedAt, ...record }: DocumentEvidence) => record;
-    if (!isDeepStrictEqual(before.evidence.map(semantic), after.evidence.map(semantic)) ||
+    if (!isDeepStrictEqual(before.revisions, after.revisions) ||
         !isDeepStrictEqual(before.originals, after.originals) || !isDeepStrictEqual(before.descendants, after.descendants))
       throw new ApiError(409, "document_stale", "Evidence changed during inspection.");
     await inspectDocumentPairs(files, async ({ requested, absolute, info }) => {
@@ -368,7 +370,7 @@ export class LawossDocuments {
           (await realpath(requested)).normalize("NFC") !== absolute.normalize("NFC"))
         throw new ApiError(409, "document_stale", "Source changed during inspection.");
     });
-    return { evidence: after.evidence, descendants: after.descendants };
+    return { records: after.chosen, descendants: after.descendants };
   }
   async reviewDecorativePages(workspace: WorkspaceInfo, id: string, input: { expectedHash: string; expectedUpdatedAt: number; pages: number[]; confirmation: "decorative-only" }) {
     return this.lock(async () => {

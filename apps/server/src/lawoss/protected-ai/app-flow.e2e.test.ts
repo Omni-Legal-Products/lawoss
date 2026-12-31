@@ -268,7 +268,10 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     expect(Object.keys(busy)).toContain(protectedId);
     const sessionPath = `/api/session/${protectedId}`;
     // Let both event subscriptions finish their own initial scope reads.
-    const bothSubscribed = () => frames.klient.includes(protectedId) && frames.druhe.includes(protectedId);
+    // Only the real engine confirms this submitted turn with its own start event.
+    const subscribed = (stream: string) => stream.split("\n").some(line => line.includes(protectedId)
+      && (!bin || line.includes('"session.execution.started"')));
+    const bothSubscribed = () => subscribed(frames.klient) && subscribed(frames.druhe);
     for (let i = 0; i < 300 && !bothSubscribed(); i++) await Bun.sleep(20);
     expect(bothSubscribed()).toBe(true);
     const pollReads: URL[] = [];
@@ -322,7 +325,9 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     expect(during.body.item.session.id).toBe(protectedId);
     expect(during.body.item.messages).toContainEqual(expect.objectContaining({ id: messageId }));
     expect(during.body.item.todos).toEqual([]);
-    expect(reads.map(url => url.pathname)).toEqual(expect.arrayContaining([sessionPath, "/api/session/active"]));
+    expect(reads.map(url => url.pathname)).toContain(sessionPath);
+    // The protocol fixture emits only session.status, so it still requires a guest read.
+    expect(reads.some(url => url.pathname === "/api/session/active")).toBe(!bin);
     const history = reads.filter(url => url.pathname === `${sessionPath}/message`);
     expect(history.some(url => url.searchParams.get("limit") === "20" && url.searchParams.get("order") === "desc")).toBe(true);
     expect(history.map(url => url.searchParams.get("type"))).not.toContain("assistant");
@@ -366,7 +371,12 @@ for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
     expect(queue).toMatchObject({ completedIds: expect.arrayContaining([queueId]) });
     expect(guest.prompts()).toBe(1);
     for (let i = 0; i < 300 && Object.hasOwn(await active("klient"), protectedId); i++) await Bun.sleep(20);
-    expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+    const idleReads: URL[] = [];
+    guestReads = idleReads;
+    try {
+      expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+      expect(idleReads.some(url => url.pathname === "/api/session/active")).toBe(true);
+    } finally { guestReads = undefined; }
     expect(await spoofed("klient")).toEqual({ data: ordinaryStatus });
 
     // The live stream of this client carried the protected chat's status with the host case directory;

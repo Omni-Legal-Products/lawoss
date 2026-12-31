@@ -25438,8 +25438,18 @@
 "ipc": []
 },
 {
+"path": "apps/server/src/lawoss/documents/read.test.ts",
+"lines": 88,
+"test": true,
+"domain": "Documents, OCR, PDF, Office",
+"crate": "lawoss-documents",
+"phase": "2",
+"routes": [],
+"ipc": []
+},
+{
 "path": "apps/server/src/lawoss/documents/service.ts",
-"lines": 438,
+"lines": 440,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -26986,7 +26996,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/app-flow.e2e.test.ts",
-"lines": 416,
+"lines": 426,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27056,7 +27066,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.ts",
-"lines": 132,
+"lines": 135,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
