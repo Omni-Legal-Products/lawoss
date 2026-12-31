@@ -53,7 +53,12 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
 - [x] AI-governance policy evaluation (`lawoss-governance::ai_governance`: governed engine routes,
       „AI hranice“ read/admission/dispatch/capabilities, profile + intent schemas, eligibility and
       `evaluateTransfer`; `parity/ai-governance.ts` 100 000 cases with storage mocked, 0 differences)
-- [ ] org policy (`org-policy*.ts`, `packages/types/src/org-policy.ts`): merge, applied keys, engine layer
+- [x] org policy wire contract (`lawoss-governance::org_policy`: key catalog, `parseOrgPolicyEntries`,
+      `orgPolicyIssues`, `orgPolicySecretRefs`; zod 4 semantics incl. trim, defaults, shape key order,
+      `__proto__` skipping and WHATWG URL checks; `parity/org-policy.ts` 100 000 cases, 0 differences under
+      both bun and Node 24)
+- [ ] org policy state (`org-policy.ts`: active/lapsed, applied + locked, view, release, changed scopes)
+      and engine layer (`org-policy-engine.ts`); the platform pull follows with the network layer
 
 ### WP 2.2 / 2.3 store and calendar routes
 - [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`

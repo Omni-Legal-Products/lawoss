@@ -52,6 +52,17 @@ fn main() {
                 };
                 json!({ "valid": transfer_intent_valid(&c["intent"]), "eligible": elig, "decision": evaluate_transfer(&c["intent"], &profiles, now) })
             }
+            Some("orgPolicy") => {
+                use lawoss_governance::org_policy::*;
+                let input = lawoss_core::jsonc::json_parse(s("text").unwrap_or("null"))
+                    .unwrap_or(lawoss_core::jsonc::JsValue::Null);
+                let entries = parse_entries(&input);
+                json!({
+                    "entries": lawoss_core::jsonc::json_stringify(&lawoss_core::jsonc::JsValue::Object(entries.clone())),
+                    "issues": issues(&input),
+                    "refs": secret_refs(&entries),
+                })
+            }
             _ => Value::Null,
         };
         println!("{out}");
