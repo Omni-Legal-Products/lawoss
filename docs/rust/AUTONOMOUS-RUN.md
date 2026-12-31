@@ -1,0 +1,56 @@
+# Autonomous porting run (started 2026-12-31)
+
+The owner (VŘ) asked for the port to proceed **without his intervention**. This file is the
+execution order and the rules for that run; `PORTING.md` remains the program of record
+(work packages, route ledger). Resume from the first unchecked item.
+
+## Rules of the run
+
+1. Branch `rust/test-app` (worktree `~/Projects/lawoss-rust-app`); integration PRs target
+   `rust/main`. Never merge: every PR waits for MČ review (ADR 0011). Never touch the other
+   agent's worktrees (`~/Projects/lawoss`, `.work/windows-ci`); coordinate on PR #851.
+2. Every ported unit ships with a parity script in `lawoss/rust/parity/` comparing it with the
+   TypeScript original (randomised + edge corpus, ≥100 000 cases for pure logic, 0 differences),
+   plus `cargo fmt`, `cargo clippy -D warnings`, `cargo test`.
+3. TypeScript stays authoritative until a route is switched in the Rust front; switching is
+   per route, behind the existing proxy fallback, and recorded in the route ledger.
+4. No live external side effects in tests (no ISDS sending, no real OAuth, no provider calls).
+5. Legal content (deadline rules, holidays) stays `synthetic_only` / provisional until MČ and VŘ
+   approve it; the run does not approve rules.
+6. Commit per finished unit (`Co-authored-by: Perplexity <noreply@perplexity.ai>`), push, update
+   `PORTING.md` and this checklist. Stop and report only on a real blocker (missing credentials,
+   destructive action, legal decision).
+
+## Execution order
+
+### WP 1.3 core utilities
+- [x] text merge (diff3) — 200 012 cases
+- [x] jsonc read: `parse` + `printParseErrorCode` — 200 000 cases
+- [x] jsonc write (200 000 cases, 0 differences): `modify` (setProperty + format) + `applyEdits`, used by
+      `updateJsoncTopLevel`/`updateJsoncPath` and the desktop opencode migration
+- [x] `readJsoncFile` / `updateJsonc*` / `writeJsoncFile` file helpers in Rust (same 422 details)
+- [x] frontmatter read (100 607 cases, 0 differences under TZ=UTC): `parseFrontmatter` = gray-matter 4.0.3
+      (engine selection, `---lang`, excerpt off, JS engine disabled) over **js-yaml 3.15.2
+      `safeLoad`** (loader ~1 900 lines + DEFAULT_SAFE schema: timestamps → Date, merge keys,
+      binary, omap/pairs/set) + the OpenCode `sanitize` retry.
+- [ ] `buildFrontmatter` = `yaml` 2 `stringify`. Parity: corpus of all SKILL.md/agent/command files in the repo + fuzz.
+      Then `wiki/properties.ts` (`yaml` 2 `parseDocument`/CST) separately.
+- [ ] canonical paths, line diff, hashes
+
+### WP 1.4 governance
+- [ ] audit hash chain (append, verify) with byte-identical records
+- [ ] approvals + remembered approvals
+- [ ] AI-governance policy evaluation
+
+### WP 2.2 / 2.3 store and calendar routes
+- [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`
+- [ ] remaining read-only store routes, then atomic writes + watcher
+
+### WP 1.5 / 1.6
+- [ ] ISDS SOAP client on recorded fixtures
+- [ ] schema bridge (zod → JSON Schema → typify; ts-rs back)
+
+### Phase 2 route groups (2.4 → 2.12), then 2.13 Node removal, then Phase 3 (Tauri)
+
+Each group: inventory routes → port read routes → port write routes → e2e on the test app →
+ledger update → test-app release (`alpha-rust-v0.0.N`) when a user-visible group lands.

@@ -1,0 +1,16 @@
+[package]
+name = "lawoss-deadlines"
+description = "Deadline rule engine (port of apps/server/src/calendar/deadline-rules.ts)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+jiff.workspace = true
+lawoss-dates.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

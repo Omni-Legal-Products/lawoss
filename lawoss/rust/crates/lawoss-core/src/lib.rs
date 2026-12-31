@@ -1,0 +1,10 @@
+//! Pure LAWOSS utilities (WP 1.3 of docs/rust/PORTING.md). Each module mirrors one TypeScript
+//! module byte for byte and is checked against it by a parity script in `lawoss/rust/parity/`.
+
+pub mod diff3;
+pub mod frontmatter;
+pub mod jsonc;
+pub mod jsonc_edit;
+pub mod jsonc_file;
+pub mod text_merge;
+pub mod yaml;

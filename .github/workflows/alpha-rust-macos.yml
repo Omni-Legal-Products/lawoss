@@ -1,0 +1,161 @@
+# LAWOSS Rust test app ("LAWOSS Rust", docs/rust/TEST-APP.md): macOS arm64, ad-hoc signed.
+# - push to rust/test-app: build, startup test, upload the .app as a workflow artifact.
+# - push of a tag alpha-rust-v<version> (e.g. alpha-rust-v0.0.1): the same, then a GitHub
+#   prerelease with the zipped app. Never marked latest, never touches the LAWOSS updater feeds.
+name: Alpha Rust (macOS arm64)
+
+on:
+  push:
+    branches: [rust/test-app]
+    tags: ["alpha-rust-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpha-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  opencode-engine:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci-opencode-derivative.yml
+    with:
+      build-mode: development
+      ref: ${{ github.sha }}
+
+  sandbox-runtime:
+    uses: ./.github/workflows/sandbox-runtime.yml
+    with:
+      ref: ${{ github.sha }}
+      targets: darwin-arm64
+      run_tests: false
+
+  build:
+    needs: [opencode-engine, sandbox-runtime]
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      NODE_OPTIONS: --max-old-space-size=12288
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/alpha-rust-v* ]]; then v="${GITHUB_REF#refs/tags/alpha-rust-v}"; publish=true
+          else v="0.0.0-rust.${GITHUB_RUN_NUMBER}"; publish=false; fi
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "invalid version $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node (package-runtime.mjs requires exactly 24.22.1)
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.1
+
+      - name: Download the same-run source-built engine
+        uses: actions/download-artifact@v4
+        with:
+          name: opencode-derivative-ci
+          path: ${{ runner.temp }}/opencode-derivative
+
+      - name: Verify and prepare the selected engine
+        uses: ./.github/actions/setup-opencode
+        with:
+          build-mode: development
+          archive-directory: ${{ runner.temp }}/opencode-derivative/archives
+          manifest-sha256: ${{ needs.opencode-engine.outputs.manifest-sha256 }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.4.0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Rust toolchain (pinned by lawoss/rust/rust-toolchain.toml)
+        working-directory: lawoss/rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-runtime-darwin-arm64
+          path: ${{ runner.temp }}/sandbox-runtime
+
+      - name: Unpack protected runtime
+        shell: bash
+        run: |
+          mkdir -p apps/server/resources/agent-sandbox/runtime
+          tar -xzf "$RUNNER_TEMP/sandbox-runtime/sandbox-runtime.tgz" -C apps/server/resources/agent-sandbox/runtime
+
+      - name: Build LAWOSS Rust
+        env:
+          LAWOSS_RUST_APP_VERSION: ${{ steps.version.outputs.version }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: node lawoss/rust/scripts/build-rust-app.mjs
+
+      - name: Verify packaged startup
+        timeout-minutes: 5
+        run: node apps/desktop/scripts/packaged-startup-regression.mjs "apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app/Contents/MacOS/LAWOSS Rust"
+
+      - name: Verify identity, bundled Rust front and version
+        shell: bash
+        run: |
+          app="apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")" = app.lawoss.desktop.rust
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "${{ steps.version.outputs.version }}"
+          ! /usr/libexec/PlistBuddy -c 'Print CFBundleURLTypes' "$app/Contents/Info.plist" >/dev/null 2>&1
+          test -x "$app/Contents/Resources/rust/lawoss-server"
+          codesign --verify --deep "$app"
+
+      - name: Zip
+        id: zip
+        shell: bash
+        run: |
+          name="LAWOSS-Rust-${{ steps.version.outputs.version }}-mac-arm64.zip"
+          ditto -c -k --keepParent "apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app" "$RUNNER_TEMP/$name"
+          (cd "$RUNNER_TEMP" && shasum -a 256 "$name" > "$name.sha256")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lawoss-rust-mac-arm64-${{ steps.version.outputs.version }}
+          path: |
+            ${{ runner.temp }}/${{ steps.zip.outputs.name }}
+            ${{ runner.temp }}/${{ steps.zip.outputs.name }}.sha256
+          retention-days: 14
+
+      - name: Publish prerelease
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Testovací aplikace **LAWOSS Rust** ${{ steps.version.outputs.version }} (macOS arm64, ad-hoc podpis) z větve \`rust/test-app\`, commit ${GITHUB_SHA::9}.
+
+          Samostatná aplikace vedle LAWOSS: vlastní ID \`app.lawoss.desktop.rust\`, data a složka projektů; neaktualizuje se a nepřebírá odkazy \`legalwork://\`.
+          Obsahuje Rust HTTP vrstvu před Node serverem a výpočet lhůt v Rustu ve stínovém režimu. Popis a kontrola: \`docs/rust/TEST-APP.md\`.
+
+          Jen pro testování, ne pro práci se skutečnými spisy. První spuštění: pravým tlačítkem → Otevřít.
+          EOF
+          gh release create "$tag" "$RUNNER_TEMP/${{ steps.zip.outputs.name }}" "$RUNNER_TEMP/${{ steps.zip.outputs.name }}.sha256" \
+            --title "LAWOSS Rust alpha v${{ steps.version.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md" \
+            --prerelease --latest=false --verify-tag

@@ -37,15 +37,18 @@ test("the quality model reads block crops and the text lines outside them, two a
   const root = await mkdtemp(join(tmpdir(), "ocr-lines-"));
   const runtime = new OcrRuntime(root);
   const line = { x: 0.1, y: 0.8, width: 0.5, height: 0.05 };
-  const quality = async (lines: object[] | "none") => {
+  const quality = async (lines: object[] | "none", waitForPair = false) => {
     const nativePath = join(root, `native-${randomUUID()}.cjs`);
     await writeFile(nativePath, lines === "none" ? "process.exit(4);" : lineWorker(`if (!request.detectOnly) process.exit(4); reply({ lines: ${JSON.stringify(lines)} });`));
     const prompts: string[] = [];
-    let active = 0, most = 0;
+    let active = 0, most = 0, paired = () => {};
+    // Hold the first answer until the second slot starts, independent of PNG encoding speed.
+    const pair = new Promise<void>(resolve => { paired = resolve; });
     // Answers with the prompt and the token limit; records how many crops were read at once.
     const reader = { close() {}, async read(request: VlRequest) {
       most = Math.max(most, ++active);
-      await new Promise(resolve => setTimeout(resolve, 5));
+      if (active === 2) paired();
+      if (waitForPair) await pair;
       active--; prompts.push(request.prompt);
       return { text: `${request.prompt} ${request.limit}`, cut: false };
     } };
@@ -56,7 +59,7 @@ test("the quality model reads block crops and the text lines outside them, two a
   const context = { languages: [], signal: new AbortController().signal };
   try {
     const blocks = [{ label: "text", box: { x: 0.1, y: 0.1, width: 0.8, height: 0.2 } }, { label: "text", box: { x: 0.1, y: 0.4, width: 0.8, height: 0.2 } }];
-    const read = await quality([line]);
+    const read = await quality([line], true);
     expect((await read.engine.recognize({ ...await ocrTestPage(), blocks }, context)).text).toBe("OCR: 4096\nOCR: 4096\nOCR: 512");
     expect(read.most()).toBe(2);
     // Layout without blocks: a page without text lines is blank and needs no model; text lines mean the page is read whole.

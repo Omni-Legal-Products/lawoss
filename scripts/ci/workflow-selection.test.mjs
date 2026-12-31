@@ -187,7 +187,7 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   const packaging = workflow('ci-desktop-packaging').on;
   assert.deepEqual(Object.keys(packaging).sort(), ['pull_request', 'push', 'workflow_call', 'workflow_dispatch']);
   const pushBranches = ['dev', 'ci/local-macos/pr-[0-9]+/[0-9a-f]+'];
-  assert.deepEqual(packaging.pull_request.branches, ['dev']);
+  assert.deepEqual(packaging.pull_request.branches, ['dev', 'rust/main', 'rust/full-port']);
   assert.deepEqual(packaging.push.branches, pushBranches);
   assert.deepEqual(main.on.push.branches, pushBranches);
   assert.match(main.jobs.changes.if, /!github\.event\.deleted/);

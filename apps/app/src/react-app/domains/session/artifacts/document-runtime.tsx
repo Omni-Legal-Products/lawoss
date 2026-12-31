@@ -146,6 +146,11 @@ function RuntimeDocument({ entry, runtime, parking }: { entry: Entry; runtime: R
     const parent = committedDestination ?? [...entry.previews].find(node => node.isConnected) ?? parking;
     if (committedDestination !== destination) runtime.changed();
     if (!parent || entry.host.parentElement === parent) return;
+    // A parked workbook allocates canvas backing stores at the host's pixel size.
+    // Keep a usable off-screen grid and give the visible panel its full dimensions.
+    const parkedSheet = parent === parking && /\.xlsx$/i.test(entry.props.tab.label);
+    entry.host.style.maxWidth = parkedSheet ? "560px" : "";
+    entry.host.style.maxHeight = parkedSheet ? "420px" : "";
     if (entry.host.isConnected && parent.isConnected && "moveBefore" in parent && typeof parent.moveBefore === "function") parent.moveBefore(entry.host, null);
     else parent.appendChild(entry.host);
   });

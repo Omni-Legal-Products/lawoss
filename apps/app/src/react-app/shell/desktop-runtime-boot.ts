@@ -68,6 +68,22 @@ function isRuntimeBootResult(value: unknown): value is RuntimeBootResult {
   return typeof value === "object" && value !== null;
 }
 
+function publishLegalworkServerInfo(serverInfo: BootLegalworkServerInfo | null | undefined) {
+  if (!serverInfo?.baseUrl) return;
+  writeLegalworkServerSettings({
+    urlOverride: serverInfo.baseUrl,
+    token: serverInfo.ownerToken?.trim() || serverInfo.clientToken?.trim() || undefined,
+    hostToken: serverInfo.hostToken?.trim() || undefined,
+    portOverride: serverInfo.port ?? undefined,
+    remoteAccessEnabled: serverInfo.remoteAccessEnabled === true,
+  });
+  try {
+    window.dispatchEvent(new CustomEvent("legalwork-server-settings-changed"));
+  } catch {
+    // The window may have closed while its desktop connection was resolving.
+  }
+}
+
 /** Polls the desktop runtime until the embedded server listens (or `stop()`
  * says the bootstrap finished on its own). */
 async function waitForListeningServer(stop: () => boolean): Promise<BootLegalworkServerInfo | null> {
@@ -95,6 +111,25 @@ export function useDesktopRuntimeBoot() {
   const { setPhase, setError, markReady } = useBootState();
   const { setActive } = useServer();
 
+  // The Rust test app can fall back to Node or rebind after a server restart.
+  // Fetch the current connection from the owning desktop bridge, never from the event.
+  useEffect(() => {
+    if (!isElectronRuntime()) return;
+    let generation = 0;
+    const refresh = async () => {
+      const request = ++generation;
+      const info = await legalworkServerInfo().catch(() => null);
+      if (request === generation && isLegalworkServerInfoLike(info) && isLegalworkServerReady(info)) {
+        publishLegalworkServerInfo(info);
+      }
+    };
+    window.addEventListener("lawoss:desktop-server-changed", refresh);
+    return () => {
+      generation++;
+      window.removeEventListener("lawoss:desktop-server-changed", refresh);
+    };
+  }, []);
+
   useEffect(() => {
     if (!isDesktopRuntime()) {
       // Web/headless: nothing to spawn, we're instantly "ready".
@@ -120,25 +155,6 @@ export function useDesktopRuntimeBoot() {
         }
         hydrateLegalworkServerSettingsFromEnv();
         const preferredRemoteAccess = readLegalworkServerSettings().remoteAccessEnabled === true;
-
-        const publishLegalworkServerInfo = (serverInfo: BootLegalworkServerInfo | null | undefined) => {
-          if (!serverInfo?.baseUrl) return;
-          writeLegalworkServerSettings({
-            urlOverride: serverInfo.baseUrl,
-            token:
-              serverInfo.ownerToken?.trim() ||
-              serverInfo.clientToken?.trim() ||
-              undefined,
-            hostToken: serverInfo.hostToken?.trim() || undefined,
-            portOverride: serverInfo.port ?? undefined,
-            remoteAccessEnabled: serverInfo.remoteAccessEnabled === true,
-          });
-          try {
-            window.dispatchEvent(new CustomEvent("legalwork-server-settings-changed"));
-          } catch {
-            /* ignore */
-          }
-        };
 
         const startServerWithoutDesktopWorkspace = async () => {
           setPhase("starting-engine", "Starting LegalWork server");

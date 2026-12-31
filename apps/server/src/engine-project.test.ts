@@ -461,3 +461,70 @@ test("#509: projekcia inej inštalácie s rovnakou cestou knižnice (rovnaký po
     expect(await readFile(join(root, "private", "native-project-projection-recovery", checksum(workspace.id), `${checksum(elsewhere)}.jsonc`), "utf8")).toBe(elsewhere);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+// LAWOSS #509 (oprava 30. 12. 2026): an installation of another version generates other entries; the folder must not
+// end up with two generated files, and a duplicate left by earlier releases is retired.
+test("#509: projekcia inej verzie (iné položky) sa prevezme; úprava hodnoty nie a druhý súbor nevznikne; duplikát sa odloží", async () => {
+  const { root, directory, config, workspace } = await fixture();
+  const other = secondInstallation(root, config);
+  const opencode = join(directory, ".opencode");
+  const archived = async (dir: string) => (await readdir(join(root, dir), { recursive: true }).catch(() => [] as string[])).filter(name => name.endsWith(".foreign.jsonc"));
+  try {
+    const inputA = Schema.decodeUnknownSync(Config.Info)({ agents: { legalwork: { system: "Synthetic managed prompt", steps: 5, hidden: false } } });
+    const inputB = Schema.decodeUnknownSync(Config.Info)({ agents: { legalwork: { system: "Synthetic managed prompt", steps: 5, hidden: false }, isir: { system: "Synthetic second agent", steps: 3, hidden: false } } });
+    // B (another version: one more agent) writes first; A has no receipt and takes it over in place.
+    const path = await writeNativeProjectProjection(other, workspace, inputB);
+    const fromB = await readFile(path, "utf8");
+    expect(await writeNativeProjectProjection(config, workspace, inputA)).toBe(path);
+    expect(await readFile(path, "utf8")).toContain(`${join(root, "private")}/`);
+    expect((await readdir(opencode)).sort()).toEqual(["opencode.json"]);
+    expect(await archived("private")).toHaveLength(1);
+    expect((await engineProjectStatus(config, workspace)).state).toBe("ready");
+
+    // A lawyer's change of a value inside a shared entry stays a conflict, and B does not write opencode.jsonc beside it.
+    const header = fromB.slice(0, fromB.indexOf("\n") + 1);
+    const json = JSON.parse(fromB.slice(header.length)) as { agents: Record<string, Record<string, unknown>> };
+    json.agents.legalwork!.steps = 50;
+    const editedFromA = `${header}${JSON.stringify(json, null, 2)}\n`.replaceAll(join(root, "private-b"), join(root, "private-c"));
+    // A third installation without a receipt (C) must not take it over, and must not write opencode.jsonc beside it.
+    const third = { ...config, configPath: join(root, "private-d", "server.json") };
+    await rm(path); await writeFile(path, editedFromA);
+    await expect(writeNativeProjectProjection(third, workspace, inputB)).rejects.toMatchObject({ code: "project_engine_configuration_conflict" });
+    expect(await readFile(path, "utf8")).toBe(editedFromA);
+    expect((await readdir(opencode)).sort()).toEqual(["opencode.json"]);
+
+    // Duplicate from earlier releases: A's own file in opencode.json, B's generated file in opencode.jsonc.
+    await rm(path);
+    await writeNativeProjectProjection(config, workspace, inputA);
+    await writeFile(join(opencode, "opencode.jsonc"), fromB);
+    // B's library still exists on this computer (B is alive here): its file is left alone.
+    expect(await writeNativeProjectProjection(config, workspace, inputA)).toBe(path);
+    expect((await readdir(opencode)).sort()).toEqual(["opencode.json", "opencode.jsonc"]);
+    // B was removed from this computer (its library is gone): the dead duplicate is archived and removed.
+    await rm(join(root, "private-b"), { recursive: true, force: true });
+    expect(await writeNativeProjectProjection(config, workspace, inputA)).toBe(path);
+    expect((await readdir(opencode)).sort()).toEqual(["opencode.json"]);
+    const archive = await archived("private");
+    expect(await Promise.all(archive.map(name => readFile(join(root, "private", name), "utf8")))).toContain(fromB);
+
+    // An authored opencode.jsonc is never retired.
+    const authored = "{ \"model\": \"fixture/authored\" }\n";
+    await writeFile(join(opencode, "opencode.jsonc"), authored);
+    await writeNativeProjectProjection(config, workspace, inputA);
+    expect(await readFile(join(opencode, "opencode.jsonc"), "utf8")).toBe(authored);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("#509: bez potvrdenky sa prevezme vygenerovaný opencode.jsonc na mieste, nevznikne druhý opencode.json", async () => {
+  const { root, directory, config, workspace } = await fixture();
+  const other = secondInstallation(root, config);
+  const opencode = join(directory, ".opencode");
+  try {
+    const input = Schema.decodeUnknownSync(Config.Info)({ agents: { legalwork: { system: "Synthetic managed prompt", steps: 5, hidden: false } } });
+    const fromB = (await (async () => { const path = await writeNativeProjectProjection(other, workspace, input); const text = await readFile(path, "utf8"); await rm(path); return text; })());
+    await writeFile(join(opencode, "opencode.jsonc"), fromB);
+    expect(await writeNativeProjectProjection(config, workspace, input)).toBe(join(opencode, "opencode.jsonc"));
+    expect((await readdir(opencode)).sort()).toEqual(["opencode.jsonc"]);
+    expect(await readFile(join(opencode, "opencode.jsonc"), "utf8")).toContain(`${join(root, "private")}/`);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

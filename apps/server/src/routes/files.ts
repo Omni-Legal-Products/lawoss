@@ -1,6 +1,7 @@
 import { resolveWithinRoot } from "../paths.js";
 import { remapHistoricalFilePath } from "../lawoss/workspace-history.js";
 import { writeConditionalText } from "../lawoss/conditional-text-write.js";
+import { atomicWrite } from "../lawoss/atomic-write.js";
 import { childPathWithin } from "../lawoss/path-within.js";
 import { resolveWorkspaceFilePath, resolveReadableWorkspaceFilePath, recheckWorkspaceFilePath } from "../lawoss/filesystem-boundary.js";
 import { nestedClientFileGuard } from "../lawoss/nested-client-files.js";
@@ -19,7 +20,7 @@ import { importProjectFile, renameProjectFileEntry, projectFileParent, readProje
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { realpath } from "../lawoss/canonical-path.js";
-import { mkdir, opendir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, opendir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { recordAudit } from "../audit.js";
@@ -63,6 +64,7 @@ type ReadJsonBody = (request: Request) => Promise<Record<string, unknown>>;
 interface RegisterFileRoutesOptions {
   routes: Route[];
   config: ServerConfig;
+  beforeLargeWorkbook?: (signal: AbortSignal) => Promise<void>;
   jsonResponse: JsonResponse;
   readJsonBody: ReadJsonBody;
   ensureWritable: (config: ServerConfig) => void;
@@ -723,9 +725,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const capture = await beginFileAction(config, ctx, workspace.id, relativePath, "workspace inbox", "Attached");
     await ensureDir(dirname(dest));
     const bytes = Buffer.from(await file.arrayBuffer());
-    const tmp = `${dest}.tmp-${shortId()}`;
-    await writeFile(tmp, bytes, { flag: "wx" });
-    await rename(tmp, dest);
+    await atomicWrite(dest, file => file.writeFile(bytes), { signal: ctx.request.signal });
 
     await recordAudit(workspace.path, {
       id: shortId(),
@@ -1012,9 +1012,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
           }
 
           await ensureDir(dirname(entry.absPath));
-          const tmp = `${entry.absPath}.tmp-${shortId()}`;
-          await writeFile(tmp, entry.bytes, { flag: "wx" });
-          await rename(tmp, entry.absPath);
+          await atomicWrite(entry.absPath, file => file.writeFile(entry.bytes), { signal: ctx.request.signal });
           const after = await statWithAdvancedMtime(entry.absPath, before ? before.mtimeMs : null); // 🟡 LAWOSS: Windows granularita času
           const revision = fileRevision(after);
 
@@ -1321,9 +1319,10 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const hints = !relativePath && dirents.length <= FILE_LIST_MAX_ENTRIES
       ? new Set(ctx.url.searchParams.getAll("rootNameHint")) : undefined;
     const candidates = hints?.size ? dirents.filter(entry => hints.has(entry.name)) : dirents;
-    // Windows showing this folder hear when it changes instead of re-reading it on a timer.
-    // Scoped like the live-subscription folder watch (live-subscriptions.ts), so both coalesce into one event.
-    watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
+    // Background scans must not evict visible folders or repeatedly rebuild macOS FSEvents streams.
+    if (ctx.url.searchParams.get("watch") !== "false") {
+      watchListedFolder(scopedPath, () => announceSyncChange(config, "files", { kind: "files", workspaceId: workspace.id, path: relativePath }));
+    }
     type DirectoryEntry = { name: string; path: string; kind: "file" | "dir"; empty?: boolean; size?: number; updatedAt?: number };
     const entries = (
       await Promise.all(
@@ -1373,13 +1372,22 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
     const fromWorkspace = isAbsolute(requested) ? relative(workspace.path, requested) : requested;
     const insideWorkspace = fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace);
     const relativePath = normalizeWorkspaceRelativePath(insideWorkspace ? fromWorkspace : requested, { allowSubdirs: true });
-    const absPath = await readable(ctx, workspace.path, relativePath);
-    if (!(await exists(absPath))) {
-      throw new ApiError(404, "file_not_found", "File not found");
-    }
-    const info = await stat(absPath);
-    if (!info.isFile()) {
-      throw new ApiError(404, "file_not_found", "File not found");
+    const source = async (root: string) => {
+      const absPath = await readable(ctx, root, relativePath);
+      const info = (await exists(absPath)) ? await stat(absPath) : null;
+      if (!info?.isFile()) throw new ApiError(404, "file_not_found", "File not found");
+      return { absPath, info };
+    };
+    let { absPath, info } = await source(workspace.path);
+    // The XLSX editor expands a compressed workbook into several in-memory representations.
+    if (options.beforeLargeWorkbook && /\.xlsx$/i.test(relativePath) && info.size >= 1024 * 1024) {
+      const { signal } = ctx.request;
+      await options.beforeLargeWorkbook(signal).catch(() => { /* Memory relief is best effort. */ });
+      signal.throwIfAborted();
+      // Recheck authorisation and stream metadata after the engine's bounded idle probe.
+      const current = await source((await resolveWorkspace(config, ctx.params.id)).path);
+      if (current.absPath !== absPath) throw new ApiError(409, "conflict", "File location changed before download");
+      info = current.info;
     }
 
     const headers = new Headers();
@@ -1468,12 +1476,12 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       }
 
       await ensureDir(dirname(absPath));
-      const tmp = `${absPath}.tmp-${shortId()}`;
-      try {
-        if (binary) await receiveRequestFile(ctx.request, tmp, PDF_MAX_BYTES);
-        else if (bytes) await writeFile(tmp, bytes, { flag: "wx" });
-        await rename(tmp, absPath);
-      } finally { await rm(tmp, { force: true }); }
+      if (bytes) {
+        const content = bytes;
+        await atomicWrite(absPath, file => file.writeFile(content), { signal: ctx.request.signal });
+      } else {
+        await atomicWrite(absPath, file => receiveRequestFile(ctx.request, file, PDF_MAX_BYTES), { mode: 0o600, signal: ctx.request.signal });
+      }
       const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt); // 🟡 LAWOSS: Windows granularita času
       const revision = fileRevision(after);
       recordWorkspaceFileEvent(workspace.id, { type: "write", path: relativePath, revision });
@@ -1565,7 +1573,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       }
 
       await recheckWorkspaceFilePath(workspace.path, relativePath, absPath);
-      await writeConditionalText(workspace.path, join(workspace.path, relativePath), written, expectedContent);
+      await writeConditionalText(workspace.path, join(workspace.path, relativePath), written, expectedContent, ctx.request.signal);
       const after = await statWithAdvancedMtime(absPath, beforeUpdatedAt); // 🟡 LAWOSS: Windows granularita času
       const revision = fileRevision(after);
 

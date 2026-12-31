@@ -1,5 +1,57 @@
 # LAWOSS downstream patches
 
+## Meranie RAM, vyhľadávanie a spracovanie dokumentov (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/connections/{native-mcp.ts,use-mcp-connected-count.ts}`, `apps/app/src/app/lib/opencode-catalog-ready.ts`, `apps/app/src/react-app/infra/provider-list-query.ts`, `apps/app/tests/{native-mcp-requests.test.ts,provider-catalog-resident.test.ts}`, `apps/server/src/server.ts`, `apps/server/src/lawoss/{engine-mcp-budget.ts,engine-mcp-budget.test.ts,session-list-isolation.e2e.test.ts}` | Pravidelná kontrola počtu pripojených MCP číta iba už aktívnu lokalitu. Obnovenie existujúceho katalógu po štarte priečinka nespúšťa konektory vyradenej lokality. Prvé otvorenie klienta, explicitné načítanie, prihlásenie a opätovné pripojenie ostávajú aktívne. |
+| `scripts/memory-budget/{run.mjs,memory.mjs,memory.test.mjs,footprint.c,search.mjs,ocr.mjs,workbook.mjs}` | Brána #367 overuje úplné vzorky jednotlivých fáz a hlási medzery. Na Macu číta fyzickú pamäť potomkov cez pomocný program počas testu. Voliteľne meria aj vyhľadávanie, lokálne OCR, rozloženie, uvoľnenie modelov a otvorenie hárka. |
+| `apps/server/src/reviews/{chunks.ts,chunks.test.ts}`, `apps/server/src/content-search.test.ts` | Posuvné čítanie strán pri prekrývajúcich sa úsekoch zachováva zdroje, citácie a veľkostný limit. |
+| `apps/app/src/react-app/domains/session/artifacts/{office-workbook.ts,office-workbook.worker.ts,document-runtime.tsx}`, `apps/app/tests/{office-workbook-worker.test.ts,fixtures/office-workbook-large.ts,fixtures/office-workbook-data.ts}` | Výpočet rozmerov hárka počas existujúceho prechodu bunkami. V8 pri ukladaní veľkých hárkov nedostane každú bunku ako samostatný argument. Pracovné vlákno ponechá jedinú pôvodnú mriežku a pri ukladaní znova načíta XML hárka z archívu. Skrytý editor XLSX používa menšiu plochu do presunu na viditeľný panel. |
+| `apps/server/resources/ocr/{layout-worker.cjs,layout-resize.cjs,layout.wasm}`, `apps/desktop/{electron/packaged-ocr.test.mjs,scripts/check-packaged-security.mjs}` | Pribalený Rust/Wasm pre zmenu rozmerov, overenie kontrolného súčtu a záložný výpočet v JS. ONNX načíta súbor priamo. Zdroj a reprodukovateľné kontroly sú v [lawoss/ocr](lawoss/ocr/README.md). |
+| `apps/server/src/ocr/{local.ts,vl-blocks.ts,vl-blocks.test.ts,native.test.ts,worker-process.ts,worker-process.test.ts}` | Výrezy vznikajú až pre voľné čítacie sloty. Pri prepnutí lokálneho modelu sa pred štartom ďalšieho procesu čaká na uvoľnenie predchádzajúceho. Na macOS oba modely spúšťame bez vyrovnávacej pamäte veľkých alokácií. |
+| `apps/server/src/{server.ts,types.ts,managed-engine-lifecycle.ts,managed-engine-lifecycle.test.ts,lawoss-engine-mcp-budget.e2e.test.ts,routes/files.ts}`, `apps/server/src/lawoss/{engine-mcp-budget.ts,engine-mcp-budget.test.ts}`, `apps/server/src/document-preparation/{service.ts,service.test.ts}` | Pred prvou analýzou rozloženia na žiadosť používateľa a pri sťahovaní XLSX od 1 MiB môže správca uvoľniť nečinné MCP vlastného enginu. Kontroluje aktivitu aj po odpovedi enginu a chráni prihlásenie, obnovu a prebiehajúcu prácu. |
+| `apps/app/src/app/lib/legalwork-server.ts`, `apps/app/src/lawoss/{lite/client-row-data.ts,okf/read-model.ts}`, `apps/server/src/routes/files.ts`, `apps/server/src/lawoss/background-folder-watch.e2e.test.ts` | Čítanie kariet klientov a prehľadu OKF na pozadí neprepisuje sledované priečinky viditeľného panela Súbory. Predvolené správanie API ostáva zachované. |
+
+## Integrácia samostatnej testovacej aplikácie LAWOSS Rust (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/desktop/electron/{main.mjs,runtime.mjs,runtime.test.mjs,preload.cjs,lawoss-rust-variant.mjs}`, `apps/app/src/react-app/shell/desktop-runtime-boot.ts` | Samostatný profil a projekty. Vlastník servera spustí Rust so súkromným vstupom, oznámi pripravený port, pri výpadku prepne rozhranie na Node a pri ukončení počká na proces. Testovací variant na macOS používa sledovanie súborov servera bez duplicitného sledovania enginom. |
+| `apps/server/src/{reload-watcher.ts,reload-watcher.test.ts}` | Testovacia aplikácia na macOS kontroluje odtlačky konfigurácie aktívnych projektov po troch sekundách od dokončenia predchádzajúceho kola. Používa existujúci limit dvoch čítaní a pri zatvorení zruší ďalšie kolo. |
+| `apps/server/src/lawoss/session-list-isolation.e2e.test.ts`, `apps/server/src/lawoss-engine-mcp-budget.e2e.test.ts` | Izolácia testovacích konfigurácií a rozlíšenie otvoreného klienta od neaktívneho klienta pri pasívnom čítaní. |
+| `apps/desktop/.gitignore` | Lokálne súbory testovacej aplikácie zostávajú mimo verziovania. |
+| `.github/workflows/{ci-rust,ci-desktop-packaging}.yml`, `scripts/ci/workflow-selection.test.mjs` | CI overuje obnoviteľnosť OCR modulu a spúšťa balenie Linuxu a Windows x64 aj ARM64 pre PR proti `rust/full-port`. |
+
+## Server Rust a zhoda s TypeScriptom (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/rust/{czsk.ts,czsk.test.ts,deadlines.ts,deadlines.test.ts}`, `apps/server/src/lawoss/deadlines/service.ts` | Zdieľané načítanie, bezpečný návrat k výpočtu TypeScript pri chybe v režime shadow a testy výberu pravidiel. |
+| `apps/server/src/server.ts`, `.github/workflows/ci-rust.yml` | Rust aj Node umožňujú hlavičku `X-Lawoss-Resident-Only` pre pasívne požiadavky. CI porovnáva odpovede oboch serverov, prístupové pravidlá, SSE aj zápisy. |
+
+## Adaptér termínov Rust (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/rust/{deadlines.ts,deadlines.test.ts}`, `.github/workflows/ci-rust.yml` | Jedna súbežná inicializácia overeného Wasm. Zlyhanie v režime shadow zachová odpoveď aj chybu pôvodného výpočtu. |
+
+## Rust jadro, fáza 1: lehoty cez WebAssembly (2026-12-27)
+
+Návrh [ADR 0029](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/pull/184) (zatiaľ neschválený), plán `docs/rust/PLAN.md`. Predvolene vypnuté; zapína sa premennou `LAWOSS_RUST_DEADLINES` (`shadow` alebo `rust`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/calendar/skills.ts` | +1 import, +1 obal: `calculator.calculate(input)` ide cez `withRustDeadline` z `lawoss/rust/deadlines.ts`. Bez premennej sa správa ako upstream. Kontrola hashu `calculate.mjs` ostáva vo všetkých režimoch. |
+
+
+## Základ jadra Rust (2026-12-28)
+
+| Súbory | Zmena |
+|---|---|
+| `.github/workflows/ci-rust.yml` | Pripnuté nástroje a závislosti, porovnanie s pôvodným výpočtom TypeScript. |
+| `scripts/ci/workflow-selection.test.mjs`, `.github/workflows/{ci-desktop-packaging,ci-docx,ci-i18n,ci-legalwork-ui-mcp,ci-telegram}.yml` | Kontrola cieľových vetiev balenia zohľadňuje aj integračnú vetvu `rust/main`. |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.
@@ -2813,7 +2865,10 @@ Baseline `dev` `34df1a4f` (po syncu v0.2.4, #161), upstream `v0.2.9`. Merge má 
 | `apps/server/src/model-catalog-routes.test.ts` | Upstream test relé nahradený testom LAWOSS: nastavenie je vždy vypnuté, zapnutie vráti 409, relé neexistuje. |
 | `apps/server/src/provider-model-catalog.ts` | Iba `parseProviderModelCatalog(data, providerId)` ako obal nad upstream `providerModelsFromCatalog`. Sieťová funkcia s adresou Eigenweltu ostáva, server ju nevolá (stráž `STRUCTURE`, záznam v `ALLOWED`). |
 | `apps/server/src/routes/files.ts` | Vo vnútri upstream `withFileWriteLock`: `recheckWorkspaceFilePath`, `flag: "wx"`, porovnanie obsahu s `baseContent`, `writeConditionalText`; `expectedContent` sa zúži pred uzáverom zámku. |
+| `apps/server/src/{file-upload.ts,project-files.e2e.test.ts,routes/files.ts,lawoss/atomic-write.ts,lawoss/atomic-write.test.ts,lawoss/conditional-text-write.ts}` | Zdieľané výhradné vytvorenie dočasného súboru a upratanie iba vlastného súboru. Regresie súbežného zápisu pri rovnakej veľkosti, zlyhania premenovania a odpojenia pri prenose. |
+| `apps/server/src/lawoss/{advance-mtime.ts,advance-mtime.test.ts}` | Kontrola revízie porovnáva celé milisekundy. Čas posledného zápisu ostáva v presnosti súborového systému. |
 | `apps/server/src/routes/files.ts` (zápisy `raw`, `content`, `write-batch`) | Po zápise `statWithAdvancedMtime()` z `lawoss/advance-mtime.ts`: ak sa čas zmeny neposunul (Windows, granularita ~15 ms), nastaví sa o 1 ms za pôvodný. Inak by dva súbežné zápisy s rovnakým `baseUpdatedAt` oba uspeli (upstream test „concurrent raw and text writes“ na Windows). |
+| `apps/server/src/routes/files.ts` (`write-batch`, nahrávanie do inboxu) | Vlastný dočasný súbor `*.tmp-<id>` sa zmaže aj pri zlyhaní `rename` (napr. cieľ je priečinok); inak zostal v spise (nález F-2.2-2). `statWithAdvancedMtime` porovnáva celé milisekundy, aby sa revízia `floor(mtimeMs):size` zmenila aj pri zápise s rovnakou veľkosťou v tej istej milisekunde (nález F-2.2-1, strata zmeny pri súbežnom `If-Match`). |
 | `apps/server/src/skills.ts`, `apps/server/src/commands.ts` | Upstream `skillPathForScope` cez `resolveWorkspaceFilePath` pri projektovom upsert a delete; skenovanie `Skills/` s `workspaceRoot` (symlink mimo workspace sa preskočí). Rekurzia upstream `listCommandsInDir` nesie `repairLegacy` a `workspaceRoot`. |
 | `apps/server/src/legalwork-runtime-config.ts` | Uložené a externé priečinky skills idú pri izolovanom spravovanom engine (upstream #227, `agentSandboxEnabled`) do `skills.paths`, inak ako zoznam. Ostáva `lawoss-okf-handoff`, globálni poskytovatelia a Eigenwelt v `disabled_providers`. |
 | `apps/server/src/embedded-app-files.e2e.test.ts` | Asercie skills prijímajú zoznam aj `{ paths }` (izolovaný engine od v0.2.9). |

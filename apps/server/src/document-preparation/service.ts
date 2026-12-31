@@ -86,6 +86,8 @@ export class DocumentPreparation {
   private readonly layout: DocumentLayout;
   constructor(private readonly ocr: OcrManager, private readonly options: {
     layout?: DocumentLayout;
+    /** Best-effort memory relief before the first layout request of a user job. */
+    beforeLayout?: (signal: AbortSignal) => Promise<void>;
     snapshot?: () => Promise<Snapshot>;
     open?: (bytes: Uint8Array, kind: "pdf" | "image") => Promise<RenderedDocument>;
   } = {}) { this.layout = options.layout ?? new LayoutRuntime(ocr.runtime.local); }
@@ -135,6 +137,8 @@ export class DocumentPreparation {
     }
     if (selected.download) job.notice = job.noticeCode = undefined;
     let layoutUnavailable = false;
+    const beforeLayout = job.work.origin === "user" ? this.options.beforeLayout : undefined;
+    let layoutReady: Promise<void> | undefined;
     for (let index = 0; index < sources.length; index++) {
       if (job.controller.signal.aborted) break;
       const entry = job.documents[index]!;
@@ -192,7 +196,16 @@ export class DocumentPreparation {
                 let detected: LayoutDetection | undefined;
                 try {
                   // LAWOSS: the layout model loads only on an explicit request (lawoss/layout-on-demand.ts).
-                  if (input.layout && !layoutUnavailable) detected = await this.layout.detect(renderedPage.image, signal);
+                  if (input.layout && !layoutUnavailable) {
+                    if (beforeLayout) {
+                      signal.throwIfAborted();
+                      layoutReady ??= Promise.resolve().then(() => beforeLayout(job.controller.signal))
+                        .catch(() => { /* Layout can still run if memory relief fails. */ });
+                      await layoutReady;
+                      signal.throwIfAborted();
+                    }
+                    detected = await this.layout.detect(renderedPage.image, signal);
+                  }
                 } catch (error) {
                   if (signal.aborted) throw error;
                   if (error instanceof OcrError && error.code === "runtime-unavailable") layoutUnavailable = true;

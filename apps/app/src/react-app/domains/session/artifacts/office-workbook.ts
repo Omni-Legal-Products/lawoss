@@ -26,7 +26,7 @@ function normalizedStyle(style: IStyleData) {
   return JSON.stringify([style.ff, style.fs, style.bl ?? 0, style.it ?? 0, style.cl?.rgb, style.bg?.rgb, style.ht, style.vt, style.tb, style.n?.pattern, style.ul?.s ?? 0, style.st?.s ?? 0, style.bd]);
 }
 
-export async function openWorkbook(buffer: ArrayBuffer, name: string) {
+export async function openWorkbook(buffer: ArrayBuffer, name: string, delivery: "direct" | "postMessage" = "direct") {
   const zip = await JSZip.loadAsync(buffer);
   const xml = async (path: string) => {
     const file = zip.file(path);
@@ -93,7 +93,9 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
     };
   });
   const book: IWorkbookData = { id: "legalwork-workbook", name, appVersion: "0.25.1", locale: LocaleType.EN_US, styles, sheetOrder: [], sheets: {} };
-  const sheets = new Map<string, { path: string; xml: Xml }>();
+  // Retain the ZIP entry name only. The original worksheet DOM can be much
+  // larger than both the archive and the editable grid combined.
+  const sheets = new Map<string, string>();
   let hasAdvancedContent = false;
   for (const [index, sheet] of all(workbook, "sheet").entries()) {
     const id = `sheet-${index}`;
@@ -128,10 +130,11 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
     const y = frozen ? number(pane, "ySplit") : 0;
     book.sheetOrder.push(id);
     book.sheets[id] = { id, name: sheetName, hidden: sheet.getAttribute("state") === "hidden" || sheet.getAttribute("state") === "veryHidden" ? 1 : 0, rowCount: Math.max(200, used.e.r + 50), columnCount: Math.max(26, used.e.c + 5), cellData, rowData, columnData, mergeData: (source["!merges"] ?? []).map((range) => ({ startRow: range.s.r, endRow: range.e.r, startColumn: range.s.c, endColumn: range.e.c })), freeze: { startRow: y || -1, startColumn: x || -1, xSplit: x, ySplit: y }, defaultColumnWidth: 100, defaultRowHeight: 24 };
-    sheets.set(id, { path, xml: sheetXml });
+    sheets.set(id, path);
     hasAdvancedContent ||= ["drawing", "legacyDrawing", "dataValidations", "conditionalFormatting", "tableParts"].some((tag) => all(sheetXml, tag).length > 0);
   }
-  const baseline = structuredClone(book);
+  // The worker sends a structured clone. Direct adapter users may mutate book in place.
+  const baseline = delivery === "postMessage" ? book : structuredClone(book);
   return { book, hasAdvancedContent, async save(current: IWorkbookData, cacheCalculatedValues = false): Promise<ArrayBuffer> {
     if (JSON.stringify(current.sheetOrder) !== JSON.stringify(baseline.sheetOrder)) throw new Error(t("workbook.sheet_changes_unsupported"));
     // Work from a fresh package on every save. A failed write must not change the baseline.
@@ -213,7 +216,7 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
         if (pattern && pattern !== "General") {
           let formats = all(outputStyles, "numFmts")[0];
           if (!formats) { formats = make(outputStyles, "numFmts"); outputStyles.documentElement!.insertBefore(formats, outputStyles.documentElement!.firstChild); }
-          formatId = Math.max(163, ...children(formats, "numFmt").map((item) => number(item, "numFmtId"))) + 1;
+          formatId = children(formats, "numFmt").reduce((max, item) => Math.max(max, number(item, "numFmtId")), 163) + 1;
           formats.appendChild(make(outputStyles, "numFmt", { numFmtId: formatId, formatCode: pattern })); formats.setAttribute("count", String(children(formats, "numFmt").length));
         }
         xf.setAttribute("numFmtId", String(formatId)); xf.setAttribute("applyNumberFormat", "1");
@@ -221,7 +224,7 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
       const id = children(outXfs, "xf").length;
       outXfs.appendChild(outputStyles.importNode(xf, true)); outXfs.setAttribute("count", String(id + 1)); styleCache.set(key, id); return id;
     };
-    for (const [id, original] of sheets) {
+    for (const [id, sheetPath] of sheets) {
       const sheet = current.sheets[id]; const before = baseline.sheets[id]!;
       if (!sheet || sheet.name !== before.name || sheet.hidden !== before.hidden || JSON.stringify(sheet.mergeData) !== JSON.stringify(before.mergeData)) throw new Error(t("workbook.structure_changes_unsupported"));
       for (const row of new Set([...Object.keys(before.rowData ?? {}), ...Object.keys(sheet.rowData ?? {})])) {
@@ -232,7 +235,7 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
         const a = before.columnData?.[Number(col)]; const b = sheet.columnData?.[Number(col)];
         if (JSON.stringify([a?.hd ?? 0, a?.s ?? null]) !== JSON.stringify([b?.hd ?? 0, b?.s ?? null])) throw new Error(t("workbook.column_layout_in_excel"));
       }
-      const doc = parse(serialize(original.xml));
+      const doc = await xml(sheetPath);
       const sheetData = all(doc, "sheetData")[0];
       if (!sheetData) throw new Error(t("workbook.missing_worksheet_data"));
       const cells = new Map(all(doc, "c").map((cell) => [cell.getAttribute("r"), cell]));
@@ -283,8 +286,8 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
         row.setAttribute("ht", String(height * 3 / 4)); row.setAttribute("customHeight", "1");
         sheetChanged = true;
       }
-      // Edits only touch the copy. Scan the original sheet once, on its first cell edit.
-      let arrayFormulas: El[] | undefined;
+      // Snapshot the original formula references before editing any cells in this fresh DOM.
+      let arrayFormulas: string[] | undefined;
       const rows = new Set([...Object.keys(before.cellData ?? {}), ...Object.keys(sheet.cellData ?? {})]);
       for (const rowKey of rows) {
         const r = Number(rowKey);
@@ -297,14 +300,15 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
           if (cell?.p) throw new Error(t("workbook.rich_text_unsupported"));
           const address = XLSX.utils.encode_cell({ r, c });
           let el = cells.get(address);
-          arrayFormulas ??= all(original.xml, "f").filter((formula) => formula.getAttribute("t") === "array");
-          const arrayFormula = arrayFormulas.find((formula) => {
-            const reference = formula.getAttribute("ref");
-            if (!reference) return false;
+          arrayFormulas ??= all(doc, "f").flatMap(formula => {
+            const ref = formula.getAttribute("ref");
+            return ref && formula.getAttribute("t") === "array" ? [ref] : [];
+          });
+          const arrayFormula = arrayFormulas.find((reference) => {
             const range = XLSX.utils.decode_range(reference);
             return r >= range.s.r && r <= range.e.r && c >= range.s.c && c <= range.e.c;
           });
-          if (valueChanged && arrayFormula) throw new Error(`Array formula range ${arrayFormula.getAttribute("ref")} must be edited in Excel.`);
+          if (valueChanged && arrayFormula) throw new Error(`Array formula range ${arrayFormula} must be edited in Excel.`);
           if (!el) {
             let row = children(sheetData, "row").find((item) => number(item, "r") === r + 1);
             if (!row) { row = make(doc, "row", { r: r + 1 }); sheetData.insertBefore(row, children(sheetData, "row").find((item) => number(item, "r") > r + 1) ?? null); }
@@ -324,18 +328,21 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
         }
       }
       if (sheetChanged) {
+        const end = { r: 0, c: 0 };
         // Materialize shared formulas, whose anchors may have been edited, and
         // discard formula caches so Excel recalculates instead of displaying stale values.
         for (const cell of all(doc, "c")) {
           const address = cell.getAttribute("r") || "A1";
           const { r, c } = XLSX.utils.decode_cell(address);
+          end.r = Math.max(end.r, r);
+          end.c = Math.max(end.c, c);
           const formula = first(cell, "f");
           if (formula?.getAttribute("t") === "shared") { formula.removeAttribute("t"); formula.removeAttribute("si"); formula.removeAttribute("ref"); formula.textContent = sheet.cellData?.[r]?.[c]?.f?.replace(/^=/, "") || formula.textContent; }
           if (formula) for (const value of children(cell, "v")) cell.removeChild(value);
         }
         const dimension = all(doc, "dimension")[0];
-        if (dimension) { const addresses = all(doc, "c").map((cell) => XLSX.utils.decode_cell(cell.getAttribute("r") || "A1")); dimension.setAttribute("ref", XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, ...addresses.map((cell) => cell.r)), c: Math.max(0, ...addresses.map((cell) => cell.c)) } })); }
-        output.file(original.path, serialize(doc)); changed = true;
+        if (dimension) dimension.setAttribute("ref", XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: end }));
+        output.file(sheetPath, serialize(doc)); changed = true;
       }
     }
     if (!changed) return buffer.slice(0);
@@ -344,7 +351,7 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
     let calc = all(wb, "calcPr")[0]; if (!calc) { calc = make(wb, "calcPr"); wb.documentElement!.appendChild(calc); }
     calc.setAttribute("calcMode", "auto"); calc.setAttribute("fullCalcOnLoad", "1"); calc.setAttribute("forceFullCalc", "1"); output.file("xl/workbook.xml", serialize(wb));
     // Recalculation must also invalidate caches on other sheets.
-    for (const [id, { path }] of sheets) {
+    for (const [id, path] of sheets) {
       const doc = parse(await output.file(path)!.async("string")); let touched = false;
       for (const cell of all(doc, "c")) if (first(cell, "f")) {
         for (const value of children(cell, "v")) { cell.removeChild(value); touched = true; }

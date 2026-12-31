@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile, stat, symlink } from "node:fs/promises";
 import { registerInertOpencodeCandidate } from "../../../lawoss/testing/inert-opencode-candidate.mjs";
 import { realpathSync } from "node:fs";
+import { createRustFront, rustRuntimeBootstrap } from "./lawoss-rust-variant.mjs";
+import { createRuntimeBootstrapGate } from "./runtime-bootstrap-gate.mjs";
 
 import {
   createRuntimeManager,
@@ -501,4 +503,137 @@ for (const appFiles of ["inside","outside"]) it(`existing canonical aliases stil
   assert.equal((await stat(target)).isDirectory(),true);
   assert.equal(await stat(path.join(target,".opencode")).then(()=>true,()=>false),appFiles==="inside");
  }finally{syncMock.mock.restore();asyncMock.mock.restore();syncBuiltinESMExports();await rm(root,{recursive:true,force:true});}
+});
+
+describe("Rust desktop proxy ownership", () => {
+  it("reuses engine startup but returns the current server after fallback and restart", async () => {
+    const first = { baseUrl: "http://127.0.0.1:18100", clientToken: "fixture-first" };
+    const direct = { baseUrl: "http://127.0.0.1:18101", clientToken: "fixture-first" };
+    const restarted = { baseUrl: "http://127.0.0.1:18102", clientToken: "fixture-next" };
+    let active = first;
+    let starts = 0;
+    const engine = { running: true };
+    const gate = createRuntimeBootstrapGate(async () => {
+      starts++;
+      return { ok: true, legalworkServer: first, engine };
+    });
+    const read = () => rustRuntimeBootstrap(gate, async () => active);
+    for (const connection of [first, direct, restarted]) {
+      active = connection;
+      const current = await read();
+      assert.equal(current.legalworkServer, connection);
+      assert.equal(current.engine, engine);
+    }
+    assert.equal(starts, 1);
+    const failure = { ok: false, error: "fixture" };
+    assert.equal(await rustRuntimeBootstrap(async () => failure, () => assert.fail("failed boot")), failure);
+  });
+
+  const tokens = { clientToken: "fixture-client", hostToken: "fixture-host" };
+  const node = { port: 18100, url: "http://127.0.0.1:18100" };
+  const log = { warn() {}, info() {} };
+
+  it("falls back on a missing executable without an unhandled spawn error", async () => {
+    const published = [];
+    const front = createRustFront(tokens, value => published.push(value), {
+      binary: path.join(os.tmpdir(), "lawoss-missing-test-binary", "no-such-executable"), log,
+    });
+    try {
+      await front.connect(node);
+      assert.deepEqual(published, [node]);
+    } finally { await front.stop(); }
+  });
+
+  it("publishes only ready ports, replaces a front once, and restores Node after a crash", { timeout: 15_000 }, async () => {
+    const childScript = `
+      const http = require("node:http");
+      process.stdin.once("data", data => {
+        const { clientToken, hostToken } = JSON.parse(data);
+        if (clientToken !== "fixture-client" || hostToken !== "fixture-host") process.exit(2);
+        const server = http.createServer((request, response) => {
+          if (request.url === "/lawoss/rust/health" && request.method === "HEAD") {
+            response.writeHead(200, {"x-lawoss-served-by": "rust"}).end();
+          } else response.writeHead(404).end();
+        });
+        server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+      });
+      process.stdin.on("end", () => process.exit(0));
+    `;
+    const spawn = childProcess.spawn;
+    const children = [];
+    const launches = [];
+    const adapter = mock.method(childProcess, "spawn", (_binary, args, options) => {
+      launches.push([args, options.env]);
+      const child = spawn(process.execPath, ["-e", childScript], options);
+      children.push(child);
+      return child;
+    });
+    syncBuiltinESMExports();
+    const published = [];
+    let reportFallback;
+    const fallback = new Promise(resolve => { reportFallback = () => resolve(undefined); });
+    const next = { port: 18101, url: "http://127.0.0.1:18101" };
+    const front = createRustFront(tokens, value => {
+      published.push(value);
+      if (value === next) reportFallback();
+    }, { binary: "fixture", log });
+    try {
+      const first = front.connect(node);
+      assert.deepEqual(published, []);
+      await Promise.all([first, front.connect(node)]);
+      assert.equal(launches.length, 1);
+      assert.deepEqual(launches[0], [["--desktop-stdio", "--upstream", node.url], { RUST_LOG: "warn" }]);
+      assert.equal(published.length, 1);
+      assert.notEqual(published[0].url, node.url);
+      assert.equal(front.upstreamPort, node.port);
+      await front.connect(next);
+      assert.equal(children.length, 2);
+      assert.equal(children[0].exitCode, 0);
+      assert.equal(published.length, 2);
+      assert.notEqual(published[1].url, next.url);
+      children[1].kill("SIGKILL");
+      await fallback;
+      assert.deepEqual(published.slice(2), [next]);
+      await front.connect(next); // delayed adoption of the original server handle
+      assert.deepEqual(published.slice(2), [next]);
+      assert.equal(children.length, 2);
+      await front.connect(node);
+      await front.stop();
+      assert.equal(children[2].exitCode, 0);
+      assert.equal(published.length, 4);
+      await front.connect(next);
+      assert.equal(children.length, 3);
+    } finally {
+      adapter.mock.restore();
+      syncBuiltinESMExports();
+      await front.stop();
+    }
+  });
+
+  it("stops a silent startup and never publishes a retired generation", { timeout: 10_000 }, async () => {
+    const spawn = childProcess.spawn;
+    const children = [];
+    const adapter = mock.method(childProcess, "spawn", (_binary, _args, options) => {
+      const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], options);
+      children.push(child);
+      return child;
+    });
+    syncBuiltinESMExports();
+    const published = [];
+    const front = createRustFront(tokens, value => published.push(value), { binary: "fixture", log, timeoutMs: 200 });
+    try {
+      await front.connect(node);
+      assert.deepEqual(published, [node]);
+      const replaced = front.connect({ port: 18102, url: "http://127.0.0.1:18102" });
+      await front.stop();
+      await replaced;
+      assert.equal(children.length, 1);
+      assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
+      assert.deepEqual(published, [node]);
+    } finally {
+      adapter.mock.restore();
+      syncBuiltinESMExports();
+      await front.stop();
+    }
+  });
 });

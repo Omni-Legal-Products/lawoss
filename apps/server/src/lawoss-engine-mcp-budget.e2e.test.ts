@@ -3,8 +3,7 @@
 // Server smie lokáciu postaviť len pre otvoreného klienta, drží najviac LAWOSS_ENGINE_MCP_INSTANCES
 // takých a nečinnú uvoľní cez `DELETE /api/debug/location`. Falošný engine hovorí protokolom v2.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { startServer } from "./server.js";
@@ -15,7 +14,7 @@ type EngineRequest = { method: string; pathname: string; location: string | null
 const saved = { budget: process.env.LAWOSS_ENGINE_MCP_INSTANCES, db: process.env.LEGALWORK_RUNTIME_DB };
 const cleanup: Array<() => unknown> = [];
 beforeAll(() => { process.env.LAWOSS_ENGINE_MCP_INSTANCES = "1"; });
-afterEach(async () => { while (cleanup.length) await cleanup.pop()?.(); });
+afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await dispose(); });
 afterAll(() => {
   for (const [key, value] of [["LAWOSS_ENGINE_MCP_INSTANCES", saved.budget], ["LEGALWORK_RUNTIME_DB", saved.db]] as const) {
     if (value === undefined) delete process.env[key];
@@ -25,9 +24,12 @@ afterAll(() => {
 
 /** Paths of the v2 engine that never build a location (protocol/src/groups, no location middleware). */
 const LOCATION_FREE = new Set(["/api/info", "/api/session/active"]);
+const SHARED_CATALOG = ["model", "model/default", "provider", "integration", "mcp"];
 
 async function fixture() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-engine-mcp-budget-v2-")));
+  // The test preload provisions this private scratch parent. A large system
+  // temp directory must not dominate client-root discovery.
+  const root = await realpath(await mkdtemp(join(import.meta.dir, "../../../.legalwork/scratch/lawoss-engine-mcp-budget-v2-")));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const paths = ["a", "b", "c"].map((name) => join(root, name));
   await Promise.all(paths.map((path) => mkdir(path)));
@@ -38,7 +40,7 @@ async function fixture() {
   /** Chats that exist but do not run: session ID → its location directory. */
   const chats = new Map<string, string>();
   /** Zadržané odpovede `GET /api/location` (výpis rozhovorov bočného panela), kým test nepovie. */
-  const held: { gate: Promise<void> | null } = { gate: null };
+  const held: { gate: Promise<void> | null; beforeEviction?: () => Promise<void> } = { gate: null };
   const engine = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
     const header = request.headers.get("x-opencode-directory");
@@ -54,7 +56,10 @@ async function fixture() {
       const { id } = await request.json() as { id: string };
       return Response.json({ data: { id, sessionID: url.pathname.split("/")[3], type: "user", delivery: "queue" } });
     }
-    if (url.pathname === "/api/debug/location") return new Response(null, { status: 204 });
+    if (url.pathname === "/api/debug/location") {
+      await held.beforeEviction?.();
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/api/location") {
       if (held.gate) await held.gate;
       return Response.json({ directory: location, project: { id: "global", directory: "/" } });
@@ -73,13 +78,15 @@ async function fixture() {
   const baseUrl = `http://127.0.0.1:${engine.port}`;
   const config: ServerConfig = {
     host: "127.0.0.1", port: 0, token: "client", hostToken: "host",
+    configPath: join(root, "server.json"), engineProjectsOnDemand: true,
     approval: { mode: "auto", timeoutMs: 1000 }, corsOrigins: [],
     workspaces: paths.map((path, index) => ({ id: `ws_${"abc"[index]}`, name: `Klient ${index}`, path, preset: "starter", workspaceType: "local", baseUrl })),
     authorizedRoots: [root], readOnly: false, startedAt: Date.now(), tokenSource: "cli", hostTokenSource: "cli",
     logFormat: "pretty", logRequests: false,
   };
-  const server = await startServer(config);
-  cleanup.push(() => server.stop());
+  const startup = startServer(config);
+  cleanup.push(async () => (await startup.catch(() => undefined))?.stop());
+  const server = await startup;
   const base = `http://127.0.0.1:${server.port}`;
   const openMcp = async (workspaceId: string) => {
     const response = await fetch(`${base}/workspace/${workspaceId}/opencode/mcp`, { headers: { Authorization: "Bearer client" } });
@@ -96,6 +103,65 @@ async function fixture() {
   const evictions = () => requests.filter(entry => entry.method === "DELETE" && entry.pathname === "/api/debug/location").map(entry => entry.location);
   return { base, config, paths, requests, running, chats, held, openMcp, locationsBuilt, evictions, unactivated };
 }
+
+test("large workbook downloads release only idle managed locations before opening the current file", async () => {
+  const { config, base, paths, openMcp, evictions, running, requests, held } = await fixture();
+  const root = paths[0]!;
+  const workbook = join(root, "book.XLSX");
+  const large = Buffer.alloc(1024 * 1024, 42);
+  await writeFile(workbook, large);
+  await writeFile(join(root, "small.xlsx"), "small");
+  await writeFile(join(root, "large.bin"), large);
+  config.opencodeBaseUrl = config.workspaces[0]!.baseUrl;
+  let allowed = true, checks = 0;
+  config.canReleaseIdleLocations = url => { checks++; return allowed && url === config.opencodeBaseUrl; };
+  const read = async (path: string) => {
+    const response = await fetch(`${base}/workspace/ws_a/files/raw?path=${path}`, { headers: { Authorization: "Bearer client" } });
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const actual = await stat(join(root, path));
+    expect(Number(response.headers.get("X-LegalWork-Updated-At"))).toBe(actual.mtimeMs);
+    expect(bytes.length).toBe(actual.size);
+    return bytes;
+  };
+  expect(await openMcp("ws_a")).toBe(200);
+  expect((await read("small.xlsx")).toString()).toBe("small");
+  expect((await read("large.bin")).equals(large)).toBe(true);
+  expect(checks).toBe(0);
+  allowed = false;
+  expect((await read("book.XLSX")).equals(large)).toBe(true);
+  expect(checks).toBeGreaterThan(0);
+  expect(evictions()).toEqual([]);
+  allowed = true;
+  running.set("ses_busy", root);
+  expect((await read("book.XLSX")).equals(large)).toBe(true);
+  expect(requests.some(entry => entry.pathname === "/api/session/ses_busy")).toBe(true);
+  expect(evictions()).toEqual([]);
+  running.clear();
+  held.beforeEviction = () => writeFile(workbook, "updated during release");
+  expect((await read("book.XLSX")).toString()).toBe("updated during release");
+  expect(evictions()).toEqual([root]);
+
+  // The background catalog refresh that follows a file open must not launch all connectors again.
+  const catalog = async (path: string, residentOnly: boolean) => {
+    const headers = new Headers({ Authorization: "Bearer client" });
+    if (residentOnly) headers.set("X-Lawoss-Resident-Only", "1");
+    const response = await fetch(`${base}/workspace/ws_a/opencode/api/${path}`, { headers });
+    const body: unknown = await response.json();
+    return { status: response.status, body };
+  };
+  const afterRelease = requests.length;
+  for (const path of SHARED_CATALOG) {
+    expect(await catalog(path, true)).toMatchObject({ status: 409, body: { code: "mcp_inactive" } });
+  }
+  expect((await catalog("session/active", true)).status).toBe(200);
+  expect(requests.slice(afterRelease).filter(entry => !LOCATION_FREE.has(entry.pathname))).toEqual([]);
+  expect((await catalog("model", false)).status).toBe(200);
+  const reopened = requests.length;
+  for (const path of SHARED_CATALOG) expect((await catalog(path, true)).status).toBe(200);
+  expect(requests.slice(reopened).filter(entry => entry.location === root).map(entry => entry.pathname))
+    .toEqual(SHARED_CATALOG.map(path => `/api/${path}`));
+});
 
 test("internal admission skips workspace lookups only for location-free engine requests", async () => {
   const { config, paths, locationsBuilt } = await fixture();
@@ -175,9 +241,11 @@ test("#436: odstránenie spoločného pripojenia neotvorí neotvorených kliento
   const added = await fetch(`${base}/workspace/ws_a/mcp`, { method: "POST", headers,
     body: JSON.stringify({ name: "orsr", scope: "global", config: { type: "local", command: ["node", "orsr.mjs"], enabled: true } }) });
   expect(added.status).toBe(200);
+  await added.arrayBuffer();
   requests.length = 0;
   const removed = await fetch(`${base}/workspace/ws_a/mcp/orsr`, { method: "DELETE", headers });
   expect(removed.status).toBe(200);
+  await removed.arrayBuffer();
   const touched = new Set(requests.filter(entry => entry.location !== null && !(entry.method === "DELETE" && entry.pathname === "/api/debug/location")).map(entry => entry.location));
   // Len otvorený klient A: neotvorení B a C si pri otvorení prečítajú zverejnenú konfiguráciu bez pripojenia.
   expect([...touched]).toEqual([a]);
@@ -217,17 +285,16 @@ test("#367: kým beží priečinok prípadu, stav a modely klienta aj jeho ďal�
     await response.arrayBuffer();
     return response.status;
   };
-  const SHARED = ["model", "model/default", "provider", "integration", "mcp"];
   // Klient je otvorený; samotné otvorenie chatu prípadu (čítanie modelov a stavu) druhý priečinok nespustí.
   expect(await read("model", a)).toBe(200);
-  for (const path of SHARED) expect([path, await read(path, matter)]).toEqual([path, 200]);
+  for (const path of SHARED_CATALOG) expect([path, await read(path, matter)]).toEqual([path, 200]);
   expect(locationsBuilt().filter((location, index, all) => location !== all[index - 1])).toEqual([a]);
   expect(evictions()).toEqual([]);
   // Práca v prípade ho spustí: odteraz je jediný spustený priečinok klienta a zastupuje klienta aj druhý otvorený prípad.
   expect(await read("command", matter)).toBe(200);
   expect(evictions()).toEqual([a]);
   requests.length = 0;
-  for (const path of SHARED) expect([path, await read(path, a), await read(path), await read(path, other), await read(path, matter)]).toEqual([path, 200, 200, 200, 200]);
+  for (const path of SHARED_CATALOG) expect([path, await read(path, a), await read(path), await read(path, other), await read(path, matter)]).toEqual([path, 200, 200, 200, 200]);
   expect([...new Set(requests.filter(entry => entry.location !== null).map(entry => entry.location))]).toEqual([matter]);
   expect(evictions()).toEqual([]);
   // Iné než spoločné čítania ostávajú v priečinku klienta a iný klient dostane vlastný.

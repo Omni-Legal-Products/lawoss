@@ -126,6 +126,8 @@ try {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
+  runNode([fileURLToPath(new URL("../../../lawoss/ocr/verify.mjs", import.meta.url)), path.join(resources, "ocr")]);
+  console.log("PASS: packaged layout resizer runs with the pinned Wasm module and bundled Node");
   const fixture = fileURLToPath(new URL("../../app/scripts/fixtures/legal-review.docx", import.meta.url));
   await copyFile(fixture, path.join(temporary, "source.docx"));
   const docx = ".opencode/skills/docx-edit/assets/docx-agent.mjs";

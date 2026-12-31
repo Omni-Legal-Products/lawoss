@@ -6,7 +6,7 @@ import { ApiError } from "../../errors.js";
 import type { WorkspaceInfo } from "../../types.js";
 import type { HostDecisionPort } from "../host-decision.js";
 import { fingerprint, legalFingerprint, sha256, stableJson } from "./hash.js";
-import { calculate, selectRule } from "./compute.js";
+import { calculate, prepareRustCzsk, selectRule } from "../rust/czsk.js";
 import { proposeDeadline, uncertainty } from "./extract.js";
 import { semanticHash } from "./record.js";
 import { readDeadlineEvidence, type DocumentEvidencePort } from "./evidence.js";
@@ -16,7 +16,9 @@ import { proposedRulePacks, holidaySets } from "./rules.js";
 import { assertMatterBinding, assertSourceBytes, listStoredDeadlines, readStoredDeadline, safePath, syncDirectory, withDeadlineLock, writeDeadlineRecord, type StoredDeadline } from "./repository.js";
 import { idSchema, inputSchema } from "./schema.js";
 import type { CalculationInput, CandidateRevision, CommitResult, ConfirmedDeadlineRecord, DeadlinePayload, DeadlineReceiptBinding, HolidaySet, MatterBinding, ReviewPreview, RulePack } from "./types.js";
-export type DeadlineWorkflowOptions = { host: HostDecisionPort; ledger: DeadlineReceiptLedger; documents?: DocumentEvidencePort; workspace?: WorkspaceInfo; rules?: readonly RulePack[]; holidays?: readonly HolidaySet[]; now?: () => string; mirrorAudit?: (binding: MatterBinding, payload: DeadlinePayload) => Promise<void>; fault?: (point: string) => void };
+export type DeadlineWorkflowOptions = { host: HostDecisionPort; ledger: DeadlineReceiptLedger; documents?: DocumentEvidencePort; workspace?: WorkspaceInfo; rules?: readonly RulePack[]; holidays?: readonly HolidaySet[];
+  /** Test app only (LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1): show a provisional date under proposed rules; confirmation stays blocked. */
+  previewUnapproved?: boolean; now?: () => string; mirrorAudit?: (binding: MatterBinding, payload: DeadlinePayload) => Promise<void>; fault?: (point: string) => void };
 const conflict = (message: string) => new ApiError(409, "deadline_conflict", message);
 const head = (record: StoredDeadline): CandidateRevision => record.payload.revisions.at(-1)!;
 export class DeadlineWorkflow {
@@ -34,6 +36,7 @@ export class DeadlineWorkflow {
     return { ...next, revisionHash: semanticHash(next) };
   }
   async saveCandidate(binding: MatterBinding, value: CalculationInput, expectedRecordHash: string | null, replacement?: { candidateId: string; supersedesRevisionHash: string }): Promise<CommitResult> {
+    await prepareRustCzsk();
     const input = inputSchema.parse(value); if (input.jurisdiction !== binding.jurisdiction) throw conflict("Selected rule jurisdiction differs from the matter card."); const candidate = this.calculateCandidate(binding, input);
     const allEvidence = [...input.evidence, ...(input.delivery ? [input.delivery.evidence] : [])];
     if (new Set(input.evidence.map(e => e.originalId)).size > 1 || new Set(allEvidence.map(e => e.originalId)).size > 2) throw conflict("Select one decision and at most one service proof.");
@@ -75,7 +78,17 @@ export class DeadlineWorkflow {
     const sourceSetHash = this.sourceSetHash(candidate), okfDiff = `state: ${candidate.state} → confirmed + export_pending\nrevision: ${candidate.revisionHash}\nlocal file: exports/deadlines/${candidate.candidateId}.ics`;
     const warnings = calculation.kind === "indeterminate" ? calculation.uncertainties.map(issue => issue.detail) : ["Local ICS file only. Importing it does not create a managed remote reminder."];
     const reviewHash = fingerprint({ candidate, sourceSetHash, okfDiff, icsPreview, recordHash: record.recordHash });
+    const provisional = this.provisional(candidate.input, selected);
+    if (provisional) return { candidate, reviewHash, sourceSetHash, okfDiff, icsPreview, warnings: [provisional.notice, ...warnings], canConfirm, recordHash: record.recordHash, provisional };
     return { candidate, reviewHash, sourceSetHash, okfDiff, icsPreview, warnings, canConfirm, recordHash: record.recordHash };
+  }
+  private provisional(input: CalculationInput, selected: ReturnType<typeof selectRule>): ReviewPreview["provisional"] {
+    if (!this.options.previewUnapproved || !("code" in selected) || selected.code !== "unverified_rule") return undefined;
+    const rule = this.rules.find(value => value.id === input.ruleId && value.version === input.ruleVersion && value.jurisdiction === input.jurisdiction);
+    const holidays = rule && this.holidays.find(value => value.id === rule.holidaySetId);
+    if (!rule || !holidays) return undefined;
+    return { ruleId: rule.id, ruleVersion: rule.version, ruleStatus: rule.status, calculation: calculate(input, rule, holidays),
+      notice: "PŘEDBĚŽNÝ VÝPOČET podle navržených, dosud neschválených pravidel (testovací aplikace). Nelze potvrdit ani použít jako závaznou lhůtu; lhůtu ověřte samostatně." };
   }
   private currentPreview(binding: MatterBinding, record: StoredDeadline): ReviewPreview {
     const preview = this.preview(record);
@@ -89,6 +102,7 @@ export class DeadlineWorkflow {
     }
   }
   async prepareReview(binding: MatterBinding, candidateId: string, expectedRevisionHash: string): Promise<ReviewPreview> {
+    await prepareRustCzsk();
     const record = readStoredDeadline(binding, candidateId); if (head(record).revisionHash !== expectedRevisionHash) throw conflict("Candidate revision changed.");
     assertMatterBinding(binding);
     const preview = this.currentPreview(binding, record);
@@ -100,6 +114,7 @@ export class DeadlineWorkflow {
     return { workspaceId: binding.workspaceId, matterId: binding.matterId, candidateId: preview.candidate.candidateId, revisionHash: preview.candidate.revisionHash, reviewHash: preview.reviewHash, sourceSetHash: preview.sourceSetHash, ruleSetHash: calc.ruleSetHash, holidaySetHash: calc.holidaySetHash, action, operationId, workspaceRootGeneration: binding.workspaceRootGeneration };
   }
   async decide(binding: MatterBinding, candidateId: string, expectedRevisionHash: string, decision: "confirm" | "defer" | "reject" | "revoke", operationId: string, signal?: AbortSignal, expectedReviewHash?: string, reason = "Native deadline review"): Promise<CommitResult> {
+    await prepareRustCzsk();
     idSchema.parse(operationId);
     const before = readStoredDeadline(binding, candidateId), priorEvent = before.payload.events.find(event => event.operationId === operationId);
     if (priorEvent) { const expectedKind = decision === "confirm" ? "confirmed" : decision === "revoke" ? "revoked" : decision === "defer" ? "deferred" : "rejected"; if (priorEvent.kind !== expectedKind || priorEvent.revisionHash !== expectedRevisionHash || (expectedReviewHash && before.payload.confirmation?.reviewHash !== expectedReviewHash)) throw conflict("Operation ID was already used for a different payload."); return this.result(before, true); }
@@ -176,6 +191,7 @@ export class DeadlineWorkflow {
     } catch { return this.exportMetadata(projection,"export_failed","The local ICS path is unavailable or is not an ordinary owned file."); }
   }
   async list(binding: MatterBinding) {
+    await prepareRustCzsk();
     const records = listStoredDeadlines(binding);
     return Promise.all(records.map(async record => {
       const candidate = head(record), used = await this.options.ledger.run(store=>store.current(this.ledgerKey(binding,candidate.candidateId)));
@@ -184,6 +200,7 @@ export class DeadlineWorkflow {
     }));
   }
   async exportDeadlineIcs(binding: MatterBinding, candidateId: string, expectedRevisionHash: string): Promise<CommitResult> {
+    await prepareRustCzsk();
     const before = readStoredDeadline(binding, candidateId);
     if (head(before).revisionHash !== expectedRevisionHash || !await this.trusted(binding, before, true)) throw conflict("Current native confirmation and unchanged sources are required for export.");
     const admitted = await this.options.ledger.run(store=>store.current(this.ledgerKey(binding,candidateId)));

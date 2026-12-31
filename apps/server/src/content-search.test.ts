@@ -7,7 +7,7 @@ import { contentPreparationLimits, preparationBacklog, searchFileContents, whenP
 import { DocumentPreparation } from "./document-preparation/service.js";
 import { OcrManager } from "./ocr/manager.js";
 import { OcrService } from "./ocr/service.js";
-import { extractCorpusText } from "./corpus/extract.js";
+import { extractCorpusText, type CorpusText } from "./corpus/extract.js";
 import { documentMatches } from "./corpus/passages.js";
 import { reviewSourcePage } from "./reviews/source-page.js";
 import type { WorkspaceInfo } from "./types.js";
@@ -74,6 +74,21 @@ test("a clause split across pages returns every contributing passage", () => {
   const result = documentMatches({ pages, text: pages.map(page => page.text).join("\n\n"), hash: "hash", complete: true, extraction: "native" }, "split.pdf", "ownership terminate");
   expect(result.sources.map(source => source.page)).toEqual([1, 2]);
   expect(result.sources[1].quote).toContain("terminate");
+});
+
+test("a late match near the text limit retains the preceding overlap and final OCR reference", () => {
+  const box = { x: .1, y: .2, width: .3, height: .4 };
+  const pages: CorpusText["pages"] = Array.from({ length: 1000 }, (_, i) => ({
+    page: i + 1, text: `Žiadosť účastníka ${i + 1} vec. `.padEnd(1998, "a"),
+  }));
+  pages[999] = { ...pages[999], source: "ocr", regions: [{ text: "1000", box }] };
+  const source: CorpusText = { pages, text: pages.map(page => page.text).join("\n\n"),
+    hash: "test-hash", complete: true, extraction: "ocr" };
+  const result = documentMatches(source, "long.pdf", "účastníka 1000");
+  expect(result.sourcesLimited).toBe(false);
+  expect(result.sources.map(ref => [ref.page, ref.source])).toEqual([[999, "native"], [1000, "ocr"]]);
+  expect(result.sources[1]).toMatchObject({ path: "long.pdf", hash: source.hash, regions: [box] });
+  expect(result.sources[1].quote).toContain("Žiadosť účastníka 1000");
 });
 
 // LAWOSS: page layout runs only on an explicit request (lawoss/layout-on-demand.ts), so a missing layout model

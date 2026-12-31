@@ -14,7 +14,9 @@ export type Jurisdiction = CalculationInput["jurisdiction"];
 export type HolidaySet = { id: string; hash: string; jurisdiction: Jurisdiction; years: readonly number[]; dates: readonly string[]; sources: readonly string[] };
 export type MatterBinding = { workspaceId: string; matterId: string; matterRoot: string; workspaceRoot: string; workspaceRootGeneration: string; receiptScope: string; relativePath: string; workspaceStorageKey?: string; jurisdiction: Jurisdiction };
 export type ProposedExtraction = { candidateId?: string; matterId: string; workspaceId: string; input: CalculationInput };
-export type ReviewPreview = { candidate: CandidateRevision; reviewHash: string; sourceSetHash: string; okfDiff: string; icsPreview: string; warnings: readonly string[]; canConfirm: boolean; recordHash: string };
+export type ReviewPreview = { candidate: CandidateRevision; reviewHash: string; sourceSetHash: string; okfDiff: string; icsPreview: string; warnings: readonly string[]; canConfirm: boolean; recordHash: string;
+  /** Test-app preview only: calculation under a proposed (not legally approved) rule pack. Never confirmable. */
+  provisional?: { ruleId: string; ruleVersion: string; ruleStatus: string; calculation: Calculation; notice: string } };
 export type DeadlineReceiptBinding = { workspaceId: string; matterId: string; candidateId: string; revisionHash: string; reviewHash: string; sourceSetHash: string; ruleSetHash: string; holidaySetHash: string; action: "deadline.confirm" | "deadline.revoke"; operationId: string; workspaceRootGeneration: string };
 export type ConfirmedDeadlineRecord = CandidateRevision & { calculation: Extract<Calculation, { kind: "determinate" }>; export: { uid: string; sequence: number; decidedAt: string; cancelled: boolean } };
 export type CommitResult = { candidateId: string; revisionHash: string; state: CandidateRevision["state"]; exportState: "not_requested" | "export_pending" | "exported" | "export_failed"; recordHash: string; replay?: boolean; error?: string };

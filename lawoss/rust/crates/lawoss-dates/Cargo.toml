@@ -1,0 +1,13 @@
+[package]
+name = "lawoss-dates"
+description = "Civil-date helpers shared by LAWOSS calculations (port of apps/server/src/calendar/dates.ts)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+jiff.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

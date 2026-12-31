@@ -1,4 +1,5 @@
 import { nativeCopy } from "./native-locale.mjs";
+import { createRustFront, isRustVariant, rustFrontEnabled } from "./lawoss-rust-variant.mjs";
 import { canonicalRealpath } from "./lawoss-picked-path.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -624,7 +625,7 @@ function loadUserEnvFile() {
   }
 }
 
-export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths, listLocalWorkspaceAppFiles = async () => ({}), listLocalWorkspaces = async () => [], reconnectHostWorkspace = undefined, recorder, onSidecarExit, getApprovalWindow, modelDownloadFetch = undefined, opencodeCandidateBuild = undefined, getUiLocale = () => "en", subscribeUiLocale = () => () => {}, desktopSupport = undefined, serverProcess = null }) {
+export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths, listLocalWorkspaceAppFiles = async () => ({}), listLocalWorkspaces = async () => [], reconnectHostWorkspace = undefined, recorder, onSidecarExit, getApprovalWindow, modelDownloadFetch = undefined, opencodeCandidateBuild = undefined, getUiLocale = () => "en", subscribeUiLocale = () => () => {}, desktopSupport = undefined, serverProcess = null, onServerConnectionChanged = () => {} }) {
   const requestHostApproval = createHostApprovalHandler({
     getWindow: getApprovalWindow,
     getLocale: getUiLocale,
@@ -640,6 +641,8 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   });
   const engineState = createEngineState();
   const legalworkServerState = createLegalworkServerState();
+  /** @type {ReturnType<typeof createRustFront> | null} */
+  let rustFront = null;
   const orchestratorState = createOrchestratorState();
 
   // Report an unexpected sidecar (agent runtime) exit as a content-free signal.
@@ -686,7 +689,9 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   const pluginDiscoveryHome = app.getPath("home");
   const localDataDirectory = process.platform === "win32" ? process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local") : process.platform === "linux" ? process.env.XDG_DATA_HOME || path.join(app.getPath("home"), ".local", "share") : app.getPath("appData");
   // 🟡 LAWOSS: lokálne úložisko projektov upstreamu je vypnuté (project-storage-policy.ts); nový klient vzniká v Dokumentoch.
-  const projectsDirectory = process.env.LEGALWORK_PROJECT_DATA_DIR?.trim() || desktopProjectsDirectory(app.getPath("documents"), process.env.LEGALWORK_DEV_MODE === "1");
+  const projectsDirectory = process.env.LEGALWORK_PROJECT_DATA_DIR?.trim() || (isRustVariant
+    ? path.join(app.getPath("documents"), "LAWOSS Rust", "Projects")
+    : desktopProjectsDirectory(app.getPath("documents"), process.env.LEGALWORK_DEV_MODE === "1"));
   const sidecarDirs = [
     path.join(desktopRoot, "resources", "sidecars"),
     process.resourcesPath ? path.join(process.resourcesPath, "sidecars") : null,
@@ -1414,11 +1419,16 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
   async function startLegalworkServer(options) {
     const previousSelection = { id: embeddedWorkspaceId, path: embeddedRequestedPath };
-    const currentPort = legalworkServerState.port;
+    const currentPort = rustFront?.upstreamPort ?? legalworkServerState.port;
     const managedOpencode = options.manageOpencode ? resolveOpencodeBinary(options.opencodeBinPath) : null;
     // Check the host-only identity before stopping an existing server. The
     // managed lifecycle verifies executable bytes once, immediately before spawn.
     if (managedOpencode) await opencodeEngineIdentity(managedOpencode.path, opencodeCandidateBuild);
+    if (rustFront) {
+      legalworkServerState.inProcess = false;
+      await rustFront.stop();
+      rustFront = null;
+    }
     // Stop any previously running in-process server
     if (inProcessServer) {
       try { await inProcessServer.stop(); } catch { /* ignore */ }
@@ -1475,6 +1485,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       return executable;
     };
     const publishServerConnection = ({ port, url }) => {
+      const previous = legalworkServerState.baseUrl;
       legalworkServerState.inProcess = true;
       legalworkServerState.remoteAccessEnabled = false;
       legalworkServerState.host = host;
@@ -1487,9 +1498,13 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       legalworkServerState.mdnsUrl = null;
       legalworkServerState.lanUrl = null;
       legalworkServerState.ownerToken = null;
+      if (front && previous && previous !== url) onServerConnectionChanged();
     };
+    const front = rustFrontEnabled() ? createRustFront(tokens, publishServerConnection) : null;
+    rustFront = front;
+    const connect = front ? front.connect : publishServerConnection;
     const embeddedOptions = {
-      onListening: publishServerConnection,
+      onListening: connect,
       renderHtmlPdf: renderRisHtmlPdf,
       modelDownloadFetch,
       // Electron's Node TLS uses BoringSSL, whose legacy verifier cannot handle
@@ -1566,16 +1581,17 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     const handle = await (serverProcess
       ? serverProcess.start(embeddedOptions, { serverDistDirectory: path.dirname(embeddedPath), onRestarted: async (restarted) => {
         await officeAddinManager.syncListenerPort(restarted.wordAddinPort);
-        publishServerConnection(restarted);
+        await connect(restarted);
       } })
-      : import(pathToFileURL(embeddedPath).href).then(({ startEmbeddedServer }) => startEmbeddedServer(embeddedOptions))).catch((error) => {
+      : import(pathToFileURL(embeddedPath).href).then(({ startEmbeddedServer }) => startEmbeddedServer(embeddedOptions))).catch(async (error) => {
       legalworkServerState.inProcess = false;
+      if (front) await front.stop();
       throw error;
     });
     // Manifests carry the port the add-in listener actually bound, which can
     // differ from the stored one on shared (terminal server) machines.
     await officeAddinManager.syncListenerPort(handle.wordAddinPort);
-    publishServerConnection(handle);
+    await connect(handle);
     inProcessServer = handle;
     embeddedWorkspaceId = handle.selectedWorkspaceId;
     embeddedRequestedPath = embeddedWorkspaceId && embeddedWorkspaceId === previousSelection.id ? previousSelection.path : activeWorkspace || null;
@@ -1641,6 +1657,11 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   async function stopAllRuntimeChildren() {
+    if (rustFront) {
+      legalworkServerState.inProcess = false;
+      await rustFront.stop();
+      rustFront = null;
+    }
     // Stop the in-process server (and its managed OpenCode child) if running.
     if (inProcessServer) {
       try { await inProcessServer.stop(); } catch { /* ignore */ }
@@ -2025,6 +2046,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     // The OS reports a network connection again: an account waiting between refreshes reconnects now.
     networkMayBeBack: () => inProcessServer?.networkMayBeBack?.(),
     forceStopOwnedChildren: () => {
+      rustFront?.forceStop();
       inProcessServer?.forceStop?.();
       const managed = inProcessServer?.managedOpencodeStatus?.();
       if (managed?.running) killProcessId(managed.pid, "SIGKILL");

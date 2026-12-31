@@ -1,0 +1,17 @@
+[package]
+name = "lawoss-auth"
+description = "Request authentication for the LAWOSS server (port of requireClient/requireHostToken/requireClientScope/withCors)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+http = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+
+[lints]
+workspace = true

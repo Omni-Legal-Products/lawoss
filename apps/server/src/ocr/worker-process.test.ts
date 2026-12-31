@@ -54,12 +54,19 @@ test("one shared worker per command stays loaded between jobs and runs below nor
   expect(a.priority).toBeGreaterThan(getPriority());
 });
 
-test("requests of different workers run one at a time", async () => {
+test("switching models releases the old process and keeps consecutive pages warm", async () => {
   const log = await fakeWorker("serial");
   const one = new WorkerProcess(log), two = new WorkerProcess({ ...log, args: [...log.args.slice(0, 2), "other"] });
   cleanups.push(() => { one.close(); two.close(); });
   const replies = (await Promise.all([one.request({}, signal()), two.request({}, signal()), one.request({}, signal())])).map(reply);
   expect(replies.map(item => item.active)).toEqual([1, 1, 1]);
+  expect(replies[2]!.pid).not.toBe(replies[0]!.pid);
+  for (const { pid } of replies.slice(0, 2)) expect(() => process.kill(pid, 0)).toThrow();
+  expect(reply(await one.request({}, signal())).pid).toBe(replies[2]!.pid);
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await expect(two.request({}, cancelled.signal)).rejects.toThrow();
+  expect(reply(await one.request({}, signal())).pid).toBe(replies[2]!.pid);
 });
 
 test("a request waits while its job is paused and its worker runs at idle priority while the job is throttled", async () => {

@@ -277,6 +277,10 @@ contextBridge.exposeInMainWorld("__LEGALWORK_ELECTRON__", {
   },
 });
 
+ipcRenderer.on("lawoss:desktop-server-changed", () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("lawoss:desktop-server-changed"));
+});
+
 ipcRenderer.on(NATIVE_DEEP_LINK_EVENT, (_event, urls) => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(NATIVE_DEEP_LINK_EVENT, { detail: urls }));

@@ -5,7 +5,7 @@ import type { OcrEngine, OcrEngineInfo } from "./types.js";
 import { localEngineSchema } from "./settings.js";
 import type { LocalEngineSettings } from "./settings.js";
 import type { VlAnswer, VlRequest } from "./vl-blocks.js";
-import { LlamaServer, readers } from "./llama.js";
+import { LlamaServer } from "./llama.js";
 import { lowerPriority, sharedWorker, type WorkerProcess } from "./worker-process.js";
 
 export type LocalOcrRuntime = {
@@ -75,43 +75,38 @@ export function createLocalOcrEngine(input: LocalEngineSettings, runtime: LocalO
     info,
     async recognize(page, context) {
       context.signal.throwIfAborted();
-      const image = { image: Buffer.from(page.data).toString("base64"), width: page.width, height: page.height };
+      const image = () => ({ image: Buffer.from(page.data).toString("base64"), width: page.width, height: page.height });
       const invalid = () => new OcrError("invalid-response", "The local OCR worker returned invalid output.");
       if (settings.model === "pp-ocrv6-small") {
-        const output = runtime.native ? await nativeWorker().request(image, context.signal)
-          : await runWorker(runtime.python, [runtime.workerPath, "--model", settings.model, "--model-dir", runtime.modelDirectory], workerEnvironment(), JSON.stringify(image), context.signal);
+        const output = runtime.native ? await nativeWorker().request(image(), context.signal)
+          : await runWorker(runtime.python, [runtime.workerPath, "--model", settings.model, "--model-dir", runtime.modelDirectory], workerEnvironment(), JSON.stringify(image()), context.signal);
         try { return contentSchema.parse(typeof output === "string" ? JSON.parse(output) : output); } catch { throw invalid(); }
       }
-      // Crops go to the server's reading slots in page order; answers keep that order.
-      const read = async (requests: VlRequest[]) => {
-        const answers: VlAnswer[] = [];
-        let next = 0;
-        await Promise.all(Array.from({ length: Math.min(readers, requests.length) }, async () => {
-          for (let index = next++; index < requests.length; index = next++) {
-            // After a failed crop the page fails: the other slot stops too.
-            try { answers[index] = await qualityModel().read(requests[index]!, context.signal); } catch (error) { next = requests.length; throw error; }
-          }
-        }));
-        return answers;
-      };
+      const read = (request: VlRequest, signal: AbortSignal) => qualityModel().read(request, signal);
       const whole = async () => {
         const { pageInput } = await import("./vl-blocks.js");
-        const [answer] = await read([{ image: await pageInput(page), prompt: "OCR:", limit: 4096 }]);
-        return contentSchema.parse({ text: answer!.cut ? "" : answer!.text.trim(), regions: [], truncated: answer!.cut });
+        context.signal.throwIfAborted();
+        const data = await pageInput(page);
+        context.signal.throwIfAborted();
+        const answer = await read({ image: data, prompt: "OCR:", limit: 4096 }, context.signal);
+        return contentSchema.parse({ text: answer.cut ? "" : answer.text.trim(), regions: [], truncated: answer.cut });
       };
       // Without layout the whole page is read.
       if (!page.blocks) return whole();
       // The fast model's line detector finds text outside the layout blocks for the quality model to read.
       let lines;
-      try { lines = z.object({ lines: z.array(boxSchema).max(20000) }).parse(await nativeWorker().request({ ...image, detectOnly: true }, context.signal)).lines; }
+      try { lines = z.object({ lines: z.array(boxSchema).max(20000) }).parse(await nativeWorker().request({ ...image(), detectOnly: true }, context.signal)).lines; }
       catch (error) { throw error instanceof OcrError ? error : invalid(); }
       // Layout found no blocks: without text lines the page is blank; otherwise it is read whole, as there is nothing to crop.
       if (!page.blocks.length) return lines.length ? whole() : { text: "", regions: [], truncated: false };
       try {
         const { readBlocks } = await import("./vl-blocks.js");
-        return contentSchema.parse(await readBlocks({ ...page, blocks: page.blocks }, lines, read));
+        return contentSchema.parse(await readBlocks({ ...page, blocks: page.blocks }, lines, read, context.signal));
       }
-      catch (error) { throw error instanceof OcrError ? error : new OcrError("local-failed", failed); }
+      catch (error) {
+        context.signal.throwIfAborted();
+        throw error instanceof OcrError ? error : new OcrError("local-failed", failed);
+      }
     },
     // The shared OCR worker stays loaded for the next job and exits when idle.
     close() { quality?.close(); },

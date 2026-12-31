@@ -1,0 +1,19 @@
+[package]
+name = "lawoss-deadlines-wasm"
+description = "WebAssembly build of lawoss-deadlines with a minimal JSON-in/JSON-out ABI (no JS glue)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lawoss-deadlines = { path = "../lawoss-deadlines" }
+lawoss-deadlines-czsk = { path = "../lawoss-deadlines-czsk" }
+lawoss-dates.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

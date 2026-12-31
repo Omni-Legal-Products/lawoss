@@ -1,0 +1,16 @@
+[package]
+name = "lawoss-deadlines-czsk"
+description = "Czech and Slovak deadline calculation (port of apps/server/src/lawoss/deadlines/compute.ts) with the same legal gate."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+jiff.workspace = true
+lawoss-dates.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2 = "0.10"
+
+[lints]
+workspace = true
