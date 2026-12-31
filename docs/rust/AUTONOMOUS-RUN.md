@@ -34,7 +34,10 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       `safeLoad`** (loader ~1 900 lines + DEFAULT_SAFE schema: timestamps → Date, merge keys,
       binary, omap/pairs/set) + the OpenCode `sanitize` retry.
 - [x] `buildFrontmatter` = `yaml` 2 `stringify` (`lawoss-core::yaml_stringify`, `parity/frontmatter-build.ts`, 205 592 cases, 0 differences).
-      Then `wiki/properties.ts` (`yaml` 2 `parseDocument`/CST) separately.
+- [x] `yaml` 2.8.2 parse pipeline (`lawoss-core::yaml2`: lexer, CST parser, composer = `parseDocument`
+      with `keepSourceTokens`; `parity/yaml2-cst.ts` 200 000 and `parity/yaml2-doc.ts` 200 000 cases, 0 differences)
+- [x] `wiki/properties.ts` `patchWikiProperties` + zod schema (`lawoss-core::wiki_properties`,
+      `parity/wiki-properties.ts` 100 000 cases, 0 differences; deviation: `%YAML 1.1` pages → `wiki_property_requires_source`)
 - [ ] canonical paths, line diff, hashes
 
 ### WP 1.4 governance

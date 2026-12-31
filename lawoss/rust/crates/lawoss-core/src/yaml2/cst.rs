@@ -172,6 +172,9 @@ impl Token {
             items: Vec::new(),
         }
     }
+    pub fn leaf_pub(ty: Ty, offset: usize, indent: Option<i64>, source: Vec<u16>) -> Token {
+        Token::leaf(ty, offset, indent, source)
+    }
     fn error(offset: usize, message: String, source: Vec<u16>) -> Token {
         let mut t = Token::leaf(Ty::Error, offset, None, source);
         t.message = message;

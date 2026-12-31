@@ -51,6 +51,26 @@ fn main() {
                 }
             }
             Some("buildFrontmatter") => build_frontmatter(&case),
+            Some("wikiProperties") => {
+                use lawoss_core::wiki_properties::{patch_wiki_properties, PropertiesError as P};
+                let patch =
+                    lawoss_core::jsonc::json_parse(case["patch"].as_str().unwrap_or("null"))
+                        .unwrap_or(lawoss_core::jsonc::JsValue::Null);
+                match patch_wiki_properties(&units(&case["units"]), &patch) {
+                    Ok(out) => serde_json::json!({ "out": out }),
+                    Err(P::Api {
+                        status,
+                        code,
+                        message,
+                    }) => {
+                        serde_json::json!({ "status": status, "code": code, "message": message })
+                    }
+                    Err(P::Internal(_)) => serde_json::json!({ "internal": true }),
+                }
+            }
+            Some("yaml2Doc") => lawoss_core::yaml2::document_json(
+                &lawoss_core::yaml2::compose::parse_document(&units(&case["units"])),
+            ),
             Some("yaml2Cst") => serde_json::Value::Array(
                 lawoss_core::yaml2::cst::parse(&units(&case["units"]))
                     .iter()

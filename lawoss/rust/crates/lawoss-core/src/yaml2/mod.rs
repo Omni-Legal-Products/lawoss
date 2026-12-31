@@ -1,6 +1,7 @@
 //! Port of the `yaml` 2.8.2 parsing pipeline (lexer → CST parser → composer) used by
 //! `apps/server/src/wiki/properties.ts` (`parseDocument(..., { keepSourceTokens: true })`).
 
+pub mod compose;
 pub mod cst;
 pub mod lexer;
 
@@ -91,4 +92,100 @@ pub fn token_json(t: &Token) -> Value {
         }
     }
     Value::Object(m)
+}
+
+use compose::{Document, Elem, Kind, Node, Pair, ParseError, Val};
+
+fn val_json(v: &Val) -> Value {
+    match v {
+        Val::Null => Value::Null,
+        Val::Bool(b) => json!(b),
+        Val::Num(n) => {
+            let s = if *n == 0.0 && n.is_sign_negative() {
+                "-0".to_string()
+            } else {
+                crate::jsonc::js_number_to_string(*n)
+            };
+            json!(format!("n({s})"))
+        }
+        Val::Str(s) => src(s),
+        Val::Other(_, k) => json!(format!("o({k})")),
+    }
+}
+
+fn opt_src(v: &Option<Vec<u16>>) -> Value {
+    v.as_ref().map_or(Value::Null, |s| src(s))
+}
+
+fn pair_json(p: &Pair) -> Value {
+    json!({
+        "key": node_json(&p.key),
+        "value": p.value.as_deref().map_or(Value::Null, node_json),
+        "src": p.src.as_ref().map_or(Value::Null, item_json),
+    })
+}
+
+/// Node summary shared with the parity script.
+pub fn node_json(n: &Node) -> Value {
+    let mut m = Map::new();
+    match &n.kind {
+        Kind::Scalar { value, ty } => {
+            m.insert("k".into(), json!("scalar"));
+            m.insert("v".into(), val_json(value));
+            m.insert("t".into(), ty.map_or(Value::Null, |t| json!(t.name())));
+        }
+        Kind::Map { items, flow } => {
+            m.insert("k".into(), json!("map"));
+            m.insert("flow".into(), json!(flow));
+            m.insert(
+                "items".into(),
+                Value::Array(items.iter().map(pair_json).collect()),
+            );
+        }
+        Kind::Seq { items, flow } => {
+            m.insert("k".into(), json!("seq"));
+            m.insert("flow".into(), json!(flow));
+            m.insert(
+                "items".into(),
+                Value::Array(
+                    items
+                        .iter()
+                        .map(|e| match e {
+                            Elem::Node(n) => node_json(n),
+                            Elem::Pair(p) => pair_json(p),
+                        })
+                        .collect(),
+                ),
+            );
+        }
+        Kind::Alias { source } => {
+            m.insert("k".into(), json!("alias"));
+            m.insert("source".into(), src(source));
+        }
+    }
+    m.insert("anchor".into(), opt_src(&n.anchor));
+    m.insert("tag".into(), opt_src(&n.tag));
+    m.insert("range".into(), json!(n.range));
+    m.insert("comment".into(), opt_src(&n.comment));
+    m.insert("commentBefore".into(), opt_src(&n.comment_before));
+    m.insert("spaceBefore".into(), json!(n.space_before));
+    m.insert(
+        "src".into(),
+        n.src.map_or(Value::Null, |(t, i)| json!([t.name(), i])),
+    );
+    Value::Object(m)
+}
+
+/// `parseDocument` summary: errors/warnings as `[code, start, end]`, contents, range.
+pub fn document_json(r: &Result<Document, ParseError>) -> Value {
+    match r {
+        Err(ParseError::Thrown(m)) => json!({ "thrown": m }),
+        Err(ParseError::Yaml11) => json!({ "yaml11": true }),
+        Ok(d) => json!({
+            "errors": d.errors.iter().map(|e| json!([e.code, e.pos[0], e.pos[1]])).collect::<Vec<_>>(),
+            "warnings": d.warnings.iter().map(|e| json!([e.code, e.pos[0], e.pos[1]])).collect::<Vec<_>>(),
+            "contents": d.contents.as_ref().map_or(Value::Null, node_json),
+            "range": d.range,
+        }),
+    }
 }
