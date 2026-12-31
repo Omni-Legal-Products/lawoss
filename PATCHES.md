@@ -4,6 +4,7 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/app/tests/lawoss-matter-language.test.tsx` | Test zobrazenia termínov používa pevný okamih na prelome rokov. Overuje deň aj uvedenie roka pre Honolulu, Kiritimati a Prahu vo všetkých štyroch jazykoch. |
 | `apps/server/src/lawoss/documents/service.ts`, `apps/server/src/lawoss/protected-ai/{runtime,runtime-capacity.test,document-tools,document-tools.test}.ts` | Metadáta relácie majú vždy formát JSON. Súbežné čítania s predvolenou alebo všeobecnou požiadavkou zdieľajú jediný dopyt. Pri overovaní výberu sa kontrolujú najviac dva zdroje súčasne. Každý prejde čerstvou kontrolou vlastníka, odtlačku a cesty. Pred ohlásením chyby sa dokončia obe čítania. |
 | `apps/server/src/lawoss/protected-ai/{runtime,transport,transport.test}.ts`, `scripts/test-isir-native.mjs` | Pri každom overení pred odoslaním aj po odpovedi sa účet načíta len raz a jeho odtlačok sa porovná s pôvodným výberom. Zmena účtu pred pripojením zastaví prenos. Syntetický natívny test meria čas po prijatie úspešnej validácie v každom prípade pri pôvodnom limite 90 s. |
 | `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{owned-process,owned-process.test}.mjs` | Pri nútenom ukončení vlastného Electronu na macOS test počká na zánik hlavného procesu pred signálmi pomocníkom. Predčasné ukončenie GPU vyvolávalo SIGTRAP. Zachováva overenie každej identity, hranice TERM a KILL, odmietnutie pádu a kontrolu zániku celej skupiny. |

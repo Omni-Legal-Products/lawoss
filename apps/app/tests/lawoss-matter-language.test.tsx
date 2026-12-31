@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { t } from "../src/i18n";
@@ -121,14 +121,25 @@ describe("matter translations and calendar dates", () => {
   test("date-only formatting follows the selected locale and never shifts the calendar day", () => {
     const old = process.env.TZ;
     try {
-      for (const timezone of ["Pacific/Honolulu", "Pacific/Kiritimati", "Europe/Prague"]) {
+      // The local year controls the year label, but the deadline stays on its UTC calendar day.
+      setSystemTime(new Date("2026-12-31T12:00:00Z"));
+      for (const [timezone, localYear] of [
+        ["Pacific/Honolulu", "2026"], ["Pacific/Kiritimati", "2027"], ["Europe/Prague", "2026"],
+      ]) {
         process.env.TZ = timezone;
         for (const locale of ["cs", "sk", "en", "de"]) {
-          const expected = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date("2026-01-01T00:00:00Z"));
-          expect(formatDay("2026-01-01", locale)).toBe(expected);
+          for (const year of ["2026", "2027"]) {
+            const iso = `${year}-01-01`;
+            const expected = new Intl.DateTimeFormat(locale, {
+              weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC",
+              year: year === localYear ? undefined : "numeric",
+            }).format(new Date(`${iso}T00:00:00Z`));
+            expect(formatDay(iso, locale)).toBe(expected);
+          }
         }
       }
     } finally {
+      setSystemTime();
       if (old === undefined) delete process.env.TZ; else process.env.TZ = old;
     }
     expect(formatLongDay("2026-09-22", "cs")).toContain("září");
