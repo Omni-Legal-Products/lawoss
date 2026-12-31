@@ -38,7 +38,9 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
       with `keepSourceTokens`; `parity/yaml2-cst.ts` 200 000 and `parity/yaml2-doc.ts` 200 000 cases, 0 differences)
 - [x] `wiki/properties.ts` `patchWikiProperties` + zod schema (`lawoss-core::wiki_properties`,
       `parity/wiki-properties.ts` 100 000 cases, 0 differences; deviation: `%YAML 1.1` pages → `wiki_property_requires_source`)
-- [ ] canonical paths, line diff, hashes
+- [x] canonical paths, line diff, hashes (`lawoss-core::{path_key,line_diff,hash}`, `parity/path-line-hash.ts`
+      under Node 24, 320 128 cases, 0 differences). `canonicalProjectPath` (realpath + 10 s cache) moves
+      with the filesystem layer in WP 2.2.
 
 ### WP 1.4 governance
 - [ ] audit hash chain (append, verify) with byte-identical records

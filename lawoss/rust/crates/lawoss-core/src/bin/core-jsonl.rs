@@ -51,6 +51,43 @@ fn main() {
                 }
             }
             Some("buildFrontmatter") => build_frontmatter(&case),
+            Some("lineChanges") => match lawoss_core::line_diff::line_changes(
+                &units(&case["before"]),
+                &units(&case["after"]),
+            ) {
+                Some(c) => serde_json::json!({ "added": c.added, "removed": c.removed }),
+                None => serde_json::Value::Null,
+            },
+            Some("pathKey") => {
+                use lawoss_core::path_key::*;
+                let s = |k: &str| case[k].as_str().unwrap_or("").to_string();
+                let cwd = s("cwd");
+                let plat = if s("platform") == "win32" {
+                    Platform::Win32
+                } else {
+                    Platform::Posix
+                };
+                let (a, b) = (s("a"), s("b"));
+                let (ka, kb) = (
+                    project_path_key(&a, plat, &cwd),
+                    project_path_key(&b, plat, &cwd),
+                );
+                serde_json::json!({
+                    "strip": strip_verbatim_prefix(&a),
+                    "posix": posix_resolve(&[&a, &b], &cwd),
+                    "win32": win32_resolve(&[&a, &b], &cwd),
+                    "ka": ka, "kb": kb, "within": path_key_within(&ka, &kb),
+                })
+            }
+            Some("sha256") => serde_json::json!(lawoss_core::hash::sha256_hex(
+                &case["bytes"]
+                    .as_array()
+                    .map(|a| a
+                        .iter()
+                        .map(|x| x.as_u64().unwrap_or(0) as u8)
+                        .collect::<Vec<_>>())
+                    .unwrap_or_default()
+            )),
             Some("wikiProperties") => {
                 use lawoss_core::wiki_properties::{patch_wiki_properties, PropertiesError as P};
                 let patch =

@@ -3,9 +3,12 @@
 
 pub mod diff3;
 pub mod frontmatter;
+pub mod hash;
 pub mod jsonc;
 pub mod jsonc_edit;
 pub mod jsonc_file;
+pub mod line_diff;
+pub mod path_key;
 pub mod text_merge;
 pub mod wiki_properties;
 pub mod yaml;
