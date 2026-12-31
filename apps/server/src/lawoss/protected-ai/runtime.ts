@@ -328,7 +328,8 @@ export class ProtectedDocumentRuntime {
     let engine: Engine | undefined, createdSessionId: string | undefined, worker: WorkerSlot | undefined;
     const turnUploads = new Map<string, string>();
     try {
-      const binding = async () => {
+      const readTarget = async () => (await protectedAiTarget(o.config, input.providerId, input.modelId)).fingerprint;
+      const binding = async (readTargetFingerprint = readTarget) => {
         controller.signal.throwIfAborted();
         egress.signal.throwIfAborted();
         if (o.config.readOnly) throw new ApiError(403, "read_only", "This server is read-only.");
@@ -339,7 +340,7 @@ export class ProtectedDocumentRuntime {
         const measured = measurementsSchema.parse(await bundle.currentBinding());
         if (Object.entries(measurementsSchema.parse(bundle.measurements)).some(([key, value]) => Reflect.get(measured, key) !== value))
           throw new ApiError(409, "protected_ai_measurement_missing", "The measured protected runtime changed.");
-        return { ...measured, ...await tools.currentBinding(), operationId, target: (await protectedAiTarget(o.config, input.providerId, input.modelId)).fingerprint, profile: await readProfile() ?? null };
+        return { ...measured, ...await tools.currentBinding(), operationId, target: await readTargetFingerprint(), profile: await readProfile() ?? null };
       };
       const initial = await binding(), initialHash = hash(initial);
       const assertCurrent = async () => { if (hash(await binding()) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected sources, project, profile or runtime changed."); };
@@ -362,8 +363,8 @@ export class ProtectedDocumentRuntime {
       if (receipt.decision !== "allow") throw new ApiError(403, "protected_ai_denied", "The native host declined the selected document operation.");
       await assertCurrent();
       const transport = new ProtectedAiTransport({ config: o.config, approvals: o.approvals, scope, providerId: input.providerId, modelId: input.modelId,
-        readCurrentBinding: async () => {
-          const value = await binding(); if (hash(value) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected operation changed.");
+        readCurrentBinding: async readTargetFingerprint => {
+          const value = await binding(readTargetFingerprint); if (hash(value) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected operation changed.");
           for (const [path, expected] of turnUploads) if ((await uploadedCopyHash(rootDirectory, pathToFileURL(join(rootDirectory, path)).href)).sha256 !== expected) throw new ApiError(409, "protected_attachment_stale", "The queued uploaded copy changed before transmission.");
           const { target: _target, profile: _profile, ...current } = value; return { ...current, uploadSetSha256: hash([...turnUploads]) };
         },

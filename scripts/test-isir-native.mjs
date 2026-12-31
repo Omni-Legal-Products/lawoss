@@ -518,6 +518,13 @@ try {
     });
     assert.equal(generation.error,undefined,`Production native tool failed: ${generation.error}`);
     assert.equal(generation.result.valid,true,JSON.stringify(generation.result.issues));
+    if (corpus.mode === 'synthetic') {
+      console.log('Native validation received', JSON.stringify({
+        caseIndex: index + 1,
+        elapsedMs: Date.now() - inferenceStartedAtMs,
+        sourceRequestCount: generation.receipts.length,
+      }));
+    }
     const actualHashes={};
     for(const output of generation.result.outputs) {
       actualHashes[output.path]=sha256(await readFile(path.join(workspace.path,output.path)));

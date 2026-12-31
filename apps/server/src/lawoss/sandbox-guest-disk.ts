@@ -21,7 +21,9 @@ export function sandboxMachine(input: {
   const { mode, accelerator, arm, disk, memoryMiB, cpus } = input;
   if (accelerator !== "tcg") return { accel: accelerator, cpu: "host", memoryMiB, cpus };
   if (disk && arm && mode === "protected") {
-    return { accel: "tcg,tb-size=208", cpu: "cortex-a72", memoryMiB: Math.min(640, memoryMiB), cpus: Math.min(2, cpus) };
+    // Expose LSE atomics to the guest with Neoverse N1. Reserve room for
+    // desktop review windows without cutting the two-engine RAM budget.
+    return { accel: "tcg,tb-size=144", cpu: "neoverse-n1", memoryMiB: Math.min(640, memoryMiB), cpus: Math.min(2, cpus) };
   }
   return { accel: disk ? "tcg,tb-size=64" : "tcg", cpu: arm ? "cortex-a72" : "max", memoryMiB, cpus };
 }

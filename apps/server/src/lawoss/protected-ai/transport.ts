@@ -107,8 +107,8 @@ async function targetCredential(config: ServerConfig, providerId: string, modelI
 
 export type ProtectedAiTransportOptions = {
   config: ServerConfig; approvals: ApprovalService; scope: GovernanceScope; providerId: string; modelId: string;
-  /** Host measurement of engine, immutable runtime/plugin/config, selected sources and root owner. */
-  readCurrentBinding: () => Promise<Readonly<Record<string, string>>>;
+  /** The runtime can bind its measurements to this check's account without receiving the key. */
+  readCurrentBinding: (readTargetFingerprint: () => Promise<string>) => Promise<Readonly<Record<string, string>>>;
   /** Constructor-owned synthetic experiment only; no HTTP or persisted flag can grant this. */
   syntheticPilot?: {endpoint: string};
 };
@@ -139,8 +139,12 @@ export class ProtectedAiTransport {
     const operationId = randomUUID();
     const snapshot = async () => {
       if (o.config.readOnly) throw new ApiError(403, "read_only", "This server is read-only.");
-      const target = await targetCredential(o.config, o.providerId, o.modelId);
-      const binding = measurementSchema.parse(await o.readCurrentBinding());
+      // Resolve after the runtime measures the selected sources. Never share
+      // this lookup with the next approval, connection or response check.
+      let lookup: ReturnType<typeof targetCredential> | undefined;
+      const currentTarget = () => lookup ??= targetCredential(o.config, o.providerId, o.modelId);
+      const binding = measurementSchema.parse(await o.readCurrentBinding(async () => (await currentTarget()).fingerprint));
+      const target = await currentTarget();
       const requiredHashes = ["engineSha256", "runtimeManifestSha256", "pluginSha256", "configSha256", "launcherSha256", "sourceSetSha256"];
       if (requiredHashes.some(key => !/^[a-f0-9]{64}$/.test(binding[key] ?? "")) || !binding.rootIdentity || !binding.operationId)
         throw new ApiError(409, "protected_ai_measurement_missing", "The protected runtime measurements are incomplete.");

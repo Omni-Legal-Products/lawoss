@@ -21,7 +21,13 @@ test("an image absent from the trusted manifest cannot be attached", () => {
 test("only the protected ARM disk running in software uses the engine memory budget", () => {
   const base = { arm: true, disk: true, memoryMiB: 3072, cpus: 3 };
   expect(sandboxMachine({ ...base, mode: "protected", accelerator: "tcg" })).toEqual({
-    accel: "tcg,tb-size=208", cpu: "cortex-a72", cpus: 2, memoryMiB: 640,
+    accel: "tcg,tb-size=144", cpu: "neoverse-n1", cpus: 2, memoryMiB: 640,
+  });
+  expect(sandboxMachine({ ...base, mode: "protected", accelerator: "tcg", cpus: 1, memoryMiB: 512 })).toMatchObject({
+    cpus: 1, memoryMiB: 512,
+  });
+  expect(sandboxMachine({ ...base, mode: "protected", accelerator: "tcg", arm: false })).toEqual({
+    accel: "tcg,tb-size=64", cpu: "max", cpus: 3, memoryMiB: 3072,
   });
   for (const mode of ["restricted", "direct"] satisfies Array<"restricted" | "direct">) {
     expect(sandboxMachine({ ...base, mode, accelerator: "tcg" })).toEqual({

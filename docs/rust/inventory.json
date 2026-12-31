@@ -27160,7 +27160,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime.ts",
-"lines": 914,
+"lines": 915,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27220,7 +27220,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/transport.test.ts",
-"lines": 357,
+"lines": 414,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27230,7 +27230,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/transport.ts",
-"lines": 198,
+"lines": 202,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27410,7 +27410,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-guest-disk.test.ts",
-"lines": 41,
+"lines": 47,
 "test": true,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
@@ -27420,7 +27420,7 @@
 },
 {
 "path": "apps/server/src/lawoss/sandbox-guest-disk.ts",
-"lines": 28,
+"lines": 30,
 "test": false,
 "domain": "Engine supervisor (opencode)",
 "crate": "lawoss-engine",
