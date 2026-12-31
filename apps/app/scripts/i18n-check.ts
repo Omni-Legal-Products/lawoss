@@ -159,6 +159,7 @@ const GERMAN_KEEPS_ENGLISH = new Set<string>([
   "skills.eyebrow_skill", "skills.workflows_title", "mcp.filter_mcps", "mcp.filter_skills",
   "extension_card.kind_mcp", "extension_card.kind_plugin", "extension_card.kind_skill",
   "side_panel.browser",
+  "lawoss.company_check.source_ares", // LAWOSS: name of the Czech business register.
 ]);
 
 /** Text that speaks TO the agent, where "du" is the intended register. */
@@ -171,6 +172,9 @@ const AGENT_FACING = new Set<string>([
   "blueprint.starter_explore_prompt", "blueprint.csv_session_user",
   "blueprint.csv_session_assistant", "recorder.copilot_suggest_prompt",
   "recorder.live_share_notice",
+  // LAWOSS: requests the chat cards send to the agent.
+  "lawoss.company_check.retry_prompt", "lawoss.company_check.save_prompt", "lawoss.company_check.choice_prompt",
+  "lawoss.contract_review.comments_prompt",
   // Tool results handed back to the agent, not rendered for the reader.
   "docx.draft_changed_while_reading", "docx.read_draft_again", "docx.target_ambiguous",
   "markdown.unknown_tool", "markdown.search_replace_required", "markdown.edit_remains",

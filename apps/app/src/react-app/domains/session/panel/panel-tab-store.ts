@@ -8,6 +8,7 @@ import { projectFileTab } from "../../workspace/project-file-tab";
 import { isProjectView, type ProjectView } from "./project-view";
 import { isBackOfficePath } from "../../back-office/back-office-navigation";
 export type { ProjectView } from "./project-view";
+import { restoreLegalSourceTab, sameLegalSourceTab, type LegalSourceTab } from "@/lawoss/chat/source-tab"; // 🟡 LAWOSS návrh 97
 import type { SearchSourceReference } from "@legalwork/types/search";
 import type { AssistantFileSource } from "@legalwork/types/main-assistant";
 import { create } from "zustand";
@@ -108,7 +109,7 @@ export function openRequestsWorkspaceTab(workspaceId:string, query:string, label
 }
 export type WorkspacePageTab = { id: string; type: "workspace-page"; label: string };
 
-export type PanelTab = RequestsPanelTab | WorkspacePageTab | ProjectViewTab | ChatPanelTab | ReviewPanelTab | BrowserPanelTab | ArtifactPanelTab | TaskPanelTab | WorkflowPanelTab | WorkflowResourcePanelTab | WikiPanelTab | ViewPanelTab | ViewDraftTab | RecordingPanelTab;
+export type PanelTab = RequestsPanelTab | WorkspacePageTab | ProjectViewTab | ChatPanelTab | ReviewPanelTab | BrowserPanelTab | ArtifactPanelTab | TaskPanelTab | WorkflowPanelTab | WorkflowResourcePanelTab | WikiPanelTab | ViewPanelTab | ViewDraftTab | RecordingPanelTab | LegalSourceTab;
 
 export type DocumentPaneState = { id: string; tabIds: string[]; activeTabId: string | null; previewTabId?: string };
 export type SessionPanelState = {
@@ -125,7 +126,7 @@ export type SessionPanelState = {
   sideActiveTabId: string | null;
 };
 
-type PersistedPanelTab = RequestsPanelTab | WorkspacePageTab | RecordingPanelTab | ViewPanelTab | WikiPanelTab | ProjectViewTab | ChatPanelTab | ReviewPanelTab | TaskPanelTab | { id: string; type: "browser"; background?: boolean } | { id: string; type: "artifact"; label: string; value: string } | ArtifactPanelTab;
+type PersistedPanelTab = LegalSourceTab | RequestsPanelTab | WorkspacePageTab | RecordingPanelTab | ViewPanelTab | WikiPanelTab | ProjectViewTab | ChatPanelTab | ReviewPanelTab | TaskPanelTab | { id: string; type: "browser"; background?: boolean } | { id: string; type: "artifact"; label: string; value: string } | ArtifactPanelTab;
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -135,6 +136,7 @@ function restoredTab(value: unknown): PanelTab | null {
     const ref = parseViewReference(`${value.owner.kind}:${encodeURIComponent(value.owner.id)}/${value.viewId}`);
     return ref ? viewPanelTab(value.serverUrl, ref, value.label) : null;
   }
+  if (value.type === "legal-source") return restoreLegalSourceTab(value); // 🟡 LAWOSS návrh 97
   if (value.type === "wiki" && typeof value.label === "string" && typeof value.serverUrl === "string" && typeof value.wikiId === "string" && value.wikiId && record(value.location)) {
     const location = value.location;
     if (location.kind === "page" && typeof location.path === "string" && location.path) return wikiPanelTab(value.serverUrl, value.wikiId, { kind: "page", path: location.path, anchor: typeof location.anchor === "string" ? location.anchor : undefined, mode: location.mode === "source" ? "source" : undefined }, value.label);
@@ -420,6 +422,7 @@ function isSameTab(left: PanelTab, right: PanelTab) {
     );
   }
 
+  if (left.type === "legal-source" && right.type === "legal-source") return sameLegalSourceTab(left, right); // 🟡 LAWOSS návrh 97
   if (left.type === "project-view" && right.type === "project-view") return left.view === right.view && left.label === right.label && left.backOfficePath === right.backOfficePath;
   if (left.type === "chat" && right.type === "chat") return left.label === right.label && left.sessionId === right.sessionId && left.parentID === right.parentID;
   if (left.type === "review" && right.type === "review") return left.label === right.label && left.reviewId === right.reviewId;
@@ -875,7 +878,7 @@ export const createPanelTabStore = (storage?: () => StateStorage) => create<Pane
           Object.entries(state.sessions).map(([sessionId, session]) => {
             const tabs = session.tabs
               .flatMap<PersistedPanelTab>((tab) => {
-                if (tab.type === "requests" || tab.type === "workspace-page" || tab.type === "recording" || tab.type === "chat" || tab.type === "review" || tab.type === "task" || tab.type === "project-view" || tab.type === "wiki" || tab.type === "view") return [tab];
+                if (tab.type === "legal-source" || tab.type === "requests" || tab.type === "workspace-page" || tab.type === "recording" || tab.type === "chat" || tab.type === "review" || tab.type === "task" || tab.type === "project-view" || tab.type === "wiki" || tab.type === "view") return [tab];
                 // Workflow drafts and their service bindings are in-memory; never restore empty editor stubs.
                 if (tab.type === "workflow" || tab.type === "workflow-resource" || tab.type === "view-draft") return [];
                 if (tab.type === "browser") return [{ id: tab.id, type: tab.type, background: tab.background }];

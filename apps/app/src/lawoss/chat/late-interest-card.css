@@ -1,0 +1,62 @@
+/* Karta úroku z omeškania (návrh č. 98). Rozloženie sa riadi šírkou karty, nie okna: chat môže byť vedľa dokumentu. */
+.lw-li { max-width: 52rem; padding: 0; container-type: inline-size; }
+.lw-li small { font-size: 12px; line-height: 1.45; color: var(--lw-text-tertiary); }
+.lw-li-grid { display: grid; }
+.lw-li-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-content: start; gap: 12px 14px; padding: 18px 20px 16px 22px; border-bottom: 1px solid var(--cc-line); }
+.lw-li-field, .lw-li-choice { display: flex; flex-direction: column; gap: 5px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lw-li-field label, .lw-li-choice legend { padding: 0; font-size: 12px; color: var(--lw-text-secondary); }
+.lw-li-choice legend { margin-bottom: 5px; }
+.lw-li .lw-ccard-input { font-variant-numeric: tabular-nums; }
+.lw-li .lw-ccard-input[aria-invalid] { border-color: var(--lw-danger, #d9776a); }
+.lw-li-choice > div { display: flex; overflow: hidden; border: 1px solid var(--cc-line2); border-radius: 9px; }
+.lw-li-choice label { position: relative; flex: 1 1 auto; padding: 7px 6px; font-size: 12.5px; line-height: 1.35; text-align: center; color: var(--lw-text-secondary); cursor: pointer; }
+.lw-li-choice label + label { border-left: 1px solid var(--cc-line); }
+.lw-li-choice label[data-on] { background: color-mix(in srgb, var(--cc-gold) 18%, transparent); color: var(--cc-gold-hi); }
+.lw-li-choice label:has(:focus-visible) { outline: 2px solid var(--lw-gold-focus, var(--cc-gold)); outline-offset: -2px; border-radius: 8px; }
+.lw-li-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.lw-li-hint { grid-column: 1 / -1; }
+
+.lw-li-result { min-width: 0; padding: 18px 22px; }
+.lw-li-total { display: block; width: fit-content; max-width: 100%; margin: 2px 0 12px; font-size: clamp(28px, 8cqi, 44px); font-weight: 600; line-height: 1.12; letter-spacing: -.02em; font-variant-numeric: tabular-nums; background: var(--lw-metal, var(--lw-gold-gloss, var(--cc-gold))); background-clip: text; color: transparent; }
+.lw-li-refusal, .lw-li-warning { display: flex; gap: 8px; margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--lw-text-secondary); }
+.lw-li-warning { padding: 8px 11px; border-radius: 9px; background: color-mix(in srgb, var(--cc-gold) 9%, transparent); font-size: 12.5px; }
+.lw-li-refusal svg, .lw-li-warning svg { flex: none; margin-top: 3px; color: var(--cc-gold-hi); }
+
+.lw-li-segments { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.lw-li-segments li { flex: 1 1 8.5rem; min-width: 0; padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, var(--cc-gold) 15%, transparent); }
+.lw-li-segments li:nth-child(even) { background: color-mix(in srgb, var(--cc-gold) 25%, transparent); }
+.lw-li-segments small { display: block; color: var(--lw-text-secondary); }
+.lw-li-segments small span { white-space: nowrap; }
+.lw-li-segments b { display: block; font-size: 16px; font-weight: 600; }
+.lw-li-segments[data-list] { display: grid; gap: 0; max-height: 15rem; overflow-y: auto; border: 1px solid var(--cc-line); border-radius: 9px; }
+.lw-li-segments[data-list] li { display: grid; grid-template-columns: 1fr auto 7rem; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 0; background: none; }
+.lw-li-segments[data-list] li + li { border-top: 1px solid var(--cc-line); }
+.lw-li-segments[data-list] b { font-size: 13px; }
+.lw-li-segments[data-list] small:last-child { text-align: right; }
+
+.lw-li-rows { margin: 0 0 14px; }
+.lw-li-rows > div { display: grid; grid-template-columns: 1fr auto; gap: 1px 16px; padding: 9px 0; border-top: 1px solid var(--cc-line); font-size: 13.5px; }
+.lw-li-rows dt { font-weight: 500; }
+.lw-li-rows dd { margin: 0; font-variant-numeric: tabular-nums; }
+.lw-li-rows .lw-li-note { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--lw-text-tertiary); }
+.lw-li-source { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--cc-gold) 55%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.lw-li-source:hover { color: var(--cc-gold-hi); }
+
+.lw-li-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 10px; }
+.lw-li-copy { display: inline-flex; align-items: center; gap: 7px; padding: 8px 15px; border: 1px solid var(--cc-line2); border-radius: 999px; background: none; color: var(--lw-text-primary, #e9e4da); font-size: 13px; font-weight: 600; cursor: pointer; }
+.lw-li-copy:hover { border-color: color-mix(in srgb, var(--cc-gold) 55%, transparent); }
+
+.lw-li-options { display: grid; gap: 8px; padding: 14px 20px 18px 22px; border-top: 1px solid var(--cc-line); }
+.lw-li-options button { display: flex; flex-direction: column; gap: 1px; padding: 10px 13px; border: 1px solid var(--cc-line); border-radius: 12px; background: none; color: var(--lw-text-primary, #e9e4da); text-align: left; cursor: pointer; transition: border-color 180ms ease, background-color 180ms ease; }
+.lw-li-options button:hover { border-color: var(--cc-line2); }
+.lw-li-options button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--cc-gold) 55%, transparent); background: color-mix(in srgb, var(--cc-gold) 8%, transparent); }
+.lw-li-options span { font-size: 12.5px; color: var(--lw-text-secondary); }
+.lw-li-options b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lw-li-source:focus-visible, .lw-li-copy:focus-visible, .lw-li-options button:focus-visible { outline: 2px solid var(--lw-gold-focus, var(--cc-gold)); outline-offset: 2px; }
+
+@container (min-width: 30rem) { .lw-li-options { grid-template-columns: repeat(3, 1fr); } }
+@container (min-width: 40rem) {
+  .lw-li-grid { grid-template-columns: 15.5rem 1fr; }
+  .lw-li-inputs { grid-template-columns: 1fr; border-right: 1px solid var(--cc-line); border-bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .lw-li-options button { transition: none; } }

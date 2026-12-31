@@ -45,6 +45,19 @@ export function registerLawossDocumentRoutes(options: {
     const body = z.strictObject({ paths: z.array(z.string().min(1).max(4096)).min(1).max(20) }).parse(await options.readJsonBodyLimited(ctx.request, 100 * 1024));
     return { documents: await documents.prepare(workspace, body.paths), untrusted: true };
   });
+  // Návrh č. 100: text zmluvy na overenie citátov v nálezoch (`lawoss_contract_review`).
+  route("POST", `${base}/source-text`, async (ctx, workspace) => {
+    const { path } = z.strictObject({ path: z.string().min(1).max(4096) }).parse(await options.readJsonBodyLimited(ctx.request, 20 * 1024));
+    const source = await documents.sourceText(workspace, path, ctx.request.signal);
+    return {
+      path: source.path, hash: source.hash, complete: source.complete,
+      format: source.extension === ".docx" ? "docx" : source.extension === ".pdf" ? "pdf" : "other",
+      sections: source.pages.map(({ page, text, status }) => {
+        const part = /^\[word\/([^\]]+)\]\n/.exec(text);
+        return { page, part: part && part[1] !== "document.xml" ? "other" : "body", text: part ? text.slice(part[0].length) : text, complete: status === "complete" };
+      }),
+    };
+  });
   // Only the native host can attest that a person inspected the source. This
   // route is deliberately absent from agent tools and owner-bearer authority.
   addRoute(routes, "POST", `${base}/:document/visual-review`, "host-token", async ctx => {

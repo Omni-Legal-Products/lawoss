@@ -34,3 +34,13 @@ test("plain text stays byte-for-byte as written", () => {
   const file = prepareNewFile({ operation: "create_file", path: "poznamka.txt", format: "txt", content: "SYN poznamky" });
   expect(Buffer.from(file.bytes).toString("utf8")).toBe("SYN poznamky");
 });
+
+test("odkazy na citované zdroje sa do súborov nedostanú, ostane názov citácie (návrh č. 97)", () => {
+  const cited = 'Lehota plynie podľa [§ 77 Zákonníka práce](lawoss-zdroj://sk/predpis/311/2001/77?k=2026-12-30 "v lehote dvoch mesiacov").';
+  const plain = "Lehota plynie podľa § 77 Zákonníka práce.";
+  expect(prepareNewFile({ operation: "create_file", path: "a.md", format: "md", content: cited }).preview).toBe(plain);
+  const word = prepareNewFile({ operation: "create_file", path: "a.docx", format: "docx", content: { title: cited, blocks: [{ type: "paragraph", text: cited }, { type: "list", ordered: false, items: [cited] }] } });
+  expect(word.title).toBe(plain);
+  expect(word.preview).toBe(`${plain} ${plain}`);
+  expect(strFromU8(unzipSync(word.bytes)["word/document.xml"]!)).not.toContain("lawoss-zdroj");
+});

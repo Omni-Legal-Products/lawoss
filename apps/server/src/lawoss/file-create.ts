@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
+import { withoutSourceLinks } from "./source-citation-runtime.js";
 import { markMarkdown } from "./ai-content-marking.js";
 import { buildDocx, cleanText, plainText, type DocxBlock, type DocxContent, type DocxLanguage } from "./docx-writer.js";
 
@@ -40,12 +41,14 @@ export const createFileOperationSchema = z.strictObject({
 });
 export type CreateFileOperation = z.infer<typeof createFileOperationSchema>;
 
+/** Odkazy na citované zdroje (`lawoss-zdroj:`) fungujú len v chate; v súbore ostane názov citácie (návrh č. 97). */
+const prose = z.string().transform((text) => withoutSourceLinks(text));
 const docxSchema = z.strictObject({
-  title: z.string().optional(),
+  title: prose.optional(),
   blocks: z.array(z.discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("heading"), level: z.union([z.literal(1), z.literal(2), z.literal(3)]), text: z.string() }),
-    z.strictObject({ type: z.literal("paragraph"), text: z.string(), align: z.enum(["left", "justify", "right", "center"]).optional() }),
-    z.strictObject({ type: z.literal("list"), ordered: z.boolean(), items: z.array(z.string()).min(1) }),
+    z.strictObject({ type: z.literal("heading"), level: z.union([z.literal(1), z.literal(2), z.literal(3)]), text: prose }),
+    z.strictObject({ type: z.literal("paragraph"), text: prose, align: z.enum(["left", "justify", "right", "center"]).optional() }),
+    z.strictObject({ type: z.literal("list"), ordered: z.boolean(), items: z.array(prose).min(1) }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1),
 });
@@ -107,7 +110,7 @@ function textBytes(raw: unknown, format: CreateFileFormat): { bytes: Uint8Array;
   if (typeof raw !== "string")
     throw new ApiError(400, "file_operation_content", `For ${format}, content is the text of the file as a string. Nothing was changed.`);
   // A lone surrogate cannot be written as UTF-8: the encoder writes U+FFFD, and the preview shows the text as written.
-  const bytes = Buffer.from(raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), "utf8");
+  const bytes = Buffer.from(withoutSourceLinks(raw).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), "utf8");
   if (bytes.byteLength > MAX_CREATE_FILE_BYTES) throw tooLarge("The text of the file is larger than 1 MiB.");
   return { bytes, text: bytes.toString("utf8") };
 }

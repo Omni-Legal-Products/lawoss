@@ -18,12 +18,18 @@ import {
   type DetailField,
   type NextStepsInput,
 } from "@legalwork/types/lawoss-chat-cards";
+import { LATE_INTEREST_TOOL } from "@legalwork/types/lawoss-late-interest";
+import { COMPANY_CHECK_TOOL } from "@legalwork/types/lawoss-company-check";
+import { CONTRACT_REVIEW_TOOL } from "@legalwork/types/lawoss-contract-review";
 import { useMessageList } from "@/components/chat/message-list-provider";
 import { t } from "@/i18n";
+import { CompanyCheckCard, CompanyChoiceCard, companyCardOf, type CompanyCard } from "./company-check-card";
+import { ContractReviewCard, contractReviewCardOf, type ContractReviewCardData } from "./contract-review-card";
+import { LateInterestCard, lateInterestOutputOf, type LateInterestOutput } from "./late-interest-card";
 import "./chat-cards.css";
 
 type Part = ToolUIPart | DynamicToolUIPart;
-export type ChatCard = { kind: "next-steps"; input: NextStepsInput } | { kind: "ask-details"; input: AskDetailsInput };
+export type ChatCard = { kind: "next-steps"; input: NextStepsInput } | { kind: "ask-details"; input: AskDetailsInput } | { kind: "late-interest"; output: LateInterestOutput } | CompanyCard | ContractReviewCardData;
 
 /** Platná karta z dokončeného volania, alebo `null` (volanie ostane bežným riadkom nástroja). */
 export function chatCardOf(part: Part): ChatCard | null {
@@ -37,10 +43,20 @@ export function chatCardOf(part: Part): ChatCard | null {
     const parsed = AskDetailsInputSchema.safeParse(part.input);
     return parsed.success ? { kind: "ask-details", input: parsed.data } : null;
   }
+  if (name === LATE_INTEREST_TOOL) {
+    const output = lateInterestOutputOf(part.output);
+    return output && { kind: "late-interest", output };
+  }
+  if (name === COMPANY_CHECK_TOOL) return companyCardOf(part.output);
+  if (name === CONTRACT_REVIEW_TOOL) return contractReviewCardOf(part.output);
   return null;
 }
 
 export function ChatCardView({ card, active }: { card: ChatCard; active: boolean }) {
+  if (card.kind === "late-interest") return <LateInterestCard output={card.output} />;
+  if (card.kind === "company-check") return <CompanyCheckCard check={card.check} />;
+  if (card.kind === "contract-review") return <ContractReviewCard review={card.review} />;
+  if (card.kind === "company-choice") return <CompanyChoiceCard choice={card.choice} />;
   return card.kind === "next-steps" ? <NextStepsCard input={card.input} active={active} /> : <AskDetailsCard input={card.input} active={active} />;
 }
 

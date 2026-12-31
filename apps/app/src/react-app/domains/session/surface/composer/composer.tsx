@@ -42,6 +42,7 @@ import { createPluginComposerMention, encodeComposerMentionValue, type ComposerM
 import { pluginImportName } from "@/react-app/domains/settings/pages/plugin-import-presentation";
 import { getSlashCommandQuery } from "./slash-command";
 import { YoloBadge } from "@/lawoss/domains/yolo/yolo-mode";
+import { ModelRegimeBadge } from "@/lawoss/domains/ai/model-regime-badge";
 import { ComposerToolMenu, type ComposerConnector } from "./tool-menu";
 import type { ComposerToolSection } from "@/react-app/shell/workspace-routes";
 import { appendDictatedText, useComposerDictation } from "./use-composer-dictation";
@@ -1186,6 +1187,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                 >
                   <Zap size={16} fill={props.subscriptionSpeed.fast ? "currentColor" : "none"} />
                 </button>}
+                <ModelRegimeBadge model={props.selectedModel} />
                 <YoloBadge />
 
                 {props.onToggleFusion ? (

@@ -12,6 +12,8 @@ import { useNavigate } from "react-router-dom";
 import markedShiki from "marked-shiki";
 import emojiKeywords from "emojilib";
 import { emojiShortcodeAliases } from "@/lawoss/chat/emoji-aliases"; // 🟡 LAWOSS #571
+import { prepareSourceCitations } from "@legalwork/types/lawoss-source-citation"; // 🟡 LAWOSS návrh 97
+import { sourceCitationHtml, useSourceCitationLinks } from "@/lawoss/chat/source-citations"; // 🟡 LAWOSS návrh 97
 import {
   transformerMetaHighlight,
   transformerMetaWordHighlight,
@@ -203,6 +205,8 @@ const baseMarkedOptions = {
       return `<del>${this.parser.parseInline(tokens)}</del>`;
     },
     link({ href, title, tokens }) {
+      const citation = sourceCitationHtml(href, title, this.parser.parseInline(tokens)); // 🟡 LAWOSS návrh 97
+      if (citation !== null) return citation;
       const safe = escapeAttribute(safeHref(href));
       const originalHref = escapeAttribute(href);
       if (parseAppLink(href)) {
@@ -367,8 +371,8 @@ function MarkdownBlockInner({
     if (!text.trim()) {
       return "";
     }
-    return sanitizeMarkdownHtml(markdownParser.parse(rewriteLegalMemoryCitations(text), { async: false }));
-  }, [text]);
+    return sanitizeMarkdownHtml(markdownParser.parse(prepareSourceCitations(rewriteLegalMemoryCitations(text), streaming === true), { async: false }));
+  }, [text, streaming]);
   const [highlightedHtml, setHighlightedHtml] = useState<{ text: string; html: string } | null>(null);
 
   useEffect(() => {
@@ -378,7 +382,7 @@ function MarkdownBlockInner({
     }
 
     let cancelled = false;
-    void highlightedMarkdownParser.parse(rewriteLegalMemoryCitations(text), { async: true }).then((html) => {
+    void highlightedMarkdownParser.parse(prepareSourceCitations(rewriteLegalMemoryCitations(text), false), { async: true }).then((html) => {
       const sanitizedHtml = sanitizeMarkdownHtml(html);
 
       if (!cancelled && sanitizedHtml.trim()) {
@@ -400,6 +404,7 @@ function MarkdownBlockInner({
   const innerHtml = useMemo(() => ({ __html: html }), [html]);
 
   useEffect(() => { setLinkMenu(null); }, [html]);
+  useSourceCitationLinks(rootRef, html); // 🟡 LAWOSS návrh 97
 
   useEffect(() => {
     const root = rootRef.current;

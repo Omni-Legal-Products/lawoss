@@ -1,0 +1,600 @@
+{
+ "ruZero": {
+  "ok": true,
+  "ico": "99999994",
+  "count": 0,
+  "countPrebiehajuce": 0,
+  "returnedCount": 0,
+  "exactMatches": [],
+  "nonExactMatches": [],
+  "sourceValidated": true,
+  "sourceTotal": 0,
+  "truncated": false
+ },
+ "ruOpen": {
+  "ok": true,
+  "ico": "99999994",
+  "count": 1,
+  "countPrebiehajuce": 1,
+  "returnedCount": 1,
+  "exactMatches": [
+   {
+    "konanieId": "1001",
+    "debtorName": "Ukážková stavebná, s. r. o.",
+    "birthDate": null,
+    "ico": "99 999 994",
+    "subjectType": "PO",
+    "proceedingType": "Konkurz",
+    "spisovaZnacka": "1K/1/2026",
+    "stav": "Vyhlásený konkurz",
+    "stavDatum": "12. 05. 2026",
+    "sud": "Mestský súd Bratislava III",
+    "poslednyOznamVo": null,
+    "spravca": "JUDr. Vymyslený Správca",
+    "likvidator": null,
+    "prebiehajuce": true,
+    "detailUrl": "https://replik.justice.sk/ru-verejnost-web/pages/x?konanieId=1001"
+   }
+  ],
+  "nonExactMatches": [],
+  "sourceValidated": true,
+  "sourceTotal": 1,
+  "truncated": false
+ },
+ "ruClosed": {
+  "ok": true,
+  "ico": "99999994",
+  "count": 1,
+  "countPrebiehajuce": 0,
+  "returnedCount": 1,
+  "exactMatches": [
+   {
+    "konanieId": "1001",
+    "debtorName": "Ukážková stavebná, s. r. o.",
+    "birthDate": null,
+    "ico": "99 999 994",
+    "subjectType": "PO",
+    "proceedingType": "Konkurz",
+    "spisovaZnacka": "1K/1/2026",
+    "stav": "Zrušený konkurz",
+    "stavDatum": "12. 05. 2026",
+    "sud": "Mestský súd Bratislava III",
+    "poslednyOznamVo": null,
+    "spravca": "JUDr. Vymyslený Správca",
+    "likvidator": null,
+    "prebiehajuce": false,
+    "detailUrl": "https://replik.justice.sk/ru-verejnost-web/pages/x?konanieId=1001"
+   }
+  ],
+  "nonExactMatches": [],
+  "sourceValidated": true,
+  "sourceTotal": 1,
+  "truncated": false
+ },
+ "ruTruncated": {
+  "ok": true,
+  "ico": "99999994",
+  "count": 0,
+  "countPrebiehajuce": 0,
+  "returnedCount": 0,
+  "exactMatches": [],
+  "nonExactMatches": [],
+  "sourceValidated": true,
+  "sourceTotal": 3,
+  "truncated": true
+ },
+ "disqNone": {
+  "status": "no_match",
+  "sourceValidated": true,
+  "retrievedAt": "2026-12-30T15:20:00.000Z",
+  "updateDate": "29.12.2026",
+  "numFound": 0,
+  "returnedCount": 0,
+  "truncated": false,
+  "warnings": [
+   "QUERY_TITLES_REMOVED"
+  ],
+  "query": "jan vzorovy",
+  "removedTitles": [
+   "ing."
+  ],
+  "nameMatchFound": false,
+  "identityVerified": false,
+  "exactNameMatches": 0,
+  "disqualified": false,
+  "matches": []
+ },
+ "disqMatch": {
+  "status": "matches",
+  "sourceValidated": true,
+  "retrievedAt": "2026-12-30T15:20:00.000Z",
+  "updateDate": "29.12.2026",
+  "numFound": 1,
+  "returnedCount": 1,
+  "truncated": false,
+  "warnings": [
+   "QUERY_TITLES_REMOVED",
+   "NAME_MATCH_ONLY_IDENTITY_NOT_VERIFIED"
+  ],
+  "query": "jan vzorovy",
+  "removedTitles": [
+   "ing."
+  ],
+  "nameMatchFound": true,
+  "identityVerified": false,
+  "exactNameMatches": 1,
+  "disqualified": true,
+  "matches": [
+   {
+    "registreGuid": "guid-1",
+    "meno": "Ján Vzorový",
+    "sud": "Okresný súd Žilina",
+    "matchType": "exact"
+   }
+  ]
+ },
+ "disqSimilar": {
+  "status": "matches",
+  "sourceValidated": true,
+  "retrievedAt": "2026-12-30T15:20:00.000Z",
+  "updateDate": "29.12.2026",
+  "numFound": 1,
+  "returnedCount": 1,
+  "truncated": false,
+  "warnings": [
+   "NAME_MATCH_ONLY_IDENTITY_NOT_VERIFIED",
+   "NON_EXACT_NAME_MATCHES_PRESENT"
+  ],
+  "query": "jana vzor",
+  "nameMatchFound": true,
+  "identityVerified": false,
+  "exactNameMatches": 0,
+  "disqualified": true,
+  "matches": [
+   {
+    "registreGuid": "guid-2",
+    "meno": "Jana Vzorová",
+    "matchType": "prefix"
+   }
+  ]
+ },
+ "disqTruncated": {
+  "status": "incomplete",
+  "sourceValidated": true,
+  "retrievedAt": "2026-12-30T15:20:00.000Z",
+  "updateDate": "29.12.2026",
+  "numFound": 0,
+  "returnedCount": 0,
+  "truncated": true,
+  "truncationReason": "SOURCE_PAGE",
+  "warnings": [
+   "SOURCE_RESULTS_TRUNCATED_SOURCE_PAGE"
+  ],
+  "query": "jan vzorovy",
+  "nameMatchFound": false,
+  "identityVerified": false,
+  "exactNameMatches": 0,
+  "disqualified": false,
+  "matches": []
+ },
+ "disqDetail": {
+  "status": "detail",
+  "sourceValidated": true,
+  "retrievedAt": "2026-12-30T15:20:00.000Z",
+  "updateDate": "01.02.2025",
+  "registreGuid": "guid-1",
+  "meno": "Ján Vzorový",
+  "evaluatedOn": "2026-12-30",
+  "warnings": [],
+  "spisovaZnacka": "1Cb/1/2024",
+  "vylucenieOd": "01.02.2025",
+  "vylucenieDo": "01.02.2028",
+  "currentlyDisqualified": true,
+  "missingFields": [
+   "cisloKonania",
+   "poznamka"
+  ]
+ },
+ "fsDebtor": {
+  "searchedNames": [
+   "Ukážková stavebná, s. r. o."
+  ],
+  "isDebtor": true,
+  "matchCount": 1,
+  "records": [
+   {
+    "ico": null,
+    "name": "Ukážková stavebná, s. r. o.",
+    "address": "Vzorová 1, 81101, Bratislava",
+    "arrearsAmount": "14200.00",
+    "taxType": null
+   }
+  ],
+  "validity": {
+   "source": "Finančná správa SR Information Lists API",
+   "datasetKey": "ds_dsdd",
+   "retrievedAt": "2026-12-30T15:17:07.642Z",
+   "sourceValidated": true,
+   "page": 1,
+   "pageSize": 100,
+   "sourceTotal": 1,
+   "returnedCount": 1,
+   "truncated": false,
+   "truncationReason": null,
+   "warnings": [],
+   "listUpdateDates": {
+    "ds_dsdd": "2026-12-15"
+   }
+  }
+ },
+ "fsNotDebtor": {
+  "searchedNames": [
+   "Ukážková stavebná, s. r. o."
+  ],
+  "isDebtor": false,
+  "matchCount": 0,
+  "records": [],
+  "validity": {
+   "source": "Finančná správa SR Information Lists API",
+   "datasetKey": "ds_dsdd",
+   "retrievedAt": "2026-12-30T15:17:07.642Z",
+   "sourceValidated": true,
+   "page": 1,
+   "pageSize": 100,
+   "sourceTotal": 0,
+   "returnedCount": 0,
+   "truncated": false,
+   "truncationReason": null,
+   "warnings": [],
+   "listUpdateDates": {
+    "ds_dsdd": "2026-12-15"
+   }
+  }
+ },
+ "rpvs": {
+  "partnerId": 7,
+  "insertNumber": 7,
+  "partner": {
+   "id": 1,
+   "partnerId": 7,
+   "insertNumber": 7,
+   "ico": "99999994",
+   "name": "Ukážková stavebná, s. r. o.",
+   "formaOsoby": null,
+   "validFrom": "2024-01-10T00:00:00+01:00",
+   "validTo": null,
+   "active": true
+  },
+  "ubos": {
+   "current": [
+    {
+     "id": 2,
+     "name": "Ján Vzorový",
+     "dateOfBirth": null,
+     "isPublicOfficial": false,
+     "nationality": null,
+     "address": null,
+     "validFrom": "2024-01-10T00:00:00+01:00",
+     "validTo": null,
+     "current": true
+    }
+   ],
+   "all": [
+    {
+     "id": 2,
+     "name": "Ján Vzorový",
+     "dateOfBirth": null,
+     "isPublicOfficial": false,
+     "nationality": null,
+     "address": null,
+     "validFrom": "2024-01-10T00:00:00+01:00",
+     "validTo": null,
+     "current": true
+    }
+   ]
+  },
+  "authorizedPersons": {
+   "current": [],
+   "all": []
+  },
+  "publicOfficials": [],
+  "sanctionProceedings": [],
+  "verificationDocuments": [],
+  "noRelations": false,
+  "deletion": null,
+  "fine": null,
+  "uboIdentityVerification": null
+ },
+ "fsVat": {
+  "isVatPayer": true,
+  "isDeregistered": false,
+  "registered": [
+   {
+    "icDph": "SK2099999994",
+    "ico": "99999994",
+    "name": "Ukážková stavebná, s. r. o."
+   }
+  ],
+  "deregistered": [],
+  "cancellationGroundsPublished": false,
+  "cancellationGrounds": [],
+  "unverifiedLists": [],
+  "validity": {
+   "source": "Finančná správa SR Information Lists API",
+   "sourceValidated": true,
+   "truncated": false,
+   "truncationReason": null,
+   "warnings": [],
+   "listUpdateDates": {
+    "ds_dphs": "2026-12-15"
+   }
+  }
+ },
+ "fsVatGrounds": {
+  "isVatPayer": true,
+  "isDeregistered": false,
+  "registered": [
+   {
+    "icDph": "SK2099999994",
+    "ico": "99999994",
+    "name": "Ukážková stavebná, s. r. o."
+   }
+  ],
+  "deregistered": [],
+  "cancellationGroundsPublished": true,
+  "cancellationGrounds": [
+   {
+    "icDph": "SK2099999994",
+    "publicationDate": "04.11.2026"
+   }
+  ],
+  "unverifiedLists": [],
+  "validity": {
+   "source": "Finančná správa SR Information Lists API",
+   "sourceValidated": true,
+   "truncated": false,
+   "truncationReason": null,
+   "warnings": [],
+   "listUpdateDates": {
+    "ds_dphs": "2026-12-15"
+   }
+  }
+ },
+ "fsVatRemoved": {
+  "isVatPayer": false,
+  "isDeregistered": true,
+  "registered": [],
+  "deregistered": [
+   {
+    "icDph": "SK2099999994",
+    "deletionDate": "01.10.2025"
+   }
+  ],
+  "cancellationGroundsPublished": false,
+  "cancellationGrounds": [],
+  "unverifiedLists": [],
+  "validity": {
+   "source": "Finančná správa SR Information Lists API",
+   "sourceValidated": true,
+   "truncated": false,
+   "truncationReason": null,
+   "warnings": [],
+   "listUpdateDates": {
+    "ds_dphs": "2026-12-15"
+   }
+  }
+ },
+ "orsr": {
+  "subject": {
+   "nameCurrent": "Ukážková stavebná, s. r. o.",
+   "nameLastRegistered": "Ukážková stavebná, s. r. o.",
+   "ico": "99999994",
+   "fileReference": "Sro 1/B",
+   "courtName": "Mestský súd Bratislava III",
+   "legalForm": "SpolocnostsRucenimObmedzenym",
+   "dataSyncDate": "2026-12-28T19:45:28.227",
+   "addressCurrent": "Vzorová 1, 81101 Bratislava",
+   "addressLastRegistered": "Vzorová 1, 81101 Bratislava",
+   "establishmentDate": "2015-03-11T00:00:00",
+   "terminated": false,
+   "terminationDate": null,
+   "inLiquidation": false,
+   "legalStatus": null,
+   "legalStatusEvents": [
+    {
+     "type": "PremenyNastupca",
+     "date": null,
+     "text": "Spoločnosť vznikla v dôsledku zlúčenia",
+     "od": "2014-12-03T00:00:00",
+     "current": true
+    }
+   ]
+  },
+  "statutoryBody": {
+   "current": [
+    {
+     "name": "Ing. Ján Vzorový",
+     "function": null,
+     "od": "2026-10-02T00:00:00",
+     "do": null,
+     "functionCreationDate": "2015-03-11T00:00:00",
+     "functionTerminationDate": null,
+     "registryDeletionRecord": false,
+     "current": true
+    },
+    {
+     "name": "Mgr. Eva Ukážková",
+     "function": null,
+     "od": "2026-10-02T00:00:00",
+     "do": null,
+     "functionCreationDate": "2026-10-02T00:00:00",
+     "functionTerminationDate": null,
+     "registryDeletionRecord": false,
+     "current": true
+    }
+   ],
+   "historical": [],
+   "all": []
+  },
+  "equity": {
+   "current": {
+    "value": 5000,
+    "paid": 5000,
+    "currency": "EUR",
+    "current": true
+   },
+   "history": []
+  },
+  "actingRules": {
+   "statutory": [
+    {
+     "od": "2015-03-11T00:00:00",
+     "do": null,
+     "current": true,
+     "mode": "independent",
+     "text": "V mene spoločnosti koná každý konateľ samostatne."
+    }
+   ],
+   "proxy": [],
+   "liquidator": []
+  }
+ },
+ "orsrAmbiguous": {
+  "query": "[REDACTED]",
+  "error_code": "AMBIGUOUS",
+  "searched_including_terminated": true,
+  "candidates": [
+   {
+    "corporateBodyFullName": "Ukážková, s. r. o.",
+    "registrationNumber": "99999994",
+    "fileReference": {
+     "section": "Sro",
+     "insertNumber": 1,
+     "court": "B",
+     "formattedValueSpaced": "Sro 1/B"
+    }
+   },
+   {
+    "corporateBodyFullName": "Ukážková plus, s. r. o.",
+    "registrationNumber": "99999998",
+    "fileReference": {
+     "section": "Sro",
+     "insertNumber": 2,
+     "court": "V",
+     "formattedValueSpaced": "Sro 2/V"
+    }
+   }
+  ],
+  "candidates_truncated": false,
+  "limit": 20
+ },
+ "orsrNotFound": {
+  "query": "[REDACTED]",
+  "error_code": "NOT_FOUND",
+  "searched_including_terminated": true
+ },
+ "ruz": {
+  "found": true,
+  "ico": "99999994",
+  "entity": {
+   "entityId": 1
+  },
+  "consolidated": false,
+  "years": [
+   {
+    "year": 2025,
+    "structuredDataAvailable": true,
+    "indicators": [
+     {
+      "key": "revenue",
+      "label": "Tržby",
+      "value": 640000,
+      "available": true
+     },
+     {
+      "key": "profit",
+      "label": "Výsledok hospodárenia",
+      "value": 1000,
+      "available": true
+     }
+    ]
+   },
+   {
+    "year": 2024,
+    "structuredDataAvailable": true,
+    "indicators": [
+     {
+      "key": "revenue",
+      "label": "Tržby",
+      "value": 880000,
+      "available": true
+     },
+     {
+      "key": "profit",
+      "label": "Výsledok hospodárenia",
+      "value": 1000,
+      "available": true
+     }
+    ]
+   },
+   {
+    "year": 2023,
+    "structuredDataAvailable": false,
+    "indicators": [
+     {
+      "key": "revenue",
+      "label": "Tržby",
+      "value": null,
+      "available": false
+     },
+     {
+      "key": "profit",
+      "label": "Výsledok hospodárenia",
+      "value": 1000,
+      "available": true
+     }
+    ]
+   },
+   {
+    "year": 2022,
+    "structuredDataAvailable": true,
+    "indicators": [
+     {
+      "key": "revenue",
+      "label": "Tržby",
+      "value": 410000,
+      "available": true
+     },
+     {
+      "key": "profit",
+      "label": "Výsledok hospodárenia",
+      "value": 1000,
+      "available": true
+     }
+    ]
+   }
+  ]
+ },
+ "ares": {
+  "ico": "99999994",
+  "obchodniJmeno": "Ukázková stavební s.r.o.",
+  "sidlo": {
+   "textovaAdresa": "Vzorová 1, 11000 Praha 1"
+  },
+  "pravniForma": "112",
+  "datumVzniku": "2012-05-02",
+  "dic": "CZ99999994"
+ },
+ "aresNone": "Žádný subjekt s IČO 99999994 v ARES nenalezen.",
+ "aresStatutaries": "Ukázková stavební s.r.o. — aktuální statutární orgány:\n\n▸ Statutární orgán\n  • jednatel: Ing. Jan Vzorový (nar. 1970-01-01)\n  • jednatel: Holding Ukázka a.s. (IČO 99999986)",
+ "adis": {
+  "dic": "CZ99999994",
+  "ico": "99999994",
+  "reliability": "NE",
+  "tax_office": "451",
+  "accounts": [],
+  "subject_type": "PLATCE_DPH",
+  "subject_name": "Ukázková stavební s.r.o."
+ },
+ "adisNone": "DIČ CZ99999994: není v registru plátců DPH (NENALEZEN). Subjekt buď není plátce DPH, nebo nikdy nebyl registrován."
+}

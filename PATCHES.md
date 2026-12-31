@@ -1,5 +1,80 @@
 # LAWOSS downstream patches
 
+## Citácie slovenských rozhodnutí (2026-12-31)
+
+Issue #881, [návrh č. 97](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md), fáza 2. Odkaz `lawoss-zdroj://sk/rozhodnutie/<ECLI alebo značka>?bod=22` otvorí text rozhodnutia v tom istom paneli ako paragraf. Rozhodnutie nájde doplnok Judikaty SK z Marketplace, ktorý `apps/server/src/lawoss/decision-source.ts` spustí na chvíľu mimo enginu (najviac jeden naraz); PDF číta appka sama, `pdftotext` netreba.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `DecisionSourceService` odovzdaná cestám Open Commentary. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/decision-source.test.ts src/lawoss/open-commentary/routes.test.ts src/opencode-plugins/lawoss-open-commentary-tools.test.ts`.
+
+## Štítok režimu pri modeli (2026-12-31)
+
+Issue #880, [návrh č. 101](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-stitok-rezimu-pri-modeli.md). Pri modeli v chate je vlastná poznámka advokáta, v akom režime smie poskytovateľ pracovať s údajmi klienta (uznesenie Predsedníctva SAK č. 12/4/2025, čl. 4). Appka režim neháda, nič nepovoľuje ani neblokuje a poznámka ostáva v tomto počítači (`apps/app/src/lawoss/domains/ai/model-regime.ts`, `model-regime-badge.tsx`). Adresu poskytovateľa appka ďalej nevidí: server z nej posiela len krátky odtlačok a údaj, či mieri na tento počítač (`apps/server/src/lawoss/model-endpoint.ts`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/surface/composer/composer.tsx` | Import a `<ModelRegimeBadge>` pred odznakom YOLO. |
+| `apps/server/src/native-client-projection.ts` | `endpointMark` a `localEndpoint` v údajoch poskytovateľa. |
+| `packages/types/src/native-model-display.ts`, `apps/app/src/app/types.ts` | Dve voliteľné polia. |
+| `apps/app/src/react-app/infra/provider-list-query.ts` | Prevzatie oboch polí. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/model-regime`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-model-regime.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/model-endpoint.test.ts src/native-provider-display.released.test.ts src/native-secret-boundary.released.test.ts`.
+
+## Kontrola jednej zmluvy (2026-12-31)
+
+Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/contract-review`. |
+| `packages/types/package.json` | Exporty `./lawoss-contract-review` a `./lawoss-quote`. |
+| `apps/app/scripts/i18n-check.ts` | Pokyny kariet firmy a zmluvy pre AI sú medzi textami pre agenta; ARES je názov registra. |
+
+Testy: `cd apps/app && bun test tests/lawoss-contract-review.test.ts tests/lawoss-contract-review-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-contract-review.test.ts src/opencode-plugins/lawoss-view-tools.test.ts src/lawoss/documents`.
+
+## Karta overenia firmy (2026-12-30)
+
+Issue #876, [návrh č. 99](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-overenia-firmy.md). Nástroj `lawoss_company_check` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`) zavolá doplnky registrov z Marketplace sám cez `ctx.tool.list()` (`lawoss-registry-calls.ts`), povolenia ďalej vyhodnocuje engine. Stav riadku určuje z odpovede registra spoločná funkcia `packages/types/src/lawoss-company-check.ts`; register, ktorý neodpovedal, je vždy „neoverené“. Karta je `apps/app/src/lawoss/chat/company-check-card.{tsx,css}` v jestvujúcej skupine `chat-card`. Nový proces nepribúda.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/company-check`. |
+| `packages/types/package.json` | Export `./lawoss-company-check`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-company-check.test.ts tests/lawoss-company-check-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-company-check.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
+## Karta výpočtu úroku z omeškania (2026-12-30)
+
+Issue #875, [návrh č. 98](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-vypoctu-uroku.md). Nástroj `lawoss_late_interest` a karta v chate počítajú slovenský a český úrok z omeškania tou istou funkciou `packages/types/src/lawoss-late-interest.ts`. Karta je `apps/app/src/lawoss/chat/late-interest-card.{tsx,css}` a zobrazuje sa cez jestvujúcu skupinu `chat-card` (nápad 88), chat sa preto nemení. Sadzby ECB a ČNB obnovuje `apps/server/src/lawoss/key-rates.ts` cez `GET /lawoss/commentary/key-rates`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/late-interest`. |
+| `packages/types/package.json` | Export `./lawoss-late-interest`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-late-interest.test.ts tests/lawoss-late-interest-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/key-rates.test.ts src/opencode-plugins/lawoss-late-interest.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
+## Klikateľné citácie predpisov so zdrojom (2026-12-30)
+
+Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/markdown/markdown.tsx` | Odkaz `lawoss-zdroj:` vykreslí `sourceCitationHtml`, kliknutie a značku stavu pridá `useSourceCitationLinks`. `prepareSourceCitations` počas písania odpovede skryje nedopísaný odkaz. |
+| `apps/app/src/lib/sanitize-markdown.ts` | Povolené atribúty `data-lawoss-source` a `data-lawoss-quote`. |
+| `apps/app/src/components/chat/message-list.tsx` | Zoznam „Citované zdroje“ pod dokončenou odpoveďou. Kopírovanie správy zmení interný odkaz na adresu úradného zdroja. |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | To isté pri kopírovaní celého chatu. |
+| `apps/app/src/react-app/domains/session/panel/{panel-tab-store.ts,side-panel.tsx}` | Karta panela `legal-source`: uloženie, obnova, ikona a obsah `LegalSourcePanel`. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/source-citations`. |
+| `packages/types/package.json` | Export `./lawoss-source-citation`. |
+| `apps/server/package.json` | `build` pridá bundle `src/lawoss/source-citation-runtime.ts` (rovnaký vzor ako `input-register-runtime`): zabalená appka nemá balík `@legalwork/types`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary`.
+
 ## Pamäť pri zmene veľkosti okna na macOS (2026-12-30)
 
 Pri zväčšovaní okna na displeji s vysokým rozlíšením si Chromium ponechávalo rastrové dlaždice pre viacero rozmerov okna súčasne. Pri príliš nízkom limite zostala časť okna dočasne prázdna.

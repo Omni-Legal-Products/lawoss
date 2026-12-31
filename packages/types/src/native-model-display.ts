@@ -4,7 +4,7 @@ export const RETIRED_FREE_PROVIDER_IDS: ReadonlySet<string> = new Set(["opencode
 
 /** Display metadata is never submitted as an executable model setting. */
 export type NativeModelDisplay = { legalwork?: { defaultVariantID: string | null; subscriptionModel?: boolean } };
-export type NativeProviderDisplay = { legalwork?: { hasCustomEndpoint: boolean; chatCompletionsOnly?: boolean } };
+export type NativeProviderDisplay = { legalwork?: { hasCustomEndpoint: boolean; chatCompletionsOnly?: boolean; endpointMark?: string; localEndpoint?: boolean } };
 
 type Overlays = {
   settings?: Record<string, unknown>;
