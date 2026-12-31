@@ -50,7 +50,7 @@ export const LateInterestInputSchema = z.object({
   relation: z.enum(["commercial", "civil"]).describe("sk: commercial (Obchodný zákonník) or civil (Občiansky zákonník, includes consumers). cz: commercial means both parties are entrepreneurs, otherwise civil."),
   principal: z.number().min(0.01).max(MAX_PRINCIPAL).describe("Unpaid principal without interest."),
   currency: z.enum(["EUR", "CZK"]).optional().describe("Defaults to EUR for sk and CZK for cz."),
-  due: day.describe("Due date (splatnosť). Interest runs from the following day."),
+  due: day.describe("Due date (splatnosť). Interest runs from the following day. If the lawyer gives the first day of default instead (úrok od 1. 7., v omeškaní od 1. 7., úrok od 1. 7. do dnes), enter the day before it, here 30 June."),
   until: day.optional().describe("Last day counted; defaults to today."),
   method: z.enum(["variable", "fixed", "agreed"]).optional().describe("Only for sk commercial: variable = statutory half-year rate (default), fixed = the creditor's alternative. agreed = contractual rate, any relation."),
   agreedRate: z.number().min(0).max(1000).optional().describe("Contractual rate in % per year, only with method agreed."),
