@@ -401,6 +401,13 @@ test("actual HTTP and registered agent document tools enforce authorization, pag
     const exported=JSON.parse(await plugin.tool.lawoss_documents_export.execute(exportBody,context)); expect(exported.verified).toBe(false); expect(exported.path).toBe("registry.csv");
     const checked=JSON.parse(await plugin.tool.lawoss_documents_validate.execute({paths:["registry.csv"],documentIds:[id],outputLanguage:"cs"},context)); expect(checked.valid).toBe(true); expect(checked.legalApproval).toBe(false);
     const saved=await (await fetch(`${endpoint}/outputs?limit=1`,{headers})).json(); expect(saved.outputs[0].verified).toBe(true); expect(saved.outputs[0].currentHash).toBe(exported.hash); expect(saved.nextOffset).toBeNull();
+    const filtered = `${endpoint}/outputs?limit=1&documentId=${emailId}`;
+    expect((await fetch(filtered)).status).toBe(401);
+    expect(await (await fetch(filtered, { headers })).json()).toEqual({ outputs: [], nextOffset: null, legalApproval: false });
+    expect(await (await fetch(`${filtered}&documentId=${id}`, { headers })).json()).toEqual(saved);
+    for (const selection of ["documentId=", "documentId=invalid", Array(21).fill(`documentId=${id}`).join("&")]) {
+      expect((await fetch(`${endpoint}/outputs?${selection}`, { headers })).status).toBe(400);
+    }
     // Only the model-tool boundary recognizes literal empty as create-only;
     // direct HTTP retains its strict hash schema and all real ownership guards.
     for (const expectedHash of ["", null, "wrong"]) expect((await fetch(`${endpoint}/export`, { headers, method: "POST", body: JSON.stringify({ ...exportBody, path: "http-invalid.csv", expectedHash }) })).status).toBe(400);

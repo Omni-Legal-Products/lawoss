@@ -5,6 +5,7 @@
 #include <napi.h>
 #include <atomic>
 #include <memory>
+#include "quit-worker-assist.h"
 
 struct BridgeState {
   Napi::ThreadSafeFunction callback;
@@ -147,6 +148,10 @@ static Napi::Value send(const Napi::CallbackInfo &info) {
 }
 
 static Napi::Object init(Napi::Env env, Napi::Object exports) {
+  exports.Set("assistQuit", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
+    if (!info.Length()) lawoss::mac_quit::start();
+    return info.Env().Undefined();
+  }));
   exports.Set("initialize", Napi::Function::New(env, initialize));
   exports.Set("send", Napi::Function::New(env, send));
   return exports;

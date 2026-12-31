@@ -1,5 +1,90 @@
 # LAWOSS downstream patches
 
+## Citácie slovenských rozhodnutí (2026-12-31)
+
+Issue #881, [návrh č. 97](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md), fáza 2. Odkaz `lawoss-zdroj://sk/rozhodnutie/<ECLI alebo značka>?bod=22` otvorí text rozhodnutia v tom istom paneli ako paragraf. Rozhodnutie nájde doplnok Judikaty SK z Marketplace, ktorý `apps/server/src/lawoss/decision-source.ts` spustí na chvíľu mimo enginu (najviac jeden naraz); PDF číta appka sama, `pdftotext` netreba.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `DecisionSourceService` odovzdaná cestám Open Commentary. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/decision-source.test.ts src/lawoss/open-commentary/routes.test.ts src/opencode-plugins/lawoss-open-commentary-tools.test.ts`.
+
+## Štítok režimu pri modeli (2026-12-31)
+
+Issue #880, [návrh č. 101](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-stitok-rezimu-pri-modeli.md). Pri modeli v chate je vlastná poznámka advokáta, v akom režime smie poskytovateľ pracovať s údajmi klienta (uznesenie Predsedníctva SAK č. 12/4/2025, čl. 4). Appka režim neháda, nič nepovoľuje ani neblokuje a poznámka ostáva v tomto počítači (`apps/app/src/lawoss/domains/ai/model-regime.ts`, `model-regime-badge.tsx`). Adresu poskytovateľa appka ďalej nevidí: server z nej posiela len krátky odtlačok a údaj, či mieri na tento počítač (`apps/server/src/lawoss/model-endpoint.ts`).
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/surface/composer/composer.tsx` | Import a `<ModelRegimeBadge>` pred odznakom YOLO. |
+| `apps/server/src/native-client-projection.ts` | `endpointMark` a `localEndpoint` v údajoch poskytovateľa. |
+| `packages/types/src/native-model-display.ts`, `apps/app/src/app/types.ts` | Dve voliteľné polia. |
+| `apps/app/src/react-app/infra/provider-list-query.ts` | Prevzatie oboch polí. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/model-regime`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-model-regime.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/model-endpoint.test.ts src/native-provider-display.released.test.ts src/native-secret-boundary.released.test.ts`.
+
+## Kontrola jednej zmluvy (2026-12-31)
+
+Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/contract-review`. |
+| `packages/types/package.json` | Exporty `./lawoss-contract-review` a `./lawoss-quote`. |
+| `apps/app/scripts/i18n-check.ts` | Pokyny kariet firmy a zmluvy pre AI sú medzi textami pre agenta; ARES je názov registra. |
+
+Testy: `cd apps/app && bun test tests/lawoss-contract-review.test.ts tests/lawoss-contract-review-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-contract-review.test.ts src/opencode-plugins/lawoss-view-tools.test.ts src/lawoss/documents`.
+
+## Karta overenia firmy (2026-12-30)
+
+Issue #876, [návrh č. 99](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-overenia-firmy.md). Nástroj `lawoss_company_check` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`) zavolá doplnky registrov z Marketplace sám cez `ctx.tool.list()` (`lawoss-registry-calls.ts`), povolenia ďalej vyhodnocuje engine. Stav riadku určuje z odpovede registra spoločná funkcia `packages/types/src/lawoss-company-check.ts`; register, ktorý neodpovedal, je vždy „neoverené“. Karta je `apps/app/src/lawoss/chat/company-check-card.{tsx,css}` v jestvujúcej skupine `chat-card`. Nový proces nepribúda.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/company-check`. |
+| `packages/types/package.json` | Export `./lawoss-company-check`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-company-check.test.ts tests/lawoss-company-check-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/opencode-plugins/lawoss-company-check.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
+## Karta výpočtu úroku z omeškania (2026-12-30)
+
+Issue #875, [návrh č. 98](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-karta-vypoctu-uroku.md). Nástroj `lawoss_late_interest` a karta v chate počítajú slovenský a český úrok z omeškania tou istou funkciou `packages/types/src/lawoss-late-interest.ts`. Karta je `apps/app/src/lawoss/chat/late-interest-card.{tsx,css}` a zobrazuje sa cez jestvujúcu skupinu `chat-card` (nápad 88), chat sa preto nemení. Sadzby ECB a ČNB obnovuje `apps/server/src/lawoss/key-rates.ts` cez `GET /lawoss/commentary/key-rates`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/late-interest`. |
+| `packages/types/package.json` | Export `./lawoss-late-interest`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-late-interest.test.ts tests/lawoss-late-interest-card.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/key-rates.test.ts src/opencode-plugins/lawoss-late-interest.test.ts src/opencode-plugins/lawoss-view-tools.test.ts`.
+
+## Klikateľné citácie predpisov so zdrojom (2026-12-30)
+
+Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/components/markdown/markdown.tsx` | Odkaz `lawoss-zdroj:` vykreslí `sourceCitationHtml`, kliknutie a značku stavu pridá `useSourceCitationLinks`. `prepareSourceCitations` počas písania odpovede skryje nedopísaný odkaz. |
+| `apps/app/src/lib/sanitize-markdown.ts` | Povolené atribúty `data-lawoss-source` a `data-lawoss-quote`. |
+| `apps/app/src/components/chat/message-list.tsx` | Zoznam „Citované zdroje“ pod dokončenou odpoveďou. Kopírovanie správy zmení interný odkaz na adresu úradného zdroja. |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | To isté pri kopírovaní celého chatu. |
+| `apps/app/src/react-app/domains/session/panel/{panel-tab-store.ts,side-panel.tsx}` | Karta panela `legal-source`: uloženie, obnova, ikona a obsah `LegalSourcePanel`. |
+| `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` | Pripojený slovník `lawoss/i18n/source-citations`. |
+| `packages/types/package.json` | Export `./lawoss-source-citation`. |
+| `apps/server/package.json` | `build` pridá bundle `src/lawoss/source-citation-runtime.ts` (rovnaký vzor ako `input-register-runtime`): zabalená appka nemá balík `@legalwork/types`. |
+
+Testy: `cd apps/app && bun test tests/lawoss-source-citations.test.tsx tests/lawoss-source-citation-links.test.tsx`, `pnpm --filter legalwork-server exec bun test src/lawoss/open-commentary`.
+
+## Pamäť pri zmene veľkosti okna na macOS (2026-12-30)
+
+Pri zväčšovaní okna na displeji s vysokým rozlíšením si Chromium ponechávalo rastrové dlaždice pre viacero rozmerov okna súčasne. Pri príliš nízkom limite zostala časť okna dočasne prázdna.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/lawoss-memory-budget.mjs`, `apps/desktop/electron/main.mjs` | V natívnej verzii pre Apple Silicon pred prvým oknom nastavíme pre dlaždice Chromia 488 MiB spolu s prepínačmi `--disable-skia-graphite` a `--double-buffer-compositing`. Na Intel Macoch, cez Rosettu alebo pri výslovnej voľbe vykresľovania vrátane vypnutia GPU či GPU kompozície tieto nastavenia nepridávame. Na každom Macu rešpektujeme priamy prepínač `--force-gpu-mem-available-mb`, potom kladnú celočíselnú hodnotu v `ELECTRON_EXTRA_LAUNCH_ARGS`. Limit haldy V8 ostáva zachovaný. |
+| `apps/desktop/electron/lawoss-memory-budget.mjs` | Grafický proces môže celkovo použiť viac pamäte ako samotné dlaždice. V skúške ostala hardvérová akcelerácia zapnutá. Alternatívne vykresľovanie a dve vyrovnávacie pamäte obrazu môžu zmeniť detaily obrazu aj plynulosť. Výsledok závisí od počítača a verzie Electronu. |
+| `apps/desktop/electron/lawoss-memory-budget.test.mjs` | Testy poradia pri štarte, voľby vykresľovania, parametrov funkcií, limitu pamäte a nezmeneného správania na Windows a Linuxe. Pri zmene Electronu overiť účinok prepínačov, plynulosť zväčšenia aj zobrazenie dokumentov. |
+
 ## Nálezy z testu okna alfy 51: reštarty nástrojov a originál Wordu (2026-12-27)
 
 Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príčiny overené v ukážkovej appke so skutočným enginom 2.1.4.
@@ -29,6 +114,14 @@ Test zabalenej alfy `f15f4d7` na izolovanom Macu so skutočným modelom.
 | `apps/server/src/server.ts` (LAWOSS `lawoss/engine-mcp-budget.ts`, + testy `lawoss/engine-mcp-budget.test.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`) | Čítanie stavu nástrojov, modelov, poskytovateľov a integrácií priečinka klienta ide z priečinka jeho prípadu, ktorý už beží alebo sa práve otvára (`residentWithin`; po prechode na engine v2 ho nič nevolalo). Predtým popri chate prípadu vznikla druhá sada MCP procesov. |
 | `apps/app/src/lib/tool-activity.ts` (+ test `tests/tool-runs.test.tsx`) | `isToolPermissionDenied` pozná aj znenie enginu 2.x „The user declined this tool call“. Zamietnutá karta zápisu predtým hlásila „Akcia zlyhala“. Vhodné ponúknuť upstreamu. |
 | `apps/app/src/react-app/domains/views/{view-generation.ts,view-generation-sync.ts,view-tool-card.tsx}`, `packages/openui/src/runtime.tsx` (+ testy `tests/view-generation-sync.test.ts`, `tests/lawoss-view-v-chate.test.tsx`) | Návrh živého prehľadu, ktorý kontrola LAWOSS vráti asistentovi na opravu (`view_program_invalid`, `wiki_invalid_data`), neostane v chate ako zlyhaný prehľad s anglickým pokynom pre model. V paneli ho nahradí veta v jazyku appky a ďalší `view_create` pokračuje v tej istej karte. Preložený je aj názov karty počas vytvárania a „Loading data…“. |
+
+## Ukončenie aplikácie na zaťaženom Macu (2026-12-30)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/desktop/electron/main.mjs` | Po potvrdení ukončenia a úspešnom zastavení aplikačného prostredia pripraví pomoc pre vlákna Chromia. Spustí ju iba pri konečnej udalosti `quit` s kódom 0. Kontrola rozpracovaných dokumentov aj desaťsekundový limit na zastavenie služieb ostávajú zachované. |
+| `apps/desktop/native-notifications/notification-macos.mm`, `apps/desktop/scripts/build-notifications.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.h` | Existujúci natívny modul pre macOS sprístupní funkciu bez inicializácie oznámení. Po 250 ms môže najviac štyrom spustiteľným vláknam `ThreadPoolBackgroundWorker` vo vlastnom procese dočasne zvýšiť prioritu. Uvoľnenie naplánuje na ôsmu sekundu od ukončenia. |
+| `apps/desktop/electron/bounded-shutdown.test.mjs`, nový `apps/desktop/native-notifications/quit-worker-assist.test.cc` | Testy pokrývajú zrušené aj neúspešné ukončenie, chýbajúci modul a výber aj uvoľnenie natívnych zdrojov na skúšobnom vlákne. |
 
 ## Inštalácia Bunu pre macOS alfu (2026-12-27)
 
@@ -82,6 +175,12 @@ Testy: `cd apps/app && bun test tests/lawoss-case-targets.test.ts tests/lawoss-c
 ## Zoznam výsledkov hľadania (2026-12-26)
 
 V `apps/app/src/react-app/shell/command-palette.tsx` zostavuje viditeľné výsledky nový pomocník `apps/app/src/lawoss/shell/visible-search-results.ts`. Počíta ich jedným prechodom v poradí podľa relevancie. Všetko ukáže prvých 20 výsledkov každého druhu, samostatná karta prvých 60. Test pokrýva aj neskorý výsledok po 6 000 súboroch v `apps/app/tests/lawoss-visible-search-results.test.ts`.
+
+## Krížové odkazy v dokumentoch Wordu s poznámkami (2026-12-29)
+
+V `apps/app/src/react-app/domains/session/artifacts/docx-fields.ts` sa pri čítaní každej poznámky, hlavičky a päty hľadal odsek ku každej záložke v tele dokumentu. Teraz sa zoznam cieľov vytvorí až pri prvom odomknutom poli `REF` alebo `PAGEREF`. Odsek sa vyhľadá len pre odkaz na číslo a jeho výsledok sa použije len počas jedného volania.
+
+Test `apps/app/tests/docx-field-references.test.ts` kontroluje počet prechodov, rovnomenné záložky, prázdny rozsah v tabuľke, stranu cieľa a prečíslovanie po úprave.
 
 ## Zmeny vo Worde nesú meno LAWOSS (2026-12-25)
 
@@ -150,6 +249,12 @@ Pri každej zmene odpovede sa znova prehľadávali texty správ a výstupy nást
 | `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Každé zobrazenie chatu má vlastnú pamäť, ktorá sa pri zmene projektu alebo chatu vymení. |
 
 Testy v `apps/app` spustí `bun test tests/lawoss-transcript-targets.test.ts tests/lawoss-case-targets.test.ts tests/transcript-render-identity.test.ts`.
+
+## Príprava binárnych súborov na odoslanie (2026-12-29)
+
+V `apps/app/src/app/lib/legalwork-server.ts` sa pri zápise súboru z `ArrayBuffer` použije vstavané `Uint8Array.prototype.toBase64()`, ak je dostupné. Staršie prehliadače použijú pôvodný postup. Formát požiadavky, podmienky zápisu aj priamy prenos súborov typu `Blob` ostávajú rovnaké.
+
+Obe vetvy vrátane doplnenia znakov na konci a hraníc blokov overuje `apps/app/tests/workspace-file-upload-client.test.ts`.
 
 ## Dva prípady jedného klienta naraz neuviaznu (2026-12-24)
 
@@ -255,6 +360,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `scripts/ci/run-engine-tests.mjs` | Test `lawoss/declined-chat.test.ts` beží na vydanom engine. |
 | `apps/server/src/background-work/host-bridge.test.ts` | Len test: `flush` čaká aj na nadväzujúce doručenia správ, pevných 10 ms na vyťaženom stroji nestačilo. |
 
+## Rýchlejší prevod kópií dokumentov Word (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/artifacts/docx-agent-copy.ts` | Pri porovnaní verzií a vytvorení čistej kópie používa dostupné metódy Base64 na `Uint8Array`. Staršie prostredia aj chybné vstupy zachovávajú pôvodný postup. |
+| `apps/app/tests/docx-agent-copy.test.ts` | Kontrola bajtov, poradia autorov, metadát, zápisu do nového súboru, neplatného vstupu a zrušenia pred zápisom. |
+
 ## Zoznam a vyhľadávanie úloh jedného projektu (25. 12. 2026)
 
 | Súbor | Zmena |
@@ -263,6 +375,13 @@ Engine 2.1.4 po zamietnutí karty bez komentára ukončí beh chatu ako pri vypn
 | `apps/server/src/task-store.test.ts` | Kontrola poradia pri zhode času, stránkovania, koša a prístupu podľa firmy na oboch stranách hranice. |
 
 Meranie na dočasnej databáze spustí `bun apps/server/scripts/bench-project-tasks.ts`.
+
+## Posledné úlohy pri otvorení vyhľadávania (29. 12. 2026)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/task-store.ts` | Pri prázdnom vyhľadávaní vo všetkých projektoch SQLite načíta popisy a väzby na projekty najviac pre 61 úloh. Podľa posledných 200 úloh vyberie spôsob čítania. V oboch prípadoch znova overí viditeľnosť a zachová poradie aj pri zhodnom čase. |
+| `apps/server/src/task-store.test.ts` | Kontrola počtu načítaných riadkov, doplnenia dokončených úloh, poradia, projektov a prístupu aj pri zmene firmy medzi dvoma čítaniami. |
 
 ## Prehľadné Nastavenia a malé animované detaily (2026-12-22)
 
@@ -280,6 +399,12 @@ Zadanie MČ 22. 12. 2026. Nový prehľad Nastavení (hľadanie, stav modelu, reg
 Názvy kariet: Oprávnenia → Prístup k priečinkom, Personalizácia → Kancelária a štýl, Prispôsobenie → Zobrazenie (sk/cs v slovníkoch, en/de v `lawoss/i18n/terms.ts`).
 
 Testy: `cd apps/app && bun test tests/lawoss-settings-overview.test.tsx tests/lawoss-lite-shell.test.tsx tests/lawoss-matter-views.test.tsx`, `bun scripts/i18n-check.ts`, `cd apps/server && bun test src/legalwork-help.test.ts`.
+
+## Čítanie textu a formátovania v otvorenom DOCX (2026-12-29)
+
+V `apps/app/src/react-app/domains/session/artifacts/docx-agent-read.ts` používa `readWordDocument` na výber odsekov a stránkovanie rovnaké pozície ako čítanie štruktúry. Pri `view: "text"` a `view: "formatting"` vynechá zostavenie štruktúry vrátane vyhodnotenia polí v poznámkach. Predvolené čítanie, `all`, `structure` a `layout` vracajú štruktúru aj naďalej.
+
+Test `apps/app/tests/docx-agent-read.test.ts` kontroluje prístup k poznámkam, odseky v tabuľke, rozsahy, štýly, upozornenia a chyby pri chýbajúcich alebo duplicitných identifikátoroch. Po prevzatí rovnakej úpravy z upstreamu možno lokálnu zmenu vypustiť.
 
 ## Čítanie kariet v koreňoch priečinkov (2026-12-26)
 
@@ -312,6 +437,16 @@ Testy: `pnpm --filter legalwork-server exec bun test src/lawoss/memory-snapshot.
 |---|---|
 | `apps/server/src/opencode-plugins/native-app-state-reminders.ts` | Pre jednu správu alebo výsledok nástroja vyberie z histórie texty a metadáta s možnými pripomienkami len raz pre všetky témy. Zachovať poradie údajov a hranicu dokončenej kompakcie. Pri ďalšej správe načíta históriu znova. |
 | `apps/server/src/opencode-plugins/native-app-state-reminders.test.ts` | Jedno prehľadanie, zmena v rovnakej histórii, poradie textov a metadát, doslovné názvy tém a opakovanie čítania po výpadku. |
+
+## Overenie výstupov pre vybrané dokumenty (2026-12-29)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/session/panel/document-processing-panel.tsx` | Panel pri každom čítaní strany odovzdá ID vybraných originálov. Zachovať aj miestny filter pre staršie servery a pokračovanie po prázdnej strane. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Do požiadavky na výstupy pridá parameter `documentId` pre každé z najviac 20 rôznych UUID. Pri neplatnom výbere ostáva pôvodná požiadavka. |
+| `apps/server/src/routes/lawoss-documents.ts`, `apps/server/src/lawoss/documents/export.ts` | Po kontrole celého registra výstupov vyberie z pôvodnej strany iba záznamy, ktorých všetky zdroje sú vo výbere. Každú zhodu overí nanovo. Bez výberu skontroluje celú stranu. |
+| `apps/app/tests/document-processing-client.test.ts`, `apps/app/tests/document-processing-panel.test.tsx` | Hranice výberu, vynechanie príloh, prázdna strana a miestne filtrovanie odpovede staršieho servera. |
+| `apps/server/src/lawoss-documents-export.test.ts`, `apps/server/src/lawoss-documents.e2e.test.ts` | Oprávnenia, kontrola UUID, rozsah čítania zdrojov, stránkovanie a zmena zdroja po overení. |
 
 ## oMLX ako lokálny model popri Ollama, s automatickou detekciou (2026-12-19)
 

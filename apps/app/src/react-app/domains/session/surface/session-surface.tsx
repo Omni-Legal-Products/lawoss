@@ -103,6 +103,7 @@ import { TodoPanel } from "./todo-panel";
 import { planBarVisible } from "@/lawoss/chat/plan-bar";
 import { clickedChatTarget, resolveChatTargets } from "@/lawoss/chat/case-targets";
 import { newFileSteps } from "@/lawoss/chat/file-changes";
+import { textForClipboard } from "@/lawoss/chat/source-store"; // 🟡 LAWOSS návrh 97
 import { ClientSettingsWarning } from "@/lawoss/lite/client-settings-warning"; // 🟡 LAWOSS #554
 import {
   VoicePanel,
@@ -1239,7 +1240,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
 
   const handleCopyTranscript = async () => {
     try {
-      await navigator.clipboard.writeText(transcriptToText(renderedMessages));
+      await navigator.clipboard.writeText(textForClipboard(transcriptToText(renderedMessages)));
     } catch (nextError) {
       setError({ message: nextError instanceof Error ? nextError.message : t("session.copy_transcript_failed") });
     }

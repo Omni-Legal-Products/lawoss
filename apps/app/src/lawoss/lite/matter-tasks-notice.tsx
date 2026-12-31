@@ -7,14 +7,15 @@ import { Link } from "react-router-dom";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
 import { today } from "../okf/read-model";
-import { clientDeadlines, overviewOwners, ownerOfFolder } from "./client-projects";
+import { clientDeadlines, folderOwnerLookup, overviewOwners } from "./client-projects";
 import { usePublishedClientNav, type PublishedClientNav } from "./client-nav";
 
 /** Počet otvorených úloh v prípadoch klienta, rovnako ako dlaždica „Otvorené úlohy z prípadov“ na Prehľade. */
 export function matterTaskCount(nav: PublishedClientNav | null, workspaceId: string, todayIso: string): number {
   if (!nav?.scope || !nav.data || !nav.model.clients.has(workspaceId) || nav.excludedWorkspaceIds.includes(workspaceId)) return 0;
   const owners = overviewOwners(nav.model, nav.connection?.workspaces ?? [], nav.scope, nav.groups);
-  const own = clientDeadlines(nav.data, nav.scope, (folder) => ownerOfFolder(owners, folder) === workspaceId, todayIso);
+  const owner = folderOwnerLookup(owners);
+  const own = clientDeadlines(nav.data, nav.scope, (folder) => owner(folder) === workspaceId, todayIso);
   return new Set(own.matters.flatMap((m) => m.openTasks.map((task) => task.file ?? `${m.path}\u0000${task.id}`))).size;
 }
 

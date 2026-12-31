@@ -73,6 +73,44 @@ test("prax a klienti pripojení po štarte enginu: korene sú neaktuálne, klien
   expect(await engineProjectStopsStale(config)).toBe(true);
 });
 
+test("zhodné korene sa pri každej kontrole prečítajú v jednom prechode", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-project-stop-many-")));
+  roots.push(root);
+  process.env.LEGALWORK_DATA_DIR = join(root, "data");
+  const config = serverConfig(root, Array.from({ length: 64 }, (_, i) => workspace(`ws_${i}`, join(root, `C${i}`))));
+  const applied = await engineProjectStopRoots(config);
+  let reads = 0;
+  config.managedEngineProjectStops = new Proxy(applied, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(await engineProjectStopsStale(config)).toBe(false);
+  expect(reads).toBeLessThanOrEqual(applied.length);
+  applied.pop();
+  expect(await engineProjectStopsStale(config)).toBe(true);
+});
+
+test("nezmenený názov odkazu nezakryje presmerovanie mimo pôvodného koreňa", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-project-stop-link-")));
+  roots.push(root);
+  process.env.LEGALWORK_DATA_DIR = join(root, "data");
+  const link = join(root, "odkaz"), first = join(root, "Alfa"), next = join(root, "Alfa-nova");
+  await mkdir(first);
+  await mkdir(next);
+  const kind = process.platform === "win32" ? "junction" : "dir";
+  await symlink(first, link, kind);
+  const config = serverConfig(root, [workspace("ws_link", link), workspace("ws_other", first)]);
+  await engineProjectStopEnv(config);
+  expect(await engineProjectStopsStale(config)).toBe(false);
+  await rm(link);
+  await symlink(next, link, kind);
+  expect(await engineProjectStopsStale(config)).toBe(true);
+  await engineProjectStopEnv(config);
+  expect(await engineProjectStopsStale(config)).toBe(false);
+});
+
 test("výmena enginu sa skúša, kým engine pracuje, a po úspechu či zatvorení skončí", async () => {
   let stale = true, busy = 2, replaced = 0;
   const refresh = createEngineProjectStopRefresh({ settleMs: 1, retryMs: 1, stale: async () => stale,

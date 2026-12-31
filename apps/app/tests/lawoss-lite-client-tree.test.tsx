@@ -83,6 +83,31 @@ describe("rozhovory: priradenie podľa priečinka", () => {
     const result = assignConversations([nfd], { clients: [], matters: [{ path: "x", folder: comparable("/prax/Tatran/Spisy/Úhrada".normalize("NFC")) }] });
     expect(result.byMatter.get("x")?.map((c) => c.id)).toEqual(["u"]);
   });
+
+  test("plný výpis z jedného priečinka nehľadá vec pre každý chat a pri zmene rozsahu ju určí znova", () => {
+    const directory = "/prax/Tatran/Spisy/Uhrada/Podania";
+    const folder = comparable(directory);
+    let reads = 0;
+    const nested = { path: "vnorená", get folder() { reads += 1; return folder; } };
+    const items = Array.from({ length: FOLDER_SESSION_LIMIT }, (_, i) => session(`s${i}`, `Chat ${i}`, directory, 1));
+    const listing = { ...TATRAN, items };
+    const scoped = { clients: owners.clients, matters: [...owners.matters, nested, { path: "rovnaká", folder }] };
+    const assigned = assignConversations([listing], scoped);
+    expect(assigned.byMatter.get(nested.path)?.map((c) => c.id)).toEqual(items.map((s) => s.id));
+    expect(reads).toBeLessThan(FOLDER_SESSION_LIMIT);
+    expect(assignConversations([listing], owners).byMatter.get(UHRADA.path)).toHaveLength(FOLDER_SESSION_LIMIT);
+  });
+
+  test("spoločný priečinok neprepíše údaje chatu a rozhoduje prvý výpis, ktorý ho vie zaradiť", () => {
+    const directory = "/prax/Tatran/Spisy/Uhrada";
+    const first = { ...TATRAN, items: [session("a", "Prvý", directory, 1), { id: "b" }, session("b", "Mimo", "/inde", 5)] };
+    const second = { ...TATRAN, workspaceId: "ws-vec", items: [session("a", "Kópia", directory, 4), session("b", "Druhý", directory, 3)] };
+    const result = assignConversations([first, second], owners);
+    expect(result.byMatter.get(UHRADA.path)).toEqual([
+      { workspaceId: "ws-vec", id: "b", title: "Druhý", updated: at(3) },
+      { workspaceId: tatran.id, id: "a", title: "Prvý", updated: at(1) },
+    ]);
+  });
 });
 
 describe("výpis priečinka cez engine", () => {

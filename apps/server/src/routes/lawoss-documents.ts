@@ -45,6 +45,19 @@ export function registerLawossDocumentRoutes(options: {
     const body = z.strictObject({ paths: z.array(z.string().min(1).max(4096)).min(1).max(20) }).parse(await options.readJsonBodyLimited(ctx.request, 100 * 1024));
     return { documents: await documents.prepare(workspace, body.paths), untrusted: true };
   });
+  // Návrh č. 100: text zmluvy na overenie citátov v nálezoch (`lawoss_contract_review`).
+  route("POST", `${base}/source-text`, async (ctx, workspace) => {
+    const { path } = z.strictObject({ path: z.string().min(1).max(4096) }).parse(await options.readJsonBodyLimited(ctx.request, 20 * 1024));
+    const source = await documents.sourceText(workspace, path, ctx.request.signal);
+    return {
+      path: source.path, hash: source.hash, complete: source.complete,
+      format: source.extension === ".docx" ? "docx" : source.extension === ".pdf" ? "pdf" : "other",
+      sections: source.pages.map(({ page, text, status }) => {
+        const part = /^\[word\/([^\]]+)\]\n/.exec(text);
+        return { page, part: part && part[1] !== "document.xml" ? "other" : "body", text: part ? text.slice(part[0].length) : text, complete: status === "complete" };
+      }),
+    };
+  });
   // Only the native host can attest that a person inspected the source. This
   // route is deliberately absent from agent tools and owner-bearer authority.
   addRoute(routes, "POST", `${base}/:document/visual-review`, "host-token", async ctx => {
@@ -65,8 +78,10 @@ export function registerLawossDocumentRoutes(options: {
     return document;
   });
   route("GET", `${base}/outputs`, async (ctx, workspace) => {
-    const url=new URL(ctx.request.url);
-    return exports.list(workspace,z.coerce.number().int().min(0).max(500).parse(url.searchParams.get("offset")??0),z.coerce.number().int().min(1).max(20).parse(url.searchParams.get("limit")??20));
+    const { searchParams } = new URL(ctx.request.url);
+    const offset = z.coerce.number().int().min(0).max(500).parse(searchParams.get("offset") ?? 0);
+    const limit = z.coerce.number().int().min(1).max(20).parse(searchParams.get("limit") ?? 20);
+    return exports.list(workspace, offset, limit, searchParams.getAll("documentId"));
   });
   route("POST", `${base}/export`, async (ctx, workspace) => exports.export(workspace, exportInputSchema.parse(await options.readJsonBodyLimited(ctx.request, 300 * 1024))));
   route("POST", `${base}/validate`, async (ctx, workspace) => exports.validate(workspace, validateInputSchema.parse(await options.readJsonBodyLimited(ctx.request, 100 * 1024))));

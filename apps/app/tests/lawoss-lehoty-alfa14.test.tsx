@@ -12,7 +12,9 @@ import { clientCounts, GROUP_ROWS, lehotyClients, lehotyGroups, lehotyRows, leho
 import { LehotyDashboard, type LehotyDashboardProps } from "../src/lawoss/lite/lehoty-dashboard";
 import { buildToday, groupByClient, type AppTask, type TodayTask } from "../src/lawoss/lite/today-model";
 import { agendaEvents, type AgendaEvent } from "../src/lawoss/lite/agenda-model";
-import { clientNavModel, overviewFolder } from "../src/lawoss/lite/client-projects";
+import { clientNavModel, overviewFolder, ownerOfFolder } from "../src/lawoss/lite/client-projects";
+import { comparable } from "../src/lawoss/lite/matter-conversations";
+import { matterTaskCount } from "../src/lawoss/lite/matter-tasks-notice";
 import { clientDeadlinesLink, liteDeadlineLink, liteMatterLink } from "../src/lawoss/lite/links";
 import type { OkfConnection } from "../src/lawoss/okf/connection";
 import { okfScope, readScopeMemory, type OkfScopeClient } from "../src/lawoss/okf/read-model";
@@ -290,6 +292,63 @@ describe("zachované pravidlá: ?klient=, #246, #168", () => {
     const one = liteDeadlines({ data: read, scope, clientId: "alfa", nav: null, appTasks: [], workspaces, todayIso: TODAY });
     expect(one.clients.map((c) => c.id)).toEqual(["alfa", "horak"]);
     expect(one.byClient).toBeUndefined();
+  });
+
+  test("vlastník sa hľadá raz na prípad a po zmene registrácie sa priradí znova", async () => {
+    const { read, scope, workspaces, nav } = await practice();
+    const inputs = read.inputs.map((input, i) => ({
+      ...input, records: Array.from({ length: 32 }, (_, j) => task(`${i}-${j}`, `Úloha ${i}-${j}`, "2026-11-18")),
+    }));
+    const data = { ...read, ...buildOverview(inputs, TODAY), inputs };
+    let paths = 0;
+    let prefixes = 0;
+    const visible = nav.model.visible.map((w) => ({ ...w, get path() { paths++; return w.path; } }));
+    const members = scope.members.map((m) => ({ ...m, get prefix() { prefixes++; return m.prefix; } }));
+    const current = { ...nav, data, model: { ...nav.model, visible }, excludedWorkspaceIds: [], rows: new Map() };
+    const args = { data, scope: { ...scope, members }, clientId: null, nav: current, appTasks: [], workspaces, todayIso: TODAY };
+    const all = liteDeadlines(args);
+    expect(all.byClient?.map((c) => [c.id, c.count])).toEqual([["alfa", 32], ["vnoreny", 32]]);
+    expect(paths).toBeLessThanOrEqual(visible.length * 3);
+    expect(prefixes).toBeLessThanOrEqual(members.length * (inputs.length + 2));
+    paths = 0;
+    expect(matterTaskCount(current, alfa.id, TODAY)).toBe(32);
+    expect(paths).toBeLessThanOrEqual(visible.length);
+    paths = 0;
+    const owns = registerOwns(current, scope, alfa);
+    expect(owns(comparable(alfa.path))).toBe(true);
+    expect(owns(comparable(nested.path))).toBe(false);
+    expect(paths).toBeLessThanOrEqual(visible.length);
+    expect(matterTaskCount({ ...current, excludedWorkspaceIds: [alfa.id] }, alfa.id, TODAY)).toBe(0);
+    const updated = { ...current, connection: { ...nav.connection, workspaces: [alfa, horak] } };
+    expect(liteDeadlines({ ...args, nav: updated }).byClient?.map((c) => [c.id, c.count])).toEqual([["alfa", 64]]);
+    expect(matterTaskCount(updated, alfa.id, TODAY)).toBe(64);
+    expect(liteDeadlines({ ...args, clientId: alfa.id }).rows).toHaveLength(32);
+    expect(liteDeadlines({ ...args, nav: null, clientId: alfa.id }).rows).toHaveLength(64);
+  });
+
+  test("bez panela rozhodne najhlbší priečinok a pri zhode prvý zápis vrátane NFC a NFD", async () => {
+    const { scope } = await practice();
+    const folders = [alfa, nested, horak, ws("druhy", horak.path.normalize("NFD"))];
+    const members = folders.map((workspace) => ({ workspace, prefix: workspace.id }));
+    const { owner } = registerOwnerOf(null, { ...scope, members });
+    for (const path of [nested.path, nested.path + "/X", nested.path + "2/X", horak.path.normalize("NFD"), horak.path.toLowerCase(), ROOT, "/ine", ""]) {
+      const folder = comparable(path);
+      expect(owner(folder)).toBe(ownerOfFolder(folders, folder));
+    }
+    expect(owner(comparable(horak.path))).toBe(horak.id);
+  });
+
+  test("úlohy aplikácie sa priradia podľa prvého výskytu ID aj pri chýbajúcom projekte", async () => {
+    const { read, scope, workspaces, nav } = await practice();
+    let reads = 0;
+    const tasks = Array.from({ length: 64 }, (_, i) => ({ ...app(String(i), "horak"), get id() { reads++; return String(i); } }));
+    const appTasks = [
+      ...tasks, app("A", null), app("A", "horak"), app("B", "alfa"), app("B", "horak"),
+      { ...app("C", null), projectId: undefined }, app("C", "horak"),
+    ];
+    const result = liteDeadlines({ data: read, scope, clientId: null, nav, appTasks, workspaces, todayIso: TODAY });
+    expect(result.byClient?.map((c) => [c.id, c.count])).toEqual([["horak", 64], ["alfa", 3], ["vnoreny", 1]]);
+    expect(reads).toBeLessThanOrEqual(tasks.length * 5);
   });
 
   test("ownInputs nechá len podklady vlastných prípadov", () => {

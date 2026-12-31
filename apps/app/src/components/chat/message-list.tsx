@@ -151,6 +151,8 @@ import { aiBoundariesRefusal } from "@/lawoss/domains/ai/boundaries-refusal";
 import { InterruptedRunNotice, isInterruptedRun } from "@/lawoss/chat/interrupted-run";
 import { StalledRunNotice } from "@/lawoss/chat/stalled-run"; // 🟡 LAWOSS
 import { NewFileCards } from "@/lawoss/chat/new-file-cards"; // 🟡 LAWOSS
+import { CitedSources } from "@/lawoss/chat/source-citations"; // 🟡 LAWOSS návrh 97
+import { textForClipboard } from "@/lawoss/chat/source-store"; // 🟡 LAWOSS návrh 97
 import { AssistantAvatar } from "@/react-app/domains/session/sidebar/assistant-appearance";
 import { assistantMessageSender } from "@/react-app/domains/session/sync/assistant-message-sender";
 
@@ -392,7 +394,7 @@ function CopyMessageButton({ messages }: CopyMessageButtonProps) {
     }
 
     try {
-      await copyMessage(text)
+      await copyMessage(textForClipboard(text)) // 🟡 LAWOSS návrh 97
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
@@ -956,6 +958,7 @@ const MessageGroup = React.memo(function MessageGroup({
   const searchLimit = webSearchUsageLimitError(items.flatMap(item => item.message.parts));
   const lastItem = items[items.length - 1]
   const isLiveGroup = isStreaming && lastItem?.index === lastMessageIndex
+  const sourceMessages = React.useMemo(() => items.map(item => item.message), [items]) // 🟡 LAWOSS návrh 97
   // Every document this turn's LegalMemory calls returned, read from the tool
   // results rather than from anything the model wrote.
   const legalMemoryDocuments = React.useMemo(
@@ -1006,6 +1009,7 @@ const MessageGroup = React.memo(function MessageGroup({
       {searchLimit && !items.some(item => isSessionErrorMessage(item.message) && parseProviderUsageLimit(getMessagesText([item.message]))?.providerId === "eigenwelt") && <ErrorMessage error={searchLimit} scope="web-search" />}
       {assistantChat && <AssistantLinkedFileCards messages={items.map(item => item.message)} />}
       {!assistantChat && !isLiveGroup ? <NewFileCards messages={items.map(item => item.message)} /> : null}{/* 🟡 LAWOSS */}
+      {!isLiveGroup ? <CitedSources messages={sourceMessages} automatic={lastItem.index === lastMessageIndex} /> : null}{/* 🟡 LAWOSS návrh 97 */}
       {filedTasks.length > 0 ? <ArtifactList messages={EMPTY_MESSAGES} tasks={filedTasks} /> : null}
       {/* The graph and the sources belong under the finished answer, not among
           the retrieval steps. They are collected across the whole turn, since

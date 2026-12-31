@@ -4,7 +4,7 @@ import { toFlowBlocks } from "@eigenpal/docx-editor-core/layout-bridge";
 import type { FlowBlock, Layout, Page } from "@eigenpal/docx-editor-core/layout-engine";
 import type { DocxEditorRef } from "@eigenpal/docx-editor-react";
 import type { PageNumberRule, WordMetadata } from "./docx-word-package";
-import { wordBookmarkIdentities, wordBookmarks } from "./docx-bookmarks";
+import { type WordBookmark, wordBookmarkIdentities, wordBookmarks } from "./docx-bookmarks";
 
 export function formatPageNumber(number: number, format: string): string {
   if (/^(upper|lower)Roman$/.test(format) && number > 0) {
@@ -105,26 +105,37 @@ export function resolveWordFields(doc: Node, layout: Layout | null, metadata: Wo
   layout = withWordSections(bodyDoc, layout);
   const values = new Map<number, string>();
   const paragraphs = wordParagraphs(bodyDoc);
-  const bookmarks = new Map(wordBookmarks(bodyDoc).map(mark => [mark.name, { ...mark, paragraph: paragraphs.find(item => mark.from >= item.pos && mark.from < item.pos + item.node.nodeSize) }]));
+  // Notes and headers use the same body. Only numbered REF fields need a paragraph lookup.
+  let bookmarks: Map<string, WordBookmark> | undefined;
+  const numbered = new Map<WordBookmark, string>();
   const labels = pageLabels(layout, metadata.pages);
   const sequences = new Map<string, number>();
   doc.descendants((node, pos) => {
     if (node.type.name !== "field" || node.attrs.fldLock) return;
     const instruction = String(node.attrs.instruction ?? "").trim();
     const type = String(node.attrs.fieldType ?? instruction.split(/\s/)[0]).toUpperCase();
-    const target = bookmarks.get(fieldTarget(instruction) ?? "");
     const page = contextPage ?? pageAtPosition(layout, pos);
     let text: string | undefined;
     if (type === "PAGE" && page) text = labels.get(page.number);
     if (type === "NUMPAGES" && layout) text = String(layout.pages.length);
     if (type === "SECTIONPAGES" && page && layout) text = String(layout.pages.filter((p) => p.sectionIndex === page.sectionIndex).length);
     if (type === "SECTION" && page) text = String((page.sectionIndex ?? 0) + 1);
-    if (type === "PAGEREF") {
-      const targetPage = target && pageAtPosition(layout, target.from);
-      if (targetPage) text = labels.get(targetPage.number);
-      else if (!target) text = "Error! Reference source not found.";
+    if (type === "REF" || type === "PAGEREF") {
+      bookmarks ??= new Map(wordBookmarks(bodyDoc).map(mark => [mark.name, mark]));
+      const target = bookmarks.get(fieldTarget(instruction) ?? "");
+      if (!target) text = "Error! Reference source not found.";
+      else if (type === "PAGEREF") {
+        const targetPage = pageAtPosition(layout, target.from);
+        if (targetPage) text = labels.get(targetPage.number);
+      } else if (/\\[nrw]\b/.test(instruction)) {
+        text = numbered.get(target);
+        if (text === undefined) {
+          const paragraph = paragraphs.find(item => target.from >= item.pos && target.from < item.pos + item.node.nodeSize);
+          text = paragraph?.marker || target.text;
+          numbered.set(target, text);
+        }
+      } else text = target.text;
     }
-    if (type === "REF") text = target ? /\\[nrw]\b/.test(instruction) ? target.paragraph?.marker || target.text : target.text : "Error! Reference source not found.";
     if (type === "STYLEREF") {
       const style = instruction.match(/^STYLEREF\s+(?:"([^"]+)"|([^\s\\]+))/i)?.slice(1).find(Boolean);
       const firstPos = page?.fragments.find((fragment) => fragment.pmStart !== undefined)?.pmStart ?? pos;

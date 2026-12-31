@@ -46,11 +46,12 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
     queryFn: async () => {
       const results: LawossOutputStatus[] = [];
       for (let offset: number | null = 0; offset !== null;) {
-        const result = await props.client.listLawossOutputs(props.workspaceId, offset);
+        const result = await props.client.listLawossOutputs(props.workspaceId, offset, 20, rootIds);
         results.push(...result.outputs);
         if (result.nextOffset !== null && result.nextOffset <= offset) throw new Error(t("documents.refresh_failed"));
         offset = result.nextOffset;
       }
+      // Older servers can ignore the selection and return every output on the page.
       return results.filter(output => output.documentIds.length > 0 && output.documentIds.every(id => rootIds.includes(id)));
     },
     enabled: props.active && rootIds.length > 0,

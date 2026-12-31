@@ -989,19 +989,52 @@ export class TaskStore {
     };
   }
 
-  searchTasks(query: string, orgId: string | null, workspaceId: string, projectOnly = false): ContentSearchResult[] {
+  private searchTaskRows(query: string, orgId: string | null, workspaceId: string, projectOnly: boolean): Row[] {
+    const limit = 61; // The route returns 60 items and uses one more to signal overflow.
+    const select = `SELECT t.id, t.title, t.description, t.updated_at, t.status,
+        (SELECT p.project_id FROM task_projects p WHERE p.task_id = t.id LIMIT 1) AS project_id
+       FROM tasks t`;
+    const visible = `t.deleted_at IS NULL
+        AND (? IS NULL OR t.origin = 'desktop' OR t.remote_org_id IS NULL OR t.remote_org_id = ?)`;
+    const order = "ORDER BY (t.status = 'done') ASC, t.updated_at DESC";
+    if (query === "" && !projectOnly) {
+      // Probe at most one recent page to choose a plan. Both plans check visibility again
+      // in the result statement, so a change between reads cannot change which tasks qualify.
+      const recentPage = this.db.get(
+        `SELECT COUNT(*) FROM (
+           SELECT origin, remote_org_id, deleted_at, status FROM tasks ORDER BY updated_at DESC LIMIT ${TASK_PAGE_MAX}
+         ) t WHERE ${visible} HAVING COUNT(*) >= ${limit} AND MAX(t.status <> 'done')`,
+        [orgId, orgId],
+      );
+      // Walk tasks_updated in each group when a full page is visible and some work is unfinished.
+      // Otherwise rank just the keys in one pass. Fetch descriptions and links only for the final page.
+      const keys = recentPage
+        ? `WITH unfinished AS MATERIALIZED (
+             SELECT t.rowid AS rid FROM tasks t WHERE ${visible} AND t.status <> 'done'
+             ORDER BY t.updated_at DESC, t.rowid ASC LIMIT ${limit}
+           ), completed AS (
+             SELECT t.rowid AS rid FROM tasks t WHERE ${visible} AND t.status = 'done'
+             ORDER BY t.updated_at DESC, t.rowid ASC LIMIT (SELECT ${limit} - COUNT(*) FROM unfinished)
+           )
+           SELECT rid FROM unfinished UNION ALL SELECT rid FROM completed`
+        : `SELECT t.rowid FROM tasks t WHERE ${visible} ${order}, t.rowid ASC LIMIT ${limit}`;
+      return this.db.all(
+        `${select} WHERE t.rowid IN (${keys}) ${order}, t.rowid ASC`,
+        recentPage ? [orgId, orgId, orgId, orgId] : [orgId, orgId],
+      );
+    }
     const byId = projectOnly && this.projectFitsOnePage(workspaceId);
     // ID lookups visit tasks in ID order. Keep the table scan's row order on timestamp ties.
-    const rows = this.db.all(
-      `SELECT t.id, t.title, t.description, t.updated_at, t.status,
-        (SELECT p.project_id FROM task_projects p WHERE p.task_id = t.id LIMIT 1) AS project_id
-       FROM tasks t WHERE t.deleted_at IS NULL
-        AND (? IS NULL OR t.origin = 'desktop' OR t.remote_org_id IS NULL OR t.remote_org_id = ?)
+    return this.db.all(
+      `${select} WHERE ${visible}
         AND ${byId ? PROJECT_TASK_IDS : `(? = 0 OR ${PROJECT_TASK_EXISTS})`}
-       ORDER BY (t.status = 'done') ASC, t.updated_at DESC${byId ? ", t.rowid ASC" : ""}`,
+       ${order}${byId ? ", t.rowid ASC" : ""}`,
       byId ? [orgId, orgId, workspaceId] : [orgId, orgId, projectOnly ? 1 : 0, workspaceId],
-    );
-    return rows.filter(row => matchesSearch(`${text(row.title)} ${text(row.description)}`, query)).slice(0, 61).map(row => ({
+    ).filter(row => matchesSearch(`${text(row.title)} ${text(row.description)}`, query)).slice(0, limit);
+  }
+
+  searchTasks(query: string, orgId: string | null, workspaceId: string, projectOnly = false): ContentSearchResult[] {
+    return this.searchTaskRows(query, orgId, workspaceId, projectOnly).map(row => ({
       kind: "tasks", id: text(row.id), workspaceId: projectOnly ? workspaceId : nullableText(row.project_id) ?? "",
       title: text(row.title), excerpt: searchExcerpt(text(row.description), query), updatedAt: Number(row.updated_at),
       completed: row.status === "done",

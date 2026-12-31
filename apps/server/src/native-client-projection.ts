@@ -8,6 +8,7 @@ import type { NativeModelDisplay } from "@legalwork/types/native-model-display";
 import type { JsonValue } from "@opencode/client";
 import { Schema } from "effect";
 import { ApiError } from "./errors.js";
+import { modelEndpoint } from "./lawoss/model-endpoint.js";
 import { runtimeEngineConfiguration } from "./runtime-config-upgrade.js";
 
 function record(value: unknown): Record<string, unknown> {
@@ -62,7 +63,7 @@ export function publicNativeModel(model: typeof Model.Info.Type): typeof Model.I
 function publicProvider(provider: typeof Provider.Info.Type) {
   const { settings, headers, body, ...metadata } = provider;
   return { ...metadata, settings: publicSettings(settings), body: publicGenerationControls(body),
-    legalwork: { hasCustomEndpoint: typeof settings?.baseURL === "string" && settings.baseURL.length > 0 },
+    legalwork: { hasCustomEndpoint: typeof settings?.baseURL === "string" && settings.baseURL.length > 0, ...modelEndpoint(settings?.baseURL) },
   };
 }
 
