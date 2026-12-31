@@ -3,6 +3,18 @@ import test from 'node:test';
 import { nativeAttachmentUploadResponse, nativePostResponse, until } from './cdp.mjs';
 import { errorMetadata } from './diagnostics.mjs';
 
+test('a terminal approval failure stops polling and preserves the original error', async () => {
+  const failure = new Error('Review target closed during input');
+  let reads = 0;
+  await assert.rejects(until(() => {
+    reads++;
+    throw new Error('Page still loading');
+  }, 'protected generation', 1500, () => {
+    if (reads) throw failure;
+  }), error => error === failure);
+  assert.equal(reads, 1);
+});
+
 test('until own expiry keeps the Error and adds only the fixed diagnostic code',async()=>{
   let reads=0;
   await assert.rejects(until(()=>{reads++;return true;},'controlled deadline',0),error=>{

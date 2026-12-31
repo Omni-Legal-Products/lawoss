@@ -4,6 +4,8 @@
 
 | Súbory | Zmena |
 |---|---|
+| `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{cdp,cdp.test,protected-approvals,protected-approvals.test}.mjs` | Test pripája CDP až po načítaní titulku kontrolného okna. Pred kliknutím dvakrát overí celý obsah a pri chybe kontroly skončí s pôvodnou príčinou. Limity 5 a 90 sekúnd ostali zachované. |
+| `apps/server/src/agent-sandbox/service.test.ts`, `apps/server/src/lawoss-documents.e2e.test.ts` | Vo Windows test bežného príkazu používa priamo súborové API PowerShellu a overí aj zapísané bajty. Test s pripnutým modelom vyžiada analýzu rozloženia výslovne a odlíši text OCR od vizuálnej kontroly stránky. |
 | `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,app-flow.e2e.test}.ts` | Čítanie a overovanie výberu zdieľajú prúdovú kontrolu originálu. Pred vrátením textu sa znovu overia aj revízie príloh a ich predkov. Export a validácia pracujú s práve skontrolovanými identifikátormi. Test overuje potvrdený beh bez ďalšieho dopytu a samostatný dopyt pri nečinnosti. |
 | `apps/app/tests/lawoss-matter-language.test.tsx` | Test zobrazenia termínov používa pevný okamih na prelome rokov. Overuje deň aj uvedenie roka pre Honolulu, Kiritimati a Prahu vo všetkých štyroch jazykoch. |
 | `apps/server/src/lawoss/documents/service.ts`, `apps/server/src/lawoss/protected-ai/{runtime,runtime-capacity.test,document-tools,document-tools.test}.ts` | Metadáta relácie majú vždy formát JSON. Súbežné čítania s predvolenou alebo všeobecnou požiadavkou zdieľajú jediný dopyt. Pri overovaní výberu sa kontrolujú najviac dva zdroje súčasne. Každý prejde čerstvou kontrolou vlastníka, odtlačku a cesty. Pred ohlásením chyby sa dokončia obe čítania. |

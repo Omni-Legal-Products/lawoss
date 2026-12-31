@@ -781,10 +781,18 @@ test("commands follow configured approvals without an extra prompt when sandboxi
   ], [{ action: "shell", resource: "*", effect: "allow" }, { action: "edit", resource: "*", effect: "allow" }, { action: "read", resource: "*", effect: "allow" }]);
   for (const enabled of [true, false]) {
     await writeSandboxDefault(f.config, { enabled, networkMode: "allow" });
+    // Only the Windows host runs PowerShell, where printf depends on external tools.
+    const command = !enabled && process.platform === "win32"
+      ? "[IO.File]::WriteAllText('result.txt', 'verified'); [Console]::Write([IO.File]::ReadAllText('result.txt'))"
+      : "printf verified > result.txt; cat result.txt";
     for (let run = 0; run < 2; run++) {
-      const running = f.service.run(f.workspace, { command: "printf verified > result.txt; cat result.txt", sessionID: "chat", write: true, timeoutMs: 5000 }, { type: "host" }, new AbortController().signal, rules);
-      const result = await running;
+      const result = await f.service.run(f.workspace, { command, sessionID: "chat", write: true, timeoutMs: 5000 }, { type: "host" }, new AbortController().signal, rules);
+      expect(result.sandbox).toBe(enabled ? "virtual-machine" : "host");
       expect(result.exitCode).toBe(0);
+      if (!enabled) {
+        expect(result.output).toContain("verified");
+        expect(await readFile(join(f.workspace.path, "result.txt"), "utf8")).toBe("verified");
+      }
     }
   }
   expect(f.prompts).toHaveLength(0);

@@ -19163,7 +19163,7 @@
 },
 {
 "path": "apps/server/src/agent-sandbox/service.test.ts",
-"lines": 1174,
+"lines": 1182,
 "test": true,
 "domain": "Agent sandbox, browser automation",
 "crate": "lawoss-sandbox",
@@ -24128,7 +24128,7 @@
 },
 {
 "path": "apps/server/src/lawoss-documents.e2e.test.ts",
-"lines": 692,
+"lines": 714,
 "test": true,
 "domain": "Server (unclassified)",
 "crate": "lawoss-services",

@@ -1,12 +1,15 @@
 import { setTimeout } from "node:timers/promises";
 
-export async function until(read, description, timeout = 30_000) {
+export async function until(read, description, timeout = 30_000, check) {
   const end = Date.now() + timeout;
   let last;
   while (Date.now() < end) {
+    // A terminal approval failure cannot be resolved by polling the page.
+    check?.();
     try { last = await read(); if (last) return last; } catch (e) { last = e; }
     await setTimeout(100);
   }
+  check?.();
   throw Object.assign(new Error(`Timed out: ${description}; last=${String(last)}`), { code: "ISIR_NATIVE_WAIT_EXPIRED" });
 }
 

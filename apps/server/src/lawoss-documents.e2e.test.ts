@@ -6,6 +6,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { LawossDocuments } from "./lawoss/documents/service.js";
 import type { WorkspaceInfo } from "./types.js";
 import { DocumentPreparation } from "./document-preparation/service.js";
+import { prepareReviewEvidence } from "./reviews/evidence.js";
 import { OcrService } from "./ocr/service.js";
 import type { OcrContent, OcrPage, OcrContext } from "./ocr/types.js";
 import { OcrManager } from "./ocr/manager.js";
@@ -15,14 +16,14 @@ async function pdf(text: string) {
   const doc = await PDFDocument.create(); const font = await doc.embedFont(StandardFonts.Helvetica);
   doc.addPage().drawText(text, { font }); return doc.save();
 }
-async function fixture(run: (service: LawossDocuments, workspace: WorkspaceInfo, root: string) => Promise<void>, recognize?: (page: OcrPage, context: OcrContext) => Promise<OcrContent>, layoutModelDirectory?: string) {
+async function fixture(run: (service: LawossDocuments, workspace: WorkspaceInfo, root: string, preparation: DocumentPreparation) => Promise<void>, recognize?: (page: OcrPage, context: OcrContext) => Promise<OcrContent>, layoutModelDirectory?: string) {
   const root = await mkdtemp(join(tmpdir(), "lawoss-documents-"));
   const workspace: WorkspaceInfo = { id: "synthetic", name: "Synthetic", path: root, preset: "", workspaceType: "local", appFiles: "outside", appFilesStorageKey: "synthetic-storage" };
   const ocr = new OcrManager(join(root, "runtime"));
   if (layoutModelDirectory) ocr.runtime.local.modelDirectory = layoutModelDirectory;
   const preparation = new DocumentPreparation(ocr, recognize ? { snapshot: async () => ({ fingerprint: "synthetic-provider", service: new OcrService([{ info: { id: "synthetic", label: "Synthetic external OCR", execution: "remote", model: "synthetic", languages: null, regions: false, warnings: [] }, recognize }], "synthetic") }) } : {});
   const service = new LawossDocuments({ configPath: join(root, "config.json") }, preparation);
-  try { await run(service, workspace, root); } finally { await service.stop(); preparation.stop(); ocr.stop(); await rm(root, { recursive: true, force: true }); }
+  try { await run(service, workspace, root, preparation); } finally { await service.stop(); preparation.stop(); ocr.stop(); await rm(root, { recursive: true, force: true }); }
 }
 async function settled(service: LawossDocuments, workspace: WorkspaceInfo) {
   for (let i = 0; i < 200; i++) {
@@ -585,17 +586,38 @@ test("OCR-off visual additions stay partial despite a long native text layer", (
 }));
 
 const testWithRealLayout = process.env.LAWOSS_TEST_LAYOUT_MODEL_DIR ? test : test.skip;
-testWithRealLayout("opt-in real pinned layout plus usable configured OCR makes a scan readable", async () => {
+testWithRealLayout("opt-in real pinned layout supplies blocks to synthetic OCR without certifying visual coverage", async () => {
   const { layoutModelReady } = await import("./ocr/models.js");
   const directory = process.env.LAWOSS_TEST_LAYOUT_MODEL_DIR!;
   expect(await layoutModelReady(directory)).toBe(true);
-  let calls = 0;
-  await fixture(async (service, workspace, root) => {
-    await writeFile(join(root, "usable-scan.pdf"), await scannedPdf());
-    const [record] = await service.prepare(workspace, ["usable-scan.pdf"]); const [done] = await settled(service, workspace);
-    expect(calls).toBe(1); expect(done.status).toBe("readable"); expect(done.complete).toBe(true); expect(done.pageCount).toBe(1);
-    const read = await service.read(workspace, record.id); expect(read.text).toContain("Synthetic recognized scan evidence"); expect(read.pages.some(page => page.page === 1 && page.source === "ocr")).toBe(true);
-  }, async page => { calls++; expect(page.blocks?.length).toBeGreaterThan(0); return recognized; }, directory);
+  const blockCounts: (number | undefined)[] = [];
+  await fixture(async (service, workspace, root, preparation) => {
+    const path = "usable-scan.pdf";
+    await writeFile(join(root, path), await scannedPdf());
+    const [record] = await service.prepare(workspace, [path]);
+    const [done] = await settled(service, workspace);
+    expect(blockCounts).toEqual([undefined]);
+    expect(done.status).toBe("partial");
+    expect(done.complete).toBe(false);
+    expect(done.pageCount).toBe(1);
+    expect(done.pdfCoverage).toEqual([{ page: 1, nativeTextCoverage: "missing", visualReasons: ["images"] }]);
+    const read = await service.read(workspace, record.id);
+    expect(read.text).toContain(recognized.text);
+    expect(read.pages.find(page => page.page === 1 && page.source === "ocr")?.text).toBe(recognized.text);
+
+    const job = await preparation.start(root, { files: [path], layout: true });
+    const evidence = await prepareReviewEvidence({
+      workspace: root, path, preparation, preparationJobId: job.id,
+      signal: new AbortController().signal, force: false, onProgress: async () => {},
+    });
+    expect(blockCounts).toHaveLength(2);
+    expect(blockCounts[1]).toBeGreaterThan(0);
+    expect(evidence.complete).toBe(true);
+    expect(evidence.pages.find(page => page.page === 1 && page.source === "ocr")?.text).toBe(recognized.text);
+    const after = await service.read(workspace, record.id);
+    expect(after.status).toBe("partial");
+    expect(after.complete).toBe(false);
+  }, async page => { blockCounts.push(page.blocks?.length); return recognized; }, directory);
 }, 30000);
 
 test("portfolio text budget marks over-limit child failed with its actual issue", () => fixture(async (service, workspace, root) => {

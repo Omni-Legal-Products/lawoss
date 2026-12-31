@@ -88,7 +88,7 @@ const children = [];
 let protectedApprovals;
 const approvalScopes = new Map();
 const approvalReceipts = [];
-const until = (read, description, timeout) => nativeUntil(async () => {protectedApprovals?.check(); return read();}, description, timeout);
+const until = (read, description, timeout) => nativeUntil(read, description, timeout, () => protectedApprovals?.check());
 let boundaryProbe;
 let recoveryVerificationStart;
 let recoveryRendererExpected;
