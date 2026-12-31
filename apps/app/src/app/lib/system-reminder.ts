@@ -1,5 +1,6 @@
 import {ensureNativeCatalogReady} from "./opencode-catalog-ready";
 import { integrationReferencesFromDraft } from "@/react-app/domains/session/surface/composer/integration-message";
+import { isProtectedBrowserMount } from "@/react-app/domains/session/artifacts/task-browser";
 import type { QueuedDraftSnapshot } from "@legalwork/types/session-queue";
 import { getClientContext, resolveLegalworkWorkspaceMount } from "./opencode";
 import { createLegalworkServerClient } from "./legalwork-server";
@@ -17,14 +18,15 @@ import type { PromptPart, TextPartInput } from "./opencode-view";
 async function attachDesktopBrowser(client:Client,sessionId:string) {
   if(typeof window==="undefined")return;
   const context=getClientContext(client),mount=context ? resolveLegalworkWorkspaceMount(context.baseUrl):null;
-  if(!mount)return;
   const browser=window.__LEGALWORK_ELECTRON__?.browser;
+  if(!browser?.attachSession || !mount || isProtectedBrowserMount(mount,sessionId))return;
   // Main verifies session ownership and sandbox policy. Unavailable browser
   // attachment leaves the native tool denied and must not block other work.
   try {
-    const registration=context?.auth?.mode==="legalwork" && context.auth.token && browser?.registerConnection
+    const registration=context?.auth?.mode==="legalwork" && context.auth.token && browser.registerConnection
       ? await browser.registerConnection({baseUrl:mount.baseUrl,token:context.auth.token}) : undefined;
-    await browser?.attachSession?.({workspaceId:mount.workspaceId,sessionId,directory:context?.directory,connectionId:registration?.connectionId});
+    if(isProtectedBrowserMount(mount,sessionId))return;
+    await browser.attachSession({workspaceId:mount.workspaceId,sessionId,directory:context?.directory,connectionId:registration?.connectionId});
   } catch { /* Unavailable or intentionally denied browser does not prevent ordinary chat. */ }
 }
 

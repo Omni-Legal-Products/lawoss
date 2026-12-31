@@ -593,7 +593,7 @@
 },
 {
 "path": "apps/app/src/app/lib/system-reminder.ts",
-"lines": 262,
+"lines": 264,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9123,7 +9123,7 @@
 },
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/document-runtime.tsx",
-"lines": 226,
+"lines": 202,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -9664,6 +9664,16 @@
 {
 "path": "apps/app/src/react-app/domains/session/artifacts/preview.tsx",
 "lines": 198,
+"test": false,
+"domain": "UI (React, Word task pane)",
+"crate": "\u2014 (stays TypeScript)",
+"phase": "\u2014",
+"routes": [],
+"ipc": []
+},
+{
+"path": "apps/app/src/react-app/domains/session/artifacts/task-browser.ts",
+"lines": 76,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",
@@ -27066,7 +27076,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.ts",
-"lines": 135,
+"lines": 146,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27140,7 +27150,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime-capacity.test.ts",
-"lines": 308,
+"lines": 320,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27170,7 +27180,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/runtime.ts",
-"lines": 918,
+"lines": 917,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",

@@ -29,6 +29,8 @@ async function selectedRoot(workspaceRoot: string, directory: string) {
   return {path, scope, identity: [path, info.dev, info.ino, scope, scopeInfo.dev, scopeInfo.ino]};
 }
 
+type DocumentSelection = { documents: LawossDocuments; workspace: WorkspaceInfo; sources: Array<{ id: string; hash: string }>; directory?: string };
+
 /** A guest capability owns selected prepared IDs, never a general workspace token. */
 export class ProtectedDocumentTools {
   private readonly exports: DocumentExports;
@@ -39,16 +41,25 @@ export class ProtectedDocumentTools {
     this.exports = new DocumentExports(documents);
   }
 
-  static async open(input: { documents: LawossDocuments; workspace: WorkspaceInfo; sources: Array<{ id: string; hash: string }>; directory?: string }): Promise<ProtectedDocumentTools> {
+  static async open(input: DocumentSelection) {
+    const tools = await this.forSelection(input);
+    await tools.inspectSources();
+    return tools;
+  }
+
+  // A historical read needs only a fresh binding, never a reusable tool capability.
+  static async inspectBinding(input: DocumentSelection) {
+    return (await this.forSelection(input)).currentBinding();
+  }
+
+  private static async forSelection(input: DocumentSelection) {
     const sources = sourcesSchema.parse(input.sources);
     if (new Set(sources.map(source => source.id)).size !== sources.length)
       throw new ApiError(400, "protected_source_selection", "Select each prepared source once.");
     const directory = input.directory ?? input.workspace.path;
     const selected = await selectedRoot(input.workspace.path, directory);
-    const tools = new ProtectedDocumentTools(input.documents, { ...input.workspace, path: selected.path }, sources,
+    return new ProtectedDocumentTools(input.documents, { ...input.workspace, path: selected.path }, sources,
       digest([input.workspace.id, ...selected.identity]), input.workspace.path, directory, selected.scope);
-    await tools.inspectSources();
-    return tools;
   }
 
   private async inspectSources() {

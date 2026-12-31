@@ -19,7 +19,7 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 |---|---|---|---:|---:|---:|---:|---:|---|
 | 1 | Datové schránky (ISDS) | lawoss-isds | 31 | 5,760 | 16 | 23 | 0 | SOAP client, parity on recorded fixtures |
 | 1 | Core utilities, wiki text | lawoss-core | 43 | 5,681 | 34 | 0 | 0 | pure, property-tested |
-| 1 | Approvals, audit, AI governance | lawoss-governance | 34 | 4,238 | 39 | 12 | 0 | hash-chained ledger; human gate |
+| 1 | Approvals, audit, AI governance | lawoss-governance | 34 | 4,248 | 39 | 12 | 0 | hash-chained ledger; human gate |
 | 1 | Calendar, deadlines, calculations | lawoss-deadlines, lawoss-calendar | 37 | 2,581 | 22 | 7 | 0 | pure logic first, store in phase 2 |
 | 2 | HTTP server, routing, native API | lawoss-server (axum) | 84 | 21,212 | 42 | 547 | 0 | proxy fallback to Node until each group is native |
 | 2 | Projects, files, storage, OKF | lawoss-store | 132 | 20,880 | 92 | 12 | 0 | same on-disk layout; atomic writes; notify |
@@ -39,11 +39,11 @@ Source paths come from Git, including new non-ignored files. Build output is exc
 | 3 | Desktop audio capture | lawoss-audio (cpal) | 35 | 8,233 | 0 | 0 | 3 | native capture; ScreenCaptureKit on macOS |
 | 3 | Desktop browser bridge | lawoss-desktop | 15 | 4,253 | 0 | 0 | 0 | Tauri plugin |
 | 4 | Agent sandbox, browser automation | lawoss-sandbox | 34 | 3,292 | 30 | 0 | 0 | capability sandbox; separate ADR |
-| — | UI (React, Word task pane) | — (stays TypeScript) | 1578 | 299,298 | 0 | 0 | 0 | keep; served by Tauri webview |
+| — | UI (React, Word task pane) | — (stays TypeScript) | 1579 | 299,352 | 0 | 0 | 0 | keep; served by Tauri webview |
 | — | Shared UI/types packages | — (stays TypeScript); types via ts-rs | 127 | 16,528 | 6 | 0 | 0 | generate TS types from Rust |
 | — | Engine plugins (run inside opencode) | — (stays TypeScript) | 101 | 13,031 | 89 | 0 | 0 | keep; opencode plugin API is JS |
 | — | Engine release tooling | — (build tooling) | 8 | 755 | 6 | 0 | 0 | keep |
-| | **Total** | | 3077 | 536,701 | 1021 | 671 | 64 | **to port: 207,089 lines** |
+| | **Total** | | 3078 | 536,765 | 1021 | 671 | 64 | **to port: 207,099 lines** |
 
 The React UI (≈299 k lines), the opencode engine plugins and the shared UI packages **stay TypeScript**: Tauri hosts the
 same UI build, and opencode loads JS plugins. Rust types are exported to TS with `ts-rs` so the UI keeps its contracts.

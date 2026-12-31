@@ -1,10 +1,10 @@
 import { useTaskBrowserTabs } from "../background/task-browser-tabs";
 import { openBackgroundTab } from "../background/open-background-tab";
-import { changedActivityRecords, useSessionActivityStore } from "../status/session-activity-store";
+import { attachTaskBrowser, browserContext, observeBrowserTasks } from "./task-browser";
 import { usePanelTabStore, workspacePanelKey } from "../panel/panel-tab-store";
 import { resolveDocumentProject } from "./document-project";
 import { createDocumentRuntime, documentKey, stringArg, visibleDocumentDestination, type Entry, type DocumentProject } from "./document-runtime-store";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useMatch, useNavigate } from "react-router-dom";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ControlActionScope, useControlAction, useControlScope, type LegalworkControlAction, type LegalworkControlSurface } from "../../../shell/control/control-provider";
@@ -12,17 +12,6 @@ import { DocumentControlSessions, useDocumentControlSessions } from "../../../sh
 import { ArtifactPanelContent, type ArtifactPanelProps } from "./artifact-panel";
 import { DocumentActionsTarget } from "@/lawoss/domains/artifacts/document-actions"; // 🟡 LAWOSS
 import { PanelTabDestinationProvider } from "../panel/panel-tab-destination";
-
-async function browserContext(project: DocumentProject, sessionId: string) {
-  const browser = window.__LEGALWORK_ELECTRON__?.browser;
-  const registration = project.client.token ? await browser?.registerConnection?.({ baseUrl: project.client.baseUrl, token: project.client.token }) : undefined;
-  return { workspaceId: project.workspaceId, sessionId, directory: project.workspaceRoot, ...(registration ? { connectionId: registration.connectionId } : {}) };
-}
-
-function browserTaskActive(workspaceId: string, sessionId: string, state = useSessionActivityStore.getState()) {
-  const record = state.recordsByWorkspaceId[workspaceId]?.[sessionId];
-  return Boolean(record && (record.runActive || record.compacting || record.waitingPermissionIds.length || record.waitingQuestionIds.length));
-}
 
 type Runtime = ReturnType<typeof createDocumentRuntime>;
 const RuntimeContext = createContext<Runtime | null>(null);
@@ -44,6 +33,7 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
   const [runtime] = useState(() => createDocumentRuntime(undefined, resolveDocumentProject, flushSync));
   const navigate = useNavigate();
   const location = useLocation();
+  const projectId = useMatch("/workspace/:workspaceId/session/:sessionId")?.params.workspaceId;
   useControlAction({ id: "session.open", label: "Open a session", background: true, requiresArgs: true, args: [{ name: "sessionId", type: "string", required: true }], execute: (args, { callerSessionId }) => runtime.openSession(args, callerSessionId, navigate) });
   useControlAction({ id: "session.read_transcript", label: "Read a session transcript", background: true, args: [{ name: "sessionId", type: "string" }, { name: "count", type: "number" }], execute: async (args, { callerSessionId }) => {
     const sessionId = stringArg(args, "sessionId") || (callerSessionId ? runtime.taskSessions.get(callerSessionId) ?? callerSessionId : location.pathname.match(/\/session\/([^/]+)/)?.[1] ?? "");
@@ -57,20 +47,7 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
   const [parking, setParking] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const tabs = usePanelTabStore.subscribe(() => runtime.prune());
-    const attach = (sessionId: string) => void runtime.getProject(sessionId).then(async project => {
-      const context = await browserContext(project, sessionId);
-      return window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.({ ...context, taskActive: browserTaskActive(project.workspaceId, sessionId) });
-    }).catch(() => {});
-    const activity = useSessionActivityStore.subscribe((state, previous) => {
-      for (const { workspaceId, sessionId } of changedActivityRecords(state, previous)) {
-        const active = browserTaskActive(workspaceId, sessionId, state), wasActive = browserTaskActive(workspaceId, sessionId, previous);
-        if (active && !wasActive) attach(sessionId);
-        if (wasActive && !active) {
-          runtime.releaseTask(sessionId);
-          void window.__LEGALWORK_ELECTRON__?.browser?.releaseSession?.(sessionId);
-        }
-      }
-    });
+    const activity = observeBrowserTasks(runtime);
     return () => { tabs(); activity(); };
   }, [runtime]);
   useEffect(() => {
@@ -87,11 +64,10 @@ export function DocumentRuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sessionId = location.pathname.match(/\/session\/([^/]+)/)?.[1];
     if (!sessionId) return;
-    void runtime.getProject(sessionId).then(async project => {
-      const context = await browserContext(project, sessionId);
-      return window.__LEGALWORK_ELECTRON__?.browser?.attachSession?.({ ...context, takeControl: true, taskActive: browserTaskActive(project.workspaceId, sessionId) });
-    }).catch(() => {});
-  }, [runtime, location.pathname]);
+    let current = true;
+    void attachTaskBrowser(runtime, sessionId, projectId, true, () => current).catch(() => {});
+    return () => { current = false; };
+  }, [runtime, location.pathname, projectId]);
   useControlAction({ id: "browser.connection", label: "Access a task browser's extended capabilities", background: true, execute: async (args, { callerSessionId }) => {
     const browser = window.__LEGALWORK_ELECTRON__?.browser;
     if (!browser?.connection) throw new Error("The built-in browser is unavailable.");

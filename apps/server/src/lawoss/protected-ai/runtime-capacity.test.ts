@@ -22,7 +22,12 @@ test.each(["different client", "same client", "running turn", "fresh session", "
   const project = (id: string) => ({ id, name: id, path: join(root, id), preset: "", workspaceType: "local" as const });
   const first = project("first"), other = project("other");
   config.workspaces = [first, other];
-  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr), documents = new LawossDocuments(config, preparation);
+  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr);
+  let inspections = 0;
+  const documents = new LawossDocuments(config, preparation, undefined, async workspace => {
+    if (workspace.id === first.id) inspections++;
+    return [];
+  });
   const approvals = new ApprovalService({ mode: "auto", timeoutMs: 1000 }, async () => "allow");
   const measurements = { engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64) };
   const database = new Database(join(root, "checkpoint.sqlite")); database.exec("CREATE TABLE protocol_fixture(id TEXT)"); database.close();
@@ -90,8 +95,15 @@ test.each(["different client", "same client", "running turn", "fresh session", "
     finish.resolve();
     expect(await turn).toMatchObject({ outcome: "succeeded" });
     const read = (suffix: string) => runtime.proxy({ workspaceId: first.id, sessionId: session.id, request: new Request(`http://host/session/${session.id}/${suffix}`) });
+    inspections = 0;
     expect(await (await read("protected-transport")).json()).toMatchObject({ runtimeState: retired ? "captured" : "ready" });
+    if (retired) expect(inspections).toBe(1);
     expect(await (await read("message?order=asc")).json()).toMatchObject({ data: guest.history });
+    if (retired) {
+      expect(inspections).toBe(2);
+      await writeFile(join(first.path, "selected.txt"), "Modified after snapshot");
+      await expect(read("message?order=asc")).rejects.toMatchObject({ code: "document_stale" });
+    }
     expect(events.filter(event => event.startsWith("start"))).toHaveLength(2);
   } finally {
     probe = () => ({}); finish.resolve(); await runtime.close(); approvals.dispose(); await documents.stop(); preparation.stop(); ocr.stop();

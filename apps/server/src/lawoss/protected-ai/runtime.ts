@@ -781,8 +781,7 @@ export class ProtectedDocumentRuntime {
     if (!inside(workspaceRoot, hostDirectory)) throw new ApiError(403, "protected_source_scope", "The historical case is outside its current registered project.");
     const moved = workspaceRoot !== saved.workspaceRoot;
     if (moved && !await this.authorizedMove(saved.workspaceId, saved.workspaceRoot)) throw new ApiError(409, "protected_source_stale", "Reconnect this historical project through the native host before restoring it.");
-    const tools = await ProtectedDocumentTools.open({ documents: this.options.documents, workspace, sources: saved.input.sources, directory: hostDirectory });
-    const binding = await tools.currentBinding();
+    const binding = await ProtectedDocumentTools.inspectBinding({ documents: this.options.documents, workspace, sources: saved.input.sources, directory: hostDirectory });
     if (!moved && binding.rootIdentity !== saved.rootIdentity) throw new ApiError(409, "protected_source_stale", "The historical project root was replaced.");
     return { workspaceRoot, hostDirectory, rootIdentity: binding.rootIdentity, sourceSetSha256: binding.sourceSetSha256 };
   }

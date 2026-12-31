@@ -4,6 +4,8 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/app/src/app/lib/system-reminder.ts`, `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,task-browser.ts}`, `apps/app/tests/native-browser-admission.test.ts` | Pri otvorení, aktivácii ani ďalšej správe chráneného rozhovoru sa prehliadač nepripája k bežnému enginu. Automatické pripojenie overí vlastníka projektu aj aktuálnosť trasy po registrácii. |
+| `apps/server/src/lawoss/protected-ai/{runtime,document-tools,runtime-capacity.test}.ts` | Čítanie histórie overí hranice výberu, identitu koreňového priečinka a aktuálne odtlačky raz v každej požiadavke. Zmena zdroja po načítaní sa pri ďalšom čítaní odmietne. |
 | `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{cdp,cdp.test,protected-approvals,protected-approvals.test}.mjs` | Test pripája CDP až po načítaní titulku kontrolného okna. Pred kliknutím dvakrát overí celý obsah a pri chybe kontroly skončí s pôvodnou príčinou. Limity 5 a 90 sekúnd ostali zachované. |
 | `apps/server/src/agent-sandbox/service.test.ts`, `apps/server/src/lawoss-documents.e2e.test.ts` | Vo Windows test bežného príkazu používa priamo súborové API PowerShellu a overí aj zapísané bajty. Test s pripnutým modelom vyžiada analýzu rozloženia výslovne a odlíši text OCR od vizuálnej kontroly stránky. |
 | `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,app-flow.e2e.test}.ts` | Čítanie a overovanie výberu zdieľajú prúdovú kontrolu originálu. Pred vrátením textu sa znovu overia aj revízie príloh a ich predkov. Export a validácia pracujú s práve skontrolovanými identifikátormi. Test overuje potvrdený beh bez ďalšieho dopytu a samostatný dopyt pri nečinnosti. |
