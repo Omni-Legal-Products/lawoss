@@ -66,7 +66,12 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
 
 WP 1.4 closed 31. 12. 2026. Still with the I/O layers (WP 2.x): real Host (HTTP, runtime DB,
 Eigenweltu connection), provider definitions and model discovery (`orgChatProviderBlocks`),
-Firm Hub connector blocks, and opening TS-created `remembered-approvals.sqlite` from Rust.
+Firm Hub connector blocks.
+
+`remembered-approvals.sqlite` compatibility verified 31. 12. 2026: `parity/remembered-sqlite.ts`
+(TS writes → Rust reads, Rust writes/forgets → TS reads, TS forget-all → Rust empty; bun:sqlite with
+the real `openRememberedApprovalStore` and node:sqlite with the statements from source) and
+`parity/approvals.ts --sqlite` (3 000 scenarios on real files, tables compared, 0 differences).
 
 ### WP 2.2 / 2.3 store and calendar routes
 - [ ] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules`

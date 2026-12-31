@@ -112,3 +112,33 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(test)]
+mod visibility {
+    use super::*;
+    /// A second connection must see a remembered key right away (no transaction left open).
+    #[test]
+    fn other_connection_sees_writes() {
+        let dir =
+            std::env::temp_dir().join(format!("lawoss-remembered-vis-{}", std::process::id()));
+        let s = SqliteStore::open(&dir).unwrap();
+        assert!(!s.has("w", "k").unwrap());
+        s.remember("w", "k").unwrap();
+        let other = Connection::open(dir.join("remembered-approvals.sqlite")).unwrap();
+        let n: i64 = other
+            .query_row("SELECT COUNT(*) FROM remembered_approvals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(n, 1, "write not visible to another connection");
+        s.forget(Some("w")).unwrap();
+        let n: i64 = other
+            .query_row("SELECT COUNT(*) FROM remembered_approvals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(n, 0, "forget not visible to another connection");
+        s.close();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

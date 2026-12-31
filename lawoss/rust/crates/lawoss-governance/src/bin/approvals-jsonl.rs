@@ -102,13 +102,21 @@ async fn run(sc: Value) -> Value {
     let c2 = changes.clone();
     let store = Arc::new(MemStore::default());
     let use_store = sc["store"] == "mem";
+    let sqlite_dir = sc["sqliteDir"].as_str().map(std::path::PathBuf::from);
+    let sqlite = sqlite_dir
+        .as_ref()
+        .map(|d| Arc::new(lawoss_governance::remembered::SqliteStore::open(d).expect("sqlite")));
+    let chosen: Option<Arc<dyn RememberedApprovalStore>> = match &sqlite {
+        Some(s) => Some(s.clone() as Arc<dyn RememberedApprovalStore>),
+        None => use_store.then(|| store.clone() as Arc<dyn RememberedApprovalStore>),
+    };
     let svc = ApprovalService::new(
         config,
         host,
         Some(Arc::new(move || {
             c2.fetch_add(1, Ordering::SeqCst);
         })),
-        use_store.then(|| store.clone() as Arc<dyn RememberedApprovalStore>),
+        chosen,
     );
     let results: Arc<Mutex<Vec<Value>>> = Arc::default();
     let mut signals: Vec<Option<AbortSignal>> = Vec::new();
@@ -215,13 +223,30 @@ async fn run(sc: Value) -> Value {
         20
     };
     tokio::time::sleep(std::time::Duration::from_millis(tail)).await;
-    let rows: Vec<Value> = store
-        .rows
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(w, k)| json!([w, k]))
-        .collect();
+    let rows: Vec<Value> = match &sqlite_dir {
+        // Read the real file through a second connection, as another process would.
+        Some(d) => {
+            let db = rusqlite::Connection::open(d.join("remembered-approvals.sqlite")).expect("db");
+            let mut st = db
+                .prepare("SELECT workspace_id, key_hash FROM remembered_approvals ORDER BY workspace_id, key_hash")
+                .expect("sql");
+            let listed: Vec<Value> = st
+                .query_map([], |r| {
+                    Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?]))
+                })
+                .expect("query")
+                .map(|x| x.expect("row"))
+                .collect();
+            listed
+        }
+        None => store
+            .rows
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(w, k)| json!([w, k]))
+            .collect(),
+    };
     let results = results.lock().unwrap().clone();
     json!({ "ids": ids, "outputs": outputs, "results": results, "changes": changes.load(Ordering::SeqCst), "store": rows })
 }

@@ -51,7 +51,63 @@ function scenario() {
   return { config: { mode: rnd() < 0.15 ? "auto" : "manual", timeoutMs: rnd() < 0.2 ? 1000 : 60_000 }, host: pick(["none", "none", "allow", "deny", "throw", "never"]), store: rnd() < 0.7 ? "mem" : "none", steps };
 }
 
+// `--sqlite`: real remembered-approvals.sqlite files (bun:sqlite via openRememberedApprovalStore vs
+// rusqlite), one temp dir per side and scenario; scenarios without storage failures.
+const sqliteMode = process.argv.includes("--sqlite");
+const { mock } = await import("bun:test");
+let sqliteDir = "";
+mock.module("../../../apps/server/src/runtime-opencode-config-store.ts", () => ({ runtimeStorageDir: () => sqliteDir }));
+const { openRememberedApprovalStore } = await import("../../../apps/server/src/remembered-approvals.ts");
+const { Database } = await import("bun:sqlite");
+const { mkdtempSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const { join } = await import("node:path");
+const top = sqliteMode ? mkdtempSync(join(tmpdir(), "lawoss-approvals-sqlite-")) : "";
 async function runTs(sc: any) {
+  if (sc.tsDir) {
+    sqliteDir = sc.tsDir;
+    const dir: string = sc.tsDir;
+    const real = await openRememberedApprovalStore({ configPath: join(sqliteDir, "c.json") } as never);
+    let changes = 0;
+    const svc = new ApprovalService(sc.config, undefined, () => { changes++; }, real);
+    const r = await runSteps(sc, svc, () => {}, () => changes);
+    const db = new Database(join(dir, "remembered-approvals.sqlite"));
+    r.store = db.query("SELECT workspace_id AS w, key_hash AS k FROM remembered_approvals ORDER BY workspace_id, key_hash").all().map((x: any) => [x.w, x.k]);
+    db.close();
+    return JSON.parse(JSON.stringify(r));
+  }
+  return runTsMem(sc);
+}
+async function runSteps(sc: any, svc: ApprovalService, setFail: (on: boolean) => void, changes: () => number) {
+  const results: unknown[] = []; const signals: (AbortController | undefined)[] = []; const ids: (string | null)[] = []; const outputs: unknown[] = [];
+  for (const step of sc.steps) {
+    const id = ids[step.n ?? 0] ?? "missing";
+    switch (step.op) {
+      case "request": {
+        const k = ids.length; const ctl = step.abortable ? new AbortController() : undefined; signals.push(ctl); results.push("pending");
+        const before = new Set(svc.list().map(r => r.id));
+        svc.requestApproval(step.input, ctl?.signal, step.force ?? false, step.key, step.chat ? { sessionID: step.chat[0], key: step.chat[1] } : undefined)
+          .then(r => { results[k] = r; }, () => { results[k] = "rejected"; });
+        let found: string | undefined;
+        for (let t = 0; t < 50 && !found && results[k] === "pending"; t++) { await sleep(2); found = svc.list().map(r => r.id).find(i => !before.has(i)); }
+        ids.push(found ?? null);
+        break;
+      }
+      case "abort": signals[step.n]?.abort(); break;
+      case "respond": outputs.push(svc.respond(id, step.reply)); break;
+      case "respondNative": outputs.push(svc.respondNative(id, step.reply)); break;
+      case "forget": try { svc.forgetRemembered(step.ws); outputs.push("ok"); } catch (e) { outputs.push(e instanceof ApiError ? [(e as any).status, (e as any).code, e.message] : "throw"); } break;
+      case "storeFail": setFail(step.on); break;
+      case "dispose": svc.dispose(); break;
+      case "list": outputs.push(svc.list()); break;
+      case "wait": await sleep(step.ms); break;
+    }
+    await sleep(10);
+  }
+  await sleep(sc.config.timeoutMs < 60_000 ? sc.config.timeoutMs + 100 : 20);
+  return { ids, outputs, results, changes: changes(), store: [] as unknown[] };
+}
+async function runTsMem(sc: any) {
   const rows = new Set<string>(); let fail = false, closed = false;
   const check = () => { if (fail || closed) throw new Error("fail"); };
   const store = {
@@ -121,6 +177,10 @@ function norm(o: any): string {
 }
 
 const scenarios = Array.from({ length: count }, scenario);
+if (sqliteMode) scenarios.forEach((sc, i) => {
+  sc.host = "none"; sc.store = "sqlite"; sc.steps = sc.steps.filter((s: any) => s.op !== "storeFail" && s.op !== "dispose");
+  sc.tsDir = join(top, `${i}t`); sc.sqliteDir = join(top, `${i}r`);
+});
 const ts: string[] = [];
 for (let i = 0; i < scenarios.length; i += 64) ts.push(...(await Promise.all(scenarios.slice(i, i + 64).map(runTs))).map(norm));
 const run = spawnSync(binary, { input: scenarios.map(s => JSON.stringify(s)).join("\n") + "\n", maxBuffer: 1 << 30 });
@@ -128,6 +188,7 @@ if (run.status !== 0) throw new Error(run.stderr.toString());
 const rust = run.stdout.toString("utf8").trimEnd().split("\n").map(l => norm(JSON.parse(l)));
 let differences = 0;
 for (let i = 0; i < scenarios.length; i++) if (ts[i] !== rust[i]) { if (++differences <= 4) console.error("DIFF", JSON.stringify(scenarios[i]).slice(0, 900), "\n ts=  ", ts[i]!.slice(0, 900), "\n rust=", rust[i]!.slice(0, 900)); }
-console.log(`scenarios=${scenarios.length} differences=${differences}`);
+const stored = ts.filter(t => JSON.parse(t).store.length > 0).length;
+console.log(`scenarios=${scenarios.length} withStoredKeys=${stored} storage=${sqliteMode ? "sqlite files" : "memory"} differences=${differences}`);
 if (differences) process.exit(1);
 console.log("PARITY OK: ApprovalService behaviour identical.");
