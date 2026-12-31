@@ -1098,13 +1098,17 @@ pub fn parse(text: &str, opts: ParseOptions) -> Result<Parsed, NestingTooDeep> {
 /// Strict JSON text to a value with `JSON.parse` object semantics (own `__proto__`); `None`
 /// when the text is not valid JSON. Used for values handed to `modify`.
 pub fn json_parse(text: &str) -> Option<JsValue> {
-    let units: Vec<u16> = text.encode_utf16().collect();
+    json_parse_utf16(&text.encode_utf16().collect::<Vec<_>>())
+}
+
+/// [`json_parse`] on UTF-16 code units.
+pub fn json_parse_utf16(units: &[u16]) -> Option<JsValue> {
     let opts = ParseOptions {
         disallow_comments: true,
         allow_trailing_comma: false,
         allow_empty_content: false,
     };
-    let p = parse_with(&units, opts, true).ok()?;
+    let p = parse_with(units, opts, true).ok()?;
     if p.errors.is_empty() {
         p.value
     } else {

@@ -29,11 +29,11 @@ execution order and the rules for that run; `PORTING.md` remains the program of 
 - [x] jsonc write (200 000 cases, 0 differences): `modify` (setProperty + format) + `applyEdits`, used by
       `updateJsoncTopLevel`/`updateJsoncPath` and the desktop opencode migration
 - [x] `readJsoncFile` / `updateJsonc*` / `writeJsoncFile` file helpers in Rust (same 422 details)
-- [ ] frontmatter (`frontmatter.ts`, 19 importers): `parseFrontmatter` = gray-matter 4.0.3
+- [x] frontmatter read (100 607 cases, 0 differences under TZ=UTC): `parseFrontmatter` = gray-matter 4.0.3
       (engine selection, `---lang`, excerpt off, JS engine disabled) over **js-yaml 3.15.2
       `safeLoad`** (loader ~1 900 lines + DEFAULT_SAFE schema: timestamps → Date, merge keys,
-      binary, omap/pairs/set) + the OpenCode `sanitize` retry; `buildFrontmatter` = `yaml` 2
-      `stringify`. Parity: corpus of all SKILL.md/agent/command files in the repo + fuzz.
+      binary, omap/pairs/set) + the OpenCode `sanitize` retry.
+- [ ] `buildFrontmatter` = `yaml` 2 `stringify`. Parity: corpus of all SKILL.md/agent/command files in the repo + fuzz.
       Then `wiki/properties.ts` (`yaml` 2 `parseDocument`/CST) separately.
 - [ ] canonical paths, line diff, hashes
 

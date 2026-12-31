@@ -39,6 +39,17 @@ fn main() {
             }
             Some("jsoncModify") => jsonc_modify(&case),
             Some("jsoncFile") => jsonc_file(&case),
+            Some("frontmatter") => {
+                use lawoss_core::frontmatter::{parse_frontmatter_utf16, FrontmatterError as F};
+                match parse_frontmatter_utf16(&units(&case["units"])) {
+                    Ok(f) => serde_json::json!({ "data": f.data.canonical(), "body": f.body }),
+                    Err(F::Yaml(m)) => serde_json::json!({ "yaml": m }),
+                    Err(F::Json) => serde_json::json!({ "json": true }),
+                    Err(F::JavaScript) => serde_json::json!({ "api": "invalid_frontmatter" }),
+                    Err(F::EngineNotRegistered(m)) => serde_json::json!({ "thrown": m }),
+                    Err(e) => serde_json::json!({ "other": format!("{e:?}") }),
+                }
+            }
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
