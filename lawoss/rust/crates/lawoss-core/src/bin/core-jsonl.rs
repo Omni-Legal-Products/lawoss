@@ -51,6 +51,12 @@ fn main() {
                 }
             }
             Some("buildFrontmatter") => build_frontmatter(&case),
+            Some("yaml2Cst") => serde_json::Value::Array(
+                lawoss_core::yaml2::cst::parse(&units(&case["units"]))
+                    .iter()
+                    .map(lawoss_core::yaml2::token_json)
+                    .collect(),
+            ),
             _ => serde_json::json!({ "error": "unknown op" }),
         };
         writeln!(out, "{result}").expect("stdout");
