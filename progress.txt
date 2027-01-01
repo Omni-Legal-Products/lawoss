@@ -968,3 +968,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 iCal stage 2d part 1 (Rust): MONTHLY BYDAY
 - Done: ical_recur.rs nth_week_day/is_nth_week_day, MONTHLY BYDAY init + next_month branch with BYSETPOS, by_day_and_month_day; `failed` flag for ical.js Errors; generator PARITY_MONTHLY_BYDAY.
 - Learnings: ical.js distinguishes InvalidRecurrenceRuleError (iterator silently completes) from other Errors (thrown to the caller, Node answers an error): model both, the second must defer. JS closures that mutate outer locals (initMonth/nextMonth) port cleanly as a macro over the same locals.
+
+## 2027-01-01 Native calendar export (Rust)
+- Done: lawoss-store/src/ical_write.rs (ical.js parse/stringify port, export_calendar), bin ical-roundtrip, RuntimeDb::calendar_export, route GET /workspace/:id/calendar/export in lawoss-server, parity/ical-roundtrip.ts (PARITY_SEED), /export cases in parity/calendar-rules-route.sh.
+- Learnings: ical.js 2.2.1 ships design.strict = true, so the date/date-time "length detours" in fromICAL/toICAL never run; read the design flags before porting value codecs. parseCalendar's getFirstValue() decorates time values and throws on malformed ones, so validation reads hide a second parser. Generators that pre-fold text must not split UTF-16 surrogates.

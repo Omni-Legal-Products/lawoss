@@ -59,7 +59,8 @@ def get(port, path, token):
     except urllib.error.HTTPError as error:
         response = error
     with response:
-        return response.status, response.read(), response.headers.get("x-lawoss-served-by"), response.headers.get("content-type")
+        return (response.status, response.read(), response.headers.get("x-lawoss-served-by"),
+                (response.headers.get("content-type"), response.headers.get("cache-control")))
 
 def links(home):
     db = sqlite3.connect(home / ".config/legalwork/runtime.sqlite" if not (home / "runtime.sqlite").exists() else home / "runtime.sqlite")
@@ -72,7 +73,7 @@ def links(home):
     db.commit(); db.close()
 
 ids = ["synthetic", "rem_synthetic", "ws_owned", "ws_member", "ws_member-off", "ws_broken", "ws_ok", "ws_gone", "ws_outside", "unknown", "rem_unknown"]
-cases = native = 0
+cases = native = exports = native_exports = 0
 with servers(config_extra=setup) as (node, rust):
     NODE = node
     # The first Node calendar request opens project-sync-store and creates its tables.
@@ -84,7 +85,8 @@ with servers(config_extra=setup) as (node, rust):
                      "/occurrences?from=2027-01-01&to=2027-04-01", "/occurrences?from=2027-02-01&to=2027-02-02",
                      "/occurrences?from=2026-12-01&to=2027-12-01", "/occurrences", "/occurrences?from=2027-02-30&to=2027-03-01",
                      "/occurrences?from=2027-03-01&to=2027-03-01", "/occurrences?from=2027-01-01&to=2028-01-03",
-                     "/occurrences?from=2020-01-01&from=2027-01-01&to=2027-03-01", "/occurrences?from=2027-1-01&to=2027-03-01"):
+                     "/occurrences?from=2020-01-01&from=2027-01-01&to=2027-03-01", "/occurrences?from=2027-1-01&to=2027-03-01",
+                     "/export", "/export?profile=native", "/export?profile=calendar&profile=native", "/export?profile=x"):
         for token in ("tok-e2e", "host-e2e", None, "wrong"):
             path = f"/workspace/{workspace}/calendar{suffix}"
             n, r = get(node, path, token), get(rust, path, token)
@@ -100,6 +102,11 @@ with servers(config_extra=setup) as (node, rust):
             if suffix.startswith("/occurrences?from=2027-01-01&to=2027-04-01") and workspace == "synthetic" and token == "tok-e2e":
                 shown = json.loads(r[1])["occurrences"]
                 assert r[2] == "rust" and sum(o["recurring"] for o in shown) > 10 and any(o["title"] == "Přesunuto" for o in shown), (r[2], shown[:3])
+            if suffix == "/export" and workspace in ("synthetic", "ws_ok") and token == "tok-e2e":
+                exports += 1
+                assert r[0] == 200 and r[1].startswith(b"BEGIN:VCALENDAR\r\n"), r[:2]
+                native_exports += r[2] == "rust"
+print(f"calendar export: {exports} checked, {native_exports} served by Rust")
 print(f"calendar routes: {cases} cases, 0 differences, {native} served by Rust")
 if native < cases // 2:
     raise SystemExit("too few native answers: the registry snapshot or runtime.sqlite is not reached")

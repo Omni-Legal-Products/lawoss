@@ -307,6 +307,55 @@ impl RuntimeDb {
         Ok(Some(wrap(result)))
     }
 
+    /// `exportCalendar(calendarExportItems(…), "calendar")` for one project; `None` defers to Node
+    /// (dated tasks need an `itemCalendar` port; VTIMEZONE and rejected calendars stay in Node).
+    pub fn calendar_export(&self, project_id: &str) -> Result<Option<String>, String> {
+        use lawoss_core::jsonc::JsValue;
+        let text = |o: &lawoss_core::jsonc::JsObject, k: &str| match o.get_str(k) {
+            Some(JsValue::String(v)) => String::from_utf16(v).ok(),
+            _ => None,
+        };
+        let mut owned: Vec<(String, String)> = Vec::new();
+        if let Some(conn) = &self.conn {
+            let Some(JsValue::Object(body)) =
+                crate::calendar::list_with_conflicts(conn, project_id, false)
+                    .map_err(|e| e.to_string())?
+            else {
+                return Ok(None);
+            };
+            let Some(JsValue::Array(items)) = body.get_str("items") else {
+                return Ok(None);
+            };
+            for item in items {
+                let JsValue::Object(o) = item else {
+                    return Ok(None);
+                };
+                if !matches!(o.get_str("deletedAt"), Some(JsValue::Null) | None) {
+                    continue;
+                }
+                let (Some(ical), Some(status)) = (text(o, "ical"), text(o, "status")) else {
+                    return Ok(None);
+                };
+                owned.push((ical, status));
+            }
+            let tasks = crate::tasks::dated_tasks(conn, project_id).map_err(|e| e.to_string())?;
+            if tasks.iter().any(|t| {
+                t.due_date.as_deref().is_some_and(|d| !d.is_empty()) && t.status != "cancelled"
+            }) {
+                return Ok(None);
+            }
+        }
+        let items: Vec<crate::ical_write::ExportItem> = owned
+            .iter()
+            .map(|(ical, status)| crate::ical_write::ExportItem {
+                ical,
+                status,
+                deleted: false,
+            })
+            .collect();
+        Ok(crate::ical_write::export_calendar(&items))
+    }
+
     /// Raw `org_policy` row (`id = 'current'`) for the org-policy Host.
     pub fn org_policy_row(&self) -> Result<Option<OrgPolicyRow>, String> {
         let Some(conn) = &self.conn else {

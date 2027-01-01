@@ -218,7 +218,7 @@ fn time_of(prop: &Property) -> Option<Time> {
 
 /// `zoneValid` for the names Rust resolves the same way as Intl: exact IANA spelling in jiff's
 /// bundled database. ical.js aliases (Z, UTC, GMT) resolve through its own service: defer.
-fn zone(name: &str) -> Option<TimeZone> {
+pub(crate) fn zone(name: &str) -> Option<TimeZone> {
     if matches!(name, "Z" | "UTC" | "GMT") {
         return None;
     }

@@ -3,6 +3,7 @@
 pub mod calendar;
 pub mod ical;
 pub mod ical_recur;
+pub mod ical_write;
 pub mod path;
 pub mod runtime;
 pub mod tasks;

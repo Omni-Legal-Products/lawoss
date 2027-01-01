@@ -81,6 +81,7 @@ pub fn router(state: AppState) -> Router {
             "/workspace/{id}/calendar/occurrences",
             get(calendar_occurrences),
         )
+        .route("/workspace/{id}/calendar/export", get(calendar_export))
         .fallback(fallback)
         .with_state(state)
 }
@@ -431,6 +432,66 @@ async fn calendar_occurrences(
                         HeaderValue::from_static("application/json"),
                     )],
                     lawoss_core::jsonc::json_stringify(&body),
+                )
+                    .into_response(),
+                Ok(Err((status, code, message))) => (
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    Json(json!({ "code": code, "message": message })),
+                )
+                    .into_response(),
+                _ => return proxy(State(state), request).await,
+            };
+            r.headers_mut()
+                .insert(SERVED_BY, HeaderValue::from_static("rust"));
+            if let Some(config) = state.auth.as_deref() {
+                apply_cors(r.headers_mut(), &headers, &method, config);
+            }
+            r
+        }
+    }
+}
+
+/// `GET /workspace/:id/calendar/export`: the project's `.ics` (calendar/ical.ts `exportCalendar`).
+/// `profile=native` and everything `RuntimeDb::calendar_export` declines go to Node.
+async fn calendar_export(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    let (method, headers) = (request.method().clone(), request.headers().clone());
+    if search_param(request.uri().query(), "profile").as_deref() == Some("native") {
+        return proxy(State(state), request).await;
+    }
+    match auth_native(
+        &state,
+        AuthMode::Client,
+        Some(TokenScope::Viewer),
+        &method,
+        &headers,
+    ) {
+        None => proxy(State(state), request).await,
+        Some(Err(response)) => response,
+        Some(Ok(_)) => {
+            let answer = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || {
+                    let Some((workspace, db)) = calendar_gate(&state, &id)? else {
+                        return Ok(None);
+                    };
+                    Ok(db.calendar_export(&workspace.id).ok().flatten())
+                })
+                .await
+            };
+            let mut r = match answer {
+                Ok(Ok(Some(body))) => (
+                    [
+                        (
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("text/calendar; charset=utf-8"),
+                        ),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                    ],
+                    body,
                 )
                     .into_response(),
                 Ok(Err((status, code, message))) => (
