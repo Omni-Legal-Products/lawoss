@@ -17829,7 +17829,7 @@
 },
 {
 "path": "apps/desktop/electron/packaged-server-deps.test.mjs",
-"lines": 183,
+"lines": 181,
 "test": true,
 "domain": "Desktop shell (Electron main/preload)",
 "crate": "lawoss-desktop (Tauri 2)",
@@ -25449,7 +25449,7 @@
 },
 {
 "path": "apps/server/src/lawoss/documents/read.test.ts",
-"lines": 88,
+"lines": 110,
 "test": true,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -25459,7 +25459,7 @@
 },
 {
 "path": "apps/server/src/lawoss/documents/service.ts",
-"lines": 440,
+"lines": 471,
 "test": false,
 "domain": "Documents, OCR, PDF, Office",
 "crate": "lawoss-documents",
@@ -27066,7 +27066,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.test.ts",
-"lines": 242,
+"lines": 253,
 "test": true,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",
@@ -27076,7 +27076,7 @@
 },
 {
 "path": "apps/server/src/lawoss/protected-ai/document-tools.ts",
-"lines": 146,
+"lines": 148,
 "test": false,
 "domain": "Approvals, audit, AI governance",
 "crate": "lawoss-governance",

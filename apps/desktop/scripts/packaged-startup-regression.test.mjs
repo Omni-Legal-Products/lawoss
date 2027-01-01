@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { opencodeEngineSelection } from "@legalwork/opencode-release/selection";
+import { createFixtureArchive } from "./fixture-archive.mjs";
 import { HOST_MODULES } from "../../server/scripts/host-modules.mjs";
 const opencodeRelease = createRequire(import.meta.url)("@legalwork/opencode-release/release.json");
 const regression = fileURLToPath(new URL("./packaged-startup-regression.mjs", import.meta.url));
@@ -27,10 +28,7 @@ async function packagedArchiveFor(target) {
   await mkdir(path.join(source, "node_modules", "koffi"), { recursive: true });
   await writeFile(path.join(source, "node_modules", "koffi", "package.json"), "{}");
   await mkdir(resources, { recursive: true });
-  // @electron/asar je závislosť electron-builderu, rovnako ako v check-packaged-server-imports.mjs.
-  const require = createRequire(import.meta.url);
-  const libRequire = createRequire(createRequire(require.resolve("electron-builder")).resolve("app-builder-lib"));
-  await libRequire("@electron/asar").createPackage(source, path.join(resources, "app.asar"));
+  await createFixtureArchive(source, path.join(resources, "app.asar"));
   await rm(source, { recursive: true, force: true });
   // Skript overí aj pribalené OpenCode SDK (packaged-opencode-sdk.cjs). Engine v2 (upstream v0.3.0) dodáva
   // @opencode/plugin a effect sám; balík má len vyhlásenie hostiteľského runtime a žiadne node_modules.

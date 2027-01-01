@@ -48,6 +48,35 @@ const summary = ({ pages, ...record }: DocumentRecord): DocumentSummary => ({ ..
 const evidenceOf = (record: DocumentRecord): DocumentEvidence => ({
   ...summary(record), pages: record.pages.map(({ text, ...page }) => page),
 });
+export type DocumentPageRequest = { id: string; offset: number; limit: number };
+function validatePage({ id, offset, limit }: DocumentPageRequest) {
+  z.string().uuid().parse(id);
+  z.number().int().nonnegative().parse(offset);
+  z.number().int().min(1).max(LIMIT.read).parse(limit);
+}
+
+// Offsets run across page text and the two newlines between pages. Copy only
+// the requested window so paging never builds a second full document string.
+function documentPage(record: DocumentRecord, offset: number, limit: number): DocumentRead {
+  const end = offset + limit, pages: DocumentRecord["pages"] = [];
+  let start = 0, text = "";
+  for (const [index, page] of record.pages.entries()) {
+    if (index) {
+      if (start + 2 > offset && start < end) text += "\n\n".slice(Math.max(0, offset - start), end - start);
+      start += 2;
+    }
+    const pageEnd = start + page.text.length;
+    if (pageEnd > offset && start < end) {
+      const fragment = page.text.slice(Math.max(0, offset - start), end - start);
+      text += fragment;
+      pages.push({ ...page, text: fragment });
+    }
+    start = pageEnd;
+  }
+  if (offset > start) throw new ApiError(400, "document_offset", "Offset exceeds document text.");
+  return { ...summary(record), text, pages, offset, nextOffset: end < start ? end : null, untrusted: true };
+}
+
 function originalRecord(records: DocumentRecord[], record: DocumentRecord): DocumentRecord {
   const seen = new Set<string>();
   while (record.provenance.parentId) {
@@ -300,20 +329,22 @@ export class LawossDocuments {
     await this.update(workspace, record.id, { status: record.provenance.depth === 0 ? "preparing" : complete ? "readable" : readable ? "partial" : "failed", complete: record.provenance.depth === 0 ? false : complete, attachmentCoverageComplete, issue }); return { complete, readable };
   }
   async read(workspace: WorkspaceInfo, id: string, offset = 0, limit = LIMIT.read): Promise<DocumentRead> {
-    z.string().uuid().parse(id); z.number().int().nonnegative().parse(offset); z.number().int().min(1).max(LIMIT.read).parse(limit);
+    validatePage({ id, offset, limit });
     const { records: [record] } = await this.inspectSelection(workspace, [id]);
-    const text = record.pages.map(page => page.text).join("\n\n"), end = Math.min(text.length, offset + limit);
-    if (offset > text.length) throw new ApiError(400, "document_offset", "Offset exceeds document text.");
-    let start = 0; const pages: DocumentRecord["pages"] = [];
-    for (const page of record.pages) { const pageEnd = start + page.text.length; if (pageEnd > offset && start < end) pages.push({ ...page, text: page.text.slice(Math.max(0, offset - start), Math.min(page.text.length, end - start)) }); start = pageEnd + 2; }
-    return { ...summary(record), text: text.slice(offset, end), pages, offset, nextOffset: end < text.length ? end : null, untrusted: true };
+    return documentPage(record, offset, limit);
   }
   async evidence(workspace: WorkspaceInfo, id: string): Promise<DocumentEvidence> {
     return (await this.selectedEvidence(workspace, [id])).evidence[0];
   }
-  async selectedEvidence(workspace: WorkspaceInfo, ids: readonly string[], options: { includeDescendants?: boolean } = {}) {
-    const { records, descendants } = await this.inspectSelection(workspace, ids, options.includeDescendants);
-    return { evidence: records.map(evidenceOf), descendants };
+  async selectedEvidence(workspace: WorkspaceInfo, ids: readonly string[], options: { includeDescendants?: boolean; read?: DocumentPageRequest } = {}) {
+    const { read, includeDescendants } = options;
+    if (read) validatePage(read);
+    const { records, descendants } = await this.inspectSelection(workspace, ids, includeDescendants);
+    const evidence = records.map(evidenceOf);
+    if (!read) return { evidence, descendants };
+    const selected = records.find(record => record.id === read.id);
+    if (!selected || !ids.includes(read.id)) throw new ApiError(404, "document_missing", "Document record not found.");
+    return { evidence, descendants, page: documentPage(selected, read.offset, read.limit) };
   }
   /** Reads and bindings share one inspection. Hash only the requested originals,
    * outside the lock, and check the selected records and ancestors again. */

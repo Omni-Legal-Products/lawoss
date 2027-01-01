@@ -132,7 +132,12 @@ test("protected document tools read only the selected prepared evidence and reje
   const workspace: WorkspaceInfo = { id: "synthetic", name: "Synthetic", path: root, preset: "", workspaceType: "local" };
   const ocr = new OcrManager(join(root, "ocr"));
   const preparation = new DocumentPreparation(ocr);
-  const documents = new LawossDocuments({ configPath: join(root, "config.json") }, preparation);
+  let inspections = 0;
+  let mutate = false;
+  const documents = new LawossDocuments({ configPath: join(root, "config.json") }, preparation, undefined, async () => {
+    if (++inspections === 2 && mutate) await writeFile(join(root, "selected.txt"), "Modified during the protected read");
+    return [];
+  });
   try {
     await writeFile(join(root, "selected.txt"), "SELECTED-SYNTHETIC-EVIDENCE");
     await writeFile(join(root, "other.txt"), "UNSELECTED-SYNTHETIC-CANARY");
@@ -145,7 +150,11 @@ test("protected document tools read only the selected prepared evidence and reje
     const tools = await ProtectedDocumentTools.open({ documents, workspace, sources: [{ id: selected.id, hash: selected.hash }] });
     const signal = new AbortController().signal;
     expect(await tools.invoke("lawoss_documents_list", {}, signal)).toMatchObject({ documents: [{ id: selected.id }], nextOffset: null });
+    inspections = 0;
     expect(JSON.stringify(await tools.invoke("lawoss_documents_read", { id: selected.id }, signal))).toContain("SELECTED-SYNTHETIC-EVIDENCE");
+    expect(inspections).toBe(2);
+    expect(await tools.invoke("lawoss_documents_read", { id: selected.id, offset: 9, limit: 9 }, signal))
+      .toMatchObject({ text: "SYNTHETIC", nextOffset: 18 });
     await expect(tools.invoke("lawoss_documents_read", { id: other.id }, signal)).rejects.toMatchObject({ code: "protected_source_denied" });
     await expect(tools.invoke("legalwork_shell", { command: "echo SHOULD-NOT-RUN" }, signal)).rejects.toMatchObject({ code: "protected_tool_denied" });
     const input = { path: "summary.md", kind: "summary", outputLanguage: "cs", documentIds: [selected.id], entries: [{ documentId: selected.id, summary: "Synthetic summary" }] };
@@ -153,7 +162,9 @@ test("protected document tools read only the selected prepared evidence and reje
     expect(await tools.invoke("lawoss_documents_export", input, signal)).toMatchObject({ path: "summary.md", verified: false, legalApproval: false });
     expect(await tools.invoke("lawoss_documents_validate", { paths: ["summary.md"], documentIds: [selected.id], outputLanguage: "cs" }, signal)).toMatchObject({ valid: true });
     await expect(tools.invoke("lawoss_documents_validate", { paths: ["other.txt"], documentIds: [selected.id], outputLanguage: "cs" }, signal)).rejects.toMatchObject({ code: "protected_output_denied" });
-    await writeFile(join(root, "selected.txt"), "Changed after selection");
+    inspections = 0;
+    mutate = true;
+    await expect(tools.invoke("lawoss_documents_read", { id: selected.id }, signal)).rejects.toMatchObject({ code: "document_stale" });
     await expect(tools.invoke("lawoss_documents_read", { id: selected.id }, signal)).rejects.toBeDefined();
   } finally {
     await documents.stop(); preparation.stop(); ocr.stop();

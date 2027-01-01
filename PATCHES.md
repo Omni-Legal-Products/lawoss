@@ -4,6 +4,8 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/desktop/electron/packaged-server-deps.test.mjs`, `apps/desktop/scripts/{fixture-archive,packaged-startup-regression.test}.mjs` | Pred kontrolou závislostí a štartu testy počkajú na dopísanie aj uzavretie výstupu ASAR. Na Windows sa koniec manifestu pri skorom čítaní javil ako nulové bajty. |
+| `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,document-tools.test}.ts` | Nástroj číta výrez zo záverečnej kontroly výberu, bez tretieho načítania originálu. Stránkovanie skladá len vyžiadaný text a zachováva oddeľovače, čísla strán a kurzor. |
 | `apps/app/src/app/lib/system-reminder.ts`, `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,task-browser.ts}`, `apps/app/tests/native-browser-admission.test.ts` | Pri otvorení, aktivácii ani ďalšej správe chráneného rozhovoru sa prehliadač nepripája k bežnému enginu. Automatické pripojenie overí vlastníka projektu aj aktuálnosť trasy po registrácii. |
 | `apps/server/src/lawoss/protected-ai/{runtime,document-tools,runtime-capacity.test}.ts` | Čítanie histórie overí hranice výberu, identitu koreňového priečinka a aktuálne odtlačky raz v každej požiadavke. Zmena zdroja po načítaní sa pri ďalšom čítaní odmietne. |
 | `scripts/test-isir-native.mjs`, `lawoss/testing/isir/native/{cdp,cdp.test,protected-approvals,protected-approvals.test}.mjs` | Test pripája CDP až po načítaní titulku kontrolného okna. Pred kliknutím dvakrát overí celý obsah a pri chybe kontroly skončí s pôvodnou príčinou. Limity 5 a 90 sekúnd ostali zachované. |

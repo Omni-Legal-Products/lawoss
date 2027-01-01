@@ -33,6 +33,28 @@ async function fixture() {
   return { root, workspace, registry, save, original, access, service, close };
 }
 
+test("document pages preserve empty pages, separators, Unicode and exact cursor boundaries", async () => {
+  const { workspace, save, original, service, close } = await fixture();
+  try {
+    const texts = ["Žilina", "", "🗂", "A", ""];
+    original.pages = texts.map((text, i) => ({ page: i + 1, text }));
+    await save([original]);
+    const full = texts.join("\n\n");
+    for (let offset = 0; offset <= full.length; offset++) {
+      const expected = full.slice(offset, offset + 3);
+      const next = offset + 3 < full.length ? offset + 3 : null;
+      const direct = await service.read(workspace, original.id, offset, 3);
+      expect(direct).toMatchObject({ text: expected, nextOffset: next, offset });
+      const read = { id: original.id, offset, limit: 3 };
+      expect((await service.selectedEvidence(workspace, [original.id], { read })).page).toEqual(direct);
+    }
+    await expect(service.selectedEvidence(workspace, [original.id], {
+      read: { id: randomUUID(), offset: 0, limit: 1 },
+    })).rejects.toMatchObject({ code: "document_missing" });
+    await expect(service.read(workspace, original.id, full.length + 1)).rejects.toMatchObject({ code: "document_offset" });
+  } finally { await close(); }
+});
+
 test("reading a reviewed source checks only its bytes and still refuses stale or unauthorized reads before offsets", async () => {
   const { root, workspace, save, original, access, service, close } = await fixture();
   try {

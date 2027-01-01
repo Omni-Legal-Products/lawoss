@@ -7,7 +7,7 @@ import { DocumentExports, exportInputSchema, validateInputSchema } from "../docu
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { realpath } from "../canonical-path.js";
 import { isPathWithin } from "../path-within.js";
-import { inspectDocumentPairs, type LawossDocuments } from "../documents/service.js";
+import { inspectDocumentPairs, type DocumentPageRequest, type LawossDocuments } from "../documents/service.js";
 import type { WorkspaceInfo } from "../../types.js";
 
 const sourcesSchema = z.array(z.strictObject({ id: z.string().uuid(), hash: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(500);
@@ -62,12 +62,12 @@ export class ProtectedDocumentTools {
       digest([input.workspace.id, ...selected.identity]), input.workspace.path, directory, selected.scope);
   }
 
-  private async inspectSources() {
+  private async inspectSources(read?: DocumentPageRequest) {
     const root = await selectedRoot(this.rootReference, this.directoryReference);
     if (digest([this.workspace.id, ...root.identity]) !== this.rootIdentity)
       throw new ApiError(409, "protected_source_stale", "The selected project or case directory changed.");
     const ids = this.sources.map(source => source.id);
-    const { evidence: inspected, descendants } = await this.documents.selectedEvidence(this.workspace, ids);
+    const { evidence: inspected, descendants, page } = await this.documents.selectedEvidence(this.workspace, ids, { read });
     const evidence = await inspectDocumentPairs(inspected, async (current, index) => {
       const source = this.sources[index];
       if (current.hash !== source.hash || current.workspaceId !== this.workspace.id)
@@ -83,12 +83,12 @@ export class ProtectedDocumentTools {
     if (evidence.some(record => record.provenance.parentId && !selected.has(record.provenance.parentId))
       || [...descendants.keys()].some(id => !selected.has(id)))
       throw new ApiError(409, "protected_source_selection", "Select the original sources and their complete prepared attachment tree.");
-    return evidence;
+    return { evidence, page };
   }
 
   async currentBinding(): Promise<{ sourceSetSha256: string; rootIdentity: string }> {
     // Re-admission only changes list order. Keep all revisions, pages and provenance bound.
-    const evidence = (await this.inspectSources()).map(({ admittedAt: _admittedAt, ...record }) => record);
+    const evidence = (await this.inspectSources()).evidence.map(({ admittedAt: _admittedAt, ...record }) => record);
     return { sourceSetSha256: digest(evidence.sort((a, b) => a.id.localeCompare(b.id))), rootIdentity: this.rootIdentity };
   }
 
@@ -96,7 +96,7 @@ export class ProtectedDocumentTools {
     signal.throwIfAborted();
     if (!["lawoss_documents_list", "lawoss_documents_read", "lawoss_documents_export", "lawoss_documents_validate"].includes(name))
       throw new ApiError(403, "protected_tool_denied", "This operation is not a protected document capability.");
-    const sources = await this.inspectSources();
+    const { evidence: sources } = await this.inspectSources();
     signal.throwIfAborted();
     if (name === "lawoss_documents_export" || name === "lawoss_documents_validate") {
       const originals = sources.filter(record => !record.provenance.parentId).map(record => record.id);
@@ -123,10 +123,12 @@ export class ProtectedDocumentTools {
       const input = readSchema.parse(arguments_);
       if (!this.sources.some(source => source.id === input.id))
         throw new ApiError(403, "protected_source_denied", "This source was not selected for the operation.");
-      const content = await this.documents.read(this.workspace, input.id, input.offset, input.limit);
-      await this.inspectSources();
+      // Return the page from the final verified selection. A separate read
+      // would both repeat the hash and return bytes from a different revision.
+      const { page } = await this.inspectSources(input);
       signal.throwIfAborted();
-      return content;
+      if (!page) throw new ApiError(409, "protected_source_stale", "The selected document is unavailable.");
+      return page;
     }
     const input = listSchema.parse(arguments_);
     const selected = new Set(this.sources.map(source => source.id));
