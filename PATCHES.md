@@ -4,6 +4,7 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/app/tests/lawoss-{dnes-prehladne,matter-views,sidebar-hierarchy}.test.tsx` | Zo zmeny `f1cbd1a71` na vetve dev preberáme pevný deň testov. Po zmene roka naďalej overujú pôvodný formát lehôt v rámci toho istého kalendárneho roka. Po skončení súboru obnovia systémový čas. |
 | `apps/desktop/electron/packaged-server-deps.test.mjs`, `apps/desktop/scripts/{fixture-archive,packaged-startup-regression.test}.mjs` | Pred kontrolou závislostí a štartu testy počkajú na dopísanie aj uzavretie výstupu ASAR. Na Windows sa koniec manifestu pri skorom čítaní javil ako nulové bajty. |
 | `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,document-tools.test}.ts` | Nástroj číta výrez zo záverečnej kontroly výberu, bez tretieho načítania originálu. Stránkovanie skladá len vyžiadaný text a zachováva oddeľovače, čísla strán a kurzor. |
 | `apps/app/src/app/lib/system-reminder.ts`, `apps/app/src/react-app/domains/session/artifacts/{document-runtime.tsx,task-browser.ts}`, `apps/app/tests/native-browser-admission.test.ts` | Pri otvorení, aktivácii ani ďalšej správe chráneného rozhovoru sa prehliadač nepripája k bežnému enginu. Automatické pripojenie overí vlastníka projektu aj aktuálnosť trasy po registrácii. |

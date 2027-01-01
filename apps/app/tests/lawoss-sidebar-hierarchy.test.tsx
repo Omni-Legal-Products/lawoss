@@ -1,6 +1,6 @@
 // Bočný panel: čitateľné mená klientov, hierarchia Klient → Prípady → Chaty, aktívni predkovia, kompaktný
 // bežný režim a poctivé stavy lehôt (alfa2 B3, N-22).
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -26,6 +26,9 @@ const ACTIVE = /\sdata-active(?:=""|\s|>)/;
 const html = (node: ReactElement, entry = "/dnes") => renderToStaticMarkup(<MemoryRouter initialEntries={[entry]}><SidebarProvider>{node}</SidebarProvider></MemoryRouter>);
 const ws = (id: string, path: string, name = id): RouteWorkspace => ({ id, path, name, displayNameResolved: name, workspaceType: "local" });
 const TODAY = "2026-10-22";
+// Dátum z iného než tohto roku sa píše s rokom, preto testy potrebujú pevný dnešok aj po Novom roku.
+setSystemTime(new Date(`${TODAY}T09:00:00`));
+afterAll(() => { setSystemTime(); });
 const deadline = (date: string, extra: { invalid?: true; file?: string } = {}) => ({ recordId: `r-${date}`, date, title: `Lehota ${date}`, ...extra });
 
 // Prax /prax (neregistrovaná) s registrovaným klientom, ktorého meno je slug priečinka.
