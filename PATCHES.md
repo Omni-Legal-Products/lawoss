@@ -4,6 +4,7 @@
 
 | Súbory | Zmena |
 |---|---|
+| `apps/app/src/components/chat/session-inbox-indicators.tsx`, `apps/app/src/styles/design-system.css`, `apps/app/tests/tool-runs.test.tsx` | Počas práce s dokumentmi sa text zvýrazní iba raz a bežiace relácie označujú presýpacie hodiny s lokalizovaným popisom. Obmedzuje to prekresľovanie počas výpočtov v QEMU. Stav a výzvy na zásah zostávajú čitateľné. |
 | `apps/app/tests/lawoss-{dnes-prehladne,matter-views,sidebar-hierarchy}.test.tsx` | Zo zmeny `f1cbd1a71` na vetve dev preberáme pevný deň testov. Po zmene roka naďalej overujú pôvodný formát lehôt v rámci toho istého kalendárneho roka. Po skončení súboru obnovia systémový čas. |
 | `apps/desktop/electron/packaged-server-deps.test.mjs`, `apps/desktop/scripts/{fixture-archive,packaged-startup-regression.test}.mjs` | Pred kontrolou závislostí a štartu testy počkajú na dopísanie aj uzavretie výstupu ASAR. Na Windows sa koniec manifestu pri skorom čítaní javil ako nulové bajty. |
 | `apps/server/src/lawoss/documents/{service,read.test}.ts`, `apps/server/src/lawoss/protected-ai/{document-tools,document-tools.test}.ts` | Nástroj číta výrez zo záverečnej kontroly výberu, bez tretieho načítania originálu. Stránkovanie skladá len vyžiadaný text a zachováva oddeľovače, čísla strán a kurzor. |

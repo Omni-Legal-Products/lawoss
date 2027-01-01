@@ -1193,7 +1193,7 @@
 },
 {
 "path": "apps/app/src/components/chat/session-inbox-indicators.tsx",
-"lines": 84,
+"lines": 85,
 "test": false,
 "domain": "UI (React, Word task pane)",
 "crate": "\u2014 (stays TypeScript)",

@@ -107,22 +107,24 @@
   to { opacity: 1; }
 }
 
-/* A quiet moving highlight on live activity text; static text in accessibility modes. */
-@keyframes lw-tool-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
-
+/* Highlight new activity once. Continuous paints compete with local document processing. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) {
+    @keyframes lw-tool-shimmer {
+      from, to {
+        color: transparent;
+        -webkit-text-fill-color: transparent;
+        background-image: linear-gradient(100deg, var(--muted-foreground) 35%, var(--foreground) 48%, var(--muted-foreground) 61%);
+        background-size: 200% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+      }
+      from { background-position: 100% 0; }
+      to { background-position: -100% 0; }
+    }
+
     .lw-tool-shimmer {
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      background-image: linear-gradient(100deg, var(--muted-foreground) 35%, var(--foreground) 48%, var(--muted-foreground) 61%);
-      background-size: 200% 100%;
-      -webkit-background-clip: text;
-      background-clip: text;
-      animation: lw-tool-shimmer 1.8s linear infinite;
+      animation: lw-tool-shimmer 1.8s linear;
     }
   }
 }
