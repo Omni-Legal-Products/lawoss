@@ -344,6 +344,7 @@ pub struct Rule {
     pub bymonth: Option<Vec<i64>>,
     pub bysetpos: Option<Vec<i64>>,
     pub byyearday: Option<Vec<i64>>,
+    pub byweekno: Option<Vec<i64>>,
 }
 
 const DAYS: [&str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -404,6 +405,71 @@ fn parse_until(v: &str) -> Option<LTime> {
     Some(LTime::new(y, mo, d, h, mi, s, false))
 }
 
+/// `Time.weekOneStarts(aYear, aWeekStart)`.
+fn week_one_starts(year: i64, wkst: i64) -> LTime {
+    let mut t = LTime::new(year, 1, 1, 0, 0, 0, true);
+    let dow = t.day_of_week(0);
+    let wkst = if wkst == 0 { 2 } else { wkst };
+    if dow > 5 {
+        let d = t.day();
+        t.set_day(d + 7);
+    }
+    if wkst > 5 {
+        let d = t.day();
+        t.set_day(d - 7);
+    }
+    let d = t.day();
+    t.set_day(d - (dow - wkst));
+    t
+}
+
+/// `Time#weekNumber(aWeekStart)`. The second value is false when the answer depends on the
+/// embedded zone: `compare` then runs on `toUnixTime`, a positive offset puts a week-one start
+/// before itself, and ical.js' process-wide `_wnCache` (keyed without the zone) makes the
+/// result depend on earlier requests. The caller defers those.
+pub(crate) fn week_number(t: &mut LTime, wkst: i64) -> (i64, bool) {
+    let (year, ..) = t.fields();
+    let mut dt = t.clone_js();
+    dt.set_is_date();
+    let (_, month, day, ..) = dt.fields();
+    let mut exact = true;
+    let mut cmp = |dt: &mut LTime, w: &mut LTime| {
+        let zoned = dt.compare(w);
+        let (a, b) = (dt.fields(), w.fields());
+        let (a, b) = ((a.0, a.1, a.2), (b.0, b.1, b.2));
+        let floating = match a.cmp(&b) {
+            std::cmp::Ordering::Greater => 1,
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+        };
+        if (zoned < 0) != (floating < 0) {
+            exact = false;
+        }
+        zoned
+    };
+    let mut isoyear = year;
+    let mut week1;
+    if month == 12 && day > 25 {
+        week1 = week_one_starts(isoyear + 1, wkst);
+        if cmp(&mut dt, &mut week1) < 0 {
+            week1 = week_one_starts(isoyear, wkst);
+        } else {
+            isoyear += 1;
+        }
+    } else {
+        week1 = week_one_starts(isoyear, wkst);
+        if cmp(&mut dt, &mut week1) < 0 {
+            isoyear -= 1;
+            week1 = week_one_starts(isoyear, wkst);
+        }
+    }
+    let _ = isoyear;
+    let secs =
+        crate::ical_zone::utc_seconds(dt.fields()) - crate::ical_zone::utc_seconds(week1.fields());
+    let days_between = secs as f64 / 86400.0;
+    ((days_between / 7.0).trunc() as i64 + 1, exact)
+}
+
 /// `Recur.fromString` for the supported subset.
 pub fn parse_rule(value: &str) -> Option<Rule> {
     let mut seen: Vec<&str> = Vec::new();
@@ -418,6 +484,7 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         bymonth: None,
         bysetpos: None,
         byyearday: None,
+        byweekno: None,
     };
     let mut freq = None;
     for part in value.split(';') {
@@ -514,6 +581,23 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
                 }
                 rule.byyearday = Some(days);
             }
+            "BYWEEKNO" => {
+                // parseNumericValue(-53, 53); the Set in `_stringToData` drops repeats.
+                let mut weeks: Vec<i64> = Vec::new();
+                for m in v.split(',') {
+                    let n = match m.strip_prefix('-') {
+                        Some(r) => -plain_int(r)?,
+                        None => plain_int(m.strip_prefix('+').unwrap_or(m))?,
+                    };
+                    if n.abs() > 53 || m.len() > 3 {
+                        return None;
+                    }
+                    if !weeks.contains(&n) {
+                        weeks.push(n);
+                    }
+                }
+                rule.byweekno = Some(weeks);
+            }
             "BYMONTH" => {
                 let mut months: Vec<i64> = Vec::new();
                 for m in v.split(',') {
@@ -539,6 +623,9 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         // init(): BYYEARDAY only in YEARLY rules and never with BYMONTH/BYMONTHDAY (Error).
         || (rule.byyearday.is_some()
             && (rule.freq != Freq::Yearly || rule.bymonth.is_some() || rule.bymonthday.is_some()))
+        // init(): BYWEEKNO never with BYMONTHDAY/BYYEARDAY, never in MONTHLY rules (Error).
+        || (rule.byweekno.is_some()
+            && (rule.freq == Freq::Monthly || rule.bymonthday.is_some() || rule.byyearday.is_some()))
     {
         return None;
     }
@@ -580,6 +667,7 @@ pub struct RecurIterator {
     pub completed: bool,
     by_day: Vec<String>,
     by_day_idx: usize,
+    by_week_no_idx: usize,
     by_month_day: Vec<i64>,
     by_month_day_idx: usize,
     def_second: i64,
@@ -611,6 +699,7 @@ impl RecurIterator {
             occurrence_number: 0,
             completed: false,
             by_day_idx: 0,
+            by_week_no_idx: 0,
             by_month_day_idx: 0,
             def_second: second,
             def_minute: minute,
@@ -873,7 +962,25 @@ impl RecurIterator {
         if self.next_weekday_by_week() == 0 {
             return;
         }
-        self.increment_monthday(7 * self.rule.interval);
+        if let Some(weeks) = self.rule.byweekno.clone() {
+            // ical.js "HACK should be first month of the year": 1 January + 7 × week, no INTERVAL.
+            let mut end_of_data = false;
+            self.by_week_no_idx += 1;
+            if self.by_week_no_idx == weeks.len() {
+                self.by_week_no_idx = 0;
+                end_of_data = true;
+            }
+            self.last.set_month(1);
+            self.last.set_day(1);
+            let week_no = weeks[self.by_week_no_idx];
+            let d = self.last.day();
+            self.last.set_day(d + 7 * week_no);
+            if end_of_data {
+                self.increment_year(1);
+            }
+        } else {
+            self.increment_monthday(7 * self.rule.interval);
+        }
     }
 
     fn is_day_in_byday(&self, tt: &mut LTime) -> bool {
@@ -1148,6 +1255,60 @@ impl RecurIterator {
             let mut t = LTime::new(y, m, d, 0, 0, 0, true);
             t.day_of_year()
         };
+        let mut has_m = has_m;
+        let mut has_wn = self.rule.byweekno.is_some();
+        if has_m && has_wn {
+            // ical.js reuses `monthIdx` in the inner week loop and indexes `validWeeks` by the
+            // position in BYWEEKNO, not by the week number.
+            let weeks = self.rule.byweekno.clone().unwrap_or_default();
+            let wkst = self.rule.wkst;
+            let mut valid_weeks: Vec<i64> = Vec::new();
+            let mut month_idx: i64 = 0;
+            while month_idx < self.by_month.len() as i64 {
+                let month = self.by_month[month_idx as usize];
+                let mut t = LTime::new(year, month, 1, 0, 0, 0, true);
+                let first_week = week_number(&mut t, wkst).0;
+                let mut t = LTime::new(year, month, days_in_month(month, year), 0, 0, 0, true);
+                let last_week = week_number(&mut t, wkst).0;
+                month_idx = first_week;
+                while month_idx < last_week {
+                    valid_weeks.push(month_idx);
+                    month_idx += 1;
+                }
+                month_idx += 1;
+            }
+            let mut valid = true;
+            for (week_idx, &weekno) in weeks.iter().enumerate() {
+                if !valid {
+                    break;
+                }
+                valid = weekno < 52 && valid_weeks.contains(&(week_idx as i64));
+            }
+            if valid {
+                has_m = false;
+            } else {
+                has_wn = false;
+            }
+        }
+        if has_wn {
+            // BYWEEKNO alone (and with BYMONTHDAY, rejected earlier) adds no days.
+            if has_day && !has_m && !has_md {
+                let first = self.rule.byweekno.as_ref().and_then(|w| w.first().copied());
+                for day in self.expand_by_day(year) {
+                    let (y, m, d) = from_day_of_year(day, year);
+                    let mut tt = LTime::new(y, m, d, 0, 0, 0, true);
+                    let weekno = week_number(&mut tt, self.rule.wkst).0;
+                    // `indexOf(weekno)` as a condition: -1 (missing) keeps the day, 0 drops it.
+                    if Some(weekno) != first {
+                        self.days.push(day);
+                    }
+                }
+            }
+            let diy = if is_leap(year) { 366 } else { 365 };
+            self.days
+                .sort_by_key(|&a| if a < 0 { a + diy + 1 } else { a });
+            return;
+        }
         // BYYEARDAY (parse_rule guarantees no BYMONTH/BYMONTHDAY next to it).
         if let Some(yd) = self.rule.byyearday.clone() {
             if has_day {
@@ -1279,7 +1440,19 @@ impl RecurIterator {
     fn check_contracting_rules(&mut self) -> bool {
         if self.rule.freq == Freq::Daily && self.has_byday() {
             let name = numeric_to_ical_day(self.last.day_of_week(0));
-            return self.by_day.iter().any(|d| d == name);
+            if !self.by_day.iter().any(|d| d == name) {
+                return false;
+            }
+        }
+        if let Some(weeks) = self.rule.byweekno.clone() {
+            if matches!(self.rule.freq, Freq::Daily | Freq::Weekly) {
+                let (weekno, exact) = week_number(&mut self.last, self.rule.wkst);
+                if !exact {
+                    self.failed = true;
+                    return true;
+                }
+                return weeks.contains(&weekno);
+            }
         }
         true
     }
@@ -1344,8 +1517,11 @@ impl RecurIterator {
             if self.failed {
                 return Err(Throw);
             }
-            if self.check_contracting_rules() && self.last.compare(&mut dtstart) >= 0 && valid != 0
-            {
+            let contracted = self.check_contracting_rules();
+            if self.failed {
+                return Err(Throw);
+            }
+            if contracted && self.last.compare(&mut dtstart) >= 0 && valid != 0 {
                 break;
             }
         }
@@ -1507,5 +1683,32 @@ impl RecurExpansion {
             }
             return Ok(Some(self.last));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wn(y: i64, m: i64, d: i64, wkst: i64) -> i64 {
+        week_number(&mut LTime::new(y, m, d, 0, 0, 0, true), wkst).0
+    }
+
+    #[test]
+    fn iso_week_numbers_with_monday_start() {
+        // ISO 8601: 2026 has 53 weeks, 2027-01-04 opens week 1, 2024-12-30 is week 1 of 2025.
+        assert_eq!(wn(2027, 1, 1, 2), 53);
+        assert_eq!(wn(2027, 1, 4, 2), 1);
+        assert_eq!(wn(2024, 12, 30, 2), 1);
+        assert_eq!(wn(2027, 6, 30, 2), 26);
+    }
+
+    #[test]
+    fn byweekno_parsing_follows_ical_js_limits() {
+        assert!(parse_rule("FREQ=YEARLY;BYWEEKNO=1,-53,+5,5")
+            .is_some_and(|r| r.byweekno == Some(vec![1, -53, 5])));
+        assert!(parse_rule("FREQ=YEARLY;BYWEEKNO=54").is_none());
+        assert!(parse_rule("FREQ=MONTHLY;BYWEEKNO=1").is_none());
+        assert!(parse_rule("FREQ=YEARLY;BYWEEKNO=1;BYMONTHDAY=1").is_none());
     }
 }

@@ -118,6 +118,18 @@ function focusIcal(uid: string) {
     }
   }
   if ((freq === "MONTHLY" || (freq === "YEARLY" && rnd() < 0.6)) && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
+  // PARITY_WEEKNO=1: BYWEEKNO for DAILY/WEEKLY (contraction, WEEKLY's 1 January + 7 × week jump) and
+  // YEARLY (BYDAY filter with ical.js' `indexOf` truthiness, BYMONTH pre-pass). DAILY/WEEKLY only get
+  // reachable weeks (1..53): ical.js never terminates on a contraction that cannot match.
+  if (process.env.PARITY_WEEKNO === "1" && freq !== "MONTHLY" && rnd() < 0.8) {
+    for (let i = parts.length - 1; i > 0; i--) if (/^BY(MONTHDAY|YEARDAY)=/.test(parts[i]!)) parts.splice(i, 1);
+    const pool = freq === "YEARLY" ? ["1", "2", "10", "20", "26", "52", "53", "-1", "-52", "0", "+5", "9", "13"] : ["1", "2", "3", "10", "20", "26", "52", "53", "+5", "9", "13", "40"];
+    // WEEKLY: after each BYDAY round ical.js lands on 1 January of the next year once the list wraps,
+    // so only lists containing week 1 terminate (others hang Node; Rust stops at 10^7 and defers).
+    const weeks = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(pool));
+    if (freq === "WEEKLY") weeks.splice(Math.floor(rnd() * (weeks.length + 1)), 0, "1");
+    parts.push(`BYWEEKNO=${weeks.join(",")}`);
+  }
   if (rnd() < 0.3) parts.push(`WKST=${pick(days)}`);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN"];
   if (vtz) { lines.push(...vtimezone(tzid)); if (rnd() < 0.15) lines.push(...vtimezone(pick(["Custom", "Other"]))); }
@@ -164,14 +176,18 @@ if (process.env.PARITY_DUMP) { (await import("node:fs")).writeFileSync(process.e
 const run = spawnSync(binary, { input: cases.map(c => JSON.stringify(c)).join("\n") + "\n", maxBuffer: 1 << 30 });
 if (run.status !== 0) throw new Error(run.stderr.toString());
 const rust = run.stdout.toString("utf8").trimEnd().split("\n");
-let wrong = 0, answered = 0, throws = 0, nonEmpty = 0, zoned = 0, zonedNonEmpty = 0;
+let wrong = 0, answered = 0, throws = 0, nonEmpty = 0, zoned = 0, zonedNonEmpty = 0, weekno = 0, weeknoNonEmpty = 0;
 cases.forEach((c, i) => {
+  // A deferred case is Node's alone; skipping it also keeps rules ical.js never finishes (Rust stops
+  // at 10^7 steps and defers) from hanging the run. PARITY_TRACE=1 prints each answered case first.
+  if (rust[i] === "\"defer\"") return;
+  if (process.env.PARITY_TRACE === "1") console.error("case", i, c.item.ical.match(/RRULE:[^\r]*/)?.[0], c.item.ical.match(/DTSTART[^\r]*/)?.[0], c.from, c.to);
   let ts: string;
   try { ts = JSON.stringify(occurrences(c.item, c.name, c.from, c.to)); } catch (e) { ts = `throw:${(e as Error).message}`; throws++; }
-  if (rust[i] === "\"defer\"") return;
   answered++; if (rust[i] !== "[]") nonEmpty++;
+  if (c.item.ical.includes("BYWEEKNO=")) { weekno++; if (rust[i] !== "[]") weeknoNonEmpty++; }
   if (c.item.ical.includes("BEGIN:VTIMEZONE")) { zoned++; if (rust[i] !== "[]") zonedNonEmpty++; }
   if (rust[i] !== ts && ++wrong <= 4) console.error("DIFF", JSON.stringify(c).slice(0, 1500), "\n ts=  ", ts.slice(0, 700), "\n rust=", rust[i]!.slice(0, 700));
 });
-console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong} zoned=${zoned} zonedNonEmpty=${zonedNonEmpty}`);
+console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong} zoned=${zoned} zonedNonEmpty=${zonedNonEmpty} weekno=${weekno} weeknoNonEmpty=${weeknoNonEmpty}`);
 if (wrong) process.exit(1);

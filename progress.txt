@@ -1023,3 +1023,10 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 22:25 CET – přestavba testovací aplikace s opravou přepínačů (1954a5cbd)
 - build-rust-app.mjs OK, nainstalováno. Rust proxy nově 127.0.0.1:57542 → Node 55733 (port proxy se mění při každém startu; zjistit přes lsof -a -p $(pgrep -f Resources/rust/lawoss-server)).
 - ws_15d77f02be2a s TEST událostmi: calendar, rules, occurrences (2 rozsahy), export (oba profily), deadlines/availability → vše served-by rust, 7/7 shoda s Node bajt po bajtu. Rozdíl u availability odstraněn.
+
+## 2027-01-01 23:30 CET – iCal BYWEEKNO (ical_recur.rs)
+- Port: `week_one_starts`, `week_number` (vrací i příznak přesnosti), Rule.byweekno (−53..53, bez duplicit), kontrakce DAILY/WEEKLY, WEEKLY skok na 1. 1. + 7 × týden, YEARLY filtr BYDAY+BYWEEKNO (vyřazuje jen týden = první prvek seznamu), předzpracování BYMONTH+BYWEEKNO s přepisovaným monthIdx, samotné BYWEEKNO = žádné dny.
+- Parity: PARITY_WEEKNO=1, 3 × 10 000 (UTC, Praha a LA s VTIMEZONE), 0 rozdílů, 11 442 zodpovězených případů s BYWEEKNO, 1 875 neprázdných; regrese 2 × 20 000 bez BYWEEKNO, 0 rozdílů; unit testy ISO týdnů.
+- Nový nález: WEEKLY;BYWEEKNO bez týdne dosažitelného z 1. ledna (např. BYWEEKNO=10) = nekonečná smyčka v ical.js (Node zamrzne); Rust po 10^7 krocích předá Node.
+- Gotcha: ical.js Time._wnCache je globální pro proces a klíč nezahrnuje zónu → u vložené zóny s kladným posunem na den začátku 1. týdne Rust předává Node.
+- Pattern: parity skript volá Node jen pro případy, které Rust zodpoví (deferred = Node-only); jinak jeden zacyklený případ ical.js zablokuje celý běh. PARITY_TRACE=1 vypíše pravidlo před každým voláním.

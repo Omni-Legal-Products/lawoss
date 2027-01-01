@@ -107,3 +107,4 @@ ledger update → test-app release (`alpha-rust-v0.0.N`) when a user-visible gro
 
 - [x] 2027-01-01: test app rebuilt from 682048e73 (calendar, export, VTIMEZONE, BYYEARDAY/BYSETPOS); calendar routes served by Rust, unauthenticated requests get 401.
 - [x] 2027-01-01: test app rebuilt with the Rust front feature switches (1954a5cbd); with the TEST recurring/zoned events all 7 calendar and deadline routes are served by Rust and byte-identical to Node.
+- [x] 2027-01-01: iCal BYWEEKNO ported (DAILY/WEEKLY/YEARLY incl. ical.js quirks); PARITY_WEEKNO 30 000 cases, 0 differences; new Node hang: WEEKLY;BYWEEKNO without a reachable week.
