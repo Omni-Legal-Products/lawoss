@@ -1500,7 +1500,14 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       legalworkServerState.ownerToken = null;
       if (front && previous && previous !== url) onServerConnectionChanged();
     };
-    const front = rustFrontEnabled() ? createRustFront(tokens, publishServerConnection) : null;
+    const front = rustFrontEnabled() ? createRustFront(tokens, publishServerConnection, {
+      // The front gets no environment; hand it where Node keeps its state (WP 2.2).
+      hostState: {
+        configPath: serverConfigPath,
+        ...(process.env.LEGALWORK_RUNTIME_DB?.trim() ? { runtimeDb: process.env.LEGALWORK_RUNTIME_DB.trim() } : {}),
+        firmServices: process.env.LAWOSS_EIGENWELT_FIRM_SERVICES === "1",
+      },
+    }) : null;
     rustFront = front;
     const connect = front ? front.connect : publishServerConnection;
     const embeddedOptions = {

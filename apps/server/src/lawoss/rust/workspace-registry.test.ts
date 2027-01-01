@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publishWorkspaceRegistry, RUST_REGISTRY_FILE } from "./workspace-registry.ts";
+import { publishWorkspaceRegistry, RUST_REGISTRY_FILE } from "./workspace-registry.js";
 
 test("the registry snapshot follows every assignment and is removed only by its owner", () => {
   const dir = mkdtempSync(join(tmpdir(), "lawoss-rust-registry-"));

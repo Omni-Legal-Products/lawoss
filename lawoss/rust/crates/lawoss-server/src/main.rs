@@ -15,17 +15,29 @@ struct DesktopAuth {
     /// Node's `--config` (server.json); locates `runtime.sqlite` for state-backed native routes.
     #[serde(default)]
     config_path: Option<String>,
+    /// `LEGALWORK_RUNTIME_DB` of the desktop (the front gets no environment).
+    #[serde(default)]
+    runtime_db: Option<String>,
+    /// `LAWOSS_EIGENWELT_FIRM_SERVICES=1` of the desktop.
+    #[serde(default)]
+    firm_services: Option<bool>,
 }
 
 /// `runtimeDbPath` for this front: Node's config path (`--config`, `LEGALWORK_SERVER_CONFIG`,
 /// else `~/.config/legalwork/server.json`) plus `LEGALWORK_RUNTIME_DB`.
-fn runtime_db(config_path: Option<&str>) -> Option<std::path::PathBuf> {
+fn runtime_db(config_path: Option<&str>, override_db: Option<&str>) -> Option<std::path::PathBuf> {
     let env_config = std::env::var("LEGALWORK_SERVER_CONFIG").ok();
-    let home = std::env::var("HOME").ok()?;
+    let env_db = std::env::var("LEGALWORK_RUNTIME_DB").ok();
+    let config = config_path.or(env_config.as_deref());
+    let home = std::env::var("HOME").ok();
+    // Without a config path the default lives under HOME; without either, defer to Node.
+    if config.is_none() && home.is_none() {
+        return None;
+    }
     lawoss_store::runtime::runtime_db_path(
-        config_path.or(env_config.as_deref()),
-        std::env::var("LEGALWORK_RUNTIME_DB").ok().as_deref(),
-        &home,
+        config,
+        override_db.or(env_db.as_deref()),
+        home.as_deref().unwrap_or("/"),
     )
     .map(Into::into)
 }
@@ -54,8 +66,14 @@ async fn run_desktop(upstream: &str) -> Result<(), Box<dyn std::error::Error>> {
         host_token: credentials.host_token,
         cors_origins: vec!["*".into()],
     });
-    if let Some(db) = runtime_db(credentials.config_path.as_deref()) {
+    if let Some(db) = runtime_db(
+        credentials.config_path.as_deref(),
+        credentials.runtime_db.as_deref(),
+    ) {
         state = state.with_runtime_db(db);
+    }
+    if let Some(on) = credentials.firm_services {
+        state.firm_services = on;
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     println!("{}", listener.local_addr()?.port());
@@ -126,7 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let (token, host_token, cors_origins) = resolve_config(token, host_token, cors, file.as_ref());
     let mut state = AppState::new(upstream.parse()?);
-    if let Some(db) = runtime_db(config_path.as_deref()) {
+    if let Some(db) = runtime_db(config_path.as_deref(), None) {
         state = state.with_runtime_db(db);
     }
     match (token, host_token) {

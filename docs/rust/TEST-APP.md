@@ -47,6 +47,12 @@ ditto "apps/desktop/dist-electron/mac-arm64/LAWOSS Rust.app" "/Applications/LAWO
 
 Po ukončení procesu Rust se okno přepojilo na Node. Po restartu serveru znovu použilo Rust a obnovilo odběr událostí SSE. Ověření používá oddělený profil, testovací klíčenku a syntetická data.
 
+## Ověření nativní trasy kalendáře 1. 1. 2027
+
+- Sestavení z `rust/test-app` s předáním stavu hostitele Rust vrstvě (`configPath`, `runtimeDb`, `firmServices` v rámci `--desktop-stdio`).
+- Node zapsal snímek registru `lawoss-rust-registry.json` vedle `server.json` aplikace (2 projekty).
+- `GET /workspace/:id/calendar/rules` přes Rust vrstvu a přímo na Node: 24/24 shodných odpovědí (stav, tělo, typ obsahu), všech 24 vyřídil Rust (2 projekty + aliasy `rem_` + neznámé ID × token klienta, hostitele, žádný, chybný).
+
 [Výsledky měření paměti, postup a omezení](benchmarks/2026-12-28.md)
 
 ## Sestavení v CI

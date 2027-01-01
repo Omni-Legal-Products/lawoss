@@ -80,12 +80,16 @@ async function stopChild(child) {
  * final server handle share a single startup. Replaced launches cannot publish.
  * @param {{clientToken: string, hostToken: string}} tokens
  * @param {(connection: {port: number, url: string}) => void} publish
- * @param {{binary?: string, timeoutMs?: number, log?: Pick<Console, "warn" | "info">}} [options]
+ * @param {{binary?: string, timeoutMs?: number, log?: Pick<Console, "warn" | "info">,
+ *   hostState?: {configPath?: string, runtimeDb?: string, firmServices?: boolean}}} [options]
+ *   `hostState` lets native routes read the server's registry snapshot and runtime.sqlite (WP 2.2);
+ *   without it they defer to Node.
  */
 export function createRustFront(tokens, publish, {
   binary = path.join(process.resourcesPath, "rust", process.platform === "win32" ? "lawoss-server.exe" : "lawoss-server"),
   timeoutMs = 5000,
   log = console,
+  hostState = {},
 } = {}) {
   let active = null;
   let disposed = false;
@@ -108,7 +112,7 @@ export function createRustFront(tokens, publish, {
       child.stdout.on("error", interrupted);
       child.once("exit", interrupted);
       const ready = readPort(child.stdout, controller.signal);
-      child.stdin.write(JSON.stringify({ clientToken: tokens.clientToken, hostToken: tokens.hostToken }) + "\n");
+      child.stdin.write(JSON.stringify({ clientToken: tokens.clientToken, hostToken: tokens.hostToken, ...hostState }) + "\n");
       const port = await ready;
       const url = `http://127.0.0.1:${port}`;
       const health = await fetch(`${url}/lawoss/rust/health`, {
