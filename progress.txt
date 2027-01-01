@@ -1010,3 +1010,9 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - Oprava: rustFrontEnv() předává jen tyto tři neutajné přepínače (RUST_FRONT_FLAGS). Test v runtime.test.mjs (49/49). Ověřeno naživo: nainstalovaný binár s přepínačem proti běžícímu Node → availability shodná s Node.
 - Omezení: prostor nemá žádné kalendářní položky, takže výpisy s daty (opakování, VTIMEZONE) ověřují jen parity skripty, ne aplikace.
 - Pattern: každá proměnná prostředí, kterou Rust čte (rg 'env::var' lawoss/rust), musí být buď v RUST_FRONT_FLAGS, nebo předaná přes stdin hostState.
+
+## 2027-01-01 22:00 CET – testovací události v prostoru „Vojtěch Říha“ (ws_15d77f02be2a)
+- Import přes POST /workspace/:id/calendar/import (Node; tělo {ical, source, timeZone}), soubor lawoss/rust/parity/fixtures-test-app-calendar.ics: VTIMEZONE Europe/Prague + 6 VEVENT (5 položek): týdně Po+St COUNT=30 s EXDATE a RECURRENCE-ID, měsíčně -1FR s UNTIL a DURATION, celodenní DAILY INTERVAL=3, YEARLY BYMONTH=3,9 BYSETPOS=1, UTC WEEKLY INTERVAL=2. Všechny s prefixem „TEST“, source „LAWOSS Rust parity test“.
+- Rust (52271) vs. Node (55733), bajt po bajtu: calendar (5 položek), occurrences 01–04/2027 (41), 03–12/2027 (31), 10/2027–10/2028 (5), export i profile=native (6 VEVENT, VTIMEZONE) – vše served-by rust, vše shoda.
+- Věcná kontrola: EXDATE 13. 1. chybí, výjimka 18. 1. 14:00 SEČ, přechod na letní čas 28. 3. (08:00Z → 07:00Z), zpět 31. 10. (uzávěrka 29. 10. 14:00Z, 26. 11. 15:00Z), BYSETPOS 1. 3. a 1. 9. 2027, UTC call beze změny.
+- deadlines/availability stále rozdíl – oprava 1954a5cbd v nainstalované aplikaci ještě není (čeká přestavbu).
