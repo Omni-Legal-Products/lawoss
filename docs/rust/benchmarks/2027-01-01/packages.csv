@@ -1,0 +1,17 @@
+platform,variant,scenario,tree_metric,peak_bytes,margin_to_2gb_bytes,phase,complete,partial,max_gap_ms
+macos-arm64,rust,combined,physical_footprint,1573066880,426933120,settle,5587,19,634
+macos-arm64,rust,exact,physical_footprint,1060376064,939623936,open,2930,15,1204
+macos-arm64,rust,rapid,physical_footprint,1527191744,472808256,settle,2731,20,1222
+macos-arm64,standard,combined,physical_footprint,1551865472,448134528,settle,6223,22,713
+macos-arm64,standard,exact,physical_footprint,1035667584,964332416,open,2670,6,448
+macos-arm64,standard,rapid,physical_footprint,1486623360,513376640,settle,3082,16,621
+windows-arm64,standard,rapid-1,private_working_set,1344786432,655213568,layout,1077,3,222
+windows-arm64,standard,rapid-2,private_working_set,1398513664,601486336,layout,1095,4,237
+windows-arm64,standard,rapid-3,private_working_set,1352265728,647734272,layout,1056,0,130
+windows-arm64,standard,rapid-4,private_working_set,1330642944,669357056,layout,1066,3,232
+windows-arm64,standard,standard,private_working_set,1359527936,640472064,layout,3649,2,216
+windows-x64,standard,rapid-1,private_working_set,1393856512,606143488,layout,1275,1,223
+windows-x64,standard,rapid-2,private_working_set,1437495296,562504704,settle,1195,1,263
+windows-x64,standard,rapid-3,private_working_set,1382662144,617337856,layout,1190,3,221
+windows-x64,standard,rapid-4,private_working_set,1360609280,639390720,settle,1205,4,412
+windows-x64,standard,standard,private_working_set,1340698624,659301376,layout,4266,4,203
