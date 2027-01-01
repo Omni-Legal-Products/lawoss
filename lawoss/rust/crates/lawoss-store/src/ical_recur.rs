@@ -1546,9 +1546,10 @@ impl RecurIterator {
         let mut guard = 0u32;
         loop {
             // ical.js loops forever on rules that never match (DAILY;INTERVAL=7;BYDAY=<other day>):
-            // Node hangs there, Rust stops and defers.
+            // Node hangs there (PR #884 patches ical.js to stop after 10^6 iterations with a 422);
+            // Rust stops at the same limit and defers.
             guard += 1;
-            if guard > 10_000_000 {
+            if guard > 1_000_000 {
                 return Err(Throw);
             }
             let mut valid = 1;
