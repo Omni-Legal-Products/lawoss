@@ -15,6 +15,11 @@ pub struct DatedTask {
     pub status: &'static str,
     pub due_date: Option<String>,
     pub assignee_user_id: Option<String>,
+    /// `text(row.description)`.
+    pub description: String,
+    /// `updated_at` in ms: an integer, `0` for a non-number (`new Date(0)`), `None` for a REAL
+    /// (truncation corner cases stay in Node).
+    pub updated_ms: Option<i64>,
 }
 
 fn text(v: ValueRef<'_>) -> String {
@@ -53,7 +58,7 @@ pub fn dated_tasks(db: &Connection, project_id: &str) -> rusqlite::Result<Vec<Da
         return Ok(Vec::new());
     }
     let mut st = db.prepare(
-        "SELECT t.id, t.title, t.status, t.due_date, t.assignee_user_id FROM tasks AS t
+        "SELECT t.id, t.title, t.status, t.due_date, t.assignee_user_id, t.description, t.updated_at FROM tasks AS t
          WHERE EXISTS (SELECT 1 FROM task_projects p WHERE p.task_id = t.id AND p.project_id = ?)
            AND t.deleted_at IS NULL
          ORDER BY t.created_at DESC, t.id DESC",
@@ -65,6 +70,12 @@ pub fn dated_tasks(db: &Connection, project_id: &str) -> rusqlite::Result<Vec<Da
             status: to_status(r.get_ref(2)?),
             due_date: nullable_text(r.get_ref(3)?),
             assignee_user_id: nullable_text(r.get_ref(4)?),
+            description: text(r.get_ref(5)?),
+            updated_ms: match r.get_ref(6)? {
+                ValueRef::Integer(n) => Some(n),
+                ValueRef::Real(_) => None,
+                _ => Some(0),
+            },
         })
     })?;
     rows.collect()
@@ -74,6 +85,22 @@ pub fn dated_tasks(db: &Connection, project_id: &str) -> rusqlite::Result<Vec<Da
 /// `YYYY-MM-DDTHH:MM[:SS[.sss]](Z|±HH:MM)`, years 1000–9999, real calendar days. Anything else
 /// (local times, other precisions, `24:00`) is `None`, and the caller defers to Node.
 pub fn day_in_berlin(instant: &str) -> Option<String> {
+    let ts = parse_instant(instant)?;
+    let local = ts
+        .to_zoned(jiff::tz::TimeZone::get("Europe/Berlin").ok()?)
+        .date();
+    (1000..=9999).contains(&local.year()).then(|| {
+        format!(
+            "{:04}-{:02}-{:02}",
+            local.year(),
+            local.month(),
+            local.day()
+        )
+    })
+}
+
+/// `new Date(instant)` for the strict ISO forms of `day_in_berlin`; anything else is `None`.
+pub fn parse_instant(instant: &str) -> Option<jiff::Timestamp> {
     let b = instant.as_bytes();
     let num = |r: std::ops::Range<usize>| -> Option<i64> {
         let s = instant.get(r)?;
@@ -141,18 +168,7 @@ pub fn day_in_berlin(instant: &str) -> Option<String> {
     )
     .ok()?;
     let offset = jiff::tz::Offset::from_seconds((offset_minutes * 60) as i32).ok()?;
-    let ts = offset.to_timestamp(date.to_datetime(time)).ok()?;
-    let local = ts
-        .to_zoned(jiff::tz::TimeZone::get("Europe/Berlin").ok()?)
-        .date();
-    (1000..=9999).contains(&local.year()).then(|| {
-        format!(
-            "{:04}-{:02}-{:02}",
-            local.year(),
-            local.month(),
-            local.day()
-        )
-    })
+    offset.to_timestamp(date.to_datetime(time)).ok()
 }
 
 fn s(v: &str) -> JsValue {

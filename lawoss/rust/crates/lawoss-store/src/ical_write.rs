@@ -1052,3 +1052,115 @@ pub fn export_calendar(items: &[ExportItem]) -> Option<String> {
     }
     serialize(&root)
 }
+
+fn utc_jcal(ts: jiff::Timestamp) -> Option<U> {
+    let z = ts.to_zoned(jiff::tz::TimeZone::UTC);
+    (1000..=9999).contains(&z.year()).then(|| {
+        u(&format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            z.year(),
+            z.month(),
+            z.day(),
+            z.hour(),
+            z.minute(),
+            z.second()
+        ))
+    })
+}
+
+fn time_prop(name: &str, vtype: &str, value: U) -> Prop {
+    Prop {
+        name: u(name),
+        params: Vec::new(),
+        vtype: u(vtype),
+        values: vec![JVal::Str(value)],
+    }
+}
+
+/// `valueTime(value, "Europe/Berlin")` as (type, jCal value): a real `YYYY-MM-DD` day, or a strict
+/// ISO instant with `Z`/offset (seconds truncated like `fromJSDate`). Local times defer.
+fn value_time(value: &str) -> Option<(&'static str, U)> {
+    if value.len() == 10 {
+        let d: jiff::civil::Date = value.parse().ok()?;
+        let b = value.as_bytes();
+        if !(b[4] == b'-' && b[7] == b'-' && (1000..=9999).contains(&d.year())) {
+            return None;
+        }
+        return Some(("date", u(value)));
+    }
+    Some(("date-time", utc_jcal(crate::tasks::parse_instant(value)?)?))
+}
+
+/// `itemCalendar(item)` for a dated task as `calendarExportItems` builds it (kind deadline,
+/// Europe/Berlin, no reminders or attachments). `None` defers.
+pub fn task_calendar(
+    id: &str,
+    title: &str,
+    description: &str,
+    due: &str,
+    updated_ms: i64,
+    item_status: &str,
+) -> Option<String> {
+    if updated_ms.unsigned_abs() > 8_640_000_000_000_000 {
+        return None; // toISOString throws
+    }
+    let stamp = utc_jcal(jiff::Timestamp::from_millisecond(updated_ms).ok()?)?;
+    let mut root = Comp::new("vcalendar");
+    root.props.push(text_prop("version", "2.0"));
+    root.props
+        .push(text_prop("prodid", "-//Omni Legal Products//LAWOSS//EN"));
+    let mut event = Comp::new("vevent");
+    event
+        .props
+        .push(text_prop("uid", &format!("task-{id}@legalwork")));
+    event.props.push(text_prop("summary", title));
+    event.props.push(text_prop("description", description));
+    event.props.push(Prop {
+        name: u("sequence"),
+        params: Vec::new(),
+        vtype: u("integer"),
+        values: vec![JVal::Num(u("0"))],
+    });
+    event
+        .props
+        .push(time_prop("dtstamp", "date-time", stamp.clone()));
+    event
+        .props
+        .push(time_prop("last-modified", "date-time", stamp));
+    let (t, v) = value_time(due)?;
+    event.props.push(time_prop("dtstart", t, v));
+    if due.len() == 10 {
+        let d: jiff::civil::Date = due.parse().ok()?;
+        let next = d.tomorrow().ok()?;
+        if next.year() > 9999 {
+            return None;
+        }
+        event.props.push(time_prop(
+            "dtend",
+            "date",
+            u(&format!(
+                "{:04}-{:02}-{:02}",
+                next.year(),
+                next.month(),
+                next.day()
+            )),
+        ));
+    }
+    event.props.push(text_prop(
+        "status",
+        if item_status == "cancelled" {
+            "CANCELLED"
+        } else {
+            "CONFIRMED"
+        },
+    ));
+    event.props.push(text_prop("x-legalwork-kind", "deadline"));
+    event
+        .props
+        .push(text_prop("x-legalwork-status", item_status));
+    event
+        .props
+        .push(text_prop("x-legalwork-timezone", "Europe/Berlin"));
+    root.subs.push(event);
+    serialize(&root)
+}

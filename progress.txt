@@ -972,3 +972,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 Native calendar export (Rust)
 - Done: lawoss-store/src/ical_write.rs (ical.js parse/stringify port, export_calendar), bin ical-roundtrip, RuntimeDb::calendar_export, route GET /workspace/:id/calendar/export in lawoss-server, parity/ical-roundtrip.ts (PARITY_SEED), /export cases in parity/calendar-rules-route.sh.
 - Learnings: ical.js 2.2.1 ships design.strict = true, so the date/date-time "length detours" in fromICAL/toICAL never run; read the design flags before porting value codecs. parseCalendar's getFirstValue() decorates time values and throws on malformed ones, so validation reads hide a second parser. Generators that pre-fold text must not split UTF-16 surrogates.
+
+## 2027-01-01 Dated tasks in the native calendar export (Rust)
+- Done: ical_write::task_calendar (itemCalendar port), DatedTask.description/updated_ms, tasks::parse_instant, export no longer defers on tasks; parity task cases + PARITY_TASK_MISSES; route script seeds tasks.
+- Learnings: when Node builds a string and immediately re-parses it (itemCalendar -> exportCalendar), port the builder onto the same writer and feed its output to the same parser; parity then covers both halves. Count defers per input class, not only wrong answers, or an over-conservative port looks "green".

@@ -1,8 +1,11 @@
 //! Parity driver for `lawoss_store::ical_write` (parity/ical-roundtrip.ts). One JSON object per line:
 //! `{ "text": … }` prints `serialize(reparse(parse(text)))`; `{ "items": [{ ical, status }] }` prints
-//! `export_calendar(items)`. `"defer"` when Rust declines.
+//! `export_calendar(items)`; `{ "task": { id, title, description, due, updated, status } }` prints the
+//! export of that one dated task (`task_calendar`). `"defer"` when Rust declines.
 use lawoss_core::jsonc::{json_parse, json_stringify, JsValue};
-use lawoss_store::ical_write::{export_calendar, parse, reparse, serialize, ExportItem};
+use lawoss_store::ical_write::{
+    export_calendar, parse, reparse, serialize, task_calendar, ExportItem,
+};
 use std::io::{BufRead, Write};
 
 fn string(v: Option<&JsValue>) -> String {
@@ -20,7 +23,28 @@ fn main() {
         let JsValue::Object(o) = &case else {
             panic!("object")
         };
-        let r = if let Some(JsValue::Array(items)) = o.get_str("items") {
+        let r = if let Some(JsValue::Object(t)) = o.get_str("task") {
+            let updated = match t.get_str("updated") {
+                Some(JsValue::Number(n)) => *n as i64,
+                _ => panic!("updated"),
+            };
+            let status = string(t.get_str("status"));
+            task_calendar(
+                &string(t.get_str("id")),
+                &string(t.get_str("title")),
+                &string(t.get_str("description")),
+                &string(t.get_str("due")),
+                updated,
+                &status,
+            )
+            .and_then(|ical| {
+                export_calendar(&[ExportItem {
+                    ical: &ical,
+                    status: &status,
+                    deleted: false,
+                }])
+            })
+        } else if let Some(JsValue::Array(items)) = o.get_str("items") {
             let owned: Vec<(String, String)> = items
                 .iter()
                 .map(|i| {

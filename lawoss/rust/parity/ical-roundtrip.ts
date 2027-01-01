@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { rnd, pick, reseed } from "./frontmatter-gen.ts";
 if (process.env.PARITY_SEED) reseed(Number(process.env.PARITY_SEED));
 const src = "../../../apps/server/src";
-const { exportCalendar, serializeCalendar } = await import(`${src}/calendar/ical.ts`);
+const { exportCalendar, serializeCalendar, itemCalendar } = await import(`${src}/calendar/ical.ts`);
 const ICAL = (await import("../../../apps/server/node_modules/ical.js/dist/ical.js")).default;
 const [binary, countArg] = process.argv.slice(2);
 if (!binary) throw new Error("usage: ical-roundtrip.ts <ical-roundtrip binary> [cases]");
@@ -70,8 +70,17 @@ const cal = () => {
   if (rnd() < 0.05) out += pick(["\r\n", "  ", "\r\n\r\n"]);
   return out;
 };
-const cases: { text?: string; items?: { ical: string; status: string }[] }[] = [];
+type Task = { id: string; title: string; description: string; due: string; updated: number; status: string };
+const task = (): Task => ({
+  id: pick(["t1", "c0a80101-0000-4000-8000-00000000000a", "ž"]), title: text(), description: pick([text(), "", "a\rb", "line\nbreak"]),
+  due: pick(["2027-01-31", "2024-02-29", "2023-02-29", "9999-12-31", "2027-1-31", "2027-03-28T01:30:00Z", "2027-03-28T02:30:00+01:00", "2027-10-31T02:30:00.999+02:00",
+    "2027-06-15T10:00", "2027-06-15T10:00:00", "2027-06-15T24:00:00Z", "0999-01-01", "20270115", "2027-06-15T10:00:00.5Z", "2027-06-15 10:00:00Z"]),
+  updated: pick([1_798_761_600_000, 0, -1, 1_798_761_600_999, 253_402_300_800_000, 8_640_000_000_000_001, -62_198_755_200_000]),
+  status: pick(["active", "completed"]),
+});
+const cases: { text?: string; items?: { ical: string; status: string }[]; task?: Task }[] = [];
 for (let i = 0; i < count; i++) {
+  if (rnd() < 0.15) { cases.push({ task: task() }); continue; }
   if (rnd() < 0.5) cases.push({ text: cal() });
   else cases.push({ items: Array.from({ length: n(4) }, () => ({ ical: cal(), status: pick(["active", "cancelled", "completed", "x"]) })) });
 }
@@ -82,15 +91,26 @@ const expected = cases.map(c => {
       if (!root.getAllSubcomponents().length) return { skip: true };
       return { ok: serializeCalendar(root) };
     }
+    if (c.task) {
+      const t = c.task;
+      const item = { id: t.id, uid: `task-${t.id}@legalwork`, projectId: "p", title: t.title, description: t.description, kind: "deadline", start: t.due, end: null,
+        timeZone: "Europe/Berlin", status: t.status, verified: true, assigneeUserId: null, taskIds: [], attachmentPaths: [], sessionIds: [], reminders: [],
+        provenance: { kind: "manual", source: "Task due date", reason: "" }, revision: 0, createdAt: "x", updatedAt: new Date(t.updated).toISOString(), deletedAt: null, ical: "" };
+      item.ical = itemCalendar(item);
+      return { ok: exportCalendar([item], "calendar") };
+    }
     return { ok: exportCalendar(c.items!.map((x, k) => ({ ...x, id: `i${k}`, kind: "event", deletedAt: null })), "calendar") };
   } catch { return { threw: true }; }
 });
 const run = spawnSync(binary, { input: cases.map(c => JSON.stringify(c)).join("\n") + "\n", maxBuffer: 1 << 30 });
 if (run.status !== 0) throw new Error(`binary failed: ${run.stderr}`);
 const got = run.stdout.toString().trim().split("\n").map(l => JSON.parse(l));
-let answered = 0, wrong = 0, skipped = 0;
+const misses = new Map<string, number>();
+let answered = 0, wrong = 0, skipped = 0, tasks = 0, tasksAnswered = 0, tasksNode = 0;
 for (let i = 0; i < cases.length; i++) {
   const e = expected[i]!, g = got[i];
+  if (cases[i]!.task) { tasks++; if ("ok" in e) tasksNode++; if (g !== "defer") tasksAnswered++;
+    if (process.env.PARITY_TASK_MISSES && "ok" in e && g === "defer") { const t = cases[i]!.task!; misses.set(`${t.due}|${t.updated}|${JSON.stringify(t.description).slice(0, 12)}`, (misses.get(`${t.due}|${t.updated}|${JSON.stringify(t.description).slice(0, 12)}`) ?? 0) + 1); } }
   if (g === "defer") continue;
   if ("skip" in e) { skipped++; continue; }
   answered++;
@@ -98,5 +118,6 @@ for (let i = 0; i < cases.length; i++) {
     if (wrong++ < 5) console.log(JSON.stringify({ case: cases[i], node: e, rust: g }, null, 1));
   }
 }
-console.log(JSON.stringify({ cases: cases.length, answered, skipped, wrong }));
+console.log(JSON.stringify({ cases: cases.length, answered, skipped, wrong, tasks, tasksNode, tasksAnswered }));
+if (process.env.PARITY_TASK_MISSES) console.log([...misses].sort((a, b) => b[1] - a[1]).slice(0, 25));
 if (wrong) process.exit(1);

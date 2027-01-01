@@ -87,6 +87,7 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [ ] iCal stage 2d part 2: BYWEEKNO, BYYEARDAY, YEARLY BYSETPOS, sub-daily
 - [x] occurrences route on the test app (1. 1. 2027: 168 cases, 0 differences, all Rust; the test app has no calendar items yet, so only empty lists were compared)
 - [x] native `GET …/calendar/export` profile calendar (1. 1. 2027; `ical_write.rs`, parity 200 000 cases + route 792 cases, 0 differences)
+- [x] dated tasks in the native export (1. 1. 2027; `task_calendar` = `itemCalendar` port)
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher

@@ -80,6 +80,16 @@ with servers(config_extra=setup) as (node, rust):
     get(node, "/workspace/synthetic/calendar/rules", "tok-e2e")
     links(state["home"])
     calendar_rows(state["home"])
+    # The first Node task read creates the task tables; then dated tasks for …/export and …/occurrences.
+    get(node, "/workspace/ws_ok/calendar/occurrences?from=2027-01-01&to=2027-02-01", "tok-e2e")
+    db = sqlite3.connect(state["home"] / "runtime.sqlite")
+    for tid, title, status, due, desc, created in (("t-date", "Lhůta; k odvolání, 😀", "open", "2027-02-15", "Popis\nřádek", 3),
+                                                  ("t-time", "Jednání", "done", "2027-03-01T09:30:00+01:00", "", 2),
+                                                  ("t-gone", "Zrušeno", "cancelled", "2027-02-20", "", 1), ("t-none", "Bez data", "open", None, "", 0)):
+        db.execute("INSERT INTO tasks (id, title, status, due_date, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                   (tid, title, status, due, desc, created, 1798761600123 + created))
+        db.execute("INSERT INTO task_projects (task_id, project_id) VALUES (?, 'ws_ok')", (tid,))
+    db.commit(); db.close()
     for workspace in ids:
       for suffix in ("/rules", "", "?deleted=include", "?deleted=%69nclude", "?deleted=INCLUDE",
                      "/occurrences?from=2027-01-01&to=2027-04-01", "/occurrences?from=2027-02-01&to=2027-02-02",
@@ -105,6 +115,8 @@ with servers(config_extra=setup) as (node, rust):
             if suffix == "/export" and workspace in ("synthetic", "ws_ok") and token == "tok-e2e":
                 exports += 1
                 assert r[0] == 200 and r[1].startswith(b"BEGIN:VCALENDAR\r\n"), r[:2]
+                if workspace == "ws_ok":
+                    assert b"UID:task-t-date@legalwork" in r[1] and b"UID:task-t-time@legalwork" in r[1] and b"t-gone" not in r[1], r[1][:400]
                 native_exports += r[2] == "rust"
 print(f"calendar export: {exports} checked, {native_exports} served by Rust")
 print(f"calendar routes: {cases} cases, 0 differences, {native} served by Rust")

@@ -308,7 +308,7 @@ impl RuntimeDb {
     }
 
     /// `exportCalendar(calendarExportItems(…), "calendar")` for one project; `None` defers to Node
-    /// (dated tasks need an `itemCalendar` port; VTIMEZONE and rejected calendars stay in Node).
+    /// (dated tasks go through `ical_write::task_calendar`; VTIMEZONE and rejected calendars stay in Node).
     pub fn calendar_export(&self, project_id: &str) -> Result<Option<String>, String> {
         use lawoss_core::jsonc::JsValue;
         let text = |o: &lawoss_core::jsonc::JsObject, k: &str| match o.get_str(k) {
@@ -338,11 +338,32 @@ impl RuntimeDb {
                 };
                 owned.push((ical, status));
             }
-            let tasks = crate::tasks::dated_tasks(conn, project_id).map_err(|e| e.to_string())?;
-            if tasks.iter().any(|t| {
-                t.due_date.as_deref().is_some_and(|d| !d.is_empty()) && t.status != "cancelled"
-            }) {
-                return Ok(None);
+            for t in crate::tasks::dated_tasks(conn, project_id).map_err(|e| e.to_string())? {
+                let Some(due) = t.due_date.as_deref().filter(|d| !d.is_empty()) else {
+                    continue;
+                };
+                if t.status == "cancelled" {
+                    continue;
+                }
+                let status = if t.status == "done" {
+                    "completed"
+                } else {
+                    "active"
+                };
+                let Some(updated) = t.updated_ms else {
+                    return Ok(None);
+                };
+                let Some(ical) = crate::ical_write::task_calendar(
+                    &t.id,
+                    &t.title,
+                    &t.description,
+                    due,
+                    updated,
+                    status,
+                ) else {
+                    return Ok(None);
+                };
+                owned.push((ical, status.to_owned()));
             }
         }
         let items: Vec<crate::ical_write::ExportItem> = owned
