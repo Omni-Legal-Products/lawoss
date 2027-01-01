@@ -1019,3 +1019,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 
 ## 2027-01-01 22:08 CET – rozhodnutí uživatele k testovacím událostem
 - Testovací události v prostoru „Vojtěch Říha“ zůstávají trvale jako testovací data; označení = předpona „TEST “ v názvu (ověřeno: všech 5 položek ji má). Nemazat; při dalších testech přidávat nové události se stejnou předponou.
+
+## 2027-01-01 22:25 CET – přestavba testovací aplikace s opravou přepínačů (1954a5cbd)
+- build-rust-app.mjs OK, nainstalováno. Rust proxy nově 127.0.0.1:57542 → Node 55733 (port proxy se mění při každém startu; zjistit přes lsof -a -p $(pgrep -f Resources/rust/lawoss-server)).
+- ws_15d77f02be2a s TEST událostmi: calendar, rules, occurrences (2 rozsahy), export (oba profily), deadlines/availability → vše served-by rust, 7/7 shoda s Node bajt po bajtu. Rozdíl u availability odstraněn.
