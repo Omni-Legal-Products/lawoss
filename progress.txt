@@ -942,3 +942,8 @@ Samostatne overené na hotovej aplikácii alfa.20 z DMG pre Apple Silicon. Spust
 
 **31. 12. 2026 – Rust WP 2.2/2.3: skutečný Host a nativní `GET …/calendar/rules`.** Node zapisuje snímek registru projektů (`apps/server/src/lawoss/rust/workspace-registry.ts`) a Rust čte snímek a `runtime.sqlite` jen ke čtení (`lawoss-store::runtime`, `lawoss-governance::runtime_host`). Parita: trasa 44/44 (vše nativně), tělo a `codeHash` shodné, firemní zásady nad reálným runtime.sqlite 300/0.
 Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupová vlastnost na objektu konfigurace zachytí všechny změny bez úprav volajících. (2) Úklid sdíleného souboru smí mazat jen vlastník (pid), jinak starší instance smaže snímek novější. (3) Start Node s více projekty v testech trvá přes 60 s; `LAWOSS_PARITY_START_TIMEOUT`. (4) Generované moduly (calculator-code.ts) do Rustu přes `include_str!`, ne jako zkopírovaný hash.
+
+## 2027-01-01 iCal expansion stage 2 (Rust)
+- Done: lawoss/rust/crates/lawoss-store/src/ical_recur.rs (RecurIterator/RecurExpansion port), ical.rs series loop, parity/ical-occurrences.ts (rrule generator, PARITY_FOCUS=recur, PARITY_DUMP).
+- Result: 0 differences, 100k mixed x3 TZ, 100k+2x30k focused series.
+- Learnings: ical.js Time normalises lazily (setter -> pending, getter -> _normalize); port JS statement order 1:1 with get/set, never precompute. ical.js hangs forever on never-matching contractions (DAILY;INTERVAL=7;BYDAY=other, DAILY;BYMONTHDAY<=0, HOURLY+BY* on DATE start) - a Node-side DoS; Rust must bound loops and defer. Event.duration prefers DURATION over DTEND (VTODO with DUE+DURATION). To find hangs: PARITY_DUMP + per-case probe with timing, bisect the Rust batch with subprocess timeouts.

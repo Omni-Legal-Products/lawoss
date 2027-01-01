@@ -5,6 +5,7 @@
 //! take a path not ported yet — RRULE/RDATE series, embedded VTIMEZONE definitions, quoted or
 //! multi-valued parameters, VALUE types other than DATE/DATE-TIME, non-canonical date-times,
 //! DST gaps/folds, the ical.js built-in zone aliases (Z, UTC, GMT). The caller then defers.
+use crate::ical_recur::{days_in_month, parse_rule, Freq, LTime, RecurExpansion, Rule};
 use jiff::civil::{Date, DateTime, Time as CivilTime};
 use jiff::tz::TimeZone;
 use lawoss_core::jsonc::{JsObject, JsValue};
@@ -426,7 +427,15 @@ pub fn item_occurrences(
         c.first("uid")?;
         // Series and exceptions are stage 2; ical.js relates every RECURRENCE-ID component to
         // the masters of the same kind (and throws for a foreign UID), so any of them defers.
-        if c.has("rrule") || c.has("rdate") || c.has("exdate") || c.has("recurrence-id") {
+        // Stage 2 ports one RRULE plus EXDATEs; RDATE and exception components still defer.
+        if c.has("rdate") || c.has("recurrence-id") {
+            return None;
+        }
+        let rrules = c.props.iter().filter(|p| p.name == "rrule").count();
+        if rrules > 1 || (rrules == 1 && (!c.has("dtstart") || series_rule(c).is_none())) {
+            return None;
+        }
+        if c.has("exdate") && (rrules == 0 || exdates(c).is_none()) {
             return None;
         }
         for name in ["dtstart", "dtend", "due", "duration"] {
@@ -493,6 +502,7 @@ pub fn item_occurrences(
                     None,
                     &t.to_js_string(),
                     "due",
+                    false,
                     &zone_name,
                     from,
                     to,
@@ -505,6 +515,24 @@ pub fn item_occurrences(
             continue;
         }
         let (start, end) = event_times(c)?;
+        if c.has("rrule") {
+            expand_series(
+                o,
+                project_name,
+                c,
+                start,
+                end,
+                todo,
+                &zone_name,
+                from,
+                to,
+                &earliest,
+                &latest,
+                &mut window_start,
+                &mut result,
+            )?;
+            continue;
+        }
         if todo {
             emit(
                 o,
@@ -514,6 +542,7 @@ pub fn item_occurrences(
                 None,
                 &start.to_js_string(),
                 "dtend",
+                false,
                 &zone_name,
                 from,
                 to,
@@ -531,6 +560,7 @@ pub fn item_occurrences(
                 Some(end),
                 &start.to_js_string(),
                 "dtstart",
+                false,
                 &zone_name,
                 from,
                 to,
@@ -553,6 +583,7 @@ fn emit(
     end: Option<Time>,
     identity: &str,
     property: &str,
+    recurring: bool,
     zone_name: &str,
     from: &str,
     to: &str,
@@ -642,7 +673,203 @@ fn emit(
     ] {
         put(k, item.get_str(k)?.clone());
     }
-    put("recurring", JsValue::Bool(false));
+    put("recurring", JsValue::Bool(recurring));
     result.push(JsValue::Object(out));
+    Some(())
+}
+
+fn to_lt(t: Time) -> LTime {
+    let (d, tm) = (t.dt.date(), t.dt.time());
+    LTime::new(
+        d.year().into(),
+        d.month().into(),
+        d.day().into(),
+        tm.hour().into(),
+        tm.minute().into(),
+        tm.second().into(),
+        t.is_date,
+    )
+}
+
+fn from_lt(mut lt: LTime, proto: Time) -> Option<Time> {
+    let (y, mo, d, h, mi, s) = lt.fields();
+    if !(1000..=9999).contains(&y) {
+        return None;
+    }
+    let date = Date::new(y as i16, mo as i8, d as i8).ok()?;
+    let time = CivilTime::new(h as i8, mi as i8, s as i8, 0).ok()?;
+    Some(Time {
+        dt: date.to_datetime(time),
+        ..proto
+    })
+}
+
+fn series_rule(c: &Component) -> Option<Rule> {
+    let p = c.first("rrule")?;
+    if !p.params.is_empty() {
+        return None;
+    }
+    parse_rule(&p.value)
+}
+
+/// `_extractDates(component, "exdate")` values (unsorted).
+fn exdates(c: &Component) -> Option<Vec<LTime>> {
+    let mut out = Vec::new();
+    for p in c.props.iter().filter(|p| p.name == "exdate") {
+        if p.params.iter().any(|(k, _)| k != "tzid" && k != "value") {
+            return None;
+        }
+        for v in p.value.split(',') {
+            let one = Property {
+                value: v.to_owned(),
+                ..p.clone()
+            };
+            out.push(to_lt(time_of(&one)?));
+        }
+    }
+    Some(out)
+}
+
+fn seconds_of(dt: DateTime) -> Option<i64> {
+    Some(dt.to_zoned(TimeZone::UTC).ok()?.timestamp().as_second())
+}
+
+/// `seriesStartBefore(component, start, day)` for the ported frequencies.
+fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
+    if rule.count.is_some() {
+        return None;
+    }
+    let interval = rule.interval.max(1);
+    let target: Date = day.parse().ok()?;
+    let sd = start.dt.date();
+    let start_day = format!("{:04}-{:02}-{:02}", sd.year(), sd.month(), sd.day());
+    if start_day.as_str() >= day {
+        return None;
+    }
+    let mut moved = to_lt(start);
+    if matches!(rule.freq, Freq::Daily | Freq::Weekly) {
+        let period = if rule.freq == Freq::Daily {
+            interval
+        } else {
+            7 * interval
+        };
+        let days = (seconds_of(target.to_datetime(CivilTime::midnight()))?
+            - seconds_of(sd.to_datetime(CivilTime::midnight()))?)
+            / 86400;
+        let periods = days.div_euclid(period);
+        if periods < 1 {
+            return None;
+        }
+        moved.fields();
+        moved.adjust(periods * period);
+        return from_lt(moved, start);
+    }
+    let months = interval;
+    let (sy, sm, sdd) = (
+        i64::from(sd.year()),
+        i64::from(sd.month()),
+        i64::from(sd.day()),
+    );
+    let elapsed = (i64::from(target.year()) - sy) * 12 + (i64::from(target.month()) - sm) - 1;
+    let mut periods = elapsed.div_euclid(months);
+    while periods >= 1 {
+        let total = sm - 1 + periods * months;
+        let (year, month) = (sy + total.div_euclid(12), total % 12 + 1);
+        if sdd > days_in_month(month, year) {
+            periods -= 1;
+            continue;
+        }
+        let t = LTime::new(
+            year,
+            month,
+            sdd,
+            i64::from(start.dt.hour()),
+            i64::from(start.dt.minute()),
+            i64::from(start.dt.second()),
+            start.is_date,
+        );
+        return from_lt(t, start);
+    }
+    None
+}
+
+/// The series loop of `occurrences` (no exceptions: backwardsDays 0, laterDays 0).
+#[allow(clippy::too_many_arguments)]
+fn expand_series(
+    item: &JsObject,
+    project_name: &str,
+    c: &Component,
+    start: Time,
+    end: Time,
+    todo: bool,
+    zone_name: &str,
+    from: &str,
+    to: &str,
+    earliest: &str,
+    latest: &str,
+    window_start: &mut Option<String>,
+    result: &mut Vec<JsValue>,
+) -> Option<()> {
+    if start.is_date != end.is_date {
+        return None;
+    }
+    let rule = series_rule(c)?;
+    let duration = seconds_of(end.dt)? - seconds_of(start.dt)?;
+    let wall_days = (seconds_of(end.dt.date().to_datetime(CivilTime::midnight()))?
+        - seconds_of(start.dt.date().to_datetime(CivilTime::midnight()))?)
+        / 86400;
+    let reach_days = wall_days.max(0) + 3;
+    let fast = series_start_before(&rule, start, &add_days(from, -reach_days)?);
+    let scan_until = add_days(to, 2)?;
+    let mut expansion =
+        RecurExpansion::new(rule, to_lt(fast.unwrap_or(start)), exdates(c)?).ok()?;
+    let mut steps = 0u32;
+    while let Some(next) = expansion.next_occurrence().ok()? {
+        steps += 1;
+        if steps > 200_000 {
+            return None; // Node answers 422 calendar_expansion_limit
+        }
+        let occ = from_lt(next, start)?;
+        // `Event.duration`: the DURATION property when present, else endDate - startDate.
+        let occ_end = match c.first("duration") {
+            Some(d) => add_duration(occ, &d.value)?,
+            None => Time {
+                dt: occ
+                    .dt
+                    .checked_add(jiff::Span::new().try_seconds(duration).ok()?)
+                    .ok()?,
+                ..occ
+            },
+        };
+        if !(1000..=9999).contains(&occ_end.dt.year()) {
+            return None;
+        }
+        let identity = occ.to_js_string();
+        let (s, e, property) = if todo {
+            (occ_end, None, "dtend")
+        } else {
+            (occ, Some(occ_end), "dtstart")
+        };
+        emit(
+            item,
+            project_name,
+            c,
+            s,
+            e,
+            &identity,
+            property,
+            true,
+            zone_name,
+            from,
+            to,
+            earliest,
+            latest,
+            window_start,
+            result,
+        )?;
+        if identity[..10] > *scan_until {
+            break;
+        }
+    }
     Some(())
 }

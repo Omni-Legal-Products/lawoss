@@ -79,6 +79,8 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [x] calendar store read path `GET …/calendar` (1. 1. 2027)
 - [x] task store read path + localeCompare sort for occurrences (1. 1. 2027)
 - [x] iCal expansion stage 1: non-recurring items (1. 1. 2027)
+- [x] iCal expansion stage 2: RRULE DAILY/WEEKLY/MONTHLY + EXDATE, faithful RecurIterator (1. 1. 2027)
+- [ ] iCal stage 2b: RECURRENCE-ID exceptions, RDATE, YEARLY
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher

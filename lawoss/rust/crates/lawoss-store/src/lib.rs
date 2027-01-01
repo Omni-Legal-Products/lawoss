@@ -2,6 +2,7 @@
 //! (`win32` path rules, share roots in `canonical-path.ts`) is tracked as a follow-up in PORTING.md.
 pub mod calendar;
 pub mod ical;
+pub mod ical_recur;
 pub mod path;
 pub mod runtime;
 pub mod tasks;
