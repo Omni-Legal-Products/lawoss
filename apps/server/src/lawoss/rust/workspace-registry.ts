@@ -31,6 +31,9 @@ export function rustRegistrySnapshot(config: ServerConfig) {
       id: workspace.id,
       path: resolve(workspace.path),
       timekeeping: isTimekeepingProject(workspace),
+      // The wiki store renames its workspace in place (no assignment reaches the accessor), so
+      // a wiki name could go stale here: leave it out and let Rust defer name-dependent routes.
+      ...(workspace.preset === "wiki" ? {} : { name: workspace.name }),
     })),
   };
 }

@@ -9,15 +9,17 @@ test("the registry snapshot follows every assignment and is removed only by its 
   const previous = process.env.LEGALWORK_RUNTIME_DB;
   delete process.env.LEGALWORK_RUNTIME_DB;
   try {
-    const config: any = { configPath: join(dir, "server.json"), readOnly: false, authorizedRoots: [dir], workspaces: [{ id: "a", path: dir, preset: "starter" }] };
+    const config: any = { configPath: join(dir, "server.json"), readOnly: false, authorizedRoots: [dir], workspaces: [{ id: "a", name: "Spis A", path: dir, preset: "starter" }] };
     const file = join(dir, RUST_REGISTRY_FILE);
     const read = () => JSON.parse(readFileSync(file, "utf8"));
     const stop = publishWorkspaceRegistry(config);
-    expect(read().workspaces).toEqual([{ id: "a", path: dir, timekeeping: false }]);
+    expect(read().workspaces).toEqual([{ id: "a", path: dir, timekeeping: false, name: "Spis A" }]);
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    config.workspaces = [...config.workspaces, { id: "b", path: join(dir, "b"), preset: "starter" }];
+    config.workspaces = [...config.workspaces, { id: "b", name: "Wiki", path: join(dir, "b"), preset: "wiki" }];
     config.authorizedRoots = [];
     expect(read().workspaces.map((w: any) => w.id)).toEqual(["a", "b"]);
+    // Wiki names change in place (wiki/store.ts), so the snapshot never carries them.
+    expect("name" in read().workspaces[1]).toBe(false);
     expect(read().authorizedRoots).toEqual([]);
     expect({ ...config }.workspaces).toHaveLength(2);
     // A newer server took over the directory: our stop must leave its snapshot alone.

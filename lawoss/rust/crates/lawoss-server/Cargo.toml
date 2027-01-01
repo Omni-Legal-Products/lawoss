@@ -14,6 +14,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 lawoss-auth = { path = "../lawoss-auth" }
 lawoss-core = { path = "../lawoss-core" }
 lawoss-store = { path = "../lawoss-store" }
+jiff = { workspace = true }
 lawoss-deadlines = { path = "../lawoss-deadlines" }
 lawoss-deadlines-czsk = { path = "../lawoss-deadlines-czsk" }
 serde.workspace = true

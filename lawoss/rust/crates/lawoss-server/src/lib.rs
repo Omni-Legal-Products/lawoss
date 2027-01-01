@@ -77,6 +77,10 @@ pub fn router(state: AppState) -> Router {
         // WP 2.2/2.3: `apps/server/src/routes/calendar.ts` (`GET …/calendar/rules`, client auth, viewer).
         .route("/workspace/{id}/calendar/rules", get(calendar_rules))
         .route("/workspace/{id}/calendar", get(calendar_list))
+        .route(
+            "/workspace/{id}/calendar/occurrences",
+            get(calendar_occurrences),
+        )
         .fallback(fallback)
         .with_state(state)
 }
@@ -213,7 +217,13 @@ type GateError = (u16, &'static str, &'static str);
 fn calendar_gate(
     state: &AppState,
     id: &str,
-) -> Result<Option<(String, lawoss_store::runtime::RuntimeDb)>, GateError> {
+) -> Result<
+    Option<(
+        lawoss_store::runtime::RegistryWorkspace,
+        lawoss_store::runtime::RuntimeDb,
+    )>,
+    GateError,
+> {
     use lawoss_store::runtime::{calendar_visible, runtime_dir, Outcome, Registry, RuntimeDb};
     let Some(db_path) = state.runtime_db.as_deref() else {
         return Ok(None);
@@ -239,7 +249,7 @@ fn calendar_gate(
         return Ok(None);
     };
     match calendar_visible(link.as_ref(), state.firm_services) {
-        Outcome::Ok(true) => Ok(Some((workspace.id, db))),
+        Outcome::Ok(true) => Ok(Some((workspace, db))),
         Outcome::Ok(false) => Err((
             403,
             "calendar_not_shared",
@@ -330,6 +340,116 @@ pub fn search_param(query: Option<&str>, name: &str) -> Option<String> {
         .map(|(_, v)| decode(v))
 }
 
+/// `Object.fromEntries(url.searchParams)[name]`: the last value of the parameter wins.
+fn search_param_last(query: Option<&str>, name: &str) -> Option<String> {
+    query?
+        .split('&')
+        .filter_map(|part| search_param(Some(part), name))
+        .next_back()
+}
+
+/// `z.iso.date()`: `YYYY-MM-DD` of a real calendar day (zod's leap-year regex).
+fn iso_date(v: &str) -> bool {
+    let b = v.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && v.parse::<jiff::civil::Date>().is_ok()
+}
+
+fn add_days_iso(day: &str, n: i64) -> Option<String> {
+    let d: jiff::civil::Date = day.parse().ok()?;
+    let r = d.checked_add(jiff::Span::new().days(n)).ok()?;
+    Some(format!("{:04}-{:02}-{:02}", r.year(), r.month(), r.day()))
+}
+
+/// `GET /workspace/:id/calendar/occurrences?from&to`: `{ occurrences }` (calendar/service.ts).
+async fn calendar_occurrences(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    let (method, headers) = (request.method().clone(), request.headers().clone());
+    let from = search_param_last(request.uri().query(), "from");
+    let to = search_param_last(request.uri().query(), "to");
+    match auth_native(
+        &state,
+        AuthMode::Client,
+        Some(TokenScope::Viewer),
+        &method,
+        &headers,
+    ) {
+        None => proxy(State(state), request).await,
+        Some(Err(response)) => response,
+        Some(Ok(_)) => {
+            let answer = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || {
+                    let Some((workspace, db)) = calendar_gate(&state, &id)? else {
+                        return Ok(None);
+                    };
+                    const RANGE: GateError = (
+                        400,
+                        "calendar_range",
+                        "Choose a valid date range of at most one year.",
+                    );
+                    let (Some(from), Some(to)) = (from, to) else {
+                        return Err(RANGE);
+                    };
+                    if !iso_date(&from) || !iso_date(&to) {
+                        return Err(RANGE);
+                    }
+                    let Some(limit) = add_days_iso(&from, 366) else {
+                        return Ok(None);
+                    };
+                    if to <= from || to > limit {
+                        return Err(RANGE);
+                    }
+                    // `workspace.name || workspace.id`; no name in the snapshot (wiki) defers.
+                    let Some(name) = workspace.name.as_deref() else {
+                        return Ok(None);
+                    };
+                    let name = if name.is_empty() {
+                        workspace.id.as_str()
+                    } else {
+                        name
+                    };
+                    Ok(db
+                        .calendar_occurrences(&workspace.id, name, &from, &to)
+                        .ok()
+                        .flatten())
+                })
+                .await
+            };
+            let mut r = match answer {
+                Ok(Ok(Some(body))) => (
+                    [(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/json"),
+                    )],
+                    lawoss_core::jsonc::json_stringify(&body),
+                )
+                    .into_response(),
+                Ok(Err((status, code, message))) => (
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    Json(json!({ "code": code, "message": message })),
+                )
+                    .into_response(),
+                _ => return proxy(State(state), request).await,
+            };
+            r.headers_mut()
+                .insert(SERVED_BY, HeaderValue::from_static("rust"));
+            if let Some(config) = state.auth.as_deref() {
+                apply_cors(r.headers_mut(), &headers, &method, config);
+            }
+            r
+        }
+    }
+}
+
 /// `GET /workspace/:id/calendar`: `{ items, conflicts }` from runtime.sqlite (calendar/store.ts).
 async fn calendar_list(
     State(state): State<AppState>,
@@ -353,7 +473,7 @@ async fn calendar_list(
                 tokio::task::spawn_blocking(move || {
                     calendar_gate(&state, &id).map(|gate| {
                         gate.and_then(|(workspace, db)| {
-                            db.calendar_list(&workspace, include).ok().flatten()
+                            db.calendar_list(&workspace.id, include).ok().flatten()
                         })
                     })
                 })

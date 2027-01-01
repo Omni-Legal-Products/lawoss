@@ -38,6 +38,18 @@ def calendar_rows(home):
     db.execute("INSERT INTO calendar_items (id, project_id, uid, data) VALUES (?, 'synthetic', ?, ?)", (gone["id"], gone["uid"], json.dumps(gone)))
     db.execute("INSERT INTO calendar_conflicts (item_id, remote) VALUES (?, ?)", (rows[1][0], json.dumps({**json.loads(rows[1][1]), "title": "Remote"})))
     db.execute("INSERT INTO calendar_items (id, project_id, uid, data) VALUES ('bad', 'ws_owned', 'bad@test', '{')")
+    # Recurring items for …/occurrences: a weekly series with an exception, a monthly one with an
+    # EXDATE, and a YEARLY BYSETPOS rule Rust does not port (defers the whole project).
+    series = [
+        ("synthetic", "c0a80101-0000-4000-8000-000000000001", "weekly@test", "DTSTART;TZID=Europe/Prague:20270104T090000\r\nDTEND;TZID=Europe/Prague:20270104T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270331T000000Z",
+         "BEGIN:VEVENT\r\nUID:weekly@test\r\nRECURRENCE-ID;TZID=Europe/Prague:20270111T090000\r\nDTSTART;TZID=Europe/Prague:20270112T140000\r\nSUMMARY:Přesunuto\r\nEND:VEVENT\r\n"),
+        ("ws_ok", "c0a80101-0000-4000-8000-000000000002", "monthly@test", "DTSTART;VALUE=DATE:20270131\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=-1\r\nEXDATE;VALUE=DATE:20270228", ""),
+        ("ws_member", "c0a80101-0000-4000-8000-000000000003", "setpos@test", "DTSTART:20270101T080000Z\r\nRRULE:FREQ=YEARLY;BYSETPOS=1;BYDAY=MO", ""),
+    ]
+    for ws, sid, uid, lines, extra in series:
+        ical = f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:Série\r\n{lines}\r\nEND:VEVENT\r\n{extra}END:VCALENDAR\r\n"
+        db.execute("INSERT INTO calendar_items (id, project_id, uid, data) VALUES (?, ?, ?, ?)",
+                   (sid, ws, uid, json.dumps({**item, "id": sid, "uid": uid, "projectId": ws, "ical": ical, "title": "Série"})))
     db.commit(); db.close()
 
 def get(port, path, token):
@@ -68,7 +80,11 @@ with servers(config_extra=setup) as (node, rust):
     links(state["home"])
     calendar_rows(state["home"])
     for workspace in ids:
-      for suffix in ("/rules", "", "?deleted=include", "?deleted=%69nclude", "?deleted=INCLUDE"):
+      for suffix in ("/rules", "", "?deleted=include", "?deleted=%69nclude", "?deleted=INCLUDE",
+                     "/occurrences?from=2027-01-01&to=2027-04-01", "/occurrences?from=2027-02-01&to=2027-02-02",
+                     "/occurrences?from=2026-12-01&to=2027-12-01", "/occurrences", "/occurrences?from=2027-02-30&to=2027-03-01",
+                     "/occurrences?from=2027-03-01&to=2027-03-01", "/occurrences?from=2027-01-01&to=2028-01-03",
+                     "/occurrences?from=2020-01-01&from=2027-01-01&to=2027-03-01", "/occurrences?from=2027-1-01&to=2027-03-01"):
         for token in ("tok-e2e", "host-e2e", None, "wrong"):
             path = f"/workspace/{workspace}/calendar{suffix}"
             n, r = get(node, path, token), get(rust, path, token)
@@ -78,9 +94,12 @@ with servers(config_extra=setup) as (node, rust):
             native += r[2] == "rust"
             if suffix == "" and workspace == "synthetic" and token == "tok-e2e":
                 shown = json.loads(r[1])
-                assert len(shown["items"]) == 2 and len(shown["conflicts"]) == 1, shown
+                assert len(shown["items"]) == 3 and len(shown["conflicts"]) == 1, shown
             if suffix == "?deleted=include" and workspace == "synthetic" and token == "tok-e2e":
-                assert len(json.loads(r[1])["items"]) == 3
+                assert len(json.loads(r[1])["items"]) == 4
+            if suffix.startswith("/occurrences?from=2027-01-01&to=2027-04-01") and workspace == "synthetic" and token == "tok-e2e":
+                shown = json.loads(r[1])["occurrences"]
+                assert r[2] == "rust" and sum(o["recurring"] for o in shown) > 10 and any(o["title"] == "Přesunuto" for o in shown), (r[2], shown[:3])
 print(f"calendar routes: {cases} cases, 0 differences, {native} served by Rust")
 if native < cases // 2:
     raise SystemExit("too few native answers: the registry snapshot or runtime.sqlite is not reached")

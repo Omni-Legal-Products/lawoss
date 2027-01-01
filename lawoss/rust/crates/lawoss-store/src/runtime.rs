@@ -67,6 +67,8 @@ pub struct RegistryWorkspace {
     pub id: String,
     pub path: String,
     pub timekeeping: bool,
+    /// `WorkspaceInfo.name`; absent for wiki workspaces and older snapshots (callers defer).
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +99,7 @@ impl Registry {
                     id: w.get("id")?.as_str()?.to_owned(),
                     path: w.get("path")?.as_str()?.to_owned(),
                     timekeeping: w.get("timekeeping")?.as_bool()?,
+                    name: w.get("name").and_then(Value::as_str).map(str::to_owned),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -252,6 +255,56 @@ impl RuntimeDb {
                 r#"{"items":[],"conflicts":[]}"#,
             )),
         }
+    }
+
+    /// `calendarOccurrences(config, workspace, from, to)` after the gate: the expanded calendar
+    /// items of the project, then its dated tasks, sorted by start. `Ok(None)` = defer.
+    pub fn calendar_occurrences(
+        &self,
+        project_id: &str,
+        project_name: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<lawoss_core::jsonc::JsValue>, String> {
+        use lawoss_core::jsonc::{JsObject, JsValue};
+        let wrap = |items: Vec<JsValue>| {
+            let mut o = JsObject::default();
+            o.set(
+                "occurrences".encode_utf16().collect(),
+                JsValue::Array(items),
+            );
+            JsValue::Object(o)
+        };
+        let Some(conn) = &self.conn else {
+            return Ok(Some(wrap(Vec::new())));
+        };
+        let Some(JsValue::Object(body)) =
+            crate::calendar::list_with_conflicts(conn, project_id, false)
+                .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        let Some(JsValue::Array(items)) = body.get_str("items") else {
+            return Ok(None);
+        };
+        let mut result = Vec::new();
+        for item in items {
+            match crate::ical::item_occurrences(item, project_name, from, to) {
+                Some(found) => result.extend(found),
+                None => return Ok(None),
+            }
+        }
+        let tasks = crate::tasks::dated_tasks(conn, project_id).map_err(|e| e.to_string())?;
+        let Some(found) =
+            crate::tasks::task_occurrences(&tasks, project_id, project_name, from, to)
+        else {
+            return Ok(None);
+        };
+        result.extend(found);
+        if crate::tasks::sort_by_start(&mut result).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(wrap(result)))
     }
 
     /// Raw `org_policy` row (`id = 'current'`) for the org-policy Host.

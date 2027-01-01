@@ -955,3 +955,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 iCal stage 2c (Rust): YEARLY + RANGE=THISANDFUTURE
 - Done: ical_recur.rs expand_year_days/expand_by_day/next_year, rule parser (BYMONTH, ordinal BYDAY), ical.rs range exceptions; generator switches PARITY_YEARLY, PARITY_RANGE.
 - Learnings: ical.js sorts day lists with a comparator and relies on stable sort (JSC and V8 both stable) - Rust sort_by_key is stable too. YEARLY defaults (BYMONTH/BYMONTHDAY lists from DTSTART) live in by_data, but the branch choice in expand_year_days reads rule.parts: keep the two apart. Measure coverage per feature (answered and non-empty counts on dumps), not only wrong=0.
+
+## 2027-01-01 native GET …/calendar/occurrences (Rust)
+- Done: lawoss-server calendar_occurrences route, RuntimeDb::calendar_occurrences, registry snapshot `name` (not for wiki), calendar-rules-route.sh occurrences cases.
+- Learnings: before relying on a snapshot field, grep for in-place mutations of it (`\.name = `); the accessor only sees assignments. URLSearchParams.get = first value, Object.fromEntries(searchParams) = last value. Keep the gate-before-validation order of the Node route (403 wins over 400).
