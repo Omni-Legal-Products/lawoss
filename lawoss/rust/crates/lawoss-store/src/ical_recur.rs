@@ -206,6 +206,14 @@ impl LTime {
         self.mi = v;
         self.pending = true;
     }
+    /// `isDate = true`: adjusts first when the time was not a date yet.
+    fn set_is_date(&mut self) {
+        if !self.is_date {
+            self.adjust(0);
+        }
+        self.is_date = true;
+        self.pending = true;
+    }
     fn set_second(&mut self, v: i64) {
         self.s = v;
         self.pending = true;
@@ -259,6 +267,7 @@ pub enum Freq {
     Daily,
     Weekly,
     Monthly,
+    Yearly,
 }
 
 #[derive(Debug, Clone)]
@@ -270,9 +279,20 @@ pub struct Rule {
     pub wkst: i64,
     pub byday: Option<Vec<String>>,
     pub bymonthday: Option<Vec<i64>>,
+    pub bymonth: Option<Vec<i64>>,
 }
 
 const DAYS: [&str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+/// `ruleDayOfWeek(code, aWeekStart)` for the validated codes: (position, numeric day).
+fn rule_dow(code: &str, wkst: i64) -> (i64, i64) {
+    let name = &code[code.len() - 2..];
+    let pos = code[..code.len() - 2]
+        .trim_start_matches('+')
+        .parse()
+        .unwrap_or(0);
+    (pos, ical_day_to_numeric(name, wkst))
+}
 
 fn dow_map(s: &str) -> i64 {
     DAYS.iter()
@@ -331,6 +351,7 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         wkst: 2,
         byday: None,
         bymonthday: None,
+        bymonth: None,
     };
     let mut freq = None;
     for part in value.split(';') {
@@ -345,6 +366,7 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
                     "DAILY" => Freq::Daily,
                     "WEEKLY" => Freq::Weekly,
                     "MONTHLY" => Freq::Monthly,
+                    "YEARLY" => Freq::Yearly,
                     _ => return None,
                 })
             }
@@ -360,7 +382,15 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
             "BYDAY" => {
                 let mut days: Vec<String> = Vec::new();
                 for d in v.split(',') {
-                    if dow_map(d) == 0 {
+                    // Plain day names, or an ordinal ±1..5 (YEARLY only, checked below).
+                    let name = d.get(d.len().saturating_sub(2)..).unwrap_or("");
+                    let prefix = &d[..d.len() - name.len()];
+                    let ordinal_ok = prefix.is_empty()
+                        || matches!(
+                            prefix.trim_start_matches(['+', '-']),
+                            "1" | "2" | "3" | "4" | "5"
+                        ) && prefix.len() <= 2;
+                    if dow_map(name) == 0 || !ordinal_ok {
                         return None;
                     }
                     if !days.iter().any(|x| x == d) {
@@ -385,10 +415,27 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
                 }
                 rule.bymonthday = Some(days);
             }
+            "BYMONTH" => {
+                let mut months: Vec<i64> = Vec::new();
+                for m in v.split(',') {
+                    let n = plain_int(m).filter(|n| (1..=12).contains(n) && m.len() <= 2)?;
+                    if !months.contains(&n) {
+                        months.push(n);
+                    }
+                }
+                rule.bymonth = Some(months);
+            }
             _ => return None,
         }
     }
     rule.freq = freq?;
+    let ordinals = rule
+        .byday
+        .as_ref()
+        .is_some_and(|d| d.iter().any(|x| x.len() > 2));
+    if rule.freq != Freq::Yearly && (ordinals || rule.bymonth.is_some()) {
+        return None;
+    }
     match rule.freq {
         Freq::Monthly if rule.byday.is_some() => return None,
         Freq::Daily | Freq::Weekly if rule.bymonthday.is_some() => return None,
@@ -433,6 +480,9 @@ pub struct RecurIterator {
     def_second: i64,
     def_minute: i64,
     def_hour: i64,
+    by_month: Vec<i64>,
+    days: Vec<i64>,
+    days_index: usize,
 }
 
 /// Errors ical.js throws (the caller defers: Node answers with an error or diverges).
@@ -445,6 +495,9 @@ impl RecurIterator {
             last: dtstart.clone_js(),
             by_day: rule.byday.clone().unwrap_or_default(),
             by_month_day: rule.bymonthday.clone().unwrap_or_default(),
+            by_month: rule.bymonth.clone().unwrap_or_default(),
+            days: Vec::new(),
+            days_index: 0,
             rule,
             dtstart,
             occurrence_number: 0,
@@ -474,8 +527,8 @@ impl RecurIterator {
         let wkst = self.rule.wkst;
         for i in 0..self.by_day.len() {
             for j in 0..i {
-                let one = ical_day_to_numeric(&self.by_day[j], wkst);
-                let two = ical_day_to_numeric(&self.by_day[i], wkst);
+                let one = rule_dow(&self.by_day[j], wkst).1;
+                let two = rule_dow(&self.by_day[i], wkst).1;
                 if one > two {
                     self.by_day.swap(i, j);
                 }
@@ -489,7 +542,7 @@ impl RecurIterator {
         let day = match self.rule.freq {
             Freq::Daily => dt.day(),
             Freq::Weekly => dt.day(),
-            Freq::Monthly => {
+            Freq::Monthly | Freq::Yearly => {
                 if self.by_month_day.is_empty() {
                     self.by_month_day = vec![dt.day()];
                 }
@@ -497,7 +550,15 @@ impl RecurIterator {
             }
         };
         self.last.set_day(day);
-        self.last.set_month(dt.month());
+        // setup_defaults("BYMONTH", "MONTHLY", dtstart.month): YEARLY expands (default list).
+        if self.rule.freq == Freq::Yearly {
+            if self.by_month.is_empty() {
+                self.by_month = vec![dt.month()];
+            }
+            self.last.set_month(self.by_month[0]);
+        } else {
+            self.last.set_month(dt.month());
+        }
         if self.rule.freq == Freq::Weekly {
             if self.has_byday() {
                 let dow = ical_day_to_numeric(&self.by_day[0], wkst);
@@ -510,6 +571,30 @@ impl RecurIterator {
             } else {
                 let name = numeric_to_ical_day(dt.day_of_week(0));
                 self.by_day = vec![name.to_owned()];
+            }
+        }
+        if self.rule.freq == Freq::Yearly {
+            let until_year = match self.rule.until {
+                Some(mut u) => u.year(),
+                None => 20000,
+            };
+            while self.last.year() <= until_year {
+                let y = self.last.year();
+                self.expand_year_days(y);
+                if !self.days.is_empty() {
+                    break;
+                }
+                self.increment_year(self.rule.interval);
+            }
+            if self.days.is_empty() {
+                return None;
+            }
+            if self.next_by_year_day() == 0
+                && self.next_year() == 0
+                && self.next_year() == 0
+                && self.next_year() == 0
+            {
+                return None;
             }
         }
         if self.rule.freq == Freq::Monthly && self.has_bymonthday() {
@@ -674,6 +759,190 @@ impl RecurIterator {
         data_valid
     }
 
+    fn next_year(&mut self) -> i64 {
+        if self.next_hour() == 0 {
+            return 0;
+        }
+        let wrap = self.days.is_empty() || {
+            self.days_index += 1;
+            self.days_index == self.days.len()
+        };
+        if wrap {
+            self.days_index = 0;
+            self.increment_year(self.rule.interval);
+            if self.has_bymonthday() {
+                let (y, m) = (self.last.year(), self.last.month());
+                let parts = self.rule.bymonthday.clone().unwrap_or_default();
+                self.by_month_day = normalize_by_month_day(y, m, &parts);
+            }
+            let y = self.last.year();
+            self.expand_year_days(y);
+            if self.days.is_empty() {
+                return 0;
+            }
+        }
+        self.next_by_year_day()
+    }
+
+    fn next_by_year_day(&mut self) -> i64 {
+        let mut doy = self.days[self.days_index];
+        let mut year = self.last.year();
+        if doy.abs() == 366 && !is_leap(self.last.year()) {
+            return 0;
+        }
+        if doy < 1 {
+            doy += 1;
+            year += 1;
+        }
+        let (_, m, d) = from_day_of_year(doy, year);
+        self.last.set_day(d);
+        self.last.set_month(m);
+        1
+    }
+
+    fn expand_by_day(&self, year: i64) -> Vec<i64> {
+        let mut tmp = self.last.clone_js();
+        tmp.set_year(year);
+        tmp.set_month(1);
+        tmp.set_day(1);
+        tmp.set_is_date();
+        let start_dow = tmp.day_of_week(0);
+        tmp.set_month(12);
+        tmp.set_day(31);
+        tmp.set_is_date();
+        let end_dow = tmp.day_of_week(0);
+        let end_year_day = tmp.day_of_year();
+        let mut out = Vec::new();
+        for code in &self.by_day {
+            let (mut pos, dow) = rule_dow(code, 0);
+            if pos == 0 {
+                let mut doy = ((dow + 7 - start_dow) % 7) + 1;
+                while doy <= end_year_day {
+                    out.push(doy);
+                    doy += 7;
+                }
+            } else if pos > 0 {
+                let first = if dow >= start_dow {
+                    dow - start_dow + 1
+                } else {
+                    dow - start_dow + 8
+                };
+                out.push(first + (pos - 1) * 7);
+            } else {
+                pos = -pos;
+                let last = if dow <= end_dow {
+                    end_year_day - end_dow + dow
+                } else {
+                    end_year_day - end_dow + dow - 7
+                };
+                out.push(last - (pos - 1) * 7);
+            }
+        }
+        out
+    }
+
+    /// `expand_year_days(aYear)` for the part combinations without BYWEEKNO/BYYEARDAY/BYSETPOS.
+    fn expand_year_days(&mut self, year: i64) {
+        self.days = Vec::new();
+        let (has_day, has_md, has_m) = (
+            self.has_byday(),
+            self.has_bymonthday(),
+            self.rule.bymonth.is_some(),
+        );
+        let doy_of = |y: i64, m: i64, d: i64| {
+            let mut t = LTime::new(y, m, d, 0, 0, 0, true);
+            t.day_of_year()
+        };
+        match (has_day, has_md, has_m) {
+            (false, false, false) => {
+                let mut t1 = self.dtstart.clone_js();
+                t1.set_year(self.last.year());
+                self.days.push(t1.day_of_year());
+            }
+            (false, false, true) => {
+                for &month in &self.by_month {
+                    let mut t2 = self.dtstart.clone_js();
+                    t2.set_year(year);
+                    t2.set_month(month);
+                    t2.set_is_date();
+                    self.days.push(t2.day_of_year());
+                }
+            }
+            (false, true, false) => {
+                for &md in &self.by_month_day.clone() {
+                    let mut t3 = self.dtstart.clone_js();
+                    let mut monthday = md;
+                    if monthday < 0 {
+                        let dim = days_in_month(t3.month(), year);
+                        monthday += dim + 1;
+                    }
+                    t3.set_day(monthday);
+                    t3.set_year(year);
+                    t3.set_is_date();
+                    self.days.push(t3.day_of_year());
+                }
+            }
+            (false, true, true) => {
+                for &month in &self.by_month {
+                    let dim = days_in_month(month, year);
+                    for &md in &self.by_month_day {
+                        let monthday = if md < 0 { md + dim + 1 } else { md };
+                        self.days.push(doy_of(year, month, monthday));
+                    }
+                }
+            }
+            (true, false, false) => {
+                let days = self.expand_by_day(year);
+                self.days.extend(days);
+            }
+            (true, false, true) => {
+                for &month in &self.by_month {
+                    let dim = days_in_month(month, year);
+                    let mut t = LTime::new(year, month, 1, 0, 0, 0, true);
+                    let first_dow = t.day_of_week(0);
+                    let doy_offset = t.day_of_year() - 1;
+                    t.set_day(dim);
+                    let last_dow = t.day_of_week(0);
+                    for code in &self.by_day {
+                        let (pos, dow) = rule_dow(code, 0);
+                        let first_matching = ((dow + 7 - first_dow) % 7) + 1;
+                        let last_matching = dim - ((last_dow + 7 - dow) % 7);
+                        if pos == 0 {
+                            let mut day = first_matching;
+                            while day <= dim {
+                                self.days.push(doy_offset + day);
+                                day += 7;
+                            }
+                        } else if pos > 0 {
+                            let md = first_matching + (pos - 1) * 7;
+                            if md <= dim {
+                                self.days.push(doy_offset + md);
+                            }
+                        } else {
+                            let md = last_matching + (pos + 1) * 7;
+                            if md > 0 {
+                                self.days.push(doy_offset + md);
+                            }
+                        }
+                    }
+                }
+                self.days.sort();
+            }
+            (true, true, with_month) => {
+                for day in self.expand_by_day(year) {
+                    let (_, m, d) = from_day_of_year(day, year);
+                    if (!with_month || self.by_month.contains(&m)) && self.by_month_day.contains(&d)
+                    {
+                        self.days.push(day);
+                    }
+                }
+            }
+        }
+        let diy = if is_leap(year) { 366 } else { 365 };
+        self.days
+            .sort_by_key(|&a| if a < 0 { a + diy + 1 } else { a });
+    }
+
     fn check_contracting_rules(&mut self) -> bool {
         if self.rule.freq == Freq::Daily && self.has_byday() {
             let name = numeric_to_ical_day(self.last.day_of_week(0));
@@ -714,6 +983,18 @@ impl RecurIterator {
             match self.rule.freq {
                 Freq::Daily => self.next_day(),
                 Freq::Weekly => self.next_week(),
+                Freq::Yearly => {
+                    valid = self.next_year();
+                    if valid != 0 {
+                        invalid_count = 0;
+                    } else {
+                        invalid_count += 1;
+                        if invalid_count == 28 {
+                            self.completed = true;
+                            return Ok(None);
+                        }
+                    }
+                }
                 Freq::Monthly => {
                     valid = self.next_month();
                     if valid != 0 {

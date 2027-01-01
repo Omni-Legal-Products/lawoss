@@ -951,3 +951,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 iCal stage 2b (Rust): exceptions + RDATE
 - Done: ical.rs exception relation/lookup, backwardsDays/laterDays; ical_recur.rs RecurExpansion with RDATE; LTime carries the UTC flag.
 - Learnings: an occurrence takes its zone from its source (RDATE value, not DTSTART) - keep the zone flag on the iterator time, and set it on every freshly built time (the MONTHLY fast-forward regressed once). zonedInstant validates the item zone even for ISO-Z input, so an invalid zone throws only when exceptions exist. Never rebuild the release binary while a background parity run uses it.
+
+## 2027-01-01 iCal stage 2c (Rust): YEARLY + RANGE=THISANDFUTURE
+- Done: ical_recur.rs expand_year_days/expand_by_day/next_year, rule parser (BYMONTH, ordinal BYDAY), ical.rs range exceptions; generator switches PARITY_YEARLY, PARITY_RANGE.
+- Learnings: ical.js sorts day lists with a comparator and relies on stable sort (JSC and V8 both stable) - Rust sort_by_key is stable too. YEARLY defaults (BYMONTH/BYMONTHDAY lists from DTSTART) live in by_data, but the branch choice in expand_year_days reads rule.parts: keep the two apart. Measure coverage per feature (answered and non-empty counts on dumps), not only wrong=0.

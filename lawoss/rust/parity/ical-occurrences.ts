@@ -69,12 +69,15 @@ function focusIcal(uid: string) {
   const allDay = rnd() < 0.3, s = d(), st = t();
   const start = allDay ? `DTSTART;VALUE=DATE:${s}` : pick([`DTSTART:${s}T${st}Z`, `DTSTART:${s}T${st}`, `DTSTART;TZID=Europe/Prague:${s}T${st}`, `DTSTART;TZID=America/New_York:${s}T${st}`]);
   const end = allDay ? pick(["", "DURATION:P1D", "DURATION:P2D", `DTEND;VALUE=DATE:${s}`]) : pick(["", "DURATION:PT1H", "DURATION:P1DT2H", "DURATION:PT0S"]);
-  const freq = pick(["DAILY", "WEEKLY", "MONTHLY"]), parts = [`FREQ=${freq}`];
+  const freq = pick(process.env.PARITY_YEARLY === "1" ? ["YEARLY", "YEARLY", "DAILY", "WEEKLY", "MONTHLY"] : ["DAILY", "WEEKLY", "MONTHLY"]), parts = [`FREQ=${freq}`];
   if (rnd() < 0.5) parts.push(`INTERVAL=${pick(["1", "2", "3", "4", "13"])}`);
   if (rnd() < 0.3) parts.push(`COUNT=${pick(["1", "2", "5", "30", "500"])}`);
   else if (rnd() < 0.3) parts.push(`UNTIL=${pick([`${d()}`, `${d()}T${t()}Z`, `${d()}T${t()}`])}`);
   if (freq !== "MONTHLY" && rnd() < 0.6 && !(freq === "DAILY" && parts.some(p => p.startsWith("INTERVAL")))) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(days)).join(",")}`);
-  if (freq === "MONTHLY" && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
+  if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["", "", "1", "-1", "2", "+3", "-2", "5", "-5"]) + pick(days)).join(",")}`);
+  if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYMONTH=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "3", "5", "10", "12"])).join(",")}`);
+  if (freq === "YEARLY" && rnd() < 0.03) parts.push(pick(["BYWEEKNO=1", "BYYEARDAY=100", "BYSETPOS=1"]));
+  if ((freq === "MONTHLY" || (freq === "YEARLY" && rnd() < 0.6)) && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
   if (rnd() < 0.3) parts.push(`WKST=${pick(days)}`);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN", "BEGIN:VEVENT", `UID:${uid}`, "SUMMARY:Série", start];
   if (process.env.PARITY_RDATE !== "1" || rnd() < 0.7) lines.push(`RRULE:${parts.join(";")}`);
@@ -92,7 +95,7 @@ function focusIcal(uid: string) {
   for (let n = rnd() < 0.5 ? 1 + Math.floor(rnd() * 3) : 0; n > 0; n--) {
     const rid = allDay ? d() : `${pick([s, d(), d()])}T${pick([st, st, t()])}${start.startsWith("DTSTART:") && start.endsWith("Z") ? "Z" : ""}`;
     const moved = allDay ? `DTSTART;VALUE=DATE:${pick([rid, d()])}` : pick([`DTSTART:${rid.replace(/Z$/, "")}Z`, `DTSTART;TZID=Europe/Prague:${d()}T${t()}`, `DTSTART:${d()}T${t()}`]);
-    const ex = ["BEGIN:VEVENT", `UID:${rnd() < 0.05 ? "other@x" : uid}`, `${rnd() < 0.05 ? startForm + ";RANGE=THISANDFUTURE" : startForm}:${rid}`, moved];
+    const ex = ["BEGIN:VEVENT", `UID:${rnd() < 0.05 ? "other@x" : uid}`, `${rnd() < (process.env.PARITY_RANGE === "1" ? 0.5 : 0.05) ? startForm + pick([";RANGE=THISANDFUTURE", ";RANGE=THISANDFUTURE", ";RANGE=THISANDPRIOR"]) : startForm}:${rid}`, moved];
     if (rnd() < 0.3) ex.push(allDay ? "DURATION:P1D" : pick(["DURATION:PT2H", "DURATION:P3D"]));
     if (rnd() < 0.2) ex.push("STATUS:CANCELLED");
     if (rnd() < 0.5) ex.push("SUMMARY:Přesunuto");

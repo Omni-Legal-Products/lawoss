@@ -468,7 +468,9 @@ pub fn item_occurrences(
                 if let Some(tz) = p.param("tzid") {
                     zone(tz)?;
                 }
-                if p.params.iter().any(|(k, _)| k != "tzid" && k != "value") {
+                if p.params.iter().any(|(k, _)| {
+                    k != "tzid" && k != "value" && !(p.name == "recurrence-id" && k == "range")
+                }) {
                     return None;
                 }
             }
@@ -800,7 +802,11 @@ fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
         moved.adjust(periods * period);
         return from_lt(moved, start);
     }
-    let months = interval;
+    let months = if rule.freq == Freq::Yearly {
+        12 * interval
+    } else {
+        interval
+    };
     let (sy, sm, sdd) = (
         i64::from(sd.year()),
         i64::from(sd.month()),
@@ -878,6 +884,7 @@ fn expand_series(
     }
     let (mut backwards_days, mut later_days) = (0i64, 0i64);
     let mut by_id: std::collections::HashMap<String, &Component> = Default::default();
+    let mut ranges: Vec<(i64, String)> = Vec::new();
     for e in exceptions {
         let identity = time_of(e.first("recurrence-id")?)?;
         let moved = time_of(e.first("dtstart")?)?;
@@ -888,7 +895,14 @@ fn expand_series(
             .max(diff.div_euclid(86_400_000) + i64::from(diff.rem_euclid(86_400_000) != 0));
         let (_, e_end) = event_times(e)?;
         later_days = later_days.max((day_of(e_end)? - day_of(identity)?) / 86400);
-        by_id.insert(identity.to_js_string(), e);
+        let id = identity.to_js_string();
+        by_id.insert(id.clone(), e);
+        // relateException: RANGE=THISANDFUTURE goes into the sorted rangeExceptions list.
+        if e.first("recurrence-id")?.param("range") == Some("THISANDFUTURE") {
+            let key = seconds_of(identity.dt)?;
+            let idx = range_insert(&ranges, key);
+            ranges.insert(idx, (key, id));
+        }
     }
     let reach_days = wall_days.max(later_days).max(0) + 3;
     let fast = match &rule {
@@ -939,7 +953,45 @@ fn expand_series(
                 let (es, ee) = event_times(e)?;
                 (e, es, ee)
             }
-            None => (c, occ, occ_end),
+            None => match find_range(&ranges, seconds_of(occ.dt)?) {
+                // A range exception shifts the occurrence by its own move and gives it its duration.
+                Some(id) => {
+                    let e = *by_id.get(id)?;
+                    let original = time_of(e.first("recurrence-id")?)?;
+                    let (new_start, new_end) = event_times(e)?;
+                    let shift = seconds_of(new_start.dt)? - seconds_of(original.dt)?;
+                    if occ.is_date != new_start.is_date || new_start.is_date != new_end.is_date {
+                        return None;
+                    }
+                    let plus = |t: Time, secs: i64| -> Option<Time> {
+                        Some(Time {
+                            dt: t
+                                .dt
+                                .checked_add(jiff::Span::new().try_seconds(secs).ok()?)
+                                .ok()?,
+                            ..t
+                        })
+                    };
+                    let shifted = plus(
+                        Time {
+                            utc: new_start.utc,
+                            ..occ
+                        },
+                        shift,
+                    )?;
+                    let shifted_end = match e.first("duration") {
+                        Some(d) => add_duration(shifted, &d.value)?,
+                        None => plus(shifted, seconds_of(new_end.dt)? - seconds_of(new_start.dt)?)?,
+                    };
+                    if !(1000..=9999).contains(&shifted.dt.year())
+                        || !(1000..=9999).contains(&shifted_end.dt.year())
+                    {
+                        return None;
+                    }
+                    (e, shifted, shifted_end)
+                }
+                None => (c, occ, occ_end),
+            },
         };
         let (s, e, property) = if todo {
             (occ_end, None, "dtend")
@@ -968,4 +1020,39 @@ fn expand_series(
         }
     }
     Some(())
+}
+
+/// `binsearchInsert(rangeExceptions, [key], compareRangeException)`.
+fn range_insert(list: &[(i64, String)], key: i64) -> usize {
+    if list.is_empty() {
+        return 0;
+    }
+    let (mut low, mut high) = (0i64, list.len() as i64 - 1);
+    let (mut mid, mut cmp) = (0i64, 0i64);
+    while low <= high {
+        mid = low + (high - low) / 2;
+        cmp = (key - list[mid as usize].0).signum();
+        if cmp < 0 {
+            high = mid - 1;
+        } else if cmp > 0 {
+            low = mid + 1;
+        } else {
+            break;
+        }
+    }
+    if cmp > 0 {
+        (mid + 1) as usize
+    } else {
+        mid as usize
+    }
+}
+
+/// `findRangeException(time)`: the range exception before the insertion point.
+fn find_range(list: &[(i64, String)], key: i64) -> Option<&str> {
+    if list.is_empty() {
+        return None;
+    }
+    let idx = range_insert(list, key).checked_sub(1)?;
+    let item = &list[idx];
+    (key >= item.0).then_some(item.1.as_str())
 }
