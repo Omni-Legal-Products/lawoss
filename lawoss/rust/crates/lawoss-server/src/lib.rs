@@ -452,16 +452,15 @@ async fn calendar_occurrences(
 }
 
 /// `GET /workspace/:id/calendar/export`: the project's `.ics` (calendar/ical.ts `exportCalendar`).
-/// `profile=native` and everything `RuntimeDb::calendar_export` declines go to Node.
+/// Both profiles (`profile=native` as `URLSearchParams.get`, first value); everything
+/// `RuntimeDb::calendar_export` declines goes to Node.
 async fn calendar_export(
     State(state): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
     request: Request,
 ) -> Response {
     let (method, headers) = (request.method().clone(), request.headers().clone());
-    if search_param(request.uri().query(), "profile").as_deref() == Some("native") {
-        return proxy(State(state), request).await;
-    }
+    let native = search_param(request.uri().query(), "profile").as_deref() == Some("native");
     match auth_native(
         &state,
         AuthMode::Client,
@@ -478,7 +477,7 @@ async fn calendar_export(
                     let Some((workspace, db)) = calendar_gate(&state, &id)? else {
                         return Ok(None);
                     };
-                    Ok(db.calendar_export(&workspace.id).ok().flatten())
+                    Ok(db.calendar_export(&workspace.id, native).ok().flatten())
                 })
                 .await
             };

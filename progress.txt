@@ -976,3 +976,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 Dated tasks in the native calendar export (Rust)
 - Done: ical_write::task_calendar (itemCalendar port), DatedTask.description/updated_ms, tasks::parse_instant, export no longer defers on tasks; parity task cases + PARITY_TASK_MISSES; route script seeds tasks.
 - Learnings: when Node builds a string and immediately re-parses it (itemCalendar -> exportCalendar), port the builder onto the same writer and feed its output to the same parser; parity then covers both halves. Count defers per input class, not only wrong answers, or an over-conservative port looks "green".
+
+## 2027-01-01 Export profile=native (Rust)
+- Done: ical_write::native_todo + value_time_in, ExportItem carries kind/uid/start/timeZone/cutoff, export_calendar(items, native), route serves both profiles; parity generator covers both profiles and counts native VTODOs.
+- Learnings: zonedInstant validates by formatting the candidate back and comparing strings, so any input precision other than the formatter's (HH:MM without seconds) silently always fails; when a JS function "round-trips to verify", port the exact accepted shape, not the parser's.

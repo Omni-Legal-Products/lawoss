@@ -112,6 +112,8 @@ with servers(config_extra=setup) as (node, rust):
             if suffix.startswith("/occurrences?from=2027-01-01&to=2027-04-01") and workspace == "synthetic" and token == "tok-e2e":
                 shown = json.loads(r[1])["occurrences"]
                 assert r[2] == "rust" and sum(o["recurring"] for o in shown) > 10 and any(o["title"] == "Přesunuto" for o in shown), (r[2], shown[:3])
+            if suffix == "/export?profile=native" and workspace == "ws_ok" and token == "tok-e2e":
+                assert r[2] == "rust" and b"BEGIN:VTODO" in r[1] and b"DUE:" in r[1], (r[2], r[1][:400])
             if suffix == "/export" and workspace in ("synthetic", "ws_ok") and token == "tok-e2e":
                 exports += 1
                 assert r[0] == 200 and r[1].startswith(b"BEGIN:VCALENDAR\r\n"), r[:2]

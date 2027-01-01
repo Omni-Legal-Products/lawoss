@@ -999,18 +999,114 @@ pub struct ExportItem<'a> {
     pub ical: &'a str,
     pub status: &'a str,
     pub deleted: bool,
+    /// Fields the `native` profile reads: `kind`, `uid`, `start`, `timeZone` and, for a
+    /// calculated provenance, `calculation.cutoff`.
+    pub kind: &'a str,
+    pub uid: &'a str,
+    pub start: Option<&'a str>,
+    pub time_zone: &'a str,
+    pub cutoff: Option<&'a str>,
 }
 
-/// `serializeCalendar(exportCalendar(items, "calendar"))`; `None` defers to Node.
-pub fn export_calendar(items: &[ExportItem]) -> Option<String> {
+/// `valueTime(value, zone)` after `zonedInstant` where Node applies it: a real day stays a DATE;
+/// an instant with Z/offset or a wall time (`YYYY-MM-DDTHH:MM:SS`, gaps and folds defer) in
+/// `zone` becomes a UTC DATE-TIME with truncated seconds.
+fn value_time_in(value: &str, zone: &str) -> Option<(&'static str, U)> {
+    if value.len() == 10 {
+        return value_time(value);
+    }
+    crate::ical::zone(zone)?; // zonedInstant checks the zone first
+    if let Some(ts) = crate::tasks::parse_instant(value) {
+        return Some(("date-time", utc_jcal(ts)?));
+    }
+    let b = value.as_bytes();
+    // Only `YYYY-MM-DDTHH:MM:SS`: zonedInstant compares the formatted wall clock (with seconds)
+    // to the input, so a shorter wall time never matches and Node answers 400.
+    let shape = "dddd-dd-ddTdd:dd:dd";
+    if b.len() != shape.len() {
+        return None;
+    }
+    if !b.iter().zip(shape.bytes()).all(|(&c, m)| {
+        if m == b'd' {
+            c.is_ascii_digit()
+        } else {
+            c == m
+        }
+    }) {
+        return None;
+    }
+    let dt: jiff::civil::DateTime = value.parse().ok()?;
+    if !(1000..=9999).contains(&dt.year()) {
+        return None;
+    }
+    let iso = crate::ical::zoned_instant_local(dt, zone)?;
+    Some(("date-time", utc_jcal(iso.parse().ok()?)?))
+}
+
+/// The VTODO `exportCalendar(…, "native")` builds from a deadline item's VEVENT.
+fn native_todo(item: &ExportItem, c: &Comp) -> Option<Comp> {
+    let mut todo = Comp::new("vtodo");
+    for p in &c.props {
+        let n = String::from_utf16(&p.name).ok()?;
+        if !["dtstart", "dtend", "status", "transp"].contains(&n.as_str()) {
+            todo.props.push(p.clone());
+        }
+    }
+    // updatePropertyWithValue: the first UID keeps its params and type, the value is replaced.
+    match todo.props.iter_mut().find(|p| p.name == u("uid")) {
+        Some(p) => p.values = vec![JVal::Str(u(item.uid))],
+        None => todo.props.push(text_prop("uid", item.uid)),
+    }
+    // `else if (item.start)`: an empty start adds no DUE.
+    let due = match (item.cutoff, item.start.filter(|s| !s.is_empty())) {
+        (Some(cutoff), _) => Some(value_time_in(cutoff, item.time_zone)?),
+        (None, Some(start)) if start.len() == 10 => {
+            let d: jiff::civil::Date = start.parse().ok()?;
+            let next = d.tomorrow().ok()?;
+            let iso = crate::ical::zoned_instant_local(
+                next.to_datetime(jiff::civil::Time::midnight()),
+                item.time_zone,
+            )?;
+            Some(("date-time", utc_jcal(iso.parse().ok()?)?))
+        }
+        (None, Some(start)) => Some(value_time_in(start, item.time_zone)?),
+        (None, None) => None,
+    };
+    if let Some((t, v)) = due {
+        todo.props.push(time_prop("due", t, v));
+    }
+    todo.props.push(text_prop(
+        "status",
+        match item.status {
+            "completed" => "COMPLETED",
+            "cancelled" => "CANCELLED",
+            _ => "NEEDS-ACTION",
+        },
+    ));
+    for a in c.subs.iter().filter(|s| s.name == u("valarm")) {
+        todo.subs.push(reparse(a)?);
+    }
+    Some(todo)
+}
+
+/// `serializeCalendar(exportCalendar(items, profile))`; `None` defers to Node.
+pub fn export_calendar(items: &[ExportItem], native: bool) -> Option<String> {
     let mut root = Comp::new("vcalendar");
     root.props.push(text_prop("version", "2.0"));
     root.props
         .push(text_prop("prodid", "-//Omni Legal Products//LAWOSS//EN"));
     for item in items.iter().filter(|i| !i.deleted) {
         let source = parse_calendar(item.ical)?;
+        let series = source.subs.iter().any(|c| {
+            c.name == u("vevent")
+                && c.props
+                    .iter()
+                    .any(|p| p.name == u("rrule") || p.name == u("rdate"))
+        });
         for c in &source.subs {
-            if c.name == u("vtodo") {
+            if native && item.kind == "deadline" && c.name == u("vevent") && !series {
+                root.subs.push(native_todo(item, c)?);
+            } else if !native && c.name == u("vtodo") {
                 let mut event = Comp::new("vevent");
                 let has_start = first_prop(c, "dtstart").is_some();
                 for p in &c.props {

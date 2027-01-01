@@ -307,15 +307,28 @@ impl RuntimeDb {
         Ok(Some(wrap(result)))
     }
 
-    /// `exportCalendar(calendarExportItems(…), "calendar")` for one project; `None` defers to Node
+    /// `exportCalendar(calendarExportItems(…), profile)` for one project; `None` defers to Node
     /// (dated tasks go through `ical_write::task_calendar`; VTIMEZONE and rejected calendars stay in Node).
-    pub fn calendar_export(&self, project_id: &str) -> Result<Option<String>, String> {
+    pub fn calendar_export(
+        &self,
+        project_id: &str,
+        native: bool,
+    ) -> Result<Option<String>, String> {
         use lawoss_core::jsonc::JsValue;
         let text = |o: &lawoss_core::jsonc::JsObject, k: &str| match o.get_str(k) {
             Some(JsValue::String(v)) => String::from_utf16(v).ok(),
             _ => None,
         };
-        let mut owned: Vec<(String, String)> = Vec::new();
+        struct Owned {
+            ical: String,
+            status: String,
+            kind: String,
+            uid: String,
+            start: Option<String>,
+            time_zone: String,
+            cutoff: Option<String>,
+        }
+        let mut owned: Vec<Owned> = Vec::new();
         if let Some(conn) = &self.conn {
             let Some(JsValue::Object(body)) =
                 crate::calendar::list_with_conflicts(conn, project_id, false)
@@ -333,10 +346,45 @@ impl RuntimeDb {
                 if !matches!(o.get_str("deletedAt"), Some(JsValue::Null) | None) {
                     continue;
                 }
-                let (Some(ical), Some(status)) = (text(o, "ical"), text(o, "status")) else {
+                let (Some(ical), Some(status), Some(kind), Some(uid), Some(time_zone)) = (
+                    text(o, "ical"),
+                    text(o, "status"),
+                    text(o, "kind"),
+                    text(o, "uid"),
+                    text(o, "timeZone"),
+                ) else {
                     return Ok(None);
                 };
-                owned.push((ical, status));
+                let start = match o.get_str("start") {
+                    Some(JsValue::String(v)) => {
+                        Some(String::from_utf16(v).map_err(|e| e.to_string())?)
+                    }
+                    Some(JsValue::Null) | None => None,
+                    _ => return Ok(None),
+                };
+                let Some(JsValue::Object(prov)) = o.get_str("provenance") else {
+                    return Ok(None);
+                };
+                let cutoff = if text(prov, "kind").as_deref() == Some("calculated") {
+                    let Some(JsValue::Object(calc)) = prov.get_str("calculation") else {
+                        return Ok(None);
+                    };
+                    let Some(c) = text(calc, "cutoff") else {
+                        return Ok(None);
+                    };
+                    Some(c)
+                } else {
+                    None
+                };
+                owned.push(Owned {
+                    ical,
+                    status,
+                    kind,
+                    uid,
+                    start,
+                    time_zone,
+                    cutoff,
+                });
             }
             for t in crate::tasks::dated_tasks(conn, project_id).map_err(|e| e.to_string())? {
                 let Some(due) = t.due_date.as_deref().filter(|d| !d.is_empty()) else {
@@ -363,18 +411,31 @@ impl RuntimeDb {
                 ) else {
                     return Ok(None);
                 };
-                owned.push((ical, status.to_owned()));
+                owned.push(Owned {
+                    ical,
+                    status: status.to_owned(),
+                    kind: "deadline".to_owned(),
+                    uid: format!("task-{}@legalwork", t.id),
+                    start: Some(due.to_owned()),
+                    time_zone: "Europe/Berlin".to_owned(),
+                    cutoff: None,
+                });
             }
         }
         let items: Vec<crate::ical_write::ExportItem> = owned
             .iter()
-            .map(|(ical, status)| crate::ical_write::ExportItem {
-                ical,
-                status,
+            .map(|o| crate::ical_write::ExportItem {
+                ical: &o.ical,
+                status: &o.status,
                 deleted: false,
+                kind: &o.kind,
+                uid: &o.uid,
+                start: o.start.as_deref(),
+                time_zone: &o.time_zone,
+                cutoff: o.cutoff.as_deref(),
             })
             .collect();
-        Ok(crate::ical_write::export_calendar(&items))
+        Ok(crate::ical_write::export_calendar(&items, native))
     }
 
     /// Raw `org_policy` row (`id = 'current'`) for the org-policy Host.
