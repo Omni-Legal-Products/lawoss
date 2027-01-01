@@ -959,3 +959,8 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 native GET …/calendar/occurrences (Rust)
 - Done: lawoss-server calendar_occurrences route, RuntimeDb::calendar_occurrences, registry snapshot `name` (not for wiki), calendar-rules-route.sh occurrences cases.
 - Learnings: before relying on a snapshot field, grep for in-place mutations of it (`\.name = `); the accessor only sees assignments. URLSearchParams.get = first value, Object.fromEntries(searchParams) = last value. Keep the gate-before-validation order of the Node route (403 wins over 400).
+
+## 2027-01-01 test app rebuild + app parity incl. occurrences
+- Found: the installed build answered GET …/calendar/rules with a wrong codeHash. build-rust-app.mjs compiled lawoss-server (include_str! of calculator-code.ts) before the server build regenerated that file. Fixed: Node build first, then cargo, then a hard check of the embedded codeHash against the regenerated file.
+- Result: /tmp/app-parity.py 168 cases (rules, list, 5 occurrence ranges x 4 tokens x 2 projects + aliases), 0 differences, 168 served by Rust.
+- Learnings: anything embedded at compile time from a generated file must be built after the generator, and verified in the build.

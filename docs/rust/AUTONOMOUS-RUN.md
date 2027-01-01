@@ -84,7 +84,7 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [x] iCal stage 2c: YEARLY, RANGE=THISANDFUTURE, ordinal BYDAY + BYMONTH for YEARLY (1. 1. 2027)
 - [x] native `GET …/calendar/occurrences` (1. 1. 2027; registry snapshot carries `name`)
 - [ ] iCal stage 2d: BYWEEKNO, BYYEARDAY, BYSETPOS, MONTHLY BYDAY, sub-daily
-- [ ] occurrences route on the test app (rebuild + /tmp/app-parity.py)
+- [x] occurrences route on the test app (1. 1. 2027: 168 cases, 0 differences, all Rust; the test app has no calendar items yet, so only empty lists were compared)
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher
