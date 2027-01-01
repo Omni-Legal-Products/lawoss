@@ -5,7 +5,8 @@
  *   TZ=<any> bun lawoss/rust/parity/ical-occurrences.ts <ical-occurrences binary> [cases]
  */
 import { spawnSync } from "node:child_process";
-import { rnd, pick } from "./frontmatter-gen.ts";
+import { rnd, pick, reseed } from "./frontmatter-gen.ts";
+if (process.env.PARITY_SEED) reseed(Number(process.env.PARITY_SEED));
 const src = "../../../apps/server/src";
 const { occurrences, itemCalendar } = await import(`${src}/calendar/ical.ts`);
 const [binary, countArg] = process.argv.slice(2);
@@ -62,13 +63,35 @@ function handIcal(uid: string) {
   if (rnd() < 0.1) text = text.replace(/SUMMARY:(.{3})/, "SUMMARY:$1\r\n ");
   return text;
 }
+// PARITY_VTIMEZONE=1 (with PARITY_FOCUS=recur): embedded VTIMEZONE definitions and TZIDs pointing at them.
+const std = (from: string, to: string, start: string, rule: string, name = "STANDARD") => [`BEGIN:${name}`, `DTSTART:${start}`, `TZOFFSETFROM:${from}`, `TZOFFSETTO:${to}`, ...(rule ? [rule] : []), `END:${name}`];
+const vtzDefs: Record<string, () => string[]> = {
+  eu: () => [...std("+0200", "+0100", "19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"), ...std("+0100", "+0200", "19700329T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "DAYLIGHT")],
+  us: () => [...std("-0400", "-0500", "20071104T020000", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU"), ...std("-0500", "-0400", "20070311T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU", "DAYLIGHT")],
+  fixed: () => std("+0530", "+0530", "19700101T000000", ""),
+  rdate: () => [...std("+0200", "+0100", "20261025T030000", "RDATE:20261025T030000,20271031T030000"), "BEGIN:STANDARD", "DTSTART:20271031T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "RDATE:20271031T030000", "END:STANDARD",
+    ...std("+0100", "+0200", "20270328T020000", "RDATE:20270328T020000", "DAYLIGHT")],
+  south: () => [...std("+1100", "+1000", "20080406T030000", "RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU"), ...std("+1000", "+1100", "20081005T020000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU", "DAYLIGHT")],
+  history: () => [...std("+0200", "+0100", "19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU;UNTIL=20261025T010000Z"), ...std("+0200", "+0300", "20270101T000000", "", "STANDARD"),
+    ...std("+0100", "+0200", "19700329T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20260329T010000Z", "DAYLIGHT")],
+  utcstart: () => std("+0100", "+0100", "19700101T000000Z", ""),
+  weird: () => [...std("+0100", "+0000", "19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "DAYLIGHT")],
+  empty: () => [],
+};
+function vtimezone(tzid: string) {
+  return ["BEGIN:VTIMEZONE", `TZID:${tzid}`, ...vtzDefs[pick(Object.keys(vtzDefs))]!(), "END:VTIMEZONE"];
+}
 // PARITY_FOCUS=recur: clean single series (valid start, supported rule shapes) for stage-2 coverage.
 function focusIcal(uid: string) {
-  const d = () => pick(["2020-02-29", "2024-01-31", "2025-01-31", "2026-03-29", "2026-10-25", "2026-12-28", "2027-01-05", "2027-01-31"]).replaceAll("-", "");
-  const t = () => pick(["000000", "023000", "093000", "235959"]);
+  const vtz = process.env.PARITY_VTIMEZONE === "1", tzid = pick(["Custom", "Custom", "Europe/Prague"]);
+  const d = () => pick(["2020-02-29", "2024-01-31", "2025-01-31", "2026-03-29", "2026-10-25", "2026-12-28", "2027-01-05", "2027-01-31",
+    ...(vtz ? ["2027-03-28", "2027-10-31", "2027-03-14", "2027-11-07", "2027-04-04", "2027-10-03", "2027-01-01"] : [])]).replaceAll("-", "");
+  const t = () => pick(["000000", "023000", "093000", "235959", ...(vtz ? ["020000", "030000", "013000", "025959", "010000"] : [])]);
   const allDay = rnd() < 0.3, s = d(), st = t();
-  const start = allDay ? `DTSTART;VALUE=DATE:${s}` : pick([`DTSTART:${s}T${st}Z`, `DTSTART:${s}T${st}`, `DTSTART;TZID=Europe/Prague:${s}T${st}`, `DTSTART;TZID=America/New_York:${s}T${st}`]);
-  const end = allDay ? pick(["", "DURATION:P1D", "DURATION:P2D", `DTEND;VALUE=DATE:${s}`]) : pick(["", "DURATION:PT1H", "DURATION:P1DT2H", "DURATION:PT0S"]);
+  const start = allDay ? `DTSTART;VALUE=DATE:${s}` : pick([`DTSTART:${s}T${st}Z`, `DTSTART:${s}T${st}`, `DTSTART;TZID=Europe/Prague:${s}T${st}`, `DTSTART;TZID=America/New_York:${s}T${st}`,
+    ...(vtz ? Array(6).fill(`DTSTART;TZID=${tzid}:${s}T${st}`) : [])]);
+  const end = allDay ? pick(["", "DURATION:P1D", "DURATION:P2D", `DTEND;VALUE=DATE:${s}`]) : pick(["", "DURATION:PT1H", "DURATION:P1DT2H", "DURATION:PT0S",
+    ...(vtz ? [`DTEND;TZID=${tzid}:${s}T${pick(["103000", "040000", st])}`, `DTEND:${s}T${pick(["103000", "040000"])}Z`, `DTEND;TZID=Europe/Berlin:${s}T103000`] : [])]);
   const freq = pick(process.env.PARITY_YEARLY === "1" ? ["YEARLY", "YEARLY", "DAILY", "WEEKLY", "MONTHLY"] : ["DAILY", "WEEKLY", "MONTHLY"]), parts = [`FREQ=${freq}`];
   if (rnd() < 0.5) parts.push(`INTERVAL=${pick(["1", "2", "3", "4", "13"])}`);
   if (rnd() < 0.3) parts.push(`COUNT=${pick(["1", "2", "5", "30", "500"])}`);
@@ -83,22 +106,25 @@ function focusIcal(uid: string) {
   if (freq === "YEARLY" && rnd() < 0.03) parts.push(pick(["BYWEEKNO=1", "BYYEARDAY=100", "BYSETPOS=1"]));
   if ((freq === "MONTHLY" || (freq === "YEARLY" && rnd() < 0.6)) && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
   if (rnd() < 0.3) parts.push(`WKST=${pick(days)}`);
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN", "BEGIN:VEVENT", `UID:${uid}`, "SUMMARY:Série", start];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN"];
+  if (vtz) { lines.push(...vtimezone(tzid)); if (rnd() < 0.15) lines.push(...vtimezone(pick(["Custom", "Other"]))); }
+  lines.push("BEGIN:VEVENT", `UID:${uid}`, "SUMMARY:Série", start);
   if (process.env.PARITY_RDATE !== "1" || rnd() < 0.7) lines.push(`RRULE:${parts.join(";")}`);
   if (process.env.PARITY_RDATE === "1" && rnd() < 0.7) {
     const v = () => allDay ? d() : `${d()}T${pick([st, st, t()])}${pick(["", "", "Z"])}`;
-    lines.push(`RDATE${allDay ? ";VALUE=DATE" : pick(["", "", ";TZID=Europe/Prague", ";VALUE=PERIOD", ";VALUE=DATE"])}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, v).join(",")}`);
+    lines.push(`RDATE${allDay ? ";VALUE=DATE" : pick(["", "", ";TZID=Europe/Prague", ";VALUE=PERIOD", ";VALUE=DATE", ...(vtz ? [`;TZID=${tzid}`, `;TZID=${tzid}`] : [])])}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, v).join(",")}`);
     if (rnd() < 0.3) lines.push(`RDATE:${v()}`);
   }
   if (end) lines.push(end);
-  if (rnd() < 0.4) lines.push(`EXDATE${allDay ? ";VALUE=DATE" : ""}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => allDay ? d() : `${d()}T${pick([st, t()])}${pick(["", "Z"])}`).join(",")}`);
+  if (rnd() < 0.4) lines.push(`EXDATE${allDay ? ";VALUE=DATE" : vtz ? pick(["", `;TZID=${tzid}`, `;TZID=${tzid}`]) : ""}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => allDay ? d() : `${d()}T${pick([st, t()])}${pick(["", "Z"])}`).join(",")}`);
   if (rnd() < 0.05) lines.push("STATUS:CANCELLED");
   lines.push("END:VEVENT");
   // Exceptions: RECURRENCE-ID in the start's form on one of the generated days (often a real occurrence).
   const startForm = start.split(":")[0]!.replace("DTSTART", "RECURRENCE-ID");
   for (let n = rnd() < 0.5 ? 1 + Math.floor(rnd() * 3) : 0; n > 0; n--) {
     const rid = allDay ? d() : `${pick([s, d(), d()])}T${pick([st, st, t()])}${start.startsWith("DTSTART:") && start.endsWith("Z") ? "Z" : ""}`;
-    const moved = allDay ? `DTSTART;VALUE=DATE:${pick([rid, d()])}` : pick([`DTSTART:${rid.replace(/Z$/, "")}Z`, `DTSTART;TZID=Europe/Prague:${d()}T${t()}`, `DTSTART:${d()}T${t()}`]);
+    const moved = allDay ? `DTSTART;VALUE=DATE:${pick([rid, d()])}` : pick([`DTSTART:${rid.replace(/Z$/, "")}Z`, `DTSTART;TZID=Europe/Prague:${d()}T${t()}`, `DTSTART:${d()}T${t()}`,
+      ...(vtz ? [`DTSTART;TZID=${tzid}:${d()}T${t()}`, `DTSTART;TZID=${tzid}:${rid.replace(/Z$/, "")}`] : [])]);
     const ex = ["BEGIN:VEVENT", `UID:${rnd() < 0.05 ? "other@x" : uid}`, `${rnd() < (process.env.PARITY_RANGE === "1" ? 0.5 : 0.05) ? startForm + pick([";RANGE=THISANDFUTURE", ";RANGE=THISANDFUTURE", ";RANGE=THISANDPRIOR"]) : startForm}:${rid}`, moved];
     if (rnd() < 0.3) ex.push(allDay ? "DURATION:P1D" : pick(["DURATION:PT2H", "DURATION:P3D"]));
     if (rnd() < 0.2) ex.push("STATUS:CANCELLED");
@@ -125,13 +151,14 @@ if (process.env.PARITY_DUMP) { (await import("node:fs")).writeFileSync(process.e
 const run = spawnSync(binary, { input: cases.map(c => JSON.stringify(c)).join("\n") + "\n", maxBuffer: 1 << 30 });
 if (run.status !== 0) throw new Error(run.stderr.toString());
 const rust = run.stdout.toString("utf8").trimEnd().split("\n");
-let wrong = 0, answered = 0, throws = 0, nonEmpty = 0;
+let wrong = 0, answered = 0, throws = 0, nonEmpty = 0, zoned = 0, zonedNonEmpty = 0;
 cases.forEach((c, i) => {
   let ts: string;
   try { ts = JSON.stringify(occurrences(c.item, c.name, c.from, c.to)); } catch (e) { ts = `throw:${(e as Error).message}`; throws++; }
   if (rust[i] === "\"defer\"") return;
   answered++; if (rust[i] !== "[]") nonEmpty++;
+  if (c.item.ical.includes("BEGIN:VTIMEZONE")) { zoned++; if (rust[i] !== "[]") zonedNonEmpty++; }
   if (rust[i] !== ts && ++wrong <= 4) console.error("DIFF", JSON.stringify(c).slice(0, 1500), "\n ts=  ", ts.slice(0, 700), "\n rust=", rust[i]!.slice(0, 700));
 });
-console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong}`);
+console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong} zoned=${zoned} zonedNonEmpty=${zonedNonEmpty}`);
 if (wrong) process.exit(1);

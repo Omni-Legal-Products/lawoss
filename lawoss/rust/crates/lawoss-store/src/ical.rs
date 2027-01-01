@@ -144,6 +144,8 @@ pub struct Time {
     pub is_date: bool,
     pub utc: bool,
     pub dt: DateTime,
+    /// Embedded VTIMEZONE of the TZID (`ical_zone` index, 1-based); 0 = offset 0.
+    pub zone: u8,
 }
 
 impl Time {
@@ -194,6 +196,7 @@ fn time_of(prop: &Property) -> Option<Time> {
                 is_date: true,
                 utc: false,
                 dt: date(v)?.to_datetime(CivilTime::midnight()),
+                zone: 0,
             })
         }
         None | Some("date-time") => {
@@ -206,10 +209,17 @@ fn time_of(prop: &Property) -> Option<Time> {
                 return None;
             }
             let time = CivilTime::new(h as i8, m as i8, s as i8, 0).ok()?;
+            // fromDateTimeString: "Z" wins, else the component tree's definition of the TZID.
+            let zone = if utc {
+                0
+            } else {
+                prop.param("tzid").map_or(0, crate::ical_zone::zone_index)
+            };
             Some(Time {
                 is_date: false,
                 utc,
                 dt: date(v)?.to_datetime(time),
+                zone,
             })
         }
         _ => None,
@@ -261,17 +271,29 @@ pub fn day_in_zone(iso: &str, zone_name: &str) -> Option<String> {
         .then(|| format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day()))
 }
 
-/// `wireTime(time, c, fallback, property)` without embedded VTIMEZONEs (those defer earlier).
+/// `Time.toUnixTime()` (zone-aware for embedded VTIMEZONEs).
+fn unix_of(t: Time) -> i64 {
+    to_lt(t).unix()
+}
+
+/// `wireTime(time, c, fallback, property)`.
 fn wire_time(t: Time, c: &Component, fallback: &str, property: &str) -> Option<String> {
     if t.is_date {
         return Some(t.to_js_string());
     }
     if let Some(tzid) = c.first(property).and_then(|p| p.param("tzid")) {
-        return if t.utc {
-            iso_z(t.dt.to_zoned(TimeZone::UTC).ok()?.timestamp())
-        } else {
-            zoned_instant_local(t.dt, tzid)
-        };
+        // `!c.parent?.getTimeZoneByID(zone)`: a TZID without definition goes through Intl.
+        if crate::ical_zone::zone_index(tzid) == 0 {
+            return if t.utc {
+                iso_z(t.dt.to_zoned(TimeZone::UTC).ok()?.timestamp())
+            } else {
+                zoned_instant_local(t.dt, tzid)
+            };
+        }
+    }
+    if t.zone != 0 {
+        // time.toJSDate().toISOString()
+        return iso_z(jiff::Timestamp::from_second(unix_of(t)).ok()?);
     }
     if t.utc {
         iso_z(t.dt.to_zoned(TimeZone::UTC).ok()?.timestamp())
@@ -420,9 +442,26 @@ pub fn item_occurrences(
     if root.subs.len() > 2000 {
         return None;
     }
+    // Stage 3: embedded VTIMEZONEs. getTimeZoneByID reads each first TZID (a missing one throws).
+    let mut defs = Vec::new();
+    for c in root.subs.iter().filter(|c| c.name == "vtimezone") {
+        let p = c.first("tzid")?;
+        if !p.params.is_empty() {
+            return None;
+        }
+        let id = text_value(&p.value);
+        if id == "UTC" {
+            return None; // convertToZone(utcTimezone) compares TZIDs
+        }
+        defs.push((id, crate::ical_zone::ZoneDef::from_component(c)?));
+    }
+    let scope = crate::ical_zone::ZoneScope::install(defs);
     for c in &root.subs {
+        if c.name == "vtimezone" {
+            continue;
+        }
         if !COMPONENTS.contains(&c.name.as_str()) {
-            return None; // vtimezone (not ported yet) or an unsupported component (Node: 400)
+            return None; // an unsupported component (Node: 400)
         }
         c.first("uid")?;
         // Series and exceptions are stage 2; ical.js relates every RECURRENCE-ID component to
@@ -466,7 +505,9 @@ pub fn item_occurrences(
             ) {
                 time_of(p)?;
                 if let Some(tz) = p.param("tzid") {
-                    zone(tz)?;
+                    if crate::ical_zone::zone_index(tz) == 0 {
+                        zone(tz)?;
+                    }
                 }
                 if p.params.iter().any(|(k, _)| {
                     k != "tzid" && k != "value" && !(p.name == "recurrence-id" && k == "range")
@@ -506,7 +547,7 @@ pub fn item_occurrences(
     let mut window_start: Option<String> = None;
     let mut result = Vec::new();
     for c in &comps {
-        if c.has("recurrence-id") {
+        if !COMPONENTS.contains(&c.name.as_str()) || c.has("recurrence-id") {
             continue;
         }
         if !c.has("dtstart") {
@@ -602,7 +643,7 @@ pub fn item_occurrences(
             )?;
         }
     }
-    Some(result)
+    (!scope.failed()).then_some(result)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -721,6 +762,7 @@ fn to_lt(t: Time) -> LTime {
         t.is_date,
     );
     lt.utc = t.utc;
+    lt.zone = t.zone;
     lt
 }
 
@@ -734,6 +776,7 @@ fn from_lt(mut lt: LTime, proto: Time) -> Option<Time> {
     Some(Time {
         dt: date.to_datetime(time),
         utc: lt.utc,
+        zone: lt.zone,
         ..proto
     })
 }
@@ -831,6 +874,7 @@ fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
             start.is_date,
         );
         t.utc = start.utc;
+        t.zone = start.zone;
         return from_lt(t, start);
     }
     None
@@ -862,7 +906,8 @@ fn expand_series(
     } else {
         None
     };
-    let duration = seconds_of(end.dt)? - seconds_of(start.dt)?;
+    // Event.duration = endDate.subtractDateTz(startDate): an instant difference.
+    let duration = unix_of(end) - unix_of(start);
     let wall_days = (seconds_of(end.dt.date().to_datetime(CivilTime::midnight()))?
         - seconds_of(start.dt.date().to_datetime(CivilTime::midnight()))?)
         / 86400;
@@ -899,7 +944,7 @@ fn expand_series(
         by_id.insert(id.clone(), e);
         // relateException: RANGE=THISANDFUTURE goes into the sorted rangeExceptions list.
         if e.first("recurrence-id")?.param("range") == Some("THISANDFUTURE") {
-            let key = seconds_of(identity.dt)?;
+            let key = unix_of(identity);
             let idx = range_insert(&ranges, key);
             ranges.insert(idx, (key, id));
         }
@@ -942,18 +987,35 @@ fn expand_series(
             return None;
         }
         let identity = occ.to_js_string();
-        // getOccurrenceDetails: the exception by id, then by its UTC form (floating -> "Z").
-        let exception = by_id.get(&identity).copied().or_else(|| {
-            (!occ.is_date && !occ.utc)
-                .then(|| by_id.get(&format!("{identity}Z")).copied())
-                .flatten()
-        });
+        // getOccurrenceDetails: the exception by id, then by its UTC form (floating -> "Z";
+        // an embedded zone converts through its offset first).
+        let utc_id = if occ.is_date || occ.utc {
+            None
+        } else if occ.zone != 0 {
+            let at = jiff::Timestamp::from_second(unix_of(occ)).ok()?;
+            let dt = at.to_zoned(TimeZone::UTC).datetime();
+            Some(
+                Time {
+                    dt,
+                    utc: true,
+                    zone: 0,
+                    is_date: false,
+                }
+                .to_js_string(),
+            )
+        } else {
+            Some(format!("{identity}Z"))
+        };
+        let exception = by_id
+            .get(&identity)
+            .copied()
+            .or_else(|| utc_id.and_then(|k| by_id.get(&k).copied()));
         let (comp, occ, occ_end) = match exception {
             Some(e) => {
                 let (es, ee) = event_times(e)?;
                 (e, es, ee)
             }
-            None => match find_range(&ranges, seconds_of(occ.dt)?) {
+            None => match find_range(&ranges, unix_of(occ)) {
                 // A range exception shifts the occurrence by its own move and gives it its duration.
                 Some(id) => {
                     let e = *by_id.get(id)?;
@@ -972,16 +1034,18 @@ fn expand_series(
                             ..t
                         })
                     };
+                    // start.zone = exception.startDate.zone
                     let shifted = plus(
                         Time {
                             utc: new_start.utc,
+                            zone: new_start.zone,
                             ..occ
                         },
                         shift,
                     )?;
                     let shifted_end = match e.first("duration") {
                         Some(d) => add_duration(shifted, &d.value)?,
-                        None => plus(shifted, seconds_of(new_end.dt)? - seconds_of(new_start.dt)?)?,
+                        None => plus(shifted, unix_of(new_end) - unix_of(new_start))?,
                     };
                     if !(1000..=9999).contains(&shifted.dt.year())
                         || !(1000..=9999).contains(&shifted_end.dt.year())

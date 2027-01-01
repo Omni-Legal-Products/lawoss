@@ -984,3 +984,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 VTIMEZONE in the native export (Rust)
 - Done: parse_calendar zone_ids (getTimeZoneByID), export zone map with definition compare; generator zone variants + zoneExports counter; route item with VTIMEZONE.
 - Learnings: ical.js decorating a DATE-TIME with TZID already walks the VTIMEZONEs (getTimeZoneByID) before the caller's own check, so malformed VTIMEZONEs fail validation of unrelated events; model the walk, not just the explicit check.
+
+## 2027-01-01 iCal stage 3: embedded VTIMEZONE in occurrences (Rust)
+- Done: ical_zone.rs (expandComponent, ensureCoverage, utcOffset, thread-local registry), LTime.zone + unix-based compare, ical.rs zone resolution, wireTime/duration/range/utcId zone-aware; PARITY_VTIMEZONE + PARITY_SEED in ical-occurrences.ts.
+- Learnings: ical.js state can persist across requests (hydrated zones cached in Node's expandable map, _ensureCoverage appends duplicates); before porting stateful code, prove which outputs are invariant under that history and defer the rest. ical.js mixes instant arithmetic (subtractDateTz, compare, rangeExceptions) and wall arithmetic (subtractDate, addDuration, seriesStartBefore): check each call, offsets of 0 hide the difference.

@@ -7,7 +7,8 @@
 //! Supported (everything else returns `None`, the caller defers to Node):
 //! FREQ=DAILY|WEEKLY|MONTHLY with INTERVAL, COUNT, UNTIL, WKST; BYDAY without ordinals for
 //! DAILY/WEEKLY; BYMONTHDAY (non-zero, |n| <= 31) for MONTHLY. All ical.js zones here have UTC
-//! offset 0 (floating, UTC, TZID without VTIMEZONE), so `compare` is a field comparison.
+//! offset 0 (floating, UTC, TZID without VTIMEZONE), so `compare` is a field comparison; times in an
+//! embedded VTIMEZONE (stage 3, `ical_zone`) compare by `toUnixTime`.
 
 /// `ICAL.Time` with its raw `_time` fields and `_pendingNormalization`.
 #[derive(Debug, Clone, Copy)]
@@ -22,6 +23,8 @@ pub struct LTime {
     pending: bool,
     /// `zone === Timezone.utcTimezone` (only `toString` differs; the offset is 0 either way).
     pub utc: bool,
+    /// An embedded VTIMEZONE (`ical_zone` registry index, 1-based); 0 = offset 0.
+    pub zone: u8,
 }
 
 pub fn is_leap(year: i64) -> bool {
@@ -82,6 +85,7 @@ impl LTime {
             is_date: false,
             pending: true,
             utc: false,
+            zone: 0,
         };
         if is_date {
             t.adjust(0);
@@ -274,8 +278,21 @@ impl LTime {
         self.norm();
         (self.y, self.mo, self.d, self.h, self.mi, self.s)
     }
-    /// `compare` for zones with offset 0 (`Date.UTC` over normalised fields).
+    /// `toUnixTime()`: `Date.UTC` over the normalised fields minus `utcOffset()`.
+    pub fn unix(&mut self) -> i64 {
+        let f = self.fields();
+        crate::ical_zone::utc_seconds(f) - crate::ical_zone::offset_of(self.zone, f)
+    }
+    /// `compare`: `toUnixTime` on both sides (a field comparison when both offsets are 0).
     pub fn compare(&mut self, other: &mut LTime) -> i8 {
+        if self.zone != 0 || other.zone != 0 {
+            let (a, b) = (self.unix(), other.unix());
+            return match a.cmp(&b) {
+                std::cmp::Ordering::Greater => 1,
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+            };
+        }
         let (a, b) = (self.fields(), other.fields());
         match a.cmp(&b) {
             std::cmp::Ordering::Greater => 1,
