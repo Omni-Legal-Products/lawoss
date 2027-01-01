@@ -343,6 +343,7 @@ pub struct Rule {
     pub bymonthday: Option<Vec<i64>>,
     pub bymonth: Option<Vec<i64>>,
     pub bysetpos: Option<Vec<i64>>,
+    pub byyearday: Option<Vec<i64>>,
 }
 
 const DAYS: [&str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -416,6 +417,7 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         bymonthday: None,
         bymonth: None,
         bysetpos: None,
+        byyearday: None,
     };
     let mut freq = None;
     for part in value.split(';') {
@@ -495,6 +497,23 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
                 }
                 rule.bysetpos = Some(pos);
             }
+            "BYYEARDAY" => {
+                // parseNumericValue(-366, 366); 0 (accepted by ical.js, a day before the year) defers.
+                let mut days: Vec<i64> = Vec::new();
+                for m in v.split(',') {
+                    let n = match m.strip_prefix('-') {
+                        Some(r) => -plain_int(r)?,
+                        None => plain_int(m.strip_prefix('+').unwrap_or(m))?,
+                    };
+                    if n == 0 || n.abs() > 366 || m.len() > 4 {
+                        return None;
+                    }
+                    if !days.contains(&n) {
+                        days.push(n);
+                    }
+                }
+                rule.byyearday = Some(days);
+            }
             "BYMONTH" => {
                 let mut months: Vec<i64> = Vec::new();
                 for m in v.split(',') {
@@ -515,7 +534,11 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         .is_some_and(|d| d.iter().any(|x| x.len() > 2));
     if (ordinals && !matches!(rule.freq, Freq::Yearly | Freq::Monthly))
         || (rule.bymonth.is_some() && rule.freq != Freq::Yearly)
-        || (rule.bysetpos.is_some() && (rule.freq != Freq::Monthly || rule.byday.is_none()))
+        || (rule.bysetpos.is_some()
+            && !(rule.freq == Freq::Yearly || (rule.freq == Freq::Monthly && rule.byday.is_some())))
+        // init(): BYYEARDAY only in YEARLY rules and never with BYMONTH/BYMONTHDAY (Error).
+        || (rule.byyearday.is_some()
+            && (rule.freq != Freq::Yearly || rule.bymonth.is_some() || rule.bymonthday.is_some()))
     {
         return None;
     }
@@ -1125,6 +1148,27 @@ impl RecurIterator {
             let mut t = LTime::new(y, m, d, 0, 0, 0, true);
             t.day_of_year()
         };
+        // BYYEARDAY (parse_rule guarantees no BYMONTH/BYMONTHDAY next to it).
+        if let Some(yd) = self.rule.byyearday.clone() {
+            if has_day {
+                let diy = if is_leap(year) { 366 } else { 365 };
+                let expanded = self.expand_by_day(year);
+                for mut doy in yd {
+                    if doy < 0 {
+                        doy += diy + 1;
+                    }
+                    if expanded.contains(&doy) {
+                        self.days.push(doy);
+                    }
+                }
+            } else {
+                self.days.extend(yd);
+            }
+            let diy = if is_leap(year) { 366 } else { 365 };
+            self.days
+                .sort_by_key(|&a| if a < 0 { a + diy + 1 } else { a });
+            return;
+        }
         match (has_day, has_md, has_m) {
             (false, false, false) => {
                 let mut t1 = self.dtstart.clone_js();
@@ -1175,6 +1219,23 @@ impl RecurIterator {
                     let doy_offset = t.day_of_year() - 1;
                     t.set_day(dim);
                     let last_dow = t.day_of_week(0);
+                    if self.rule.bysetpos.is_some() {
+                        let mut by_month_day = Vec::new();
+                        for day in 1..=dim {
+                            t.set_day(day);
+                            if self.is_day_in_byday(&mut t) {
+                                by_month_day.push(day);
+                            }
+                        }
+                        let n = by_month_day.len() as i64;
+                        for (i, &day) in by_month_day.iter().enumerate() {
+                            let i = i as i64;
+                            if self.check_set_position(i + 1) || self.check_set_position(i - n) {
+                                self.days.push(doy_offset + day);
+                            }
+                        }
+                        continue;
+                    }
                     for code in &self.by_day {
                         let (pos, dow) = rule_dow(code, 0);
                         let first_matching = ((dow + 7 - first_dow) % 7) + 1;

@@ -988,3 +988,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 iCal stage 3: embedded VTIMEZONE in occurrences (Rust)
 - Done: ical_zone.rs (expandComponent, ensureCoverage, utcOffset, thread-local registry), LTime.zone + unix-based compare, ical.rs zone resolution, wireTime/duration/range/utcId zone-aware; PARITY_VTIMEZONE + PARITY_SEED in ical-occurrences.ts.
 - Learnings: ical.js state can persist across requests (hydrated zones cached in Node's expandable map, _ensureCoverage appends duplicates); before porting stateful code, prove which outputs are invariant under that history and defer the rest. ical.js mixes instant arithmetic (subtractDateTz, compare, rangeExceptions) and wall arithmetic (subtractDate, addDuration, seriesStartBefore): check each call, offsets of 0 hide the difference.
+
+## 2027-01-01 iCal stage 2d part 2: BYYEARDAY, YEARLY BYSETPOS (Rust)
+- Done: Rule.byyearday + parse checks (init Errors), expand_year_days BYYEARDAY branches and the BYSETPOS path of BYDAY+BYMONTH; PARITY_RARE generator.
+- Learnings: a rule part the JS iterator ignores for one frequency must be ignored in the port too (YEARLY BYSETPOS outside BYDAY+BYMONTH); generators must avoid rules that hang the reference implementation, or the parity run itself hangs.

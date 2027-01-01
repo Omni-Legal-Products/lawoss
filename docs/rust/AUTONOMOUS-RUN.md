@@ -91,6 +91,7 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [x] `profile=native` of the export (1. 1. 2027; deadline VEVENT → VTODO with DUE)
 - [x] VTIMEZONE in the export (1. 1. 2027; zone map, conflicts defer)
 - [x] stage 3: embedded VTIMEZONE in occurrences (1. 1. 2027; `ical_zone.rs`, 120 000 cases × 4 TZ, 0 differences)
+- [x] stage 2d part 2: BYYEARDAY and YEARLY BYSETPOS (1. 1. 2027); BYWEEKNO and sub-daily still defer
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher

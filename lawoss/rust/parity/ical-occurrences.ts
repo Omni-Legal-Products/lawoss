@@ -104,6 +104,19 @@ function focusIcal(uid: string) {
   if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["", "", "1", "-1", "2", "+3", "-2", "5", "-5"]) + pick(days)).join(",")}`);
   if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYMONTH=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "3", "5", "10", "12"])).join(",")}`);
   if (freq === "YEARLY" && rnd() < 0.03) parts.push(pick(["BYWEEKNO=1", "BYYEARDAY=100", "BYSETPOS=1"]));
+  // PARITY_RARE=1: YEARLY BYSETPOS (BYDAY without ordinals, so every month has a match: ical.js
+  // loops forever otherwise) and BYYEARDAY alone or with BYDAY.
+  if (freq === "YEARLY" && process.env.PARITY_RARE === "1") {
+    for (let i = parts.length - 1; i > 0; i--) if (/^BY(DAY|MONTH|MONTHDAY|SETPOS|YEARDAY|WEEKNO)=/.test(parts[i]!)) parts.splice(i, 1);
+    if (rnd() < 0.5) {
+      parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(days)).join(",")}`, `BYMONTH=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "3", "6", "10", "12"])).join(",")}`,
+        `BYSETPOS=${Array.from({ length: 1 + Math.floor(rnd() * 2) }, () => pick(["1", "-1", "2", "-2", "3", "+1", "-3"])).join(",")}`);
+    } else {
+      parts.push(`BYYEARDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "100", "-1", "-366", "366", "59", "60", "+32", "-100", "365", "0"])).join(",")}`);
+      if (rnd() < 0.4) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(days)).join(",")}`);
+      if (rnd() < 0.05) parts.push(pick(["BYMONTH=1", "BYMONTHDAY=1", "BYSETPOS=1"]));
+    }
+  }
   if ((freq === "MONTHLY" || (freq === "YEARLY" && rnd() < 0.6)) && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
   if (rnd() < 0.3) parts.push(`WKST=${pick(days)}`);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN"];
