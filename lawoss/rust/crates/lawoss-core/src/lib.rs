@@ -9,6 +9,7 @@ pub mod jsonc;
 pub mod jsonc_edit;
 pub mod jsonc_file;
 pub mod line_diff;
+pub mod locale_compare;
 pub mod path_key;
 pub mod text_merge;
 pub mod wiki_properties;

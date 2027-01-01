@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 libc = "0.2"
 lawoss-core = { path = "../lawoss-core" }
+jiff.workspace = true
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json.workspace = true

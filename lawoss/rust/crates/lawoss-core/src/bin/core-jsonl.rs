@@ -112,6 +112,19 @@ fn main() {
                     "ka": ka, "kb": kb, "within": path_key_within(&ka, &kb),
                 })
             }
+            Some("localeCompare") => {
+                let units = |k: &str| -> Vec<u16> {
+                    case[k]
+                        .as_array()
+                        .map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u16).collect())
+                        .unwrap_or_default()
+                };
+                serde_json::json!(lawoss_core::locale_compare::locale_compare(
+                    &units("a"),
+                    &units("b")
+                )
+                .map(|o| o as i8))
+            }
             Some("sha256") => serde_json::json!(lawoss_core::hash::sha256_hex(
                 &case["bytes"]
                     .as_array()

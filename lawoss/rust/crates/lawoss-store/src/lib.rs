@@ -3,6 +3,7 @@
 pub mod calendar;
 pub mod path;
 pub mod runtime;
+pub mod tasks;
 pub mod write;
 
 use path::{basename, dirname, is_path_within, relative, resolve};

@@ -662,6 +662,7 @@ dependencies = [
 name = "lawoss-store"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "lawoss-core",
  "libc",
  "regex",
