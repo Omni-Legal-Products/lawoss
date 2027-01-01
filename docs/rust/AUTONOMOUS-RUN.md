@@ -104,3 +104,5 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 
 Each group: inventory routes → port read routes → port write routes → e2e on the test app →
 ledger update → test-app release (`alpha-rust-v0.0.N`) when a user-visible group lands.
+
+- [x] 2027-01-01: test app rebuilt from 682048e73 (calendar, export, VTIMEZONE, BYYEARDAY/BYSETPOS); calendar routes served by Rust, unauthenticated requests get 401.

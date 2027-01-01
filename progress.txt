@@ -992,3 +992,8 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 iCal stage 2d part 2: BYYEARDAY, YEARLY BYSETPOS (Rust)
 - Done: Rule.byyearday + parse checks (init Errors), expand_year_days BYYEARDAY branches and the BYSETPOS path of BYDAY+BYMONTH; PARITY_RARE generator.
 - Learnings: a rule part the JS iterator ignores for one frequency must be ignored in the port too (YEARLY BYSETPOS outside BYDAY+BYMONTH); generators must avoid rules that hang the reference implementation, or the parity run itself hangs.
+
+## 2027-01-01 21:40 CET – přestavba testovací aplikace (rust/test-app @ 682048e73)
+- `build-rust-app.mjs` (Node 24, NODE_OPTIONS=--max-old-space-size=12288) prošel, aplikace nainstalována do /Applications/LAWOSS Rust.app.
+- Smoke test: /health 200; /workspace/:id/calendar, /rules, /occurrences, /export, /export?profile=native → `x-lawoss-served-by: rust`, bez tokenu 401 (gate v Rustu).
+- Gotcha: legalwork-server-tokens.json neobsahuje tokeny v čitelné podobě; autorizovaný smoke test je nutné dělat přes UI nebo přes parity/calendar-rules-route.sh.
