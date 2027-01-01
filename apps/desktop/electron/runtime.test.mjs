@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile, stat, symlink } from "node:fs/promises";
 import { registerInertOpencodeCandidate } from "../../../lawoss/testing/inert-opencode-candidate.mjs";
 import { realpathSync } from "node:fs";
-import { createRustFront, rustRuntimeBootstrap } from "./lawoss-rust-variant.mjs";
+import { createRustFront, rustFrontEnv, rustRuntimeBootstrap } from "./lawoss-rust-variant.mjs";
 import { createRuntimeBootstrapGate } from "./runtime-bootstrap-gate.mjs";
 
 import {
@@ -582,7 +582,7 @@ describe("Rust desktop proxy ownership", () => {
       assert.deepEqual(published, []);
       await Promise.all([first, front.connect(node)]);
       assert.equal(launches.length, 1);
-      assert.deepEqual(launches[0], [["--desktop-stdio", "--upstream", node.url], { RUST_LOG: "warn" }]);
+      assert.deepEqual(launches[0], [["--desktop-stdio", "--upstream", node.url], rustFrontEnv()]);
       assert.equal(published.length, 1);
       assert.notEqual(published[0].url, node.url);
       assert.equal(front.upstreamPort, node.port);
@@ -636,4 +636,9 @@ describe("Rust desktop proxy ownership", () => {
       await front.stop();
     }
   });
+});
+
+it("rust front env passes only the non-secret feature switches", () => {
+  const env = rustFrontEnv({ LAWOSS_DEADLINE_WORKFLOW: "1", OPENAI_API_KEY: "secret", HOME: "/x" });
+  assert.deepEqual(env, { RUST_LOG: "warn", LAWOSS_DEADLINE_WORKFLOW: "1" });
 });

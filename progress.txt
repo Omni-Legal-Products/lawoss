@@ -997,3 +997,16 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - `build-rust-app.mjs` (Node 24, NODE_OPTIONS=--max-old-space-size=12288) prošel, aplikace nainstalována do /Applications/LAWOSS Rust.app.
 - Smoke test: /health 200; /workspace/:id/calendar, /rules, /occurrences, /export, /export?profile=native → `x-lawoss-served-by: rust`, bez tokenu 401 (gate v Rustu).
 - Gotcha: legalwork-server-tokens.json neobsahuje tokeny v čitelné podobě; autorizovaný smoke test je nutné dělat přes UI nebo přes parity/calendar-rules-route.sh.
+
+## 2027-01-01 21:55 CET – ověření kalendářních výpisů v testovací aplikaci
+- Běží jen prostor ws_15d77f02be2a („Vojtěch Říha“): Rust proxy 127.0.0.1:52271 → Node 127.0.0.1:55733. Token: legalwork-server-tokens.json → workspaces[<cesta prostoru malými písmeny>].clientToken (klíčem je cesta, ne ws id). Prostor LAWOSS (ws_607eb40c58af) neběží, proto 401.
+- Stejné dotazy na Rust a přímo na Node, porovnání bajt po bajtu:
+  - calendar 200, served rust, shoda ({"items":[],"conflicts":[]})
+  - calendar/rules 200, rust, shoda (1281 B)
+  - calendar/occurrences 2026-12-01..2027-03-01 a 2027-01-01..2027-12-31: 200, rust, shoda (prázdné)
+  - calendar/export a ?profile=native: 200, rust, shoda (223 B, prázdný VCALENDAR)
+  - lawoss/deadlines/availability: 200, rust, ROZDÍL – Rust enabled:false, Node enabled:true.
+- Příčina: createRustFront spouští proxy s env { RUST_LOG } (záměrně bez proměnných desktopu), takže Rust neviděl LAWOSS_DEADLINE_WORKFLOW=1. Stejně by chyběly LAWOSS_EIGENWELT_ACCOUNT a LAWOSS_EIGENWELT_FIRM_SERVICES.
+- Oprava: rustFrontEnv() předává jen tyto tři neutajné přepínače (RUST_FRONT_FLAGS). Test v runtime.test.mjs (49/49). Ověřeno naživo: nainstalovaný binár s přepínačem proti běžícímu Node → availability shodná s Node.
+- Omezení: prostor nemá žádné kalendářní položky, takže výpisy s daty (opakování, VTIMEZONE) ověřují jen parity skripty, ne aplikace.
+- Pattern: každá proměnná prostředí, kterou Rust čte (rg 'env::var' lawoss/rust), musí být buď v RUST_FRONT_FLAGS, nebo předaná přes stdin hostState.

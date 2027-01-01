@@ -75,6 +75,16 @@ async function stopChild(child) {
   });
 }
 
+// Non-secret feature switches the native routes read exactly like Node. Without them the
+// proxy answered e.g. `deadlines/availability` with `enabled: false` while Node said true.
+export const RUST_FRONT_FLAGS = ["LAWOSS_DEADLINE_WORKFLOW", "LAWOSS_EIGENWELT_ACCOUNT", "LAWOSS_EIGENWELT_FIRM_SERVICES"];
+
+export function rustFrontEnv(env = process.env) {
+  const out = { RUST_LOG: "warn" };
+  for (const key of RUST_FRONT_FLAGS) if (env[key] != null) out[key] = env[key];
+  return out;
+}
+
 /**
  * One owner per embedded server lifetime. The early listening callback and the
  * final server handle share a single startup. Replaced launches cannot publish.
@@ -103,7 +113,7 @@ export function createRustFront(tokens, publish, {
       // Only a private inherited pipe carries credentials. Do not copy the
       // desktop environment (including provider secrets) to the proxy.
       const child = spawn(binary, ["--desktop-stdio", "--upstream", node.url], {
-        stdio: ["pipe", "pipe", "inherit"], env: { RUST_LOG: "warn" }, windowsHide: true,
+        stdio: ["pipe", "pipe", "inherit"], env: rustFrontEnv(), windowsHide: true,
       });
       attempt.child = child;
       const interrupted = () => controller.abort();
