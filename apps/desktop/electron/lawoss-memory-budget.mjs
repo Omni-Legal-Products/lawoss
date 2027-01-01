@@ -37,3 +37,13 @@ export function applyRendererHeapLimit(app, env = process.env) {
   app.commandLine.appendSwitch("js-flags", [existing, `--max-old-space-size=${limit}`].filter(Boolean).join(" "));
   return limit;
 }
+
+// Na Macu bežia súčasne prehliadač dokumentov, okno kontroly a virtuálny stroj.
+export function applyMacRendererBudget(app, platform = process.platform, arch = process.arch) {
+  if (platform !== "darwin" || arch !== "arm64") return;
+  const { commandLine } = app;
+  const flags = commandLine.getSwitchValue("js-flags").trim();
+  if (!/(?:^|\s)--(?:no[-_]?)?optimize[-_]for[-_]size(?:=|\s|$)/.test(flags)) {
+    commandLine.appendSwitch("js-flags", [flags, "--optimize-for-size"].filter(Boolean).join(" "));
+  }
+}

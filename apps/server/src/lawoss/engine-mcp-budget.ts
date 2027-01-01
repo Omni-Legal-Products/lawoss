@@ -14,6 +14,7 @@
  */
 
 import { isAbsolute, relative } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 export type EngineScope = {
   baseUrl: string;
@@ -52,20 +53,27 @@ type Entry = {
   lastUsed: number;
   /** Poradie posledného otvorenia MCP. Koniec dlhej požiadavky (beh chatu) ho na rozdiel od `lastUsed` neposunie. */
   opened: number;
+  /** Aj dva dotyky v tom istom tiknutí hodín musia zneplatniť kontrolu nečinnosti. */
+  touches?: number;
   inflight: number;
   /** Odosielané správy: priečinok sa ráta ako bežiaci chat, neuvoľní sa ani sa naň nečaká. */
   sending: number;
   ready: Promise<void>;
+  initialization?: "pending" | "failed";
   /** Uvoľňuje sa pre limit: nové požiadavky čakajú v poradí prijímania, aby ho neudržali pri živote. */
   closing?: boolean;
   /** Čakajúci na dobehnutie prebiehajúcich požiadaviek. */
   drained?: Array<() => void>;
 };
 
+export type EngineMcpRelease = (confirmation?: "active") => void;
+
 export type EngineMcpBudget = {
   readonly limit: number;
   /** Je adresár medzi aktívnymi (alebo je limit vypnutý)? */
   isActive(scope: EngineScope): boolean;
+  /** Pasívne čítanie stavu len v pripravenej lokácii. Nepredĺži jej životnosť. */
+  tryBorrow(scope: EngineScope): (() => void) | null;
   /**
    * Pred požiadavkou, ktorá v engine spustí MCP. Vráti uvoľnenie „in-flight“. `awaitReady: false` pre požiadavku,
    * ktorú posiela plugin počas aktivácie tej istej lokality (definície príkazov): na `initialize` nečaká, inak by
@@ -73,7 +81,7 @@ export type EngineMcpBudget = {
    * Nezaevidovaná lokalita sa zaeviduje na pozadí; ani na poradie prijímania sa nečaká. `sending` drží priečinok chatu
    * počas celého odosielania správy (agent, model, prijatie), aby si ho dva prípady odoslané naraz medzi krokmi nebrali.
    */
-  admit(scope: EngineScope, options?: { awaitReady?: boolean; sending?: boolean }): Promise<() => void>;
+  admit(scope: EngineScope, options?: { awaitReady?: boolean; sending?: boolean }): Promise<EngineMcpRelease>;
   /** Explicitný reload priečinka: otvorí ho v rozpočte bez `initialize` (reload MCP obnoví sám). */
   adopt(scope: EngineScope): Promise<void>;
   /**
@@ -100,6 +108,10 @@ export type EngineMcpBudget = {
   forget(scope: EngineScope): void;
   /** Uvoľní nečinné inštancie po `idleMs`. */
   sweep(): Promise<void>;
+  /** Súbežné obnovenia jedného enginu zdieľajú čakanie pred načítaním modelu. */
+  beginReload(baseUrl: string): () => void;
+  /** Pred načítaním dokumentu uvoľní iba preukázateľne nečinné lokácie daného enginu. */
+  releaseIdleForDocument(baseUrl: string, allowed: () => boolean, signal?: AbortSignal, reason?: "layout" | "workbook"): Promise<void>;
   activeDirectories(): string[];
   close(): void;
 };
@@ -209,6 +221,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
   const active = new Map<string, Entry>();
   /** Priečinky, ktoré čakajú na prijatie, kým sa uvoľňuje predošlý; medzi aktívnymi ešte nie sú. */
   const opening = new Map<string, EngineScope>();
+  const reloads = new Map<string, number>();
   const stale = new Set<string>();
   const staleBusy = (scope: EngineScope) => (options.staleBusy ?? options.busy)(scope).catch(() => false);
   let openings = 0;
@@ -221,15 +234,22 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     return result;
   };
 
-  const release = (entry: Entry, sending = false) => {
+  const release = (entry: Entry, request?: EngineScope, sending = false): EngineMcpRelease => {
     let released = false;
     if (sending) entry.sending += 1;
-    return () => {
+    return confirmation => {
       if (released) return;
       released = true;
       if (sending) entry.sending -= 1;
       entry.inflight = Math.max(0, entry.inflight - 1);
-      entry.lastUsed = now();
+      if (request) {
+        entry.lastUsed = now();
+        // Explicit model/MCP reads can recover a failed activation. A late
+        // response must never promote a replacement entry or another owner.
+        if (confirmation === "active" && entry.initialization === "failed" && request.authHeader === entry.scope.authHeader) {
+          entry.initialization = undefined;
+        }
+      }
       if (entry.inflight === 0) for (const done of entry.drained?.splice(0) ?? []) done();
     };
   };
@@ -245,19 +265,21 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     (entry.drained ??= []).push(done);
   });
 
-  const disposeEntry = async (key: string, entry: Entry, reason: string, drainMs = 0): Promise<boolean> => {
+  const disposeEntry = async (key: string, entry: Entry, reason: string, drainMs = 0, stillAllowed?: () => boolean): Promise<boolean> => {
     if (entry.sending > 0) return false;
     try {
+      // Počas sondy môže aj do voľnej lokácie prísť celý ďalší výpis katalógu.
+      // Počká v poradí prijímania. Plugin pri aktivácii má naďalej výnimku.
+      if (reason === "limit" && drainMs > 0) entry.closing = true;
       if (entry.inflight > 0) {
         // LAWOSS (#367): krátka požiadavka (napr. výpis rozhovorov bočného panela) nesmie pustiť druhú sadu MCP.
         // Bežiaci chat sa nečaká ani neuvoľní.
         if (!drainMs || await options.busy(entry.scope).catch(() => true)) return false;
-        entry.closing = true;
         if (!(await drained(entry, drainMs))) return false;
       }
-      if (await options.busy(entry.scope).catch(() => true)) return false;
+      if (await options.busy(entry.scope).catch(() => true) !== false) return false;
       // Medzitým mohla prísť nová požiadavka.
-      if (entry.inflight > 0 || active.get(key) !== entry) return false;
+      if (entry.inflight > 0 || active.get(key) !== entry || stillAllowed?.() === false) return false;
       active.delete(key);
       try {
         await options.dispose(entry.scope);
@@ -289,6 +311,12 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     isActive(scope) {
       return options.limit === 0 || active.has(scopeKey(scope));
     },
+    tryBorrow(scope) {
+      const entry = active.get(scopeKey(scope));
+      if (!entry || entry.initialization || entry.closing || entry.scope.authHeader !== scope.authHeader) return null;
+      entry.inflight++;
+      return release(entry);
+    },
     async admit(scope, admitOptions) {
       const key = scopeKey(scope);
       const awaitReady = admitOptions?.awaitReady !== false;
@@ -299,7 +327,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
         existing.inflight += 1;
         existing.lastUsed = now();
         existing.opened = ++openings;
-        const done = release(existing, sending);
+        const done = release(existing, scope, sending);
         if (awaitReady) await existing.ready.catch(() => undefined);
         return done;
       }
@@ -309,7 +337,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
           current.inflight += 1;
           current.lastUsed = now();
           current.opened = ++openings;
-          return release(current, sending);
+          return release(current, scope, sending);
         }
         await makeRoom(options.limit - 1, 0, options.drainMs ?? 0);
         // Zastaraná inštancia (zmena konfigurácie, kým bol klient neotvorený) sa pred MCP postaví znova.
@@ -318,12 +346,18 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
           options.log?.("Engine instance released", { "engine.directory": scope.directory, "engine.reason": "stale" });
         }
         const entry: Entry = { scope, lastUsed: now(), opened: ++openings, inflight: 1, sending: 0, ready: Promise.resolve() };
-        const done = release(entry, sending);
+        const done = release(entry, scope, sending);
         active.set(key, entry);
         if (active.size > options.limit && options.limit > 0) {
           options.log?.("Engine instance budget exceeded by busy instances", { "engine.active": active.size, "engine.limit": options.limit });
         }
-        entry.ready = options.initialize ? options.initialize(scope).catch(() => undefined) : Promise.resolve();
+        if (options.initialize) {
+          entry.initialization = "pending";
+          entry.ready = options.initialize(scope).then(
+            () => { entry.initialization = undefined; },
+            () => { entry.initialization = "failed"; },
+          );
+        }
         await entry.ready;
         return done;
       });
@@ -341,7 +375,10 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
       stale.delete(key);
       return serialized(async () => {
         const current = active.get(key);
-        if (current) { current.lastUsed = now(); current.opened = ++openings; return; }
+        if (current) {
+          if (current.initialization === "failed") current.initialization = undefined;
+          current.lastUsed = now(); current.opened = ++openings; return;
+        }
         await makeRoom(options.limit - 1, 0, options.drainMs ?? 0);
         active.set(key, { scope, lastUsed: now(), opened: ++openings, inflight: 0, sending: 0, ready: Promise.resolve() });
       });
@@ -391,12 +428,86 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
     },
     touch(scope) {
       const entry = active.get(scopeKey(scope));
-      if (entry) entry.lastUsed = now();
+      if (entry) {
+        entry.lastUsed = now();
+        entry.touches = (entry.touches ?? 0) + 1;
+      }
     },
     forget(scope) {
       // A replacement may reuse the same listener with fresh credentials.
       const key = scopeKey(scope);
       if (active.get(key)?.scope.authHeader === scope.authHeader) active.delete(key);
+    },
+    beginReload(baseUrl) {
+      const server = baseUrl.replace(/\/+$/, "");
+      reloads.set(server, (reloads.get(server) ?? 0) + 1);
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const remaining = (reloads.get(server) ?? 0) - 1;
+        if (remaining > 0) reloads.set(server, remaining);
+        else reloads.delete(server);
+      };
+    },
+    async releaseIdleForDocument(baseUrl, allowed, signal, reason = "layout") {
+      const server = baseUrl.replace(/\/+$/, "");
+      if (!server || !options.limit || !options.idleMs || signal?.aborted) return;
+      // Installing connectors can launch their processes well after the first
+      // HTTP response. Wait outside the admission lane, only for this engine.
+      // Take the idle snapshot after reload and its catalog reads have drained.
+      const sameServer = (entry: Entry) => entry.scope.baseUrl.replace(/\/+$/, "") === server;
+      if (reloads.has(server)) {
+        const busy = () => reloads.has(server) || [...active.values()].some(entry => sameServer(entry)
+          && (entry.inflight > 0 || entry.initialization === "pending"));
+        const until = now() + 15_000;
+        for (let n = 0; n < 150 && now() < until && busy(); n++) {
+          await delay(100, undefined, { signal });
+        }
+        if (busy()) return;
+      }
+      if (signal?.aborted || !allowed()) return;
+      // Nečakáme na dobehnutie práce. Počas čakania v poradí aj počas sondy
+      // môže nová požiadavka začať aj skončiť, hoci inflight je opäť nula.
+      const candidates = [...active].filter(([, entry]) => sameServer(entry)
+        && !entry.inflight && entry.initialization !== "pending" && !entry.closing)
+        .map(([key, entry]) => ({ key, entry, opened: entry.opened, touches: entry.touches }));
+      if (!candidates.length) return;
+      // The decision expires after 3 s. Once a DELETE has actually started,
+      // give the engine time to close child processes before allocating memory.
+      // Cancellation stops the wait, never the engine's cleanup.
+      let finish = () => {};
+      const done = new Promise<void>(resolve => { finish = resolve; });
+      let probing = true, releasing = false;
+      const deadline = now() + 3000;
+      const canStart = () => probing && now() < deadline && !signal?.aborted && !reloads.has(server) && allowed();
+      const probeTimer = setTimeout(() => {
+        probing = false;
+        if (!releasing) finish();
+      }, 3000);
+      const totalTimer = setTimeout(finish, 10_000);
+      signal?.addEventListener("abort", finish, { once: true });
+      const work = serialized(async () => {
+        for (const { key, entry, opened, touches } of candidates) {
+          const unchanged = () => entry.opened === opened && entry.touches === touches;
+          if (!canStart()) return;
+          if (active.get(key) !== entry || !unchanged()) continue;
+          await disposeEntry(key, entry, reason, 0, () => {
+            if (!canStart() || !unchanged()) return false;
+            releasing = true;
+            return true;
+          });
+          releasing = false;
+        }
+      });
+      try {
+        await Promise.race([work, done]);
+      } finally {
+        probing = false;
+        clearTimeout(probeTimer);
+        clearTimeout(totalTimer);
+        signal?.removeEventListener("abort", finish);
+      }
     },
     sweep() {
       return serialized(async () => {
@@ -413,6 +524,7 @@ export function createEngineMcpBudget(options: EngineMcpBudgetOptions): EngineMc
       return [...active.values()].map((entry) => entry.scope.directory);
     },
     close() {
+      reloads.clear();
       active.clear();
       stale.clear();
     },

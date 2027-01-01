@@ -38,7 +38,7 @@ function auth(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-function startMockOpencode(input: { revertMessageId?: string; messagePage?: (url: URL) => { data: SessionMessageInfo[]; cursor: { next?: string } }; directory: string; sessionDirectory?: string; invalidList?: boolean; holdCommand?: Promise<void>; idle?: () => boolean; retry?: () => { type: "retry"; attempt: number; message: string; next: number } | null; commands?: () => Array<{ name: string; template: string }>; promptOutcome?: () => "failed" | "interrupted" | undefined; providerId?: string; managedCommands?: () => boolean }) {
+function startMockOpencode(input: { revertMessageId?: string; messagePage?: (url: URL) => { data: SessionMessageInfo[]; cursor: { next?: string } }; holdMessage?: (request: Request) => Promise<void>; directory: string; sessionDirectory?: string; invalidList?: boolean; holdCommand?: Promise<void>; idle?: () => boolean; retry?: () => { type: "retry"; attempt: number; message: string; next: number } | null; commands?: () => Array<{ name: string; template: string }>; promptOutcome?: () => "failed" | "interrupted" | undefined; providerId?: string; managedCommands?: () => boolean }) {
   const requests: Array<{ pathname: string; search: string; directory: string | null; method: string; body?: unknown }> = [];
   let outcome: string | undefined;
   const messages = () => {
@@ -69,7 +69,10 @@ function startMockOpencode(input: { revertMessageId?: string; messagePage?: (url
       return Response.json({ data: { id, type: "user", text: value && typeof value === "object" && "text" in value ? value.text : "", time: { created: 202 } } });
     }
     if (pathname === "/api/session/ses_1/synthetic") return Response.json({ data: { id: "msg_synthetic", type: "synthetic", text: "", time: { created: 202 } } });
-    if (pathname === "/api/session/ses_1/message") return Response.json(input.messagePage?.(url) ?? { data: messages(), cursor: {} });
+    if (pathname === "/api/session/ses_1/message") {
+      if (input.holdMessage) await input.holdMessage(request);
+      return Response.json(input.messagePage?.(url) ?? { data: messages(), cursor: {} });
+    }
     if (pathname === "/api/session/ses_1/message/msg_1") return Response.json({ data: messages()[0] });
     if (pathname === "/api/session/ses_1/command") { await input.holdCommand; return new Response(null, { status: 204 }); }
     return Response.json({ code: "not_found", message: "Not found" }, { status: 404 });
@@ -140,6 +143,38 @@ async function waitUntil(predicate: () => boolean | Promise<boolean>) {
 }
 
 describe("workspace session read APIs", () => {
+  test("disconnecting a snapshot cancels both in-flight message and todo reads", async () => {
+    const workspaceRoot = await createWorkspaceRoot();
+    const tail = { started: deferred(), aborted: deferred() };
+    const todos = { started: deferred(), aborted: deferred() };
+    const release = deferred();
+    const mock = startMockOpencode({ directory: workspaceRoot, holdMessage: request => {
+      const read = new URL(request.url).searchParams.get("type") === "assistant" ? todos : tail;
+      request.signal.addEventListener("abort", read.aborted.resolve, { once: true });
+      read.started.resolve();
+      return release.promise;
+    } });
+    const legalwork = await startLegalworkServer({ workspaceRoot, opencodeBaseUrl: `http://127.0.0.1:${mock.server.port}` });
+    const controller = new AbortController();
+    const result = fetch(`http://127.0.0.1:${legalwork.server.port}/workspace/ws_1/sessions/ses_1/snapshot?limit=20`, {
+      headers: auth(legalwork.token), signal: controller.signal,
+    }).catch((error: unknown) => error);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Snapshot cancellation did not reach both engine reads")), 3000);
+    });
+    try {
+      await Promise.race([Promise.all([tail.started.promise, todos.started.promise]), timeout]);
+      controller.abort();
+      expect(await Promise.race([result, timeout])).toMatchObject({ name: "AbortError" });
+      await Promise.race([Promise.all([tail.aborted.promise, todos.aborted.promise]), timeout]);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      release.resolve();
+    }
+  });
+
   test.each([101, 141])("the latest page respects an undo point outside the last batch (%s)", async (boundary) => {
     const workspaceRoot = await createWorkspaceRoot();
     const mock = startMockOpencode({ directory: workspaceRoot, revertMessageId: `msg_${boundary}`, messagePage: url => {

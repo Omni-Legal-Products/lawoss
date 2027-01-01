@@ -15,6 +15,102 @@ const { assertWindowsVcRuntime, extractWindowsVcRuntime, prepareWindowsVcRuntime
 const { zipSync } = require("fflate");
 const defaults = require("../build/windows-vc-runtime.json");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
+const layoutDir = new URL("../../server/resources/ocr/", import.meta.url);
+const pixels = (width, height, seed) => {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < rgba.length; i++) rgba[i] = (31 * i + (i >> 10) + seed) & 255;
+  return rgba;
+};
+
+test("the relocated layout kernel and scalar fallback preserve the original planar tensor", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "layout-package-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const binary = path.join(root, "layout.wasm");
+  const adapter = path.join(root, "layout-resize.cjs");
+  await writeFile(adapter, await readFile(new URL("layout-resize.cjs", layoutDir)));
+  const { createLayoutResizer, resizeRgbJs } = require(adapter);
+  const resizer = createLayoutResizer();
+  assert.throws(() => resizer.resizeRgb(new Uint8ClampedArray(3), 1, 1), /Invalid layout pixels/);
+  assert.equal(resizer.backend(), "uninitialized");
+  const bytes = await readFile(new URL("layout.wasm", layoutDir));
+  await writeFile(binary, bytes);
+  // Tensor hashes from the original layout-worker.cjs at 4467a8e0d.
+  for (const [width, height, seed, digest] of [
+    [1, 1, 1, "59e48db50aa9ece97acfc4ec56847a81f6b93ae5fb1a3aa2bc6aefa28965a503"],
+    [799, 801, 8, "fb5cba095c69287dd4acb957cbc11f93421a0bbf4c92533e8aa7207dc73a6995"],
+    [800, 800, 0, "d97a653ba100052d18b902292dfdb4c6d40c9a95c533458d7793462b30192912"],
+    [20000, 2, 134, "7810438e4db982b5b5ec29fdc1b1d4336bd4774ae6aa9191f5d1e757f1c91a34"],
+    [2, 20000, 61, "698a31daf8055d962522adddc7d79a007ac4f2f53939a5494b879fb58f5f5b8d"],
+  ]) {
+    const rgba = pixels(width, height, seed);
+    const result = resizer.resizeRgb(rgba, width, height);
+    assert.equal(resizer.backend(), "wasm");
+    assert.equal(sha256(result), digest);
+    assert.equal(sha256(resizeRgbJs(rgba, width, height)), digest);
+  }
+  const rgba = pixels(9, 17, 5);
+  const expected = sha256(resizeRgbJs(rgba, 9, 17));
+  await rm(binary);
+  assert.equal(sha256(resizer.resizeRgb(rgba, 9, 17)), expected);
+  assert.equal(resizer.backend(), "wasm", "reuse the existing instance");
+  for (const damaged of [null, bytes.subarray(0, 20), Buffer.alloc(bytes.length)]) {
+    if (damaged) await writeFile(binary, damaged);
+    const fresh = createLayoutResizer();
+    assert.equal(sha256(fresh.resizeRgb(rgba, 9, 17)), expected);
+    assert.equal(fresh.backend(), "js");
+  }
+});
+
+/** @param {WebAssembly.Exports} exports */
+function layoutKernel(exports) {
+  const { memory, positions, output, resize } = exports;
+  assert(memory instanceof WebAssembly.Memory);
+  assert(typeof positions === "function" && typeof output === "function" && typeof resize === "function");
+  return { memory, positions, output, resize };
+}
+
+test("layout Wasm has no host imports, caps memory and refuses invalid columns", async () => {
+  const module = new WebAssembly.Module(await readFile(new URL("layout.wasm", layoutDir)));
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const kernel = layoutKernel(new WebAssembly.Instance(module).exports);
+  const columns = kernel.positions();
+  assert(kernel.memory.buffer.byteLength <= 4 * 1024 * 1024);
+  assert.throws(() => kernel.memory.grow(65 - kernel.memory.buffer.byteLength / 65536), RangeError);
+  assert.equal(kernel.resize(0), 0);
+  assert.equal(kernel.resize(20001), 0);
+  new Uint32Array(kernel.memory.buffer, columns, 3200)[3199] = 100;
+  assert.equal(kernel.resize(100), 0);
+});
+
+test("a failed layout tile discards the partial tensor and retires the instance", async () => {
+  const file = require.resolve("../../server/resources/ocr/layout-resize.cjs");
+  let tiles = 0;
+  class InterruptedInstance extends WebAssembly.Instance {
+    get exports() {
+      const kernel = layoutKernel(super.exports);
+      return { ...super.exports, resize(width) {
+        if (++tiles === 2) return 0;
+        const status = kernel.resize(width);
+        new Float32Array(kernel.memory.buffer, kernel.output(), 1)[0] = NaN;
+        return status;
+      } };
+    }
+  }
+  const module = { exports: {} };
+  const load = vm.compileFunction(await readFile(file, "utf8"), ["module", "require", "__dirname", "WebAssembly"]);
+  load(module, require, path.dirname(file), {
+    Module: WebAssembly.Module, RuntimeError: WebAssembly.RuntimeError, Instance: InterruptedInstance,
+  });
+  const resizer = module.exports.createLayoutResizer();
+  for (const seed of [5, 6]) {
+    const rgba = pixels(9, 17, seed);
+    assert.equal(sha256(resizer.resizeRgb(rgba, 9, 17)), sha256(module.exports.resizeRgbJs(rgba, 9, 17)));
+    assert.equal(resizer.backend(), "js");
+  }
+  assert.equal(tiles, 2);
+});
+
 function vcFixture(arch) {
   const files = Object.fromEntries(Object.keys(defaults.targets[arch].files).map(name => [name, Buffer.from(`${arch}:${name}`)]));
   const archive = zipSync(Object.fromEntries([

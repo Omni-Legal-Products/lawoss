@@ -13,6 +13,18 @@ export async function readMcpStatuses(client: Client, directory?: string, signal
   return Object.fromEntries(result.data.map(server => [server.name, server.status]));
 }
 
+// A status-bar refresh must not bring a retired client's connectors back.
+// The workspace proxy can borrow an active location without starting a model catalog.
+export async function pollMcpStatuses(client: Client, directory: string, signal: AbortSignal): Promise<McpStatusMap> {
+  const context = getClientContext(client);
+  if (!context || !resolveLegalworkWorkspaceMount(context.baseUrl)) return readMcpStatuses(client, directory, signal);
+  signal.throwIfAborted();
+  const result = await client.mcp.list({ location: { directory } }, {
+    signal, headers: { "X-Lawoss-Resident-Only": "1" },
+  });
+  return Object.fromEntries(result.data.map(server => [server.name, server.status]));
+}
+
 export async function removeMcpCredentials(client: Client, server: string, directory: string) {
   const location = { directory };
   const entry = (await client.mcp.list({ location })).data.find(item => item.name === server);

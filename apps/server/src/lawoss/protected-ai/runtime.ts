@@ -13,6 +13,8 @@ import type { LawossDocuments } from "../documents/service.js";
 import { resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { createHostDecisionPort } from "../host-decision.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
+import { readSessionMetadata, type MetadataOwner } from "./session-metadata.js";
+import { readSessionActivity, type PendingActivity } from "./session-activity.js";
 import { ProtectedAiTransport, protectedAiTarget } from "./transport.js";
 import { ProtectedVmEngine, type ProtectedVmOpen } from "./vm-engine.js";
 import { runtimeStorageDir } from "../../runtime-opencode-config-store.js";
@@ -40,6 +42,17 @@ const sessionKey = (workspaceId: string, sessionId: string) => JSON.stringify([w
 export function activeProtectedRuntime(config: ServerConfig, workspaceId: string, sessionId: string): ProtectedDocumentRuntime | undefined {
   return runtimeOwners.get(config)?.claims.get(sessionKey(workspaceId, sessionId))?.owner;
 }
+/** A matching ordinary engine ID must not supply a protected status, even
+ * when the owning worker is unavailable or belongs to a different project. */
+export function isProtectedSessionId(config: ServerConfig, id: string): boolean {
+  const ownership = runtimeOwners.get(config);
+  if (!ownership) return false;
+  for (const worker of ownership.workers) if (worker.entry?.sessionId === id) return true;
+  for (const known of ownership.known.values()) if (known.has(id)) return true;
+  return false;
+}
+/** Private to one active-list request. No host paths enter the SDK response. */
+export type ProtectedStatusScopes = Map<string, () => string | undefined>;
 type RuntimeOptions = { config: ServerConfig; approvals: ApprovalService; documents: LawossDocuments;
   getGuestBundle: (input: { modelId: string; operationId: string; checkpoint?: { path: string; sha256: string } }) => Promise<ProtectedGuestBundle>;
   /** Constructor-only protocol test seam, never supplied through HTTP or settings. */
@@ -59,13 +72,15 @@ const messagesEnvelope = z.object({ data: z.array(messageRecordSchema), cursor: 
 const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).passthrough();
 /** The terminal receipt of one delivered queued turn, read from the guest's own history. */
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
-type Entry = { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
+type Entry = MetadataOwner & { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
+  pendingActivity?: PendingActivity;
+  execution?: "submitted" | "running";
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
-  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; checkpointRevision?: number; worker: WorkerSlot;
+  turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; checkpointRevision?: number; worker: WorkerSlot;
   input: z.output<typeof protectedGenerationInputSchema>; initialSourceSetSha256: string; rootIdentity: string; egress: AbortController; snapshotting?: Promise<void>;
   providerId: string; modelId: string;
   engine: Engine; bundle: ProtectedGuestBundle; controller: AbortController; timer: ReturnType<typeof setTimeout>;
-  assertCurrent: () => Promise<void>; tools: Set<Promise<unknown>>; events?: Promise<void>; closing?: Promise<void> };
+  assertCurrent: () => Promise<void>; events?: Promise<void>; closing?: Promise<void> };
 type Subscriber = { controller: ReadableStreamDefaultController<Uint8Array>; close: () => void };
 // Native v2 queued intent (legacy v1 queue files are decoded into this shape by
 // @legalwork/types). Text and copies of selected originals only: no agents, skills,
@@ -115,6 +130,11 @@ function guestEvent(frame: string): Record<string, unknown> | undefined {
   if (!data) return undefined;
   try { const value: unknown = JSON.parse(data); return record(value) ? value : undefined; } catch { return undefined; }
 }
+const metadataChanges = new Set([
+  "session.created", "session.updated", "session.deleted", "session.renamed", "session.metadata.updated",
+  "session.model.selected", "session.agent.selected", "session.archived", "session.unarchived", "session.moved",
+  "session.revert.staged", "session.revert.cleared", "session.revert.committed",
+]);
 const ownedEvent = (event: Record<string, unknown>, entry: Pick<Entry, "sessionId" | "directory">) =>
   record(event.data) && event.data.sessionID === entry.sessionId && (event.location === undefined || (record(event.location) && event.location.directory === entry.directory));
 function projectEventFrame(event: Record<string, unknown>, entry: Entry): string | undefined {
@@ -308,7 +328,8 @@ export class ProtectedDocumentRuntime {
     let engine: Engine | undefined, createdSessionId: string | undefined, worker: WorkerSlot | undefined;
     const turnUploads = new Map<string, string>();
     try {
-      const binding = async () => {
+      const readTarget = async () => (await protectedAiTarget(o.config, input.providerId, input.modelId)).fingerprint;
+      const binding = async (readTargetFingerprint = readTarget) => {
         controller.signal.throwIfAborted();
         egress.signal.throwIfAborted();
         if (o.config.readOnly) throw new ApiError(403, "read_only", "This server is read-only.");
@@ -319,7 +340,7 @@ export class ProtectedDocumentRuntime {
         const measured = measurementsSchema.parse(await bundle.currentBinding());
         if (Object.entries(measurementsSchema.parse(bundle.measurements)).some(([key, value]) => Reflect.get(measured, key) !== value))
           throw new ApiError(409, "protected_ai_measurement_missing", "The measured protected runtime changed.");
-        return { ...measured, ...await tools.currentBinding(), operationId, target: (await protectedAiTarget(o.config, input.providerId, input.modelId)).fingerprint, profile: await readProfile() ?? null };
+        return { ...measured, ...await tools.currentBinding(), operationId, target: await readTargetFingerprint(), profile: await readProfile() ?? null };
       };
       const initial = await binding(), initialHash = hash(initial);
       const assertCurrent = async () => { if (hash(await binding()) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected sources, project, profile or runtime changed."); };
@@ -342,8 +363,8 @@ export class ProtectedDocumentRuntime {
       if (receipt.decision !== "allow") throw new ApiError(403, "protected_ai_denied", "The native host declined the selected document operation.");
       await assertCurrent();
       const transport = new ProtectedAiTransport({ config: o.config, approvals: o.approvals, scope, providerId: input.providerId, modelId: input.modelId,
-        readCurrentBinding: async () => {
-          const value = await binding(); if (hash(value) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected operation changed.");
+        readCurrentBinding: async readTargetFingerprint => {
+          const value = await binding(readTargetFingerprint); if (hash(value) !== initialHash) throw new ApiError(409, "host_decision_stale", "The selected operation changed.");
           for (const [path, expected] of turnUploads) if ((await uploadedCopyHash(rootDirectory, pathToFileURL(join(rootDirectory, path)).href)).sha256 !== expected) throw new ApiError(409, "protected_attachment_stale", "The queued uploaded copy changed before transmission.");
           const { target: _target, profile: _profile, ...current } = value; return { ...current, uploadSetSha256: hash([...turnUploads]) };
         },
@@ -402,6 +423,12 @@ export class ProtectedDocumentRuntime {
 
   ownsSession(workspaceId: string, sessionId: string) { return !this.closed && (this.entries.get(sessionId)?.workspaceId === workspaceId || this.ownership.known.get(workspaceId)?.has(sessionId) === true); }
   sessionIds(workspaceId: string) { return this.closed ? [] : [...new Set([...this.entries.values()].filter(entry => entry.workspaceId === workspaceId).map(entry => entry.sessionId).concat([...this.ownership.known.get(workspaceId) ?? []]))].filter(id => { const owner = activeProtectedRuntime(this.options.config, workspaceId, id); return !owner || owner === this; }); }
+  /** A hint for excluding unrelated list results only. All included chats
+   * still go through proxy() for current authority, mapping and metadata. */
+  liveSessionDirectory(workspaceId: string, sessionId: string) {
+    const entry = this.entries.get(sessionId);
+    return entry?.workspaceId === workspaceId && !entry.closing && !entry.evicting ? entry.hostDirectory : undefined;
+  }
   private entry(workspaceId: string, sessionId: string) {
     const entry = this.entries.get(sessionId);
     if (!entry || entry.closing || entry.workspaceId !== workspaceId) throw new ApiError(404, "protected_session_missing", "This project does not own that protected session.");
@@ -506,7 +533,7 @@ export class ProtectedDocumentRuntime {
       // a portable transfer grant, and a copied upload cannot select new content.
       const delivery = this.deliver(entry, normalized.payload, `msg_${id.replaceAll("-", "")}`, signal); entry.tools.add(delivery);
       try { return await delivery; } finally { entry.tools.delete(delivery); }
-    } finally { entry.submitting = false; }
+    } finally { delete entry.execution; entry.submitting = false; }
   }
   private async deliver(entry: Entry, payload: GuestPrompt, messageID: string, caller: AbortSignal): Promise<ProtectedTurnResult> {
     await entry.snapshotting;
@@ -521,11 +548,13 @@ export class ProtectedDocumentRuntime {
     const session = `/session/${entry.sessionId}`;
     // The original selected provider account is host-only. The guest sees one fixed
     // provider with no credential and no arbitrary destination.
+    delete entry.pendingMetadata;
     await (await guest(`${session}/model`, { method: "POST", body: { model: { providerID: GUEST_PROVIDER, id: entry.modelId, ...(payload.variant ? { variant: payload.variant } : {}) } } })).body?.cancel();
-    entry.busy = true; entry.activityRevision++;
+    entry.busy = true; entry.activityRevision++; entry.execution = "submitted";
     const admitted = z.object({ data: z.object({ id: z.string() }).passthrough() }).safeParse(await (await guest(`${session}/prompt`, { method: "POST", body: { id: messageID, text: payload.text, delivery: "queue" } })).json());
     if (!admitted.success || admitted.data.data.id !== messageID) throw new ApiError(502, "protected_queue_delivery", "The protected engine admitted a different message.");
     await (await guest(`/experimental${session}/wait`, { method: "POST" })).body?.cancel();
+    delete entry.execution;
     const history = await this.readMessages(entry.engine, entry.sessionId, signal);
     const start = history.findIndex(message => message.id === messageID && message.type === "user");
     const turn = start < 0 ? [] : history.slice(start + 1);
@@ -609,6 +638,7 @@ export class ProtectedDocumentRuntime {
       // A plain stop only: `resume` would continue pending work outside a queued delivery.
       if (new URL(request.url).searchParams.has("resume")) throw new ApiError(403, "protected_route_denied", "Only stopping this protected operation is available.");
       await boundedBody(request, 1024, AbortSignal.any([entry.controller.signal, entry.egress.signal]));
+      delete entry.execution;
       return entry.engine.fetch(new Request(`http://protected/api/session/${sessionId}/interrupt`, { method: "POST", signal }));
     }
     if (request.method === "PATCH" && suffix === "") {
@@ -622,25 +652,32 @@ export class ProtectedDocumentRuntime {
     if (request.method !== "GET" || suffix === "/interrupt") throw new ApiError(403, "protected_route_denied", "Unsupported protected engine method.");
     const target = new URL(`http://protected/api/session/${sessionId}${suffix}`);
     if (suffix === "/message") target.search = query.toString();
-    const response = await entry.engine.fetch(new Request(target, { headers: { accept: request.headers.get("accept") ?? "application/json" }, signal }));
-    if (suffix === "" && response.ok) {
-      const session = sessionEnvelope.parse(await response.json()).data;
-      if (session.id !== sessionId || session.location.directory !== entry.directory) throw new ApiError(409, "protected_session_stale", "The confined session directory changed.");
-      return Response.json({ data: hostSession(session, entry.hostDirectory) });
-    }
-    // SDK reads are finite JSON under the VM bridge's existing 16 MiB bound.
-    // Keep ownership through EOF so eviction cannot abort an accepted body.
-    const bytes = await response.arrayBuffer();
-    return new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
+    // Session metadata always projects JSON. Wildcard and default SDK reads
+    // can share the same in-flight request without changing message formats.
+    const requested = request.headers.get("accept") ?? "application/json";
+    const accept = suffix === "" && requested === "*/*" ? "application/json" : requested;
+    const read = async (active: AbortSignal) => {
+      const response = await entry.engine.fetch(new Request(target, { headers: { accept }, signal: active }));
+      if (suffix === "" && response.ok) {
+        const session = sessionEnvelope.parse(await response.json()).data;
+        if (session.id !== sessionId || session.location.directory !== entry.directory) throw new ApiError(409, "protected_session_stale", "The confined session directory changed.");
+        return () => Response.json({ data: hostSession(session, entry.hostDirectory) });
+      }
+      // Finite SDK reads stay owned through EOF. Each caller gets its own body.
+      const bytes = await response.arrayBuffer();
+      return () => new Response([204, 205, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
+    };
+    if (suffix === "") return readSessionMetadata(entry, accept, signal, read);
+    return (await read(signal))();
   }
 
-  workspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
+  workspaceStatus(workspaceId: string, request: Request, sessionId?: string, scopes?: ProtectedStatusScopes): Promise<Response> {
     if (this.closed) return Promise.reject(new ApiError(409, "protected_runtime_closed", "The protected runtime is stopping."));
-    const work = this.readWorkspaceStatus(workspaceId, request, sessionId); this.opening.add(work);
+    const work = this.readWorkspaceStatus(workspaceId, request, sessionId, scopes); this.opening.add(work);
     void work.finally(() => this.opening.delete(work)).catch(() => {}); return work;
   }
   /** Engine v2 `session.active` shape: only active protected sessions are listed. */
-  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string): Promise<Response> {
+  private async readWorkspaceStatus(workspaceId: string, request: Request, sessionId?: string, scopes?: ProtectedStatusScopes): Promise<Response> {
     const statuses: Record<string, unknown> = {};
     // Reading one chat must not depend on unrelated historical cases still being valid.
     if (sessionId !== undefined && !this.ownsSession(workspaceId, sessionId)) {
@@ -653,11 +690,32 @@ export class ProtectedDocumentRuntime {
       if (!this.entries.has(id) && history) { await this.validateHistorical(history); continue; }
       const entry = this.entry(workspaceId, id);
       const work = (async () => {
-        await entry.assertCurrent();
-        const response = await entry.engine.fetch(new Request("http://protected/api/session/active", { signal: AbortSignal.any([request.signal, entry.controller.signal, entry.egress.signal]) }));
-        if (!response.ok) throw new ApiError(502, "protected_status_unavailable", "The confined engine status is unavailable.");
-        const active = activeEnvelope.parse(await response.json()).data;
-        if (Object.hasOwn(active, id)) statuses[id] = active[id];
+        const signal = AbortSignal.any([request.signal, entry.controller.signal, entry.egress.signal]);
+        const runningRevision = entry.busy && entry.execution === "running" ? entry.activityRevision : undefined;
+        const active = await readSessionActivity(entry, signal, async () => {
+          const response = await entry.engine.fetch(new Request("http://protected/api/session/active", { signal }));
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new ApiError(502, "protected_status_unavailable", "The confined engine status is unavailable.");
+          }
+          return activeEnvelope.parse(await response.json()).data;
+        });
+        signal.throwIfAborted();
+        if (!Object.hasOwn(active, id)) return;
+        // A guest status lookup may have stalled since the initial binding
+        // check. Recheck before exposing its scope. Confirmed running turns
+        // already validated locally without waiting on the guest.
+        if (scopes && (!entry.busy || entry.execution !== "running" || runningRevision !== entry.activityRevision)) {
+          await entry.assertCurrent();
+          signal.throwIfAborted();
+        }
+        statuses[id] = active[id];
+        // readSessionActivity revalidates the operation. Creation and restore
+        // verify the fixed guest directory, and the bridge cannot move it.
+        // A successor with the same session ID cannot inherit this decision.
+        scopes?.set(id, () => !signal.aborted && !this.closed && !entry.closing && !entry.evicting &&
+          this.entries.get(id) === entry && entry.directory === GUEST_DIRECTORY &&
+          activeProtectedRuntime(this.options.config, workspaceId, id) === this ? entry.hostDirectory : undefined);
       })();
       entry.tools.add(work); try { await work; } finally { entry.tools.delete(work); }
     }
@@ -688,6 +746,9 @@ export class ProtectedDocumentRuntime {
           if (!event) continue;
           const projected = projectEventFrame(event, entry);
           if (projected) {
+            if (event.type === "session.execution.started" && entry.execution === "submitted") entry.execution = "running";
+            // A refresh triggered by this event must not join an older lookup.
+            if (typeof event.type === "string" && metadataChanges.has(event.type)) delete entry.pendingMetadata;
             // Multiplex complete real frames: byte chunks from separate workers
             // must never interleave halfway through another session's JSON.
             const frame = encoder.encode(projected);
@@ -701,6 +762,7 @@ export class ProtectedDocumentRuntime {
             // Never credit a checkpoint already in flight for a later turn.
             const completed = entry.busy === true && !entry.snapshotting;
             const revision = entry.activityRevision;
+            delete entry.execution;
             entry.busy = false;
             void this.persistEntry(entry).then(() => {
               if (completed && entry.activityRevision === revision) entry.checkpointRevision = revision;
@@ -719,8 +781,7 @@ export class ProtectedDocumentRuntime {
     if (!inside(workspaceRoot, hostDirectory)) throw new ApiError(403, "protected_source_scope", "The historical case is outside its current registered project.");
     const moved = workspaceRoot !== saved.workspaceRoot;
     if (moved && !await this.authorizedMove(saved.workspaceId, saved.workspaceRoot)) throw new ApiError(409, "protected_source_stale", "Reconnect this historical project through the native host before restoring it.");
-    const tools = await ProtectedDocumentTools.open({ documents: this.options.documents, workspace, sources: saved.input.sources, directory: hostDirectory });
-    const binding = await tools.currentBinding();
+    const binding = await ProtectedDocumentTools.inspectBinding({ documents: this.options.documents, workspace, sources: saved.input.sources, directory: hostDirectory });
     if (!moved && binding.rootIdentity !== saved.rootIdentity) throw new ApiError(409, "protected_source_stale", "The historical project root was replaced.");
     return { workspaceRoot, hostDirectory, rootIdentity: binding.rootIdentity, sourceSetSha256: binding.sourceSetSha256 };
   }

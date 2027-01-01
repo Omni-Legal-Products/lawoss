@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { readMcpStatuses } from "./native-mcp";
+import { pollMcpStatuses, readMcpStatuses } from "./native-mcp";
 import type { Client } from "../../../app/types";
 import { startRequestPolling } from "@/app/lib/request-poller";
 import { mcpRefreshInterval, publishMcpStatuses } from "@/lawoss/lite/mcp-status-store"; // 🟡 LAWOSS: zoznam nástrojov v stavovom riadku
@@ -24,9 +24,12 @@ export function useMcpConnectedCount(client: Client | null, directory: string): 
 
     let cancelled = false;
     const interval = mcpRefreshInterval(REFRESH_INTERVAL_MS); // 🟡 LAWOSS: kým sa nástroje spúšťajú, číta častejšie
+    let first = true;
     const refresh = async (signal: AbortSignal) => {
       try {
-        const status = await readMcpStatuses(client, directory, signal);
+        const read = first ? readMcpStatuses : pollMcpStatuses;
+        first = false;
+        const status = await read(client, directory, signal);
         if (cancelled) return;
         publishMcpStatuses(status); interval.seen(status); // 🟡 LAWOSS
         const values = Object.values(status);

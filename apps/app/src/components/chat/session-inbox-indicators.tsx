@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Hourglass } from "lucide-react";
 import { StatusDot } from "@legalwork/ui/react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -53,10 +53,11 @@ export function SessionStatusIndicator({ className, status, isStreaming, isActiv
           status === "error" && "text-red-9",
           className,
         )}
+        role="img"
         title={title}
         aria-label={title}
       >
-        <Loader2 className="size-3.5 animate-spin" />
+        <Hourglass className="size-3.5" aria-hidden />
       </span>
     );
   }

@@ -4,7 +4,7 @@ import { webInputSchema } from "../agent-sandbox/web.js";
 import { hostShell } from "../agent-sandbox/host.js";
 import { z } from "zod";
 import { posix } from "node:path";
-import { joinSessionFolder } from "../lawoss/session-ownership.js";
+import { joinSessionFolder, sessionFolder } from "../lawoss/session-ownership.js";
 import { ApiError } from "../errors.js";
 import type { ServerConfig, WorkspaceInfo, TokenScope } from "../types.js";
 import type { AgentSandboxService, AgentPermissionRule } from "../agent-sandbox/service.js";
@@ -40,9 +40,9 @@ export function registerAgentSandboxRoutes(options: {
   config: ServerConfig;
   sandbox: AgentSandboxService;
   resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
-  sessionLineage: (workspace: WorkspaceInfo, sessionID: string) => Promise<string[]>;
-  /** LAWOSS: the chat's folder below the workspace root (a case chat's subfolder), checked after its lineage. */
-  sessionFolder: (workspace: WorkspaceInfo, sessionID: string) => Promise<string[]>;
+  sessionLineage: (workspace: WorkspaceInfo, sessionID: string) => Promise<{ lineage: string[]; directory: string }>;
+  /** Execution refreshes the chat's folder after checking its lineage and agent permissions. */
+  currentSessionFolder: (workspace: WorkspaceInfo, sessionID: string) => Promise<string[]>;
   agentRules: (workspace: WorkspaceInfo, sessionID: string, agent: string) => Promise<AgentPermissionRule[]>;
   requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
   readJsonBodyLimited: (request: Request, bytes: number) => Promise<Record<string, unknown>>;
@@ -66,9 +66,9 @@ export function registerAgentSandboxRoutes(options: {
   });
   addRoute(routes, "GET", "/workspace/:id/sandbox/session/:sessionId", "client", async (ctx) => {
     const workspace = await options.resolveWorkspace(config, ctx.params.id);
-    const lineage = await options.sessionLineage(workspace, ctx.params.sessionId);
+    const { lineage, directory } = await options.sessionLineage(workspace, ctx.params.sessionId);
     const { dependencies: _, ...settings } = await effectiveSandbox(config, workspace.id, lineage);
-    const folder = await options.sessionFolder(workspace, ctx.params.sessionId);
+    const folder = await sessionFolder(workspace, { directory });
     return jsonResponse({ ...settings, supported: config.agentSandboxEnabled === true, application: await applicationSandbox(config),
       platform: settings.enabled ? "linux" : process.platform, shell: settings.enabled ? "Bash" : hostShell(), contentPath: workspaceContentPath(workspace), enginePath: workspace.path, chatFolder: folder.join("/"), cwd: settings.enabled ? posix.join("/workspace", ...folder) : joinSessionFolder(workspace, folder, workspace.path) });
   });
@@ -100,7 +100,7 @@ export function registerAgentSandboxRoutes(options: {
     if (!config.agentSandboxEnabled) throw new ApiError(409, "sandbox_unavailable", "Managed web access is unavailable on this worker.");
     const input = webInputSchema.parse(await options.readJsonBodyLimited(ctx.request, 32000));
     const workspace = await options.resolveWorkspace(config, ctx.params.id);
-    const lineage = await options.sessionLineage(workspace, input.sessionID);
+    const { lineage } = await options.sessionLineage(workspace, input.sessionID);
     const rules = await options.agentRules(workspace, input.sessionID, input.agent);
     return jsonResponse(await sandbox.web(workspace, input, ctx.actor ?? { type: "remote", scope: "viewer" }, ctx.request.signal, rules, lineage));
   });
@@ -110,7 +110,7 @@ export function registerAgentSandboxRoutes(options: {
     const input = rawHttpInputSchema.extend({ sessionID: z.string().min(1), agent: z.string().min(1) })
       .parse(await options.readJsonBodyLimited(ctx.request, Number.MAX_SAFE_INTEGER));
     const workspace = await options.resolveWorkspace(config, ctx.params.id);
-    const lineage = await options.sessionLineage(workspace, input.sessionID);
+    const { lineage } = await options.sessionLineage(workspace, input.sessionID);
     const rules = await options.agentRules(workspace, input.sessionID, input.agent);
     return jsonResponse(await sandbox.rawHttp(workspace, input, ctx.actor ?? { type: "remote", scope: "viewer" }, ctx.request.signal, rules, lineage));
   });
@@ -119,9 +119,9 @@ export function registerAgentSandboxRoutes(options: {
     if (!config.agentSandboxEnabled) throw new ApiError(409, "sandbox_unavailable", "Protected execution is unavailable on this worker.");
     const input = commandSchema.parse(await options.readJsonBodyLimited(ctx.request, 256000));
     const workspace = await options.resolveWorkspace(config, ctx.params.id);
-    const lineage = await options.sessionLineage(workspace, input.sessionID);
+    const { lineage } = await options.sessionLineage(workspace, input.sessionID);
     const rules = await options.agentRules(workspace, input.sessionID, input.agent);
-    const folder = input.workdir ? [] : await options.sessionFolder(workspace, input.sessionID);
+    const folder = input.workdir ? [] : await options.currentSessionFolder(workspace, input.sessionID);
     return jsonResponse(await sandbox.run(workspace, { ...input, folder }, ctx.actor ?? { type: "remote", scope: "viewer" }, ctx.request.signal, rules, lineage));
   });
   addRoute(routes, "POST", "/workspace/:id/sandbox/command", "client", async (ctx) => {
@@ -129,7 +129,7 @@ export function registerAgentSandboxRoutes(options: {
     if (!config.agentSandboxEnabled) throw new ApiError(409, "sandbox_unavailable", "Managed command execution is unavailable.");
     const input = templateCommandSchema.parse(await options.readJsonBodyLimited(ctx.request, Number.MAX_SAFE_INTEGER));
     const workspace = await options.resolveWorkspace(config, ctx.params.id);
-    const lineage = await options.sessionLineage(workspace, input.sessionID);
+    const { lineage } = await options.sessionLineage(workspace, input.sessionID);
     const rules = await options.agentRules(workspace, input.sessionID, input.agent);
     return jsonResponse(await sandbox.run(workspace, input, ctx.actor ?? { type: "remote", scope: "viewer" }, ctx.request.signal, rules, lineage));
   });

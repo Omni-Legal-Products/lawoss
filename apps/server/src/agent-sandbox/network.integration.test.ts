@@ -42,7 +42,7 @@ PY`, "block");
   }, 180000);
 
   test("allow supports direct TCP, UDP, DNS and verified HTTPS without approval", async () => {
-    const url = "https://raw.githubusercontent.com/eigenweltlabs/legalwork/7ad46c806fbd872aa2c1886674a5cf2f7c50715c/LICENSE";
+    const url = "https://cdn.jsdelivr.net/gh/eigenweltlabs/legalwork@7ad46c806fbd872aa2c1886674a5cf2f7c50715c/LICENSE";
     const digest = "ae2380682b457ec03e2b36b54a64e2cc6c21727c3d3b64dfb3c6f16ee4c6ebae";
     const sockets = new Set<Socket>();
     const tcp = createServer((socket) => { sockets.add(socket); socket.on("close", () => sockets.delete(socket)); socket.pipe(socket); });

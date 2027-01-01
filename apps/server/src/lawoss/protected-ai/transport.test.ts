@@ -1,15 +1,23 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ApprovalService } from "../../approvals.js";
 import { brokerRequest, prepareOutboundRequest } from "../../agent-sandbox/network.js";
+import { DocumentPreparation } from "../../document-preparation/service.js";
+import { OcrManager } from "../../ocr/manager.js";
 import { closeOrgPolicyRuntime, scheduleOrgPolicySync } from "../../org-policy.js";
 import { writeEigenweltConnection } from "../../eigenwelt-connection-store.js";
 import { GLOBAL_PROVIDERS_ID, writeRuntimeOpencodeConfig } from "../../runtime-opencode-config-store.js";
 import { syntheticHostConfig } from "../test-support/host-config.js";
+import { fakeProtectedGuest } from "../test-support/protected-guest.js";
+import { LawossDocuments } from "../documents/service.js";
 import { compareAndSetGovernanceProfile } from "../ai-governance-store.js";
 import { evaluateTransfer } from "../ai-governance.js";
 import { ProtectedAiTransport, protectedAiTarget } from "./transport.js";
+import { ProtectedDocumentRuntime } from "./runtime.js";
+import type { ProtectedVmOpen } from "./vm-engine.js";
 import { nativeRow } from "../test-support/native-config.js";
 
 const scope = {workspaceId: "fixture", matterId: "matter", jurisdictions: ["CZ" as const]};
@@ -233,9 +241,10 @@ test("a buffered provider response waits for its outstanding inspection and cann
 // v2 provider definition has no `settings.apiKey`. The wire-scope account must be that engine credential.
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 async function engineCredentials(f: Awaited<ReturnType<typeof makeFixture>>, initial: string | null) {
-  let key = initial, failing = false;
+  let key = initial, failing = false, reads = 0;
   const engine = Bun.serve({hostname: "127.0.0.1", port: 0, fetch(request) {
     if (new URL(request.url).pathname !== "/api/credential") return new Response(null, {status: 404});
+    reads++;
     if (failing) return new Response(null, {status: 500});
     return Response.json({data: key === null ? [] : [
       {id: "cred_other", integrationID: "other", label: "Other", active: true, value: {type: "key", key: "OTHER-ACCOUNT"}},
@@ -245,8 +254,56 @@ async function engineCredentials(f: Awaited<ReturnType<typeof makeFixture>>, ini
   }});
   f.config.opencodeBaseUrl = engine.url.toString();
   await writeRuntimeOpencodeConfig(f.config, GLOBAL_PROVIDERS_ID, () => nativeRow({provider: {fixture: {npm: "@ai-sdk/openai-compatible", options: {baseURL: f.receiver.url.origin + "/v1"}, models: {fixture: {}}}}}));
-  return {engine, rotate: (value: string | null) => {key = value;}, fail: () => {failing = true;}};
+  return {engine, reads: () => reads, rotate: (value: string | null) => {key = value;}, fail: () => {failing = true;}};
 }
+
+test("the protected runtime and transport read the account once per fresh wire check", async () => fixture(async f => {
+  const workspace = {id: "fixture", name: "Synthetic", path: f.root, preset: "", workspaceType: "local" as const};
+  f.config.workspaces = [workspace];
+  const database = new Database(":memory:");
+  let bytes: Buffer;
+  try { database.exec("CREATE TABLE fixture(id TEXT)"); bytes = database.serialize(); }
+  finally { database.close(); }
+  const guest = fakeProtectedGuest({sessionId: "ses_wire", checkpoint: {bytes, sha256: createHash("sha256").update(bytes).digest("hex")}});
+  const measurements = {engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64)};
+  const opened = Promise.withResolvers<ProtectedVmOpen>();
+  const native = await engineCredentials(f, "FIRST-ACCOUNT");
+  const ocr = new OcrManager(join(f.root, "ocr")), preparation = new DocumentPreparation(ocr), documents = new LawossDocuments(f.config, preparation);
+  let inspections = 0, rotateAt = 0;
+  const runtime = new ProtectedDocumentRuntime({config: f.config, approvals: f.approvals, documents,
+    getGuestBundle: async () => ({directory: f.root, emptyDirectory: f.root, measurements, currentBinding: async () => {
+      if (++inspections === rotateAt) native.rotate("ROTATED-ACCOUNT");
+      return measurements;
+    }}),
+    openEngine: async input => {opened.resolve(input); return guest.engine;},
+  });
+  try {
+    await writeFile(join(f.root, "selected.txt"), "SYNTHETIC-EVIDENCE");
+    const [source] = await documents.prepare(workspace, ["selected.txt"]);
+    for (let i = 0; i < 200 && (await documents.list(workspace))[0]?.status !== "readable"; i++) await Bun.sleep(10);
+    await runtime.open({workspaceId: workspace.id, providerId: "fixture", modelId: "fixture", sources: [{id: source.id, hash: source.hash}]}, AbortSignal.timeout(3000));
+    const engine = await opened.promise;
+    const dispatch = () => engine.handleOutbound(outbound(), AbortSignal.timeout(3000));
+    inspections = 0;
+    const before = native.reads();
+    expect((await dispatch()).status).toBe(200);
+    // Initial, after review, before DNS, before connect, after response, plus any in-flight checks.
+    expect(inspections).toBeGreaterThanOrEqual(5);
+    expect(native.reads() - before).toBe(inspections);
+    expect(f.received).toEqual([{body, authorization: "Bearer FIRST-ACCOUNT"}]);
+    inspections = 0;
+    rotateAt = 4; // Change while remeasuring for the final pre-connect gate.
+    await expect(dispatch()).rejects.toMatchObject({code: "host_decision_stale"});
+    expect(inspections).toBe(4);
+    // The classified operation remains pinned even at the start of a new dispatch.
+    await expect(dispatch()).rejects.toMatchObject({code: "host_decision_stale"});
+    expect(inspections).toBe(5);
+    expect(f.reviewed).toHaveLength(3); // Classification plus both native wire decisions.
+    expect(f.received).toHaveLength(1);
+  } finally {
+    try {await runtime.close();} finally {native.engine.stop(true); await documents.stop(); preparation.stop(); ocr.stop();}
+  }
+}));
 
 test("engine v2 key from the credential store binds the wire-scope account and reaches only the provider (#534)", async () => fixture(async f => {
   const native = await engineCredentials(f, "synthetic-local-only");

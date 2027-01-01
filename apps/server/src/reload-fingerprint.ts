@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 
 import type { ReloadReason } from "./types.js";
 import { exists } from "./utils.js";
+import { withProjectSkillTree } from "./workspace-files.js";
 
 export const fingerprintedReloadReasons: ReloadReason[] = [
   "config",
@@ -109,28 +110,54 @@ async function collectFiles(workspaceRoot: string, reason: ReloadReason): Promis
   return Array.from(files).sort((a, b) => a.localeCompare(b));
 }
 
-export async function computeReloadFingerprint(workspaceRoot: string, reason: ReloadReason): Promise<string> {
+// Retain names only for small trees. Larger ones still emit the reason when
+// the aggregate digest changes, without guessing which file triggered it.
+export type ReloadFileHints = { files?: Map<string, string> };
+
+export async function computeReloadFingerprint(workspaceRoot: string, reason: ReloadReason, hints?: ReloadFileHints): Promise<string> {
+  const scan = () => fingerprintTree(workspaceRoot, reason, hints);
+  return reason === "skills" ? withProjectSkillTree(workspaceRoot, scan) : scan();
+}
+
+async function fingerprintTree(workspaceRoot: string, reason: ReloadReason, hints?: ReloadFileHints) {
   const root = resolve(workspaceRoot);
-  const hash = createHash("sha256");
+  let hash = createHash("sha256");
   hash.update(`reason:${reason}\0`);
 
   const files = await collectFiles(root, reason);
+  if (hints) hints.files = files.length <= 256 ? new Map() : undefined;
+  if (!files.length) return hash.digest("hex");
+  // A poll can include a large plugin. Reuse one buffer across the sweep and
+  // commit the file to the legacy digest only after reading all of its bytes.
+  const buffer = Buffer.allocUnsafe(64 * 1024);
   for (const file of files) {
-    let content: Buffer;
+    const handle = await open(file, "r").catch(() => undefined);
+    if (!handle) continue;
     try {
-      content = await readFile(file);
+      const info = await handle.stat();
+      if (!info.isFile()) continue;
+      const next = hash.copy();
+      const relPath = relative(root, file).split(/[\\/]+/).join("/");
+      next.update(`file\0${relPath}\0${info.size}\0`);
+      const content = hints?.files ? createHash("sha256") : undefined;
+      let remaining = info.size;
+      while (remaining > 0) {
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
+        if (!bytesRead) break;
+        const chunk = buffer.subarray(0, bytesRead);
+        next.update(chunk);
+        content?.update(chunk);
+        remaining -= bytesRead;
+      }
+      if (remaining) continue;
+      if (content) hints?.files?.set(file, content.digest("hex"));
+      hash = next.update("\0");
     } catch {
+      // As with a failed readFile, an unreadable entry contributes no bytes.
       continue;
+    } finally {
+      await handle.close();
     }
-
-    const relPath = relative(root, file).split(/[\\/]+/).join("/");
-    hash.update("file\0");
-    hash.update(relPath);
-    hash.update("\0");
-    hash.update(String(content.length));
-    hash.update("\0");
-    hash.update(content);
-    hash.update("\0");
   }
 
   return hash.digest("hex");

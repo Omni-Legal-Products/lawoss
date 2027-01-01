@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Canvas } from "@napi-rs/canvas";
 import { nativeCanvas, pdfAsset } from "./lazy-assets.js";
 import type { OcrContent, OcrPage } from "../ocr/types.js";
@@ -40,7 +41,12 @@ function loadRenderer() {
     if (!Reflect.has(globalThis, "Path2D")) Reflect.set(globalThis, "Path2D", Path2D);
     // Static module paths let Bun embed the worker instead of loading a sibling file.
     Reflect.set(globalThis, "pdfjsWorker", await import("pdfjs-dist/legacy/build/pdf.worker.mjs"));
-    return import("pdfjs-dist/legacy/build/pdf.mjs");
+    // PDF.js runs its worker on this thread. Separate the two cold module
+    // evaluations and the first document parse so pending requests can run.
+    await delay(0);
+    const pdf = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    await delay(0);
+    return pdf;
   })();
   return renderer;
 }
@@ -131,7 +137,14 @@ async function inspectPdfPages(bytes: Uint8Array, signal: AbortSignal, inspectVi
     if (selected.some(page => !Number.isInteger(page) || page < 1 || page > pdf.numPages))
       throw new ApiError(400, "pdf_page", `This PDF has ${pdf.numPages} pages. Choose existing page numbers.`);
     const pages: Array<PdfPageCoverage & { text: string; needsOcr: boolean }> = []; let size = 0;
+    let turnStarted = performance.now();
     for (const i of selected) {
+      // Text-only scans may finish every page through chained microtasks.
+      // Give other routes a turn after opening the file and during long scans.
+      if (!inspectVisualAdditions && (!pages.length || performance.now() - turnStarted >= 8)) {
+        await delay(0);
+        turnStarted = performance.now();
+      }
       signal.throwIfAborted();
       const page = await pdf.getPage(i), content = await page.getTextContent();
       const text = content.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : " ") : "").join("");

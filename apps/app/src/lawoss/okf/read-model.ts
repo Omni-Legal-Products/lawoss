@@ -161,7 +161,7 @@ export async function readWorkspaceMemory(
     const sent = snapshotLists.get(path);
     if (!pending && sent) cache.set(path, pending = Promise.resolve(sent));
     if (!pending) {
-      pending = client.listWorkspaceDirectory(workspaceId, path, { signal: options.signal }).then((result) => {
+      pending = client.listWorkspaceDirectory(workspaceId, path, { signal: options.signal, watch: false }).then((result) => {
         if (result.truncated) {
           truncated = true;
           problems.push({ path, message: "Neúplný výpis priečinka zo servera.", code: "okf.listing_incomplete" });

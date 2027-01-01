@@ -20,7 +20,7 @@ import { fakeEngineV2, startRealEngineV2 } from "../test-support/fake-engine-v2.
 import { nativeRow } from "../test-support/native-config.js";
 import { fakeProtectedGuest, GUEST_DIRECTORY } from "../test-support/protected-guest.js";
 import { removeTestDir } from "../test-support/remove-test-dir.js";
-import { registerProtectedRuntime } from "./dispatch.js";
+import { protectedEngineFetch, registerProtectedRuntime } from "./dispatch.js";
 import { ProtectedDocumentRuntime } from "./runtime.js";
 
 /**
@@ -135,22 +135,23 @@ async function hostGuest(bin: string, root: string): Promise<Guest> {
   } };
 }
 
-async function office() {
+async function office(caseDirectory: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lawoss-protected-app-flow-")));
   cleanups.push(() => removeTestDir(root));
-  const client = join(root, "prax", "Klient"), matter = join(client, "spis"), foreign = join(root, "prax", "Cudzí");
+  const client = join(root, "prax", "Klient"), matter = join(client, caseDirectory), foreign = join(root, "prax", "Cudzí");
   await mkdir(matter, { recursive: true }); await mkdir(foreign, { recursive: true });
   await writeFile(join(matter, "podklad.txt"), "SYNTETICKÝ PODKLAD CHRÁNENÉHO SPISU");
   return { root, client, matter: await realpath(matter), foreign };
 }
 
-for (const [name, bin, foreignFirst] of [
+for (const [name, bin, foreignFirst, caseDirectory = "spis"] of [
+  ["chránený chat priamo v koreňovom priečinku klienta", undefined, false, ""],
   ["falošný engine v2 a protokolový hosť", undefined, false],
   ["prvý prúd otvorí iný klient spoločného enginu", undefined, true],
   ...(binary ? [["skutočný engine v2 (bežný aj hosť na hostiteľovi)", binary, true] as const] : []),
 ] as const) {
   test(`${name}: so zapnutými AI hranicami fronta prijme chránenú úlohu, proxy ukáže jej udalosti, stav a chat a iný klient ho nevidí`, async () => {
-    const folders = await office();
+    const folders = await office(caseDirectory);
     // Ordinary engine shared by both clients, as the managed engine is.
     let engineUrl: string, auth: { opencodeUsername: string; opencodePassword: string } | undefined, createOrdinary: (directory: string) => Promise<string>;
     let ordinarySubscriptions: (() => number) | undefined;
@@ -184,14 +185,28 @@ for (const [name, bin, foreignFirst] of [
     const measurement = { engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64) };
     const sessionHint = "ses_protectedAppFlow";
     const guest = bin ? await hostGuest(bin, folders.root) : await protocolGuest(folders.root, sessionHint);
-    const runtime = new ProtectedDocumentRuntime({ config, approvals, documents, openEngine: guest.open,
+    let guestReads: URL[] | undefined;
+    let onGuestStatus: (() => void) | undefined;
+    const runtime = new ProtectedDocumentRuntime({ config, approvals, documents, openEngine: async () => {
+      const engine = await guest.open();
+      return { ...engine, fetch: (request: Request) => {
+        if (request.method === "GET") {
+          const url = new URL(request.url);
+          guestReads?.push(url);
+          if (url.pathname === "/api/session/active") onGuestStatus?.();
+        }
+        return engine.fetch(request);
+      } };
+    },
       getGuestBundle: async () => ({ directory: folders.root, emptyDirectory: folders.root, measurements: measurement, currentBinding: async () => measurement }) });
     const unregister = registerProtectedRuntime(config, runtime);
-    cleanups.push(async () => { guest.release(); unregister(); await runtime.close(); });
+    cleanups.push(async () => { unregister(); await runtime.close(); });
     const privateStreams = spyOn(runtime, "events");
     cleanups.push(() => privateStreams.mockRestore());
     const server = await startServer(config);
     cleanups.push(() => server.stop());
+    // Unblock a held turn before server shutdown waits for queue delivery.
+    cleanups.push(guest.release);
     const base = `http://127.0.0.1:${server.port}`;
     const headers = { authorization: "Bearer client", "x-legalwork-host-token": "host", "content-type": "application/json" };
     const call = async (path: string, init: RequestInit = {}) => {
@@ -199,9 +214,9 @@ for (const [name, bin, foreignFirst] of [
       return { status: response.status, body: await response.json().catch(() => null) as any };
     };
 
-    const [source] = await documents.prepare(config.workspaces[0]!, ["spis/podklad.txt"]);
+    const [source] = await documents.prepare(config.workspaces[0]!, [caseDirectory ? `${caseDirectory}/podklad.txt` : "podklad.txt"]);
     for (let i = 0; i < 300 && (await documents.list(config.workspaces[0]!))[0]?.status !== "readable"; i++) await Bun.sleep(10);
-    const opened = await runtime.open({ workspaceId: "klient", caseDirectory: "spis", providerId: "fixture", modelId: "fixture", sources: [{ id: source!.id, hash: source!.hash }] }, AbortSignal.timeout(60_000));
+    const opened = await runtime.open({ workspaceId: "klient", caseDirectory, providerId: "fixture", modelId: "fixture", sources: [{ id: source!.id, hash: source!.hash }] }, AbortSignal.timeout(60_000));
     const protectedId = opened.session.id;
     if (!bin) expect(protectedId).toBe(sessionHint);
     expect(opened.session.location.directory).toBe(folders.matter);
@@ -251,14 +266,97 @@ for (const [name, bin, foreignFirst] of [
     let busy: Record<string, unknown> = {};
     for (let i = 0; i < 300 && !Object.hasOwn(busy, protectedId); i++) { busy = await active("klient"); if (!Object.hasOwn(busy, protectedId)) await Bun.sleep(20); }
     expect(Object.keys(busy)).toContain(protectedId);
-    const during = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`);
+    const sessionPath = `/api/session/${protectedId}`;
+    // Let both event subscriptions finish their own initial scope reads.
+    // Only the real engine confirms this submitted turn with its own start event.
+    const subscribed = (stream: string) => stream.split("\n").some(line => line.includes(protectedId)
+      && (!bin || line.includes('"session.execution.started"')));
+    const bothSubscribed = () => subscribed(frames.klient) && subscribed(frames.druhe);
+    for (let i = 0; i < 300 && !bothSubscribed(); i++) await Bun.sleep(20);
+    expect(bothSubscribed()).toBe(true);
+    const pollReads: URL[] = [];
+    guestReads = pollReads;
+    try {
+      expect(Object.keys(await active("klient"))).toContain(protectedId);
+      expect(Object.keys(await active("klient"))).toContain(protectedId);
+      expect(pollReads.filter(url => url.pathname === sessionPath)).toHaveLength(0);
+      // An explicit session inspection must still check the guest's ID and location.
+      expect((await call(`/workspace/klient/opencode${sessionPath}`)).status).toBe(200);
+      expect(pollReads.filter(url => url.pathname === sessionPath)).toHaveLength(1);
+    } finally { guestReads = undefined; }
+    if (caseDirectory) {
+      config.workspaces.push(workspace("nested", folders.matter));
+      try { expect(Object.keys(await active("klient"))).not.toContain(protectedId); }
+      finally { config.workspaces.pop(); }
+    }
+    // The ordinary engine is shared by clients. It cannot supply an active
+    // row for a foreign, stale or idle protected session by copying its ID.
+    const ordinaryStatus = { [ordinary]: { type: "running" } };
+    const spoofed = async (id: string) => {
+      const fallback = Object.assign(async () => Response.json({ data: { ...ordinaryStatus, [protectedId]: { type: "running" } } }),
+        { preconnect: fetch.preconnect });
+      return (await protectedEngineFetch(config, id, fallback)(`${engineUrl}/api/session/active`)).json();
+    };
+    expect(await spoofed("cudzi")).toEqual({ data: ordinaryStatus });
+    const originalHash = measurement.pluginSha256;
+    measurement.pluginSha256 = "f".repeat(64);
+    try {
+      expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+      expect(await spoofed("klient")).toEqual({ data: ordinaryStatus });
+    }
+    finally { measurement.pluginSha256 = originalHash; }
+    if (!bin) {
+      // The protocol guest reports busy by GET. Change the measured bundle
+      // after the initial authority check, while that lookup is in flight.
+      onGuestStatus = () => { measurement.pluginSha256 = "f".repeat(64); };
+      try {
+        expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+        expect(measurement.pluginSha256).not.toBe(originalHash);
+      } finally { onGuestStatus = undefined; measurement.pluginSha256 = originalHash; }
+    }
+    expect(Object.keys(await active("klient"))).toContain(protectedId);
+    // The generation panel needs the real tail and active state. A protected
+    // guest cannot run todowrite, so it needs no second assistant-history walk.
+    const reads: URL[] = [];
+    guestReads = reads;
+    const during = await call(`/workspace/klient/sessions/${protectedId}/snapshot?limit=20`).finally(() => { guestReads = undefined; });
     expect(during.status).toBe(200);
     expect(during.body.item.status.type).toBe("busy");
+    expect(during.body.item.session.id).toBe(protectedId);
+    expect(during.body.item.messages).toContainEqual(expect.objectContaining({ id: messageId }));
+    expect(during.body.item.todos).toEqual([]);
+    expect(reads.map(url => url.pathname)).toContain(sessionPath);
+    // The protocol fixture emits only session.status, so it still requires a guest read.
+    expect(reads.some(url => url.pathname === "/api/session/active")).toBe(!bin);
+    const history = reads.filter(url => url.pathname === `${sessionPath}/message`);
+    expect(history.some(url => url.searchParams.get("limit") === "20" && url.searchParams.get("order") === "desc")).toBe(true);
+    expect(history.map(url => url.searchParams.get("type"))).not.toContain("assistant");
     expect(Object.keys(await active("cudzi"))).not.toContain(protectedId);
-    const listed = await call("/workspace/klient/sessions");
+    // The host composes a root list and a nested list. One such HTTP read
+    // needs just one guest lookup. The next listing must consult it again.
+    const list = async (query = "") => {
+      const observed: URL[] = [];
+      guestReads = observed;
+      const result = await call(`/workspace/klient/sessions${query}`).finally(() => { guestReads = undefined; });
+      expect(result.status).toBe(200);
+      expect(observed.filter(url => url.pathname === sessionPath)).toHaveLength(1);
+      return result;
+    };
+    const listed = await list();
     expect(listed.body.items).toContainEqual(expect.objectContaining({ id: protectedId, location: expect.objectContaining({ directory: folders.matter }) }));
     expect(listed.body.items.map((item: { id: string }) => item.id)).toContain(ordinary);
+    expect((await list()).body.items).toContainEqual(expect.objectContaining({ id: protectedId }));
+    expect((await list("?search=NO_MATCH_91e2")).body.items).toEqual([]);
     expect((await call("/workspace/cudzi/sessions")).body.items.map((item: { id: string }) => item.id)).not.toContain(protectedId);
+    const otherDirectory = caseDirectory ? folders.client : join(folders.client, "other");
+    if (!caseDirectory) await mkdir(otherDirectory);
+    const excludedReads: URL[] = [];
+    guestReads = excludedReads;
+    const excluded = await call(`/workspace/klient/opencode/api/session?${new URLSearchParams({ directory: otherDirectory })}`)
+      .finally(() => { guestReads = undefined; });
+    expect(excluded.status).toBe(200);
+    expect(excluded.body.data.map((item: { id: string }) => item.id)).not.toContain(protectedId);
+    expect(excludedReads.filter(url => url.pathname === sessionPath)).toHaveLength(0);
     const proxied = await call(`/workspace/klient/opencode/api/session?${new URLSearchParams({ directory: folders.matter })}`);
     expect(proxied.body.data.map((item: { id: string }) => item.id)).toContain(protectedId);
     expect((await call(`/workspace/cudzi/opencode/api/session?${new URLSearchParams({ directory: folders.foreign })}`)).body.data.map((item: { id: string }) => item.id)).not.toContain(protectedId);
@@ -273,7 +371,13 @@ for (const [name, bin, foreignFirst] of [
     expect(queue).toMatchObject({ completedIds: expect.arrayContaining([queueId]) });
     expect(guest.prompts()).toBe(1);
     for (let i = 0; i < 300 && Object.hasOwn(await active("klient"), protectedId); i++) await Bun.sleep(20);
-    expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+    const idleReads: URL[] = [];
+    guestReads = idleReads;
+    try {
+      expect(Object.keys(await active("klient"))).not.toContain(protectedId);
+      expect(idleReads.some(url => url.pathname === "/api/session/active")).toBe(true);
+    } finally { guestReads = undefined; }
+    expect(await spoofed("klient")).toEqual({ data: ordinaryStatus });
 
     // The live stream of this client carried the protected chat's status with the host case directory;
     // the other client's stream never named it, and no frame exposed the guest scratch path.

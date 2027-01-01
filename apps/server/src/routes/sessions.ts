@@ -148,7 +148,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       const protectedRuntime = protectedRuntimeForSession(config, workspaceId, sessionId);
       if (protectedRuntime) {
         // Engine v2 `session.active` shape: an idle protected session is absent.
-        const statuses: unknown = await (await protectedRuntime.workspaceStatus(workspaceId, new Request("http://protected/api/session/active"))).json();
+        const statuses: unknown = await (await protectedRuntime.workspaceStatus(workspaceId, new Request("http://protected/api/session/active"), sessionId)).json();
         return isRecord(statuses) && isRecord(statuses.data) && !Object.hasOwn(statuses.data, sessionId);
       }
       return nativeQueue.idle(workspaceId, sessionId);
@@ -276,8 +276,8 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     return items.filter((_, index) => kept[index]);
   }
   async function listWorkspaceSessions(workspace: WorkspaceInfo, input: { roots?: boolean; start?: number; search?: string; limit?: number }, signal?: AbortSignal) {
-    const client = createEngineClient(config, workspace);
     const root = workspaceEngineLocation(workspace).directory;
+    const client = createEngineClient(config, workspace, { sessionListRoot: root });
     // LAWOSS: validate engine payloads before reading their location (malformed list → 502, not 500).
     const scoped = buildSessionList(await listEngineSessions(client, { directory: root,
       ...(input.roots ? { parentID: null } : {}), search: input.search,
@@ -298,9 +298,9 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     const filtered = start === undefined ? sessions : sessions.filter(session => session.time.updated >= start);
     return buildSessionList(input.limit === undefined ? filtered : filtered.slice(0, input.limit));
   }
-  async function readSessionConnection(workspace: WorkspaceInfo, sessionID: string, fileReferences = false) {
+  async function readSessionConnection(workspace: WorkspaceInfo, sessionID: string, fileReferences = false, signal?: AbortSignal) {
     const client = createSessionReadClient(config, workspace, sessionID, fileReferences);
-    const session = await getWorkspaceEngineSession(client, workspace, sessionID);
+    const session = await getWorkspaceEngineSession(client, workspace, sessionID, signal);
     return { client, ...await prepareSessionHistoryUndo(config, workspace, client, session) };
   }
   async function readWorkspaceSession(workspace: WorkspaceInfo, sessionID: string) {
@@ -312,19 +312,20 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     return { items, session: buildSession(session) };
   }
   async function readMessageTail(workspace: WorkspaceInfo, sessionID: string, limit: number | undefined, client: WorkspaceOpencodeClient,
-      current: ReturnType<WorkspaceOpencodeClient["session"]["active"]>) {
-    const [messages, active] = await Promise.all([listEngineMessages(client, sessionID, { limit, order: "desc" }), current]);
+      current: ReturnType<WorkspaceOpencodeClient["session"]["active"]>, signal?: AbortSignal) {
+    const [messages, active] = await Promise.all([listEngineMessages(client, sessionID, { limit, order: "desc" }, { signal }), current]);
     // LAWOSS: a turn the provider rejected (lawoss provider-failure observer) is shown as failed once idle.
     return buildSessionMessages(await applySessionProviderFailures(config, workspace.id, sessionID,
       await applySessionUsageLimits(config, workspace.id, sessionID, messages.reverse()), !active[sessionID]));
   }
-  async function readTodos(client: WorkspaceOpencodeClient, sessionID: string) {
+  async function readTodos(client: WorkspaceOpencodeClient, sessionID: string, signal?: AbortSignal) {
     // Native todos live in the latest completed todowrite metadata, possibly
     // before a compaction or the current UI message page.
     let cursor: string | undefined;
     const seen = new Set<string>();
     do {
-      const page = await client.message.list({ sessionID, type: "assistant", ...(cursor ? { cursor } : { order: "desc" }) });
+      signal?.throwIfAborted();
+      const page = await client.message.list({ sessionID, type: "assistant", ...(cursor ? { cursor } : { order: "desc" }) }, { signal });
       const todos = sessionTodos([...page.data].reverse());
       if (todos !== undefined) return todos;
       cursor = page.cursor.next ?? undefined;
@@ -333,11 +334,15 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     } while (cursor);
     return [];
   }
-  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; omitTodos?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }) {
-    const { client, session, state: undo } = await readSessionConnection(workspace, sessionID, input.fileReferences);
+  async function readWorkspaceSessionSnapshot(workspace: WorkspaceInfo, sessionID: string, input: { limit?: number; fileReferences?: boolean; page?: boolean; omitTodos?: boolean; cursor?: string; pageOrder?: "asc" | "desc" }, signal: AbortSignal) {
+    // Capture the same owner as the read client before any await. The protected
+    // guest can only run document tools, so it has no todowrite history to scan.
+    const protectedSession = protectedRuntimeForSession(config, workspace.id, sessionID);
+    const { client, session, state: undo } = await readSessionConnection(workspace, sessionID, input.fileReferences, signal);
+    signal.throwIfAborted();
     const limit = Math.min(input.limit ?? 140, 140);
     let page = input.page ? await client.message.list({ sessionID, limit,
-      ...(input.cursor ? { cursor: input.cursor } : { order: input.pageOrder ?? "desc" }) }) : undefined;
+      ...(input.cursor ? { cursor: input.cursor } : { order: input.pageOrder ?? "desc" }) }, { signal }) : undefined;
     // Staged undo keeps the engine's later records. Start the visible live tail
     // immediately before the undo point, even when it is many pages back.
     if (page && !input.cursor && input.pageOrder !== "asc" && session.revert) {
@@ -351,15 +356,16 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
         if (!cursor) { if (!found) page = { ...page, data: [] }; break; }
         if (seen.has(cursor)) throw new ApiError(502, "opencode_invalid_cursor", "The engine repeated a history cursor.");
         seen.add(cursor);
-        page = await client.message.list({ sessionID, limit, cursor });
+        signal.throwIfAborted();
+        page = await client.message.list({ sessionID, limit, cursor }, { signal });
       }
     }
     // Use one authoritative status for both the message tail and snapshot.
-    const current = client.session.active();
+    const current = client.session.active({ signal });
     const [messages, todos, active] = await Promise.all([
       page ? applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()).then(buildSessionMessages)
-        : readMessageTail(workspace, sessionID, input.limit, client, current),
-      page && input.omitTodos ? [] : readTodos(client, sessionID),
+        : readMessageTail(workspace, sessionID, input.limit, client, current, signal),
+      protectedSession || (page && input.omitTodos) ? [] : readTodos(client, sessionID, signal),
       current,
     ]);
     const historyProvenance = {...await readSessionHistoryProvenance(config, workspace, session, messages), ...(undo ? {undo} : {})};
@@ -589,7 +595,7 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
       omitTodos: ctx.url.searchParams.get("todos") === "omit",
       cursor: ctx.url.searchParams.get("cursor") || undefined,
       pageOrder: ctx.url.searchParams.get("pageOrder") === "asc" ? "asc" : "desc",
-    });
+    }, ctx.request.signal);
     return jsonResponse({ item });
   });
 

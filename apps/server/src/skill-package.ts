@@ -69,7 +69,7 @@ export async function readSkillPackageFile(skillPath: string, expectedDirectory:
   const directory = await skillPackageDirectory(skillPath);
   if (directory !== expectedDirectory) throw new ApiError(409, "skill_package_changed", "The skill moved or was replaced by another package. Load it again.");
   const bytes = await packageBytes(directory, path);
-  const pages = extname(path).toLowerCase() === ".docx" ? docxEvidence(bytes) : null;
+  const pages = extname(path).toLowerCase() === ".docx" ? await docxEvidence(bytes) : null;
   let text: string;
   try { text = pages ? pages.map(page => page.text).join("\n\n") : new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { throw new ApiError(415, "skill_resource_binary", "Use the skill's sandbox mount for this binary file."); }

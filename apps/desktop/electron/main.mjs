@@ -1,3 +1,4 @@
+import { isRustVariant, rustRuntimeBootstrap } from "./lawoss-rust-variant.mjs"; // must stay first: sets env for the test variant
 import { nativeBundledDisplayId } from "./bundled-workflow-presentation.mjs";
 import { acceptUiLocaleReport, createNativeLocaleState, nativeCopy, preferredSystemLocale, systemLanguageList, systemLanguagesArgument } from "./native-locale.mjs";
 import { getAppBuildInfo } from './build-info.mjs';
@@ -107,7 +108,7 @@ import { FORK_RELEASE_DOWNLOAD_BASE_URL, FORK_RELEASES_URL, brandAppName } from 
 import { canonicalTypedDirectory, pickedDirectories } from "./lawoss-picked-path.mjs";
 import { lawossFolderState } from "./lawoss-folder-state.mjs";
 import { withoutClaudeGlobalSkills } from "./lawoss-skill-roots.mjs";
-import { applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
+import { applyMacRendererBudget, applyRendererHeapLimit } from "./lawoss-memory-budget.mjs";
 import { ignoreClosedOutput } from "./lawoss-closed-output.mjs";
 
 // LAWOSS: skončený čitateľ stdout/stderr (EPIPE) nezhodí hlavný proces.
@@ -547,7 +548,7 @@ if (process.platform === "darwin") {
 }
 const userDataOverride = process.env.LEGALWORK_ELECTRON_USERDATA?.trim();
 // Isolated test profiles must not take over the installed app's deep links.
-if (app.isPackaged && !userDataOverride) {
+if (app.isPackaged && !userDataOverride && !isRustVariant) {
   app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL_SCHEME);
 }
 if (userDataOverride) {
@@ -693,6 +694,7 @@ if (extraLaunchArgs) {
   }
 }
 // LAWOSS: limit haldy V8 rendererov, rozpočet RAM 2 GB (#367); po ELECTRON_EXTRA_LAUNCH_ARGS, tie majú prednosť.
+applyMacRendererBudget(app);
 applyRendererHeapLimit(app);
 // Browser automation uses the per-tab broker, not Chromium's global listener.
 configureRemoteDebugging(app);
@@ -1299,6 +1301,13 @@ const supportTicketConfirmations = createSupportTicketConfirmations();
 const serverProcessHostMode = serverProcessMode({ userDataDirectory: app.getPath("userData") });
 const runtimeManager = createRuntimeManager({
   app,
+  onServerConnectionChanged() {
+    for (const window of [mainWindow, ...secondaryWindows]) {
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed() && isAppUrl(window.webContents.getURL())) {
+        window.webContents.send("lawoss:desktop-server-changed");
+      }
+    }
+  },
   // Chromium networking follows the system/PAC proxy and enterprise certificates.
   modelDownloadFetch: (url, init) => session.defaultSession.fetch(url, { ...init, credentials: "omit" }),
   getApprovalWindow: () => mainWindow,
@@ -2127,6 +2136,7 @@ const desktopCommandHandlers = {
       return runtimeManager.prepareFreshRuntime();
   },
   "runtimeBootstrap": async (event, ...args) => {
+    if (isRustVariant) return rustRuntimeBootstrap(ensureRuntimeBootstrap, runtimeManager.legalworkServerInfo);
       return ensureRuntimeBootstrap();
   },
   "supportBundleCollect": async (event, ...args) => {

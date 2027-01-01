@@ -64,7 +64,10 @@ const endpointRefresh=corpus.mode==='synthetic' && !debugPair;
 let cdp;
 const diagnostics = createNativeDiagnostics({ enabled: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS === '1', ci: Boolean(process.env.CI), mode: corpus.mode, outputFile: process.env.LAWOSS_ISIR_NATIVE_DIAGNOSTICS_FILE, readGenerationResponseBody: requestId => cdp.send('Network.getResponseBody',{requestId}) });
 const nativeFetch = diagnostics.fetch;
-const stop = child => stopNativeChild(child,3000,{observe:diagnostics.ownedProcess});
+const stop = child => stopNativeChild(child,3000,{
+  observe:diagnostics.ownedProcess,
+  leaderFirst:process.platform==='darwin' && child.isirNativeQuitAcceptance?.pid===child.pid,
+});
 // LAWOSS v2: the selected derivative (packages/opencode-release/generated/selection.json) defines
 // the engine version and exact artifact. An explicit fixture is preflighted and, only when the bundled
 // selected engine is absent, staged as a verified artifact into the owned profile. PATH discovery is not permitted.
@@ -85,7 +88,7 @@ const children = [];
 let protectedApprovals;
 const approvalScopes = new Map();
 const approvalReceipts = [];
-const until = (read, description, timeout) => nativeUntil(async () => {protectedApprovals?.check(); return read();}, description, timeout);
+const until = (read, description, timeout) => nativeUntil(read, description, timeout, () => protectedApprovals?.check());
 let boundaryProbe;
 let recoveryVerificationStart;
 let recoveryRendererExpected;
@@ -515,6 +518,13 @@ try {
     });
     assert.equal(generation.error,undefined,`Production native tool failed: ${generation.error}`);
     assert.equal(generation.result.valid,true,JSON.stringify(generation.result.issues));
+    if (corpus.mode === 'synthetic') {
+      console.log('Native validation received', JSON.stringify({
+        caseIndex: index + 1,
+        elapsedMs: Date.now() - inferenceStartedAtMs,
+        sourceRequestCount: generation.receipts.length,
+      }));
+    }
     const actualHashes={};
     for(const output of generation.result.outputs) {
       actualHashes[output.path]=sha256(await readFile(path.join(workspace.path,output.path)));

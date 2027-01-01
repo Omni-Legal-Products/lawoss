@@ -6,6 +6,8 @@ on:
   pull_request:
     paths: &rust-paths
       - "lawoss/rust/**"
+      - "lawoss/ocr/**"
+      - "apps/server/resources/ocr/**"
       - "docs/rust/inventory.json"
       - "apps/server/src/calendar/**"
       - "apps/server/src/errors.ts"
@@ -17,6 +19,8 @@ on:
       - "apps/server/src/lawoss/atomic-write*.ts"
       - "apps/server/src/file-upload*.ts"
       - "apps/server/src/project-files.e2e.test.ts"
+      - "apps/desktop/electron/lawoss-rust-variant.mjs"
+      - "apps/desktop/electron/runtime*.mjs"
       - "apps/server/src/file-write-lock.ts"
       - "apps/server/src/lawoss/filesystem-boundary.ts"
       - "apps/server/src/routes/files.ts"
@@ -71,6 +75,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24.22.1
+
+      - name: Verify the OCR layout module and worker
+        working-directory: .
+        run: |
+          node lawoss/ocr/build.mjs
+          node lawoss/ocr/verify.mjs apps/server/resources/ocr
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2

@@ -34,11 +34,18 @@ on:
 permissions:
   contents: read
   actions: read
+# Desktop packaging and integration tests both request this engine on a PR.
+# Hold the lock from cache lookup through verified publication, before either
+# workflow allocates a compiler. Keep unrelated commits and releases independent.
+concurrency:
+  group: opencode-producer-${{ github.event_name == 'pull_request' && inputs.build-mode == 'development' && inputs.reuse-run-id == '' && github.sha || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   # 🟡 LAWOSS: výber runnera na ubuntu. macOS arm64 runnery GitHubu bývajú preťažené a beh
   # potom zruší job „not acquired by Runner“, hoci engine netreba kompilovať. Engine, ktorý už
   # je v cache, v artefakte základného commitu PR alebo vo výslovne prevzatom behu, sa stiahne
-  # a overí na ubuntu (overenie nezávisí od hostiteľa). Kompilácia ostáva na pinovanom macos-15.
+  # a overí na ubuntu (overenie nezávisí od hostiteľa). Vývojová kompilácia používa Intel, produkčná naďalej ARM64.
   runner:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -75,9 +82,16 @@ jobs:
       - name: Select the runner
         id: select
         env:
+          BUILD_MODE: ${{ inputs.build-mode }}
           PREBUILT: ${{ inputs.reuse-run-id != '' || steps.cache.outputs.cache-hit == 'true' || steps.base-producer.outputs.run-id != '' }}
         run: |
-          if [ "$PREBUILT" = true ]; then os=ubuntu-latest; else os=macos-15; fi
+          os=$(node --input-type=module <<'NODE'
+          import { engineBuilder } from './scripts/ci/build-opencode-host.mjs';
+          const { BUILD_MODE, PREBUILT } = process.env;
+          const { runner } = engineBuilder(BUILD_MODE);
+          console.log(BUILD_MODE === 'development' && PREBUILT === 'true' ? 'ubuntu-latest' : runner);
+          NODE
+          )
           echo "os=$os" >> "$GITHUB_OUTPUT"
           echo "Engine build runner: $os"
   build:

@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DynamicToolUIPart, UIMessage } from "ai";
 import { getAssistantRenderGroups, groupAssistantToolRuns, hasToolRunTail } from "../src/components/chat/utils";
 import { getToolHistoryLabel, getToolRunActivityLabel, getToolRunSummary } from "../src/components/tools/tool-presentation";
+import { SessionInboxIndicators } from "../src/components/chat/session-inbox-indicators";
+import { t } from "../src/i18n";
 import { ToolRun } from "../src/components/chat/tool-run";
 
 const bash: DynamicToolUIPart = { type: "dynamic-tool", toolName: "bash", toolCallId: "shell-1", state: "output-available", input: { command: "python3 -c 'private code'", description: "A long generated description" }, output: "private output" };
@@ -12,6 +14,24 @@ const reasoning: UIMessage["parts"][number] = { type: "reasoning", text: "privat
 function messages(parts: UIMessage["parts"][]) {
   return parts.map((parts, index) => ({ index, message: { id: `m${index}`, role: "assistant", parts } satisfies UIMessage }));
 }
+
+test("streaming sessions announce progress without continuously animating every sidebar entry", () => {
+  const running = renderToStaticMarkup(<SessionInboxIndicators status="thinking" isStreaming isActive unread={false} />);
+  const label = t("session.assistant_thinking");
+  expect(running).toContain('role="img"');
+  expect(running).toContain(`aria-label="${label}"`);
+  expect(running).toContain(`title="${label}"`);
+  expect(running).not.toContain("animate-spin");
+  expect(renderToStaticMarkup(<SessionInboxIndicators status="idle" isStreaming={false} isActive={false} unread={false} />)).toBe("");
+});
+
+test("live tool labels highlight briefly and then return to ordinary text", async () => {
+  const css = await Bun.file(new URL("../src/styles/design-system.css", import.meta.url)).text();
+  const rule = /\.lw-tool-shimmer\s*\{([^}]*)\}/.exec(css)?.[1];
+  expect(rule).toContain("animation: lw-tool-shimmer");
+  expect(rule).not.toContain("infinite");
+  expect(rule).not.toContain("transparent");
+});
 
 test("groups mixed commands across message boundaries, including intervening reasoning", () => {
   const items = messages([[bash], [reasoning], [{ type: "step-start" }, appTool], [{ type: "text", text: "Done." }], [{ ...bash, toolCallId: "shell-2" }]]);
@@ -67,6 +87,8 @@ test("a live command run stays active between calls and keeps its key when strea
   const between = renderToStaticMarkup(<ToolRun active parts={[bash]} showDetails={false} renderTool={() => null} />);
   expect(between).toContain("Reviewing results…");
   expect(between).toContain("lw-tool-shimmer");
+  expect(between).toContain('role="status"');
+  expect(between).toContain('aria-live="polite"');
   expect(between).toContain('aria-expanded="false"');
 });
 

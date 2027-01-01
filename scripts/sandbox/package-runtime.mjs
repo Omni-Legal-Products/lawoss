@@ -43,7 +43,7 @@ function bundle(original) {
   copyFileSync(canonical, output);
   chmodSync(output, 0o755);
   if (process.platform === 'darwin') {
-    assertMacOSMinimum(run('otool', ['-l', canonical]), name);
+    assertMacOSMinimum(run('otool', ['-l', canonical]), name, run('nm', ['-u', canonical]));
     const dependencies = run('otool', ['-L', canonical]).split('\n').slice(1).map((line) => line.trim().split(' (')[0]).filter(Boolean);
     for (const dependency of dependencies) {
       if (dependency === canonical || dependency.startsWith('/usr/lib/') || dependency.startsWith('/System/Library/')) continue;

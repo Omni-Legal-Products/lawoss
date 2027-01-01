@@ -48,12 +48,14 @@ for (const scenario of ["publish", "rollback", "close"]) {
         created.push(entry); return entry;
       } });
       const originalURL = config.opencodeBaseUrl, originalAffinity = config.managedImageAffinity(workspace);
+      assert.equal(config.canReleaseIdleLocations(originalURL), false);
       assert.equal(config.managedEngineRecoveryState().mode, "recovery");
       allowed = true;
       const promotion = lifecycle.refresh();
       let closing;
       try {
         await serviceStarted.promise;
+        assert.equal(config.canReleaseIdleLocations(originalURL), false);
         assert.equal(config.managedEngineRecoveryState().mode, "promoting", "binding pending must not advertise service ready");
         assert.equal(config.opencodeBaseUrl, originalURL);
         assert.equal(config.managedImageAffinity(workspace), undefined);
@@ -89,12 +91,22 @@ for (const scenario of ["publish", "rollback", "close"]) {
           assert.equal(workspace.baseUrl, created[1].url);
           assert.notEqual(config.managedImageAffinity(workspace), originalAffinity);
           assert.equal(config.managedImageAffinity(workspace).storageNamespace, originalAffinity.storageNamespace);
-          await config.withManagedEngineAdmission("held", async () => { admitted = true; });
+          const eligible = () => config.canReleaseIdleLocations(created[1].url);
+          assert.equal(config.canReleaseIdleLocations(originalURL), false);
+          assert.equal(eligible(), true);
+          await config.withManagedEngineAdmission("held", async () => { admitted = true; assert.equal(eligible(), false); });
           assert.equal(admitted, true);
+          const path = "/api/integration/synthetic/connect/command";
+          await config.observeManagedEngineResponse({ path, method: "POST", directory: workspace.path }, Response.json({ data: { attemptID: "test" } }));
+          assert.equal(eligible(), false);
+          await config.observeManagedEngineResponse({ path: path + "/test", method: "DELETE", directory: workspace.path }, Response.json({}));
+          await lifecycle.refresh();
+          assert.equal(eligible(), true);
         }
       } finally {
         serviceRelease.resolve(); rollbackRelease.resolve();
         await promotion; await (closing ?? lifecycle.close());
+        assert.equal(config.canReleaseIdleLocations, undefined);
       }
       console.log("completed controlled lifecycle " + scenario);
     `);

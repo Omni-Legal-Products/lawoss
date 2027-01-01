@@ -7,7 +7,7 @@ import { DocumentExports, exportInputSchema, validateInputSchema } from "../docu
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { realpath } from "../canonical-path.js";
 import { isPathWithin } from "../path-within.js";
-import type { LawossDocuments } from "../documents/service.js";
+import { inspectDocumentPairs, type DocumentPageRequest, type LawossDocuments } from "../documents/service.js";
 import type { WorkspaceInfo } from "../../types.js";
 
 const sourcesSchema = z.array(z.strictObject({ id: z.string().uuid(), hash: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(500);
@@ -29,6 +29,8 @@ async function selectedRoot(workspaceRoot: string, directory: string) {
   return {path, scope, identity: [path, info.dev, info.ino, scope, scopeInfo.dev, scopeInfo.ino]};
 }
 
+type DocumentSelection = { documents: LawossDocuments; workspace: WorkspaceInfo; sources: Array<{ id: string; hash: string }>; directory?: string };
+
 /** A guest capability owns selected prepared IDs, never a general workspace token. */
 export class ProtectedDocumentTools {
   private readonly exports: DocumentExports;
@@ -39,25 +41,35 @@ export class ProtectedDocumentTools {
     this.exports = new DocumentExports(documents);
   }
 
-  static async open(input: { documents: LawossDocuments; workspace: WorkspaceInfo; sources: Array<{ id: string; hash: string }>; directory?: string }): Promise<ProtectedDocumentTools> {
+  static async open(input: DocumentSelection) {
+    const tools = await this.forSelection(input);
+    await tools.inspectSources();
+    return tools;
+  }
+
+  // A historical read needs only a fresh binding, never a reusable tool capability.
+  static async inspectBinding(input: DocumentSelection) {
+    return (await this.forSelection(input)).currentBinding();
+  }
+
+  private static async forSelection(input: DocumentSelection) {
     const sources = sourcesSchema.parse(input.sources);
     if (new Set(sources.map(source => source.id)).size !== sources.length)
       throw new ApiError(400, "protected_source_selection", "Select each prepared source once.");
     const directory = input.directory ?? input.workspace.path;
     const selected = await selectedRoot(input.workspace.path, directory);
-    const tools = new ProtectedDocumentTools(input.documents, { ...input.workspace, path: selected.path }, sources,
+    return new ProtectedDocumentTools(input.documents, { ...input.workspace, path: selected.path }, sources,
       digest([input.workspace.id, ...selected.identity]), input.workspace.path, directory, selected.scope);
-    await tools.currentBinding();
-    return tools;
   }
 
-  async currentBinding(): Promise<{ sourceSetSha256: string; rootIdentity: string }> {
+  private async inspectSources(read?: DocumentPageRequest) {
     const root = await selectedRoot(this.rootReference, this.directoryReference);
     if (digest([this.workspace.id, ...root.identity]) !== this.rootIdentity)
       throw new ApiError(409, "protected_source_stale", "The selected project or case directory changed.");
-    const evidence = [];
-    for (const source of this.sources) {
-      const current = await this.documents.evidence(this.workspace, source.id);
+    const ids = this.sources.map(source => source.id);
+    const { evidence: inspected, descendants, page } = await this.documents.selectedEvidence(this.workspace, ids, { read });
+    const evidence = await inspectDocumentPairs(inspected, async (current, index) => {
+      const source = this.sources[index];
       if (current.hash !== source.hash || current.workspaceId !== this.workspace.id)
         throw new ApiError(409, "protected_source_stale", "The selected prepared evidence changed.");
       const physical = await resolveWorkspaceFilePath(this.workspace.path, current.provenance.sourcePath);
@@ -65,16 +77,18 @@ export class ProtectedDocumentTools {
         || protectedMetadataPath(relative(this.workspace.path, physical))
         || (current.provenance.attachmentName !== undefined && protectedMetadataPath(current.provenance.attachmentName)))
         throw new ApiError(403, "protected_source_denied", "Select case evidence without credentials or application instructions.");
-      // Re-admitting identical prepared evidence updates list ordering only.
-      // Keep every extraction revision, hash, page and provenance field bound.
-      const { admittedAt: _admittedAt, ...semanticEvidence } = current;
-      evidence.push(semanticEvidence);
-    }
-    const selected = new Set(this.sources.map(source => source.id));
-    const all = await this.documents.list(this.workspace);
+      return current;
+    });
+    const selected = new Set(ids);
     if (evidence.some(record => record.provenance.parentId && !selected.has(record.provenance.parentId))
-      || all.some(record => record.provenance.parentId && selected.has(record.provenance.parentId) && !selected.has(record.id)))
+      || [...descendants.keys()].some(id => !selected.has(id)))
       throw new ApiError(409, "protected_source_selection", "Select the original sources and their complete prepared attachment tree.");
+    return { evidence, page };
+  }
+
+  async currentBinding(): Promise<{ sourceSetSha256: string; rootIdentity: string }> {
+    // Re-admission only changes list order. Keep all revisions, pages and provenance bound.
+    const evidence = (await this.inspectSources()).evidence.map(({ admittedAt: _admittedAt, ...record }) => record);
     return { sourceSetSha256: digest(evidence.sort((a, b) => a.id.localeCompare(b.id))), rootIdentity: this.rootIdentity };
   }
 
@@ -82,10 +96,10 @@ export class ProtectedDocumentTools {
     signal.throwIfAborted();
     if (!["lawoss_documents_list", "lawoss_documents_read", "lawoss_documents_export", "lawoss_documents_validate"].includes(name))
       throw new ApiError(403, "protected_tool_denied", "This operation is not a protected document capability.");
-    await this.currentBinding();
+    const { evidence: sources } = await this.inspectSources();
     signal.throwIfAborted();
     if (name === "lawoss_documents_export" || name === "lawoss_documents_validate") {
-      const originals = (await this.documents.list(this.workspace)).filter(record => this.sources.some(source => source.id === record.id) && !record.provenance.parentId).map(record => record.id);
+      const originals = sources.filter(record => !record.provenance.parentId).map(record => record.id);
       const input = name === "lawoss_documents_export" ? exportInputSchema.parse(arguments_) : validateInputSchema.parse(arguments_);
       if (input.documentIds.length !== originals.length || new Set(input.documentIds).size !== originals.length || input.documentIds.some(id => !originals.includes(id)))
         throw new ApiError(403, "protected_source_denied", "Outputs must use exactly the selected original sources.");
@@ -109,10 +123,12 @@ export class ProtectedDocumentTools {
       const input = readSchema.parse(arguments_);
       if (!this.sources.some(source => source.id === input.id))
         throw new ApiError(403, "protected_source_denied", "This source was not selected for the operation.");
-      const content = await this.documents.read(this.workspace, input.id, input.offset, input.limit);
-      await this.currentBinding();
+      // Return the page from the final verified selection. A separate read
+      // would both repeat the hash and return bytes from a different revision.
+      const { page } = await this.inspectSources(input);
       signal.throwIfAborted();
-      return content;
+      if (!page) throw new ApiError(409, "protected_source_stale", "The selected document is unavailable.");
+      return page;
     }
     const input = listSchema.parse(arguments_);
     const selected = new Set(this.sources.map(source => source.id));

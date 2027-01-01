@@ -10,6 +10,7 @@ export function needsSandboxRuntime(paths) {
   return paths.some(path => /^(?:scripts\/sandbox\/|apps\/server\/(?:resources\/agent-sandbox\/|src\/(?:agent-sandbox|calculations)\/)|\.github\/actions\/setup-opencode\/)/.test(path)
     || /^\.github\/workflows\/(?:ci-tests|sandbox-runtime|ci-desktop-packaging)\.yml$/.test(path)
     || /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|constants\.json)$/.test(path)
+    || /^apps\/server\/src\/lawoss\/(?:protected-ai\/|sandbox-[^/]+\.ts$)/.test(path)
     || path === 'apps/server/package.json'
     || /^apps\/server\/src\/routes\/agent-sandbox(?:\.[^/]+)?\.ts$/.test(path)
     || /^apps\/desktop\/(?:electron\/runtime\.mjs|scripts\/prepare-sidecar\.mjs|electron-builder[^/]*)$/.test(path)

@@ -61,7 +61,10 @@ async function nativeInputFixture(mode, run, {register = true} = {}) {
     if(mode==='refused-discovery')response.statusCode=403;
     if(mode==='accepted-discovery')response.statusCode=202;
     if(mode==='redirected-discovery'&&discoveries===1){response.statusCode=302;response.setHeader('location','/redirected-targets');response.end();return;}
-    const complete=()=>response.end(JSON.stringify(present ? [{id: "owned-review", type: "page", url: "data:text/html;charset=utf-8,owned", webSocketDebuggerUrl: `ws://127.0.0.1:${server.address().port}/owned-review`}] : []));
+    const title = mode === "loading" && discoveries <= 2
+      ? (discoveries === 1 ? "" : "data:text/html;charset=utf-8,owned")
+      : "Review request";
+    const complete=()=>response.end(JSON.stringify(present ? [{title, id: "owned-review", type: "page", url: "data:text/html;charset=utf-8,owned", webSocketDebuggerUrl: `ws://127.0.0.1:${server.address().port}/owned-review`}] : []));
     if(mode==='interrupted-discovery'&&discoveries===2){releaseDiscovery=complete;return;}
     complete();
   });
@@ -69,6 +72,8 @@ async function nativeInputFixture(mode, run, {register = true} = {}) {
   const body = JSON.stringify({model: "synthetic", messages: [{role: "user", content: `Prepare a source registry CSV and factual summary Markdown in English.\nSelected sources (JSON): ${JSON.stringify([{id: source.id, hash: source.hash}])}`}], tools: [{type: "function", function: {name: "lawoss_documents_read", parameters: {}}}]});
   const binding = {scope, bodyHash: hash(body), target: hash(JSON.stringify({endpoint: expected.endpoint, providerId: expected.providerId, modelId: expected.modelId, account: hash(expected.apiKey)})), profiles: [], synthetic: true};
   const wire = `Source: Host\nWorkspace: ${expected.workspaceId}\nAction: ai.protected.synthetic\nSynthetic experiment → ${expected.endpoint}\nCurrent scope, model account identity, policy, protected runtime and legal-profile evidence (synthetic experiments provide no legal approval):\n${JSON.stringify(binding)}\n\nComplete serialized provider context (including system instructions and tool results):\n${body}`;
+  const connections = [];
+  sockets.on("connection", () => connections.push(discoveries));
   sockets.on("connection", socket => socket.on("message", bytes => {
     const message = JSON.parse(String(bytes));
     if (message.method === "Runtime.evaluate") {
@@ -89,9 +94,22 @@ async function nativeInputFixture(mode, run, {register = true} = {}) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const driver = createNativeProtectedApprover({mode: "synthetic", root: "/owned", profile: "/owned/profile", cdpOrigin: `http://127.0.0.1:${server.address().port}`, providerEndpoint: expected.endpoint.replace("/chat/completions", "")});
   if (register) driver.expectOperation(expected);
-  try {await run({driver, inputs, wire, discoveries: () => discoveries,releaseDiscovery:()=>releaseDiscovery?.()});}
+  try {await run({driver, inputs, wire, connections, discoveries: () => discoveries,releaseDiscovery:()=>releaseDiscovery?.()});}
   finally {await driver.close(); for (const socket of sockets.clients) socket.terminate(); await new Promise(resolve => sockets.close(resolve)); await new Promise(resolve => server.close(resolve));}
 }
+
+test("the data URL is discoverable before the native review document loads", async () => {
+  await nativeInputFixture("loading", async ({driver, inputs, connections}) => {
+    const deadline = Date.now() + 2000;
+    while (!driver.receipts.length && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      driver.check();
+    }
+    assert.deepEqual(connections, [3]);
+    assert.deepEqual(inputs.map(input => [input.type, input.x]), [["mousePressed", 50], ["mouseReleased", 50]]);
+    assert.equal(driver.receipts.length, 1);
+  });
+});
 
 test("native target discovery waits for a registered operation, then reviews the full real protocol", async () => {
   await nativeInputFixture("release-closes", async ({driver, inputs, discoveries}) => {

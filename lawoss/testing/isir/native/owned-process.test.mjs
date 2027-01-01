@@ -191,6 +191,78 @@ function forceFixture(snapshot){
   return f;
 }
 
+test('Electron waits for the leader to leave the census before sending TERM to surviving helpers',{skip:process.platform==='win32'},async()=>{
+  const a=identity(700001),b=identity(700002),c=identity(700003);
+  const f=sequenceFixture([[a,b],[a,b],[a,b],[a,b,c],[b,c],[b,c],[c],[]]);
+  f.options.leaderFirst=true;
+  await stopNativeChild(f.child,3,f.options);
+  assert.deepEqual(f.signals,[[a.pid,'SIGTERM'],[b.pid,'SIGTERM'],[c.pid,'SIGTERM']]);
+  assert.deepEqual(f.observations.filter(o=>o.stage==='signal-recheck').map(o=>o.knownLive),[2,2,1]);
+  assert.ok(f.observations.some(o=>o.stage==='term-wait'&&o.leaderExited&&o.unknown===1&&o.anchored));
+});
+
+test('Electron protects helpers through force escalation and rechecks every survivor after leader death',{skip:process.platform==='win32'},async()=>{
+  const a=identity(700001),b=identity(700002),c=identity(700003);
+  const f=sequenceFixture([[a,b]]);
+  f.options.leaderFirst=true;
+  let latest;
+  f.options.readTable=()=>{
+    const alive=!f.observations.some(o=>o.stage==='kill-wait');
+    latest=alive?[a,b]:[b,c].filter(row=>!f.signals.some(([pid])=>pid===row.pid));
+    return latest;
+  };
+  f.options.kill=(pid,kind)=>{
+    assert.equal(f.observations.at(-1).stage,'signal-recheck');
+    assert.ok(pid===a.pid||!latest.includes(a),'No helper may be killed while the browser is running');
+    f.signals.push([pid,kind]);
+    if(pid===a.pid&&kind==='SIGKILL')f.child.signalCode=kind;
+  };
+  await stopNativeChild(f.child,3,f.options);
+  assert.deepEqual(f.signals,[[a.pid,'SIGTERM'],[a.pid,'SIGKILL'],[b.pid,'SIGKILL'],[c.pid,'SIGKILL']]);
+  assert.equal(f.observations.filter(o=>o.stage==='signal-recheck').length,4);
+});
+
+test('Electron does not signal a deferred helper PID replaced at its TERM recheck',{skip:process.platform==='win32'},async()=>{
+  const a=identity(700001),b=identity(700002),c=identity(700003),replacement=identity(b.pid,{start:'new-birth'});
+  const f=sequenceFixture([[a,b,c],[a,b,c],[a,b,c],[b,c],[replacement,c],[c],[]]);
+  f.options.leaderFirst=true;
+  await stopNativeChild(f.child,2,f.options);
+  assert.deepEqual(f.signals,[[a.pid,'SIGTERM'],[c.pid,'SIGTERM']]);
+  assert.ok(f.observations.some(o=>o.stage==='signal-recheck'&&o.mismatched===1));
+});
+
+test('Electron defers a helper again if its fresh recheck still sees the browser',{skip:process.platform==='win32'},async()=>{
+  const a=identity(700001),b=identity(700002);
+  const f=sequenceFixture([[a,b],[a,b],[a,b],[b],[a,b],[b],[b],[]]);
+  f.options.leaderFirst=true;
+  await stopNativeChild(f.child,3,f.options);
+  assert.deepEqual(f.signals,[[a.pid,'SIGTERM'],[b.pid,'SIGTERM']]);
+  assert.deepEqual(f.observations.filter(o=>o.stage==='signal-recheck').map(o=>o.knownLive),[2,2,1]);
+});
+
+test('Electron refuses a force recheck with no surviving ownership anchor',{skip:process.platform==='win32'},async()=>{
+  const f=forceFixture(()=>[identity(700003)]);
+  f.options.leaderFirst=true;
+  await assert.rejects(stopNativeChild(f.child,1,f.options),/unverified surviving group members/);
+  assert.deepEqual(f.signals,[[700001,'SIGTERM']]);
+});
+
+test('Electron fails within the original stop budgets when the browser remains live after KILL',{skip:process.platform==='win32'},async()=>{
+  const f=sequenceFixture([[identity(700001),identity(700002)]]);
+  f.options.leaderFirst=true;
+  await assert.rejects(stopNativeChild(f.child,1,f.options),/Owned native descendants did not exit/);
+  assert.deepEqual(f.signals,[[700001,'SIGTERM'],[700001,'SIGKILL']]);
+  assert.equal(f.observations.filter(o=>o.stage==='signal-recheck').length,2);
+});
+
+test('Electron still refuses a surviving helper at the original force deadline',{skip:process.platform==='win32'},async()=>{
+  const a=identity(700001),b=identity(700002);
+  const f=sequenceFixture([[a,b],[a,b],[a,b],[b]]);
+  f.options.leaderFirst=true;
+  await assert.rejects(stopNativeChild(f.child,2,f.options),/Owned native descendants did not exit/);
+  assert.deepEqual(f.signals,[[a.pid,'SIGTERM'],[b.pid,'SIGTERM'],[b.pid,'SIGKILL']]);
+});
+
 test('force rechecks admit late identities and give each a separate fresh positive-PID signal',{skip:process.platform==='win32'},async()=>{
   const a=identity(700001),b=identity(700002),c=identity(700003),d=identity(700004);
   const f=forceFixture((f,read)=>{

@@ -1,5 +1,6 @@
 // Development-only build reuse. Production signing always starts from source.
 import assert from 'node:assert/strict';
+import { engineBuilder } from './build-opencode-host.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { appendFile, lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -63,7 +64,7 @@ export async function reusableBaseProducer({ identity, helpers, baseSha, baseRef
 
 // 🟡 LAWOSS: a manual or push run on dev, and the push run of a locked isolated-Mac branch
 // ci/local-macos/pr-N/SHA (no pull_request base), reuse a dev producer with identical engine
-// inputs. Otherwise that push run compiles on hosted macos-15 and waits for a runner.
+// inputs. Otherwise that push run compiles on the pinned development builder.
 export function lockedMacSha({ GITHUB_REF_NAME = '' } = {}) {
   return /^ci\/local-macos\/pr-\d+\/([a-f0-9]{40})$/.exec(GITHUB_REF_NAME)?.[1] ?? '';
 }
@@ -91,16 +92,16 @@ export async function verifyCachedEngine(directory) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let output;
   if (['key', 'base-producer'].includes(process.argv[2])) {
-    // 🟡 LAWOSS: kľúč vždy pre pinovaný builder (darwin-arm64), aby ho rovnako spočítal aj ubuntu
+    // 🟡 LAWOSS: kľúč vždy pre pinovaný vývojový builder, aby ho rovnako spočítal aj ubuntu
     // job, ktorý pred kompiláciou zisťuje, či engine už je v cache a macOS runner netreba.
-    const builder = 'darwin-arm64';
+    const { host: builder } = engineBuilder('development');
     const identity = { ...await sourceBuildIdentity({ mode: 'development', targets: recipe.targets }),
       host: builder, compiler: recipe.toolchain.executables[builder] };
     const selection = createHash('sha256').update(unsignedSelection(await readFile(new URL(`../../${SELECTION}`, import.meta.url)))).digest('hex');
     identity.sourcePolicySha256 = selection;
     identity.files = { ...identity.files, 'selection.json': selection };
     const helpers = {};
-    for (const name of ['build-opencode-derivative.mjs']) {
+    for (const name of ['build-opencode-derivative.mjs', 'build-opencode-host.mjs']) {
       helpers[name] = createHash('sha256').update(await readFile(new URL(name, import.meta.url))).digest('hex');
     }
     if (process.argv[2] === 'key') output = `key=${developmentCacheKey(identity, helpers)}\n`;

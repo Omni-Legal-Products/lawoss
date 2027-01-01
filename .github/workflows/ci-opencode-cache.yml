@@ -15,6 +15,7 @@ on:
       - docs/patches/opencode-*.receipt.json
       - scripts/ci/cache-opencode-derivative.mjs
       - scripts/ci/build-opencode-derivative.mjs
+      - scripts/ci/build-opencode-host.mjs
       - .github/workflows/ci-opencode-derivative.yml
       - .github/workflows/ci-opencode-cache.yml
   workflow_dispatch:

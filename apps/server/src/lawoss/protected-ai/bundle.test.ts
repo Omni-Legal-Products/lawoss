@@ -34,8 +34,12 @@ test.skipIf(!process.env.LAWOSS_PROTECTED_TEST_ENGINE)("restored document bundle
     versionProof: {version: pins.engineVersion, binarySha256: pin.binarySha256, environment: "linux-bookworm-guest"}};
   await writeFile(join(runtime, "protected-opencode-manifest.json"), JSON.stringify(manifest));
   for (const name of ["kernel", "initrd.gz", "protected-engine.mjs", "plugin.mjs"]) await writeFile(join(runtime, name), `SYNTHETIC LOADER FIXTURE ${name}`);
-  const files: Record<string, string> = {};
-  for (const name of ["protected-opencode", "protected-opencode-manifest.json", "kernel", "initrd.gz", "protected-engine.mjs"]) files[name] = digest(await readFile(join(runtime, name)));
+  const files: Record<string, string> = {"protected-opencode": pin.binarySha256};
+  for (const name of ["protected-opencode-manifest.json", "kernel", "initrd.gz", "protected-engine.mjs"]) files[name] = digest(await readFile(join(runtime, name)));
+  if (architecture === "arm64") {
+    await writeFile(join(runtime, "rootfs.squashfs"), "synthetic disk");
+    files["rootfs.squashfs"] = digest("synthetic disk");
+  }
   await writeFile(join(runtime, "manifest.json"), JSON.stringify({version: 1, architecture: architecture === "arm64" ? "aarch64" : "x86_64", files}));
   const create = protectedGuestBundleFactory(config, {runtimeDirectory: runtime, pluginPath: join(runtime, "plugin.mjs")});
   let bundle: Awaited<ReturnType<typeof create>> | undefined;
@@ -43,9 +47,17 @@ test.skipIf(!process.env.LAWOSS_PROTECTED_TEST_ENGINE)("restored document bundle
     const checkpoint = {path: snapshot, sha256: digest(checkpointBytes)};
     bundle = await create({modelId: "synthetic", operationId: "synthetic", checkpoint});
     expect(await readFile(join(bundle.directory, "snapshot.sqlite"))).toEqual(checkpointBytes);
-    expect(JSON.parse(await readFile(join(bundle.directory, "config.json"), "utf8")).checkpointSha256).toBe(checkpoint.sha256);
+    const settings = JSON.parse(await readFile(join(bundle.directory, "config.json"), "utf8"));
+    expect(settings.checkpointSha256).toBe(checkpoint.sha256);
+    expect(settings.systemEngineSha256).toBe(architecture === "arm64" ? pin.binarySha256 : undefined);
     expect(await bundle.currentBinding!()).toMatchObject({checkpointSha256: checkpoint.sha256});
     if (process.platform !== "win32") expect((await stat(join(bundle.directory, "plugin"))).mode & 0o777).toBe(0o500);
+    if (architecture === "arm64") {
+      await expect(stat(join(bundle.directory, "opencode"))).rejects.toMatchObject({code: "ENOENT"});
+      await writeFile(join(runtime, "rootfs.squashfs"), "substituted disk");
+      await expect(bundle.currentBinding!()).rejects.toThrow("system disk");
+      await writeFile(join(runtime, "rootfs.squashfs"), "synthetic disk");
+    }
     await bundle.dispose!();
     await expect(stat(bundle.directory)).rejects.toMatchObject({code: "ENOENT"});
     await bundle.dispose!();

@@ -41,7 +41,7 @@ function processTable(group, capturedPids) {
 }
 const sameIdentity = (a,b) => a.pid===b.pid&&a.group===b.group&&a.uid===b.uid&&a.start===b.start;
 
-async function stopPosixGroup(child, timeout, {readTable,kill=(pid,kind)=>process.kill(pid,kind),observe=()=>{},now=()=>performance.now()}) {
+async function stopPosixGroup(child, timeout, {readTable,kill=(pid,kind)=>process.kill(pid,kind),observe=()=>{},now=()=>performance.now(),leaderFirst=false}) {
   const started=performance.now();let index=1,ownershipEstablished=false;
   const capturedPids=new Set([child.pid]);
   const snapshot=()=>readTable
@@ -87,6 +87,9 @@ async function stopPosixGroup(child, timeout, {readTable,kill=(pid,kind)=>proces
     return living;
   };
   const inspect=stage=>admit(stage,snapshot());
+  // macOS Electron treats a killed GPU helper as a crash. Keep every helper
+  // alive until the census confirms the original browser leader has stopped.
+  const protectHelpers=living=>leaderFirst&&living.some(row=>sameIdentity(leader,row));
   const phase=async(kind,signalStage,waitStage)=>{
     // Discovery, every signal recheck, and waiting share this phase's original
     // budget. A stream of newly anchored members cannot restart the timeout.
@@ -95,14 +98,16 @@ async function stopPosixGroup(child, timeout, {readTable,kill=(pid,kind)=>proces
     const signal=members=>{
       let living=members;
       while(now()<deadline) {
-        const identity=living.filter(row=>!attempted.has(key(row)))
+        const candidates=protectHelpers(living)?[leader]:living;
+        const identity=candidates.filter(row=>!attempted.has(key(row)))
           .sort((a,b)=>Number(replacements.has(key(a)))-Number(replacements.has(key(b)))||Number(a.pid===leader.pid)-Number(b.pid===leader.pid))[0];
         if(!identity)return;
-        attempted.add(key(identity));
         // Re-read immediately before each individual PID signal. In particular,
         // leader exit never turns its old PGID into permission to kill a group.
         const fresh=snapshot();living=admit('signal-recheck',fresh);
         if(now()>=deadline)return;
+        if(protectHelpers(living)&&!sameIdentity(leader,identity))continue;
+        attempted.add(key(identity));
         const current=fresh.find(row=>row.pid===identity.pid&&row.running);
         if(!current||!sameIdentity(identity,current)) {
           // Keep already queued identities ahead of a changed PID's new birth;
@@ -118,9 +123,9 @@ async function stopPosixGroup(child, timeout, {readTable,kill=(pid,kind)=>proces
     do {
       const living=inspect(waitStage);
       if(!living.length)return true;
-      // Graceful-wait discoveries retain the existing force-escalation policy.
-      // Force-wait discoveries need their own fresh, individual signal too.
-      if(kind==='SIGKILL')signal(living);
+      // Deferred helpers can use the remainder of this same phase. Generic
+      // graceful-wait discoveries still wait for force escalation.
+      if(kind==='SIGKILL'||leaderFirst)signal(living);
       if(now()>=deadline)break;
       await delay(Math.min(20,deadline-now()));
     }while(now()<deadline);

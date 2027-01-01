@@ -22,7 +22,12 @@ test.each(["different client", "same client", "running turn", "fresh session", "
   const project = (id: string) => ({ id, name: id, path: join(root, id), preset: "", workspaceType: "local" as const });
   const first = project("first"), other = project("other");
   config.workspaces = [first, other];
-  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr), documents = new LawossDocuments(config, preparation);
+  const ocr = new OcrManager(join(root, "ocr")), preparation = new DocumentPreparation(ocr);
+  let inspections = 0;
+  const documents = new LawossDocuments(config, preparation, undefined, async workspace => {
+    if (workspace.id === first.id) inspections++;
+    return [];
+  });
   const approvals = new ApprovalService({ mode: "auto", timeoutMs: 1000 }, async () => "allow");
   const measurements = { engineSha256: "a".repeat(64), runtimeManifestSha256: "b".repeat(64), pluginSha256: "c".repeat(64), configSha256: "d".repeat(64), launcherSha256: "e".repeat(64) };
   const database = new Database(join(root, "checkpoint.sqlite")); database.exec("CREATE TABLE protocol_fixture(id TEXT)"); database.close();
@@ -90,8 +95,15 @@ test.each(["different client", "same client", "running turn", "fresh session", "
     finish.resolve();
     expect(await turn).toMatchObject({ outcome: "succeeded" });
     const read = (suffix: string) => runtime.proxy({ workspaceId: first.id, sessionId: session.id, request: new Request(`http://host/session/${session.id}/${suffix}`) });
+    inspections = 0;
     expect(await (await read("protected-transport")).json()).toMatchObject({ runtimeState: retired ? "captured" : "ready" });
+    if (retired) expect(inspections).toBe(1);
     expect(await (await read("message?order=asc")).json()).toMatchObject({ data: guest.history });
+    if (retired) {
+      expect(inspections).toBe(2);
+      await writeFile(join(first.path, "selected.txt"), "Modified after snapshot");
+      await expect(read("message?order=asc")).rejects.toMatchObject({ code: "document_stale" });
+    }
     expect(events.filter(event => event.startsWith("start"))).toHaveLength(2);
   } finally {
     probe = () => ({}); finish.resolve(); await runtime.close(); approvals.dispose(); await documents.stop(); preparation.stop(); ocr.stop();
@@ -110,8 +122,11 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
   let starts = 0, active = 0, maximum = 0;
   const busy = new Set<string>(), stopped: string[] = [], captured: string[] = [], aborted: string[] = [];
   const guests = new Map<string, ProtectedVmOpen>();
-  let heldPath = "", releaseRead: () => void = () => {}, readStarted: () => void = () => {}, readAborted = false;
-  const reading = new Promise<void>(resolve => { readStarted = resolve; });
+  let statusReads = 0;
+  let metadata: ((request: Request) => Promise<Response>) | undefined;
+  const distinctAccept = "application/json;profile=custom";
+  let heldPath = "", releaseRead: () => void = () => {}, readAborted = false;
+  const reading = Promise.withResolvers<string | null>();
   const terminals = new Map<string, () => void>(), fakes = new Map<string, ReturnType<typeof fakeProtectedGuest>>();
   const runtime = new ProtectedDocumentRuntime({ config, approvals, documents,
     getGuestBundle: async () => ({ directory: root, emptyDirectory: root, measurements, currentBinding: async () => measurements }),
@@ -124,16 +139,21 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
         // Each accepted turn stays running until the test releases its guest wait barrier.
         beforeTerminal: () => new Promise<void>(resolve => { terminals.set(id, resolve); }),
         intercept: (request, path) => {
+          if (path === "/api/session/active") statusReads++;
+          if (metadata && request.method === "GET" && path === `/api/session/${id}`) return metadata(request);
           if (path === "/_protected/checkpoint") captured.push(id);
           if (path.endsWith("/interrupt")) aborted.push(id);
           if (request.method !== "GET" || path !== heldPath) return undefined;
+          if (readKind === "session" && request.headers.get("accept") === distinctAccept)
+            return Response.json({ data: guestSession(id, "Distinct representation") });
           const json = JSON.stringify(readKind === "message" ? { data: [], cursor: {} } : { data: guestSession(id, `Actual ${id}`) });
           return new Response(new ReadableStream<Uint8Array>({ start(controller) {
             let done = false;
             const abort = () => { if (!done) { done = true; readAborted = true; controller.error(request.signal.reason); } };
             request.signal.addEventListener("abort", abort, { once: true });
             releaseRead = () => { if (!done) { done = true; request.signal.removeEventListener("abort", abort); controller.enqueue(new TextEncoder().encode(json.slice(1))); controller.close(); } heldPath = ""; };
-            controller.enqueue(new TextEncoder().encode(json.slice(0, 1))); readStarted();
+            controller.enqueue(new TextEncoder().encode(json.slice(0, 1)));
+            reading.resolve(request.headers.get("accept"));
             if (request.signal.aborted) abort();
           } }), { headers: { "content-type": "application/json" } });
         } });
@@ -146,12 +166,80 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     for (let i = 0; i < 200; i++) { if ((await documents.list(workspace))[0]?.status === "readable") break; await Bun.sleep(10); }
     const input = { workspaceId: workspace.id, providerId: "fixture", modelId: "fixture", sources: [{ id: source.id, hash: source.hash }] };
     const first = await runtime.open(input, AbortSignal.timeout(3000)), second = await runtime.open(input, AbortSignal.timeout(3000));
+    if (readKind === "session") {
+      const { id, location } = first.session, url = `http://host/api/session/${id}`;
+      const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+      const proxy = (request: Request) => runtime.proxy({ workspaceId: workspace.id, sessionId: id, request });
+      let reads = 0;
+      metadata = async request => {
+        const title = `Snapshot ${++reads}`;
+        started.resolve();
+        if (reads === 1) await finish.promise;
+        request.signal.throwIfAborted();
+        return Response.json({ data: guestSession(id, title) });
+      };
+      const caller = new AbortController();
+      const firstRead = proxy(new Request(url, { signal: caller.signal, headers: { accept: "*/*" } }));
+      void firstRead.catch(() => {});
+      try {
+        await Promise.race([started.promise, firstRead]);
+        // Each SDK read supplies its cancellation signal after the asynchronous
+        // location checks. Keep the guest held until all four have reached it.
+        const followers = [undefined, "application/json", "*/*", undefined].map(accept => {
+          const admitted = Promise.withResolvers<void>();
+          const response = proxy(new class extends Request {
+            override get signal() { admitted.resolve(); return super.signal; }
+          }(url, accept ? { headers: { accept } } : {}));
+          return { response, ready: Promise.race([admitted.promise, response]) };
+        });
+        await Promise.all(followers.map(reader => reader.ready));
+        await expect(proxy(new Request(url + "?directory=" + encodeURIComponent(join(root, "unrelated")))))
+          .rejects.toMatchObject({ code: "protected_source_scope" });
+        expect(reads).toBe(1);
+        caller.abort(new Error("First SDK reader left"));
+        await expect(firstRead).rejects.toBe(caller.signal.reason);
+        const observing = new AbortController(), events = runtime.events(workspace.id, observing.signal).body!.getReader();
+        try {
+          fakes.get(id)!.emit({ id: "evt_renamed", type: "session.renamed", data: { sessionID: id, title: "Snapshot 2" } });
+          expect(new TextDecoder().decode((await events.read()).value)).toContain("evt_renamed");
+          // A consumer of the published rename must see a new guest read
+          // while older subscribers still own their in-flight snapshot.
+          expect(await (await proxy(new Request(url, { signal: AbortSignal.timeout(1000) }))).json())
+            .toEqual({ data: { ...guestSession(id, "Snapshot 2"), location } });
+        } finally { observing.abort(); await events.cancel(); events.releaseLock(); }
+        finish.resolve();
+        const responses = await Promise.all(followers.map(reader => reader.response));
+        expect(new Set(responses).size).toBe(4);
+        for (const response of responses) expect(await response.json()).toEqual({ data: { ...guestSession(id, "Snapshot 1"), location } });
+        expect(reads).toBe(2);
+        expect(await (await proxy(new Request(url))).json()).toEqual({ data: { ...guestSession(id, "Snapshot 3"), location } });
+        expect(reads).toBe(3);
+      } finally { finish.resolve(); metadata = undefined; }
+    }
     // Engine v2: an accepted queued turn keeps its worker busy until its own terminal receipt.
     const turns = [first.session, second.session].map((session, index) => runtime.submitQueued({ workspaceId: workspace.id, sessionId: session.id,
       id: ["0f1d6a51-8d0e-4d4c-9d2b-3b1f6a0c2e11", "6b8f1c0e-2a3d-4f5e-8a9b-1c2d3e4f5a6b"][index]!, execution: { kind: "prompt", text: "Selected synthetic evidence only", model: { providerID: "fixture", id: "fixture" } } }));
     for (const turn of turns) void turn.catch(() => {});
     for (let i = 0; i < 200 && terminals.size < 2; i++) await Bun.sleep(5);
     expect(terminals.size).toBe(2);
+    if (readKind === "session") {
+      const sessionID = first.session.id;
+      const status = async () => (await runtime.workspaceStatus(workspace.id, new Request("http://host/api/session/active"), sessionID)).json();
+      const observing = new AbortController(), events = runtime.events(workspace.id, observing.signal).body!.getReader();
+      const emit = async (type: string, id: string) => {
+        fakes.get(id)!.emit({ id: "evt_activity", type, data: { sessionID: id } });
+        expect(new TextDecoder().decode((await events.read()).value)).toContain(type);
+      };
+      try {
+        const before = statusReads;
+        await emit("session.execution.started", second.session.id);
+        expect(await status()).toEqual({ data: {} });
+        expect(statusReads).toBe(before + 1);
+        await emit("session.execution.started", sessionID);
+        expect(await status()).toEqual({ data: { [sessionID]: { type: "running" } } });
+        expect(statusReads).toBe(before + 1);
+      } finally { observing.abort(); await events.cancel(); events.releaseLock(); }
+    }
     busy.add(first.session.id); busy.add(second.session.id);
     await expect(runtime.open(input, AbortSignal.timeout(3000))).rejects.toMatchObject({ code: "protected_runtime_capacity" });
     expect(starts).toBe(2); expect(stopped).toEqual([]); expect(aborted).toEqual([]);
@@ -162,6 +250,12 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     busy.add(first.session.id);
     terminals.get(first.session.id)!();
     expect(await turns[0]).toMatchObject({ outcome: "succeeded" });
+    if (readKind === "session") {
+      const before = statusReads;
+      const current = await runtime.workspaceStatus(workspace.id, new Request("http://host/api/session/active"), first.session.id);
+      expect(await current.json()).toEqual({ data: { [first.session.id]: { type: "busy" } } });
+      expect(statusReads).toBe(before + 1);
+    }
     const observing = new AbortController(), reader = runtime.events(workspace.id, observing.signal).body!.getReader();
     try {
       fakes.get(first.session.id)!.emit({ id: "evt_idle", type: "session.idle", location: { directory: "/tmp/home/protected-engine/workspace" }, data: { sessionID: first.session.id } });
@@ -173,9 +267,16 @@ test.each(["session", "message"])("a third operation drains the held %s body nat
     expect(stopped).toEqual([]); expect(aborted).toEqual([]);
     busy.delete(first.session.id);
     heldPath = `/api/session/${first.session.id}${readKind === "message" ? "/message" : ""}`;
-    const read = runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id, request: new Request(`http://host${heldPath.slice(4)}`) }).then(response => response.json());
+    const heldUrl = `http://host${heldPath.slice(4)}`;
+    const read = runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id, request: new Request(heldUrl, { headers: { accept: "*/*" } }) }).then(response => response.json());
     void read.catch(() => {});
-    await reading;
+    expect(await reading.promise).toBe(readKind === "session" ? "application/json" : "*/*");
+    if (readKind === "session") {
+      // An explicit representation must not join the pending default read.
+      const distinct = await runtime.proxy({ workspaceId: workspace.id, sessionId: first.session.id,
+        request: new Request(heldUrl, { headers: { accept: distinctAccept }, signal: AbortSignal.timeout(1000) }) });
+      expect(await distinct.json()).toMatchObject({ data: { id: first.session.id, title: "Distinct representation" } });
+    }
     const waitForFrozen = (probe: Promise<unknown>) => {
       let done = false;
       const settled = probe.then(() => { done = true; return false; }, () => { done = true; return false; });

@@ -13,7 +13,7 @@ import { recoverSessionMcp } from "./workspace-mcp-recovery.js";
 import { ensureLegacySessionPermissions } from "./session-history-permissions.js";
 import { requireGovernedEngineDispatch } from "./lawoss/ai-governance-engine.js";
 import { workspaceOwnsChat } from "./lawoss/session-ownership.js";
-import { protectedEngineFetch, protectedRuntimeForSession, type EngineEventSource } from "./lawoss/protected-ai/dispatch.js";
+import { protectedEngineFetch, protectedRuntimeForSession, type EngineEventSource, type ProtectedStatusScopes } from "./lawoss/protected-ai/dispatch.js";
 
 // LAWOSS: the server config of each client this module made, for the chat ownership check below.
 const engineClientConfigs = new WeakMap<OpenCodeClient, ServerConfig>();
@@ -39,7 +39,7 @@ function abortableAdmission<T>(operation: () => Promise<T>, signal?: AbortSignal
  * Location is explicit on location-scoped operations; a session routes through
  * its saved location. Never change a process-global default for another project. */
 /** 🟡 LAWOSS: `duringActivation` pre požiadavky pluginu počas aktivácie lokality (routes/native-command-definitions.ts). */
-export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move"; fileReferences?: boolean; eventSource?: EngineEventSource } = {}): OpenCodeClient {
+export function createEngineClient(config: ServerConfig, workspace: WorkspaceInfo, options: { duringActivation?: boolean; folderRecovery?: "list" | "move"; fileReferences?: boolean; eventSource?: EngineEventSource; sessionListRoot?: string; statusScopes?: ProtectedStatusScopes } = {}): OpenCodeClient {
   const { baseUrl, authHeader } = resolveWorkspaceOpencodeConnection(config, workspace);
   if (!baseUrl) throw new ApiError(503, "opencode_unavailable", "The agent engine is not available for this project.");
   // LAWOSS: a protected document chat of this client is answered by its own runtime, and its
@@ -113,7 +113,7 @@ export function createEngineClient(config: ServerConfig, workspace: WorkspaceInf
       }
       finally { releaseMcp?.(); }
       return response;
-    }, { preconnect: fetch.preconnect }), options.eventSource)),
+    }, { preconnect: fetch.preconnect }), options.eventSource, options.sessionListRoot, options.statusScopes)),
   });
   engineClientConfigs.set(client, config);
   return client;
@@ -208,12 +208,14 @@ export async function listEngineSessions(client: OpenCodeClient, input: SessionL
   return result;
 }
 
-export async function listEngineMessages(client: OpenCodeClient, sessionID: string, input: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {}): Promise<SessionMessageInfo[]> {
+export async function listEngineMessages(client: OpenCodeClient, sessionID: string, input: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+    options?: Parameters<OpenCodeClient["message"]["list"]>[1]): Promise<SessionMessageInfo[]> {
   const result: SessionMessageInfo[] = [];
   const seen = new Set<string>();
   let cursor = input.cursor;
   do {
-    const page = await client.message.list({ sessionID, ...(cursor ? { cursor } : { order: input.order ?? "asc" }), ...(input.limit === undefined ? {} : { limit: input.limit - result.length }) });
+    options?.signal?.throwIfAborted();
+    const page = await client.message.list({ sessionID, ...(cursor ? { cursor } : { order: input.order ?? "asc" }), ...(input.limit === undefined ? {} : { limit: input.limit - result.length }) }, options);
     result.push(...page.data);
     if (input.limit !== undefined && result.length >= input.limit) break;
     cursor = page.cursor.next ?? undefined;

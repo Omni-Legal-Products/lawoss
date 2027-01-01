@@ -227,6 +227,8 @@ export interface ServerConfig {
   releaseDeclinedChat?: (sessionID: string) => void;
   /** Host-owned catalog lifecycle. False defers while work or sign-in is active. */
   reloadManagedEngineCatalog?: () => Promise<boolean>;
+  /** Host-only guard for reclaiming idle MCP processes before memory-intensive document work. */
+  canReleaseIdleLocations?: (baseUrl: string) => boolean;
   withManagedEngineAdmission?: (sessionID: string, action: () => Promise<Response>) => Promise<Response>;
   /**
    * LAWOSS (RAM 2 GB, #367, ADR 0017): admission of an engine request into the MCP budget of its

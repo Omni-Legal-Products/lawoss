@@ -187,7 +187,7 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   const packaging = workflow('ci-desktop-packaging').on;
   assert.deepEqual(Object.keys(packaging).sort(), ['pull_request', 'push', 'workflow_call', 'workflow_dispatch']);
   const pushBranches = ['dev', 'ci/local-macos/pr-[0-9]+/[0-9a-f]+'];
-  assert.deepEqual(packaging.pull_request.branches, ['dev', 'rust/main']);
+  assert.deepEqual(packaging.pull_request.branches, ['dev', 'rust/main', 'rust/full-port']);
   assert.deepEqual(packaging.push.branches, pushBranches);
   assert.deepEqual(main.on.push.branches, pushBranches);
   assert.match(main.jobs.changes.if, /!github\.event\.deleted/);
@@ -359,4 +359,17 @@ test('macOS gate passes only for an unaffected LAWOSS PR or after the isolated M
   const run = env => execFileSync('bash', ['-c', script], { env: { ...process.env, GITHUB_STEP_SUMMARY: '/dev/null', ...env }, stdio: 'pipe' });
   assert.doesNotThrow(() => run({ PASSES: 'mac', MAC_RESULT: 'success' }));
   for (const result of ['failure', 'cancelled', 'skipped']) assert.throws(() => run({ PASSES: 'mac', MAC_RESULT: result }));
+});
+
+test('both Windows package jobs measure their own executable and run the preview check once', () => {
+  const pkg = workflow('ci-desktop-packaging').jobs['package-smoke'];
+  const windows = desktopMatrix(pkg, { 'windows-only': true }).include;
+  assert.deepEqual(windows.map(host => host.arch).sort(), ['arm64', 'x64']);
+  for (const host of windows) assert.match(host.executable, /LAWOSS\.exe$/);
+  const measure = pkg.steps.find(step => step.run?.includes('windows-ci.cmd'));
+  assert.equal(measure.if, "runner.os == 'Windows'");
+  assert.match(measure.run, /matrix\.executable.*matrix\.arch/);
+  assert.equal(measure['continue-on-error'], undefined);
+  const preview = pkg.steps.find(step => step.name === 'Verify Windows and macOS preview isolation');
+  assert.equal(preview.run, 'pnpm --dir apps/desktop test:preview-security');
 });

@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sandboxMatrices } from '../sandbox/ci-matrix.mjs';
 
-test('CI and release defaults build every runtime and one guest per architecture', () => {
+test('CI pairs the Mac disk image only with the Apple Silicon runtime', () => {
   const { guest, runtime } = sandboxMatrices();
   assert.deepEqual(runtime.include.map(({ platform, arch }) => `${platform}-${arch}`).sort(),
     ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
-  assert.deepEqual(guest.include.map(({ arch }) => arch).sort(), ['arm64', 'x64']);
+  assert.deepEqual(guest.include.map(({ arch, virtio }) => virtio ? arch + '-mac' : arch).sort(), ['arm64', 'arm64-mac', 'x64']);
+  for (const host of runtime.include) {
+    const virtio = host.platform === 'darwin' && host.arch === 'arm64';
+    const matches = guest.include.filter(build => build.arch === host.arch && Boolean(build.virtio) === virtio);
+    assert.equal(matches.length, 1);
+    assert.equal(Object.hasOwn(host, 'virtio'), false);
+  }
 });
 
 test('the isolated macOS build creates its venv with Homebrew Python', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sandbox-runtime.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes("sandbox-guest-${{ matrix.arch }}${{ matrix.platform == 'darwin' && matrix.arch == 'arm64' && '-mac' || '' }}"));
   const build = readFileSync(new URL('../sandbox/build-macos.sh', import.meta.url), 'utf8');
   assert.ok(workflow.includes("QEMU_BUILD_PYTHON: ${{ runner.environment == 'self-hosted' && '/opt/homebrew/bin/python3' || 'python3' }}"));
   assert.ok(build.includes('"${QEMU_BUILD_PYTHON:-python3}" -m venv "$work/sandbox-tools"'));
@@ -28,7 +35,7 @@ test('Windows alpha prepares both Windows targets without unrelated host builds'
 
 test('macOS alpha prepares only the ARM64 host and guest', () => {
   assert.deepEqual(sandboxMatrices('darwin-arm64'), {
-    guest: { include: [{ os: 'ubuntu-24.04-arm', arch: 'arm64' }] },
+    guest: { include: [{ os: 'ubuntu-24.04-arm', arch: 'arm64', virtio: true }] },
     runtime: { include: [{ os: 'macos-15', platform: 'darwin', arch: 'arm64', qemu: 'aarch64' }] },
   });
 });

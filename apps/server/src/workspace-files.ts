@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { withFileWriteLock } from "./file-write-lock.js";
 
 export function globalOpencodeConfigDir(): string {
   return join(process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config"), "opencode");
@@ -51,6 +52,13 @@ export function legalworkConfigPath(workspaceRoot: string): string {
 
 export function projectSkillsDir(workspaceRoot: string): string {
   return join(workspaceRoot, ".opencode", "skills");
+}
+
+// Windows can reject a parent rename while a nested file is open, including
+// a transient read during a reload sweep. Queue both operations on the same
+// canonical skills directory, leaving unrelated projects independent.
+export function withProjectSkillTree<T>(workspaceRoot: string, work: () => Promise<T>): Promise<T> {
+  return process.platform === "win32" ? withFileWriteLock(projectSkillsDir(workspaceRoot), work) : work();
 }
 
 export function projectCommandsDir(workspaceRoot: string): string {

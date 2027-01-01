@@ -9,3 +9,8 @@ test('rejects newer QEMU and dylib minimum OS versions, including fat binary sli
   assert.throws(() => assertMacOSMinimum('unknown format', 'unknown'), /unknown/);
   assert.doesNotThrow(() => assertMacOSMinimum('Load command 4\n cmd LC_VERSION_MIN_MACOSX\n version 11.0\n sdk 15.0\n', 'legacy'));
 });
+
+test('a low deployment target does not protect an unconditional pipe2 call on older macOS', () => {
+  assert.throws(() => assertMacOSMinimum(command('12.0'), 'glib', '_read\n_pipe2\n_write\n'), /pipe2/);
+  assert.doesNotThrow(() => assertMacOSMinimum(command('12.0'), 'glib', '_read\n_pipe\n_write\n'));
+});

@@ -5,6 +5,7 @@ import { createCanvas, GlobalFonts, ImageData, loadImage } from "@napi-rs/canvas
 import { imageSize } from "image-size";
 import polygonClipping from "polygon-clipping";
 import { pdfAsset } from "../document-preparation/pdf-assets.js";
+import { readers } from "./llama.js";
 import type { OcrContent, OcrPage } from "./types.js";
 import { area, boxArea, boxOverlap, fillPolygon, layoutPolygons, polygonArea, polygonOverlap, rectangle, roundHalfEven, type Box, type Point } from "./vl-outlines.js";
 
@@ -20,11 +21,16 @@ const OTSL_TAGS = ["<nl>", "<fcel>", "<ecel>", "<lcel>", "<ucel>", "<xcel>"];
 
 /** RGBA pixels, always opaque. */
 export type Picture = { width: number; height: number; data: Uint8ClampedArray };
-type Block = { index: number; label: string; confidence: number; px: Box; polygon: Point[]; picture?: Picture };
+type Block = { index: number; label: string; confidence: number; px: Box; polygon: Point[] };
+type PlannedBlock = Block & { stack?: { members: Block[]; aligns: string[] } };
+type CropTask = { block: PlannedBlock; inside: Map<number, string | undefined> };
+type ReadCrop = (request: VlRequest, signal: AbortSignal) => Promise<VlAnswer>;
 
 export async function readBlocks(page: OcrPage & { blocks: NonNullable<OcrPage["blocks"]> }, lines: NormalizedBox[],
-  read: (requests: VlRequest[]) => Promise<VlAnswer[]>): Promise<OcrContent> {
+  read: ReadCrop, signal?: AbortSignal): Promise<OcrContent> {
+  signal?.throwIfAborted();
   const image = await decode(page), { width, height } = image;
+  signal?.throwIfAborted();
   const pixels = (box: NormalizedBox): Box => [roundHalfEven(box.x * width), roundHalfEven(box.y * height),
     roundHalfEven((box.x + box.width) * width), roundHalfEven((box.y + box.height) * height)];
   const normalized = ([x0, y0, x1, y1]: Box) => ({ x: x0 / width, y: y0 / height, width: (x1 - x0) / width, height: (y1 - y0) / height });
@@ -40,35 +46,16 @@ export async function readBlocks(page: OcrPage & { blocks: NonNullable<OcrPage["
     area(polygonClipping.intersection([outline], [rectangle(line)])) >= 0.25 * Math.min(boxArea(line), polygonArea(outline)));
   // Not in PaddleOCR-VL: the model cannot answer "nothing here" and invents text for scan noise.
   // A block the layout model is unsure about is only read when the line detector found text in it.
-  const kept = filterOverlapBoxes(blocks).filter(block => block.confidence >= 0.5 || hasText(block.polygon))
-    .map(block => ({ ...block, picture: cropBlock(image, block) }));
-  const tasks: { block: Block; inside: Map<number, string | undefined> }[] = [], requests: Promise<VlRequest>[] = [];
-  for (const block of mergeBlocks(kept)) {
-    if (IMAGE_LABELS.includes(block.label)) continue;
-    let picture = block.picture!, prompt: VlRequest["prompt"] = "OCR:", inside = new Map<number, string | undefined>();
-    if (block.label === "table") {
-      prompt = "Table Recognition:";
-      ({ picture, inside } = tokenizeFigureOfTable(picture, block.px, figures));
-    } else if (block.label.includes("formula") && block.label !== "formula_number") {
-      prompt = "Formula Recognition:";
-      const trimmed = cropMargin(picture);
-      if (trimmed.width > 2 && trimmed.height > 2) picture = trimmed;
-    }
-    tasks.push({ block, inside });
-    requests.push(encode(modelInput(picture)).then(data => ({ image: data, prompt, limit: 4096 })));
-  }
+  const kept = filterOverlapBoxes(blocks).filter(block => block.confidence >= 0.5 || hasText(block.polygon));
+  const tasks: CropTask[] = mergeBlocks(kept).filter(block => !IMAGE_LABELS.includes(block.label))
+    .map(block => ({ block, inside: new Map() }));
   // Not in PaddleOCR-VL: detected text lines outside every layout block are read one by one,
   // so text the layout model missed is kept instead of silently dropped.
   // A line counts as read when most of it lies inside blocks; detected lines can span a column gap.
   const covered = polygonClipping.union([], ...outlines.map(outline => [outline]));
   const missed = [...lineBoxes].sort((a, b) => a[1] - b[1] || a[0] - b[0])
     .filter(line => area(polygonClipping.intersection(covered, [rectangle(line)])) < 0.5 * boxArea(line));
-  // One line never needs a long answer. A line read that runs into the limit is scan noise the
-  // detector mistook for text: it is dropped without flagging the page, as the layout never saw it.
-  for (const line of missed) requests.push(encode(modelInput(crop(image, line))).then(data => ({ image: data, prompt: "OCR:", limit: 512 })));
-
-  // A page without layout blocks or detected lines needs no model call.
-  const answers = requests.length ? await read(await Promise.all(requests)) : [];
+  const answers = await readCrops(image, tasks, figures, missed, read, signal);
   // Not in PaddleOCR-VL: output that runs into the limit is a loop or invented text. Paddle trims it
   // and keeps the start; we drop it and report truncation, so the page is flagged for review.
   const truncated = answers.slice(0, tasks.length).some(answer => answer.cut);
@@ -107,6 +94,64 @@ export async function readBlocks(page: OcrPage & { blocks: NonNullable<OcrPage["
   return { text: regions.map(region => region.text).join("\n"), regions, truncated };
 }
 
+// Keep only geometry and token assignments between calls. The crop and model pixels
+// belong to this conversion and are no longer needed when the reader takes its PNG.
+function blockRequest(image: Picture, task: CropTask, figures: [number, Box][]): Promise<VlRequest> {
+  const { block } = task;
+  let prompt: VlRequest["prompt"] = "OCR:";
+  let picture: Picture | StackedRows;
+  if (block.stack) {
+    picture = mergePictures(image, block.stack.members, block.stack.aligns);
+  } else {
+    picture = cropBlock(image, block);
+    if (block.label === "table") {
+      prompt = "Table Recognition:";
+      ({ picture, inside: task.inside } = tokenizeFigureOfTable(picture, block.px, figures));
+    } else if (block.label.includes("formula") && block.label !== "formula_number") {
+      prompt = "Formula Recognition:";
+      const trimmed = cropMargin(picture);
+      if (trimmed.width > 2 && trimmed.height > 2) picture = trimmed;
+    }
+  }
+  return encode(modelInput(picture)).then(image => ({ image, prompt, limit: 4096 }));
+}
+
+// A single producer preserves dispatch order. Each reader pulls only when free,
+// bounding pending encodes plus model requests by the existing reading slots.
+async function readCrops(image: Picture, tasks: CropTask[], figures: [number, Box][], missed: Box[], read: ReadCrop, caller?: AbortSignal) {
+  const failed = new AbortController();
+  const signal = caller ? AbortSignal.any([caller, failed.signal]) : failed.signal;
+  async function* requests(): AsyncGenerator<VlRequest> {
+    for (const task of tasks) {
+      signal.throwIfAborted();
+      yield blockRequest(image, task, figures);
+    }
+    // A missed line hitting this smaller limit is discarded without flagging the page.
+    for (const line of missed) {
+      signal.throwIfAborted();
+      yield { image: await encode(modelInput(crop(image, line))), prompt: "OCR:", limit: 512 };
+    }
+  }
+  const queue = requests(), answers: VlAnswer[] = [];
+  let next = 0;
+  const consume = async () => {
+    try {
+      while (true) {
+        const crop = await queue.next();
+        if (crop.done) return;
+        signal.throwIfAborted();
+        answers[next++] = await read(crop.value, signal);
+      }
+    } catch (error) {
+      // Cancel the other reader, then drain both slots before returning the first error.
+      failed.abort(error);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(readers, tasks.length + missed.length) }, consume));
+  signal.throwIfAborted();
+  return answers;
+}
+
 const clamp = (value: number, limit: number) => Math.max(0, Math.min(value, limit));
 
 /** The whole page as one model input, for pages without layout blocks. */
@@ -114,15 +159,25 @@ export async function pageInput(page: OcrPage) {
   return encode(modelInput(await decode(page)));
 }
 
+type StackedRows = { width: number; height: number; rows: Generator<Uint8ClampedArray, void> };
+function nextRow(stack: StackedRows) {
+  const row = stack.rows.next();
+  if (row.done) throw new Error("Missing stacked crop row");
+  return row.value;
+}
+
 /** PaddleOCR-VL's image processor: smart_resize to multiples of 28 pixels within 112,896 to 1,003,520 pixels, then
  * PIL's bicubic resampling. Crops leave at that size, so the model runtime does not resample them its own way. */
-export function modelInput(source: Picture): Picture {
+export function modelInput(source: Picture | StackedRows): Picture {
   // Not in PaddleOCR-VL: its processor rejects aspect ratios above 200, so thin crops are padded with white.
   const paddedWidth = Math.max(source.width, Math.floor(source.height / 100) + 1), paddedHeight = Math.max(source.height, Math.floor(source.width / 100) + 1);
   let picture = source;
   if (paddedWidth !== source.width || paddedHeight !== source.height) {
     const data = new Uint8ClampedArray(paddedWidth * paddedHeight * 4).fill(255), left = Math.floor((paddedWidth - source.width) / 2), top = Math.floor((paddedHeight - source.height) / 2);
-    for (let y = 0; y < source.height; y++) data.set(source.data.subarray(y * source.width * 4, (y + 1) * source.width * 4), ((top + y) * paddedWidth + left) * 4);
+    for (let y = 0; y < source.height; y++) {
+      const row = "data" in source ? source.data.subarray(y * source.width * 4, (y + 1) * source.width * 4) : nextRow(source);
+      data.set(row, ((top + y) * paddedWidth + left) * 4);
+    }
     picture = { width: paddedWidth, height: paddedHeight, data };
   }
   const factor = 28, minPixels = 112896, maxPixels = 1003520;
@@ -141,7 +196,7 @@ export function modelInput(source: Picture): Picture {
 }
 
 /** PIL's Image.resize(BICUBIC) for RGB: a horizontal, then a vertical pass with 22-bit fixed-point weights. */
-function resizeBicubic(picture: Picture, width: number, height: number): Picture {
+function resizeBicubic(picture: Picture | StackedRows, width: number, height: number): Picture {
   const cubic = (value: number) => {
     const x = Math.abs(value);
     return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? (((x - 5) * x + 8) * x - 4) * -0.5 : 0;
@@ -161,23 +216,26 @@ function resizeBicubic(picture: Picture, width: number, height: number): Picture
   };
   const clip = (value: number) => value >= 2 ** 30 ? 255 : value <= 0 ? 0 : Math.floor(value / 2 ** 22);
   // One pass resamples along rows (neighbours 4 bytes apart) or along columns (one row apart).
-  const pass = (source: Picture, width: number, height: number, horizontal: boolean): Picture => {
+  const pass = (source: Picture | StackedRows, width: number, height: number, horizontal: boolean): Picture => {
     const taps = coefficients(horizontal ? source.width : source.height, horizontal ? width : height);
     const data = new Uint8ClampedArray(width * height * 4), step = horizontal ? 4 : source.width * 4;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const { first, weights } = taps[horizontal ? x : y]!, target = (y * width + x) * 4;
-      const base = horizontal ? (y * source.width + first) * 4 : (first * source.width + x) * 4;
-      for (let channel = 0; channel < 3; channel++) {
-        let sum = 2 ** 21;
-        for (let k = 0, offset = base + channel; k < weights.length; k++, offset += step) sum += source.data[offset]! * weights[k]!;
-        data[target + channel] = clip(sum);
+    for (let y = 0; y < height; y++) {
+      const pixels = "data" in source ? source.data : nextRow(source);
+      const rowOffset = "data" in source ? y * source.width : 0;
+      for (let x = 0; x < width; x++) {
+        const { first, weights } = taps[horizontal ? x : y]!, target = (y * width + x) * 4;
+        const base = horizontal ? (rowOffset + first) * 4 : (first * source.width + x) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          let sum = 2 ** 21;
+          for (let k = 0, offset = base + channel; k < weights.length; k++, offset += step) sum += pixels[offset]! * weights[k]!;
+          data[target + channel] = clip(sum);
+        }
+        data[target + 3] = 255;
       }
-      data[target + 3] = 255;
     }
     return { width, height, data };
   };
-  let current = picture;
-  if (width !== current.width) current = pass(current, width, current.height, true);
+  let current = "data" in picture && width === picture.width ? picture : pass(picture, width, picture.height, true);
   if (height !== current.height) current = pass(current, width, height, false);
   return current;
 }
@@ -239,24 +297,34 @@ function filterOverlapBoxes(all: Block[]) {
   return blocks.filter((_, index) => !dropped.has(index));
 }
 
-function mergePictures(pictures: Picture[], aligns: string[]): Picture {
-  const offsets = pictures.map(() => 0);
-  let width = pictures[0]!.width;
-  for (let i = 1; i < pictures.length; i++) {
-    const step = Math.max(width, pictures[i]!.width), own = pictures[i]!.width;
+const blockWidth = ({ px }: Block) => px[2] - px[0];
+const stackedHeight = (members: Block[]) => members.reduce((sum, { px }) => sum + px[3] - px[1], 0);
+
+// Stacking at the widest member can exceed the source page area. Feed rows
+// directly into the horizontal resize pass, retaining just one member crop.
+function mergePictures(image: Picture, members: Block[], aligns: string[]): StackedRows {
+  const offsets = members.map(() => 0);
+  let width = blockWidth(members[0]!);
+  for (let i = 1; i < members.length; i++) {
+    const own = blockWidth(members[i]!), step = Math.max(width, own);
     const [shift, offset] = aligns[i - 1] === "center" ? [Math.floor((step - width) / 2), Math.floor((step - own) / 2)]
       : aligns[i - 1] === "right" ? [step - width, step - own] : [0, 0];
     for (let j = 0; j < i; j++) offsets[j]! += shift;
     offsets[i] = offset;
     width = step;
   }
-  const height = pictures.reduce((sum, picture) => sum + picture.height, 0), data = new Uint8ClampedArray(width * height * 4).fill(255);
-  let top = 0;
-  pictures.forEach((picture, i) => {
-    for (let y = 0; y < picture.height; y++) data.set(picture.data.subarray(y * picture.width * 4, (y + 1) * picture.width * 4), ((top + y) * width + offsets[i]!) * 4);
-    top += picture.height;
-  });
-  return { width, height, data };
+  function* rows() {
+    const row = new Uint8ClampedArray(width * 4);
+    for (const [i, member] of members.entries()) {
+      const picture = cropBlock(image, member), stride = picture.width * 4;
+      row.fill(255);
+      for (let y = 0; y < picture.height; y++) {
+        row.set(picture.data.subarray(y * stride, (y + 1) * stride), offsets[i]! * 4);
+        yield row;
+      }
+    }
+  }
+  return { width, height: stackedHeight(members), rows: rows() };
 }
 
 /** Stitch cross-column or wrapped text blocks into one image. Merged blocks keep their union box. */
@@ -289,17 +357,17 @@ function mergeBlocks(blocks: Block[]) {
   });
   if (group.length) groups.push([group, aligns]);
 
-  const starts = new Map(groups.map(entry => [entry[0][0]!, entry])), merged: Block[] = [], used = new Set<number>();
+  const starts = new Map(groups.map(entry => [entry[0][0]!, entry])), merged: PlannedBlock[] = [], used = new Set<number>();
   let index = 0;
   while (index < blocks.length) {
     const start = starts.get(index);
     if (start && !start[0].some(member => used.has(member))) {
-      const [members, directions] = start, pictures = members.map(member => blocks[member]!.picture!);
-      if (members.length === 1 || pictures.reduce((sum, picture) => sum + picture.height, 0) / Math.max(...pictures.map(picture => picture.width)) >= 3) {
-        merged.push(...members.map(member => blocks[member]!));
+      const [members, directions] = start, parts = members.map(member => blocks[member]!);
+      if (parts.length === 1 || stackedHeight(parts) / Math.max(...parts.map(blockWidth)) >= 3) {
+        merged.push(...parts);
       } else {
-        const boxes = members.map(member => blocks[member]!.px);
-        merged.push({ ...blocks[members[0]!]!, picture: mergePictures(pictures, directions),
+        const boxes = parts.map(member => member.px);
+        merged.push({ ...parts[0]!, stack: { members: parts, aligns: directions },
           px: [Math.min(...boxes.map(box => box[0])), Math.min(...boxes.map(box => box[1])), Math.max(...boxes.map(box => box[2])), Math.max(...boxes.map(box => box[3]))] });
       }
       members.forEach(member => used.add(member));
@@ -353,9 +421,14 @@ export function truncateRepetitiveContent(content: string, minCount: number) {
 
 function cropMargin(picture: Picture) {
   // PIL's convert("L").
-  const gray = new Int32Array(picture.width * picture.height).map((_, i) =>
-    (picture.data[i * 4]! * 19595 + picture.data[i * 4 + 1]! * 38470 + picture.data[i * 4 + 2]! * 7471 + 0x8000) >> 16);
-  const low = gray.reduce((a, b) => Math.min(a, b)), high = gray.reduce((a, b) => Math.max(a, b));
+  const gray = new Uint8Array(picture.width * picture.height);
+  let low = 255, high = 0;
+  for (let i = 0; i < gray.length; i++) {
+    const value = (picture.data[i * 4]! * 19595 + picture.data[i * 4 + 1]! * 38470 + picture.data[i * 4 + 2]! * 7471 + 0x8000) >> 16;
+    gray[i] = value;
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
   if (low === high) return picture;
   let [x0, y0, x1, y1] = [Infinity, Infinity, -1, -1];
   gray.forEach((value, i) => {

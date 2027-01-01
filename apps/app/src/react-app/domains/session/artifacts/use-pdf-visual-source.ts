@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { t } from "@/i18n";
 import { registerDocumentVisualSource, type DocumentVisualSource } from "../panel/document-visual-source";
 
-type Request = { expectedHash: string; bytes?: ArrayBuffer; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
+type Request = { expectedHash: string; controller: AbortController; bytes?: ArrayBuffer; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 type Source = { url: string; hash: string | null; frame: HTMLIFrameElement | null; request: Request | null };
 const visible = (frame: HTMLIFrameElement | null) => {
   if (!frame?.isConnected || frame.closest('[inert], [aria-hidden="true"]')) return false;
@@ -12,7 +12,7 @@ const visible = (frame: HTMLIFrameElement | null) => {
 
 /** A fresh download alone is insufficient: acknowledge the immutable blob
  * actually loaded by the same persistent PDF viewer and verify its SHA-256. */
-export function usePdfVisualSource(options: DocumentVisualSource & { enabled: boolean; refresh: (accept: (bytes: ArrayBuffer) => boolean) => Promise<void> }) {
+export function usePdfVisualSource(options: DocumentVisualSource & { enabled: boolean; parked: boolean; refresh: (signal: AbortSignal, accept: (bytes: ArrayBuffer) => boolean) => Promise<void> }) {
   const latest = useRef(options); latest.current = options;
   const registration = useRef<ReturnType<typeof registerDocumentVisualSource> | null>(null);
   const pending = useRef<Request | null>(null);
@@ -20,7 +20,7 @@ export function usePdfVisualSource(options: DocumentVisualSource & { enabled: bo
   const finish = useCallback((request: Request, error?: Error) => {
     if (pending.current !== request) return;
     pending.current = null; clearTimeout(request.timer);
-    if (error) request.reject(error); else request.resolve();
+    if (error) { request.controller.abort(); request.reject(error); } else request.resolve();
   }, []);
   const acknowledge = useCallback(() => {
     const current = source.current, request = pending.current;
@@ -35,18 +35,33 @@ export function usePdfVisualSource(options: DocumentVisualSource & { enabled: bo
       refresh: expectedHash => new Promise<void>((resolve, reject) => {
         if (pending.current) finish(pending.current, new Error(t("documents.visual_open_required")));
         owner.verified(null);
-        const request: Request = { expectedHash, resolve, reject, timer: setTimeout(() => finish(request, new Error(t("documents.visual_open_required"))), 15000) };
+        const request: Request = { expectedHash, controller: new AbortController(), resolve, reject, timer: setTimeout(() => finish(request, new Error(t("documents.visual_open_required"))), 15000) };
         pending.current = request;
-        void latest.current.refresh(bytes => { if (pending.current !== request) return false; request.bytes = bytes; return true; }).catch(error => finish(request, error instanceof Error ? error : new Error(t("documents.visual_open_required"))));
+        void latest.current.refresh(request.controller.signal, bytes => {
+          if (pending.current !== request) return false;
+          request.bytes = bytes;
+          return true;
+        }).catch(error => finish(request, error instanceof Error ? error : new Error(t("documents.visual_open_required"))));
       }),
     });
     registration.current = owner;
     return () => { if (pending.current) finish(pending.current, new Error(t("documents.visual_open_required"))); owner.dispose(); registration.current = null; };
   }, [options.enabled, options.client, options.workspaceId, options.path, finish]);
+  useLayoutEffect(() => {
+    // Returning to Files parks the PDF. Only a completed visible load may
+    // leave its hash with this owner. Never retain the frame or pending bytes.
+    if (options.parked) {
+      if (pending.current) finish(pending.current, new Error(t("documents.visual_open_required")));
+      source.current = null;
+    } else {
+      registration.current?.verified(null);
+    }
+  }, [options.parked, finish]);
   const prepared = useCallback((url: string, blob: Blob, bytes: ArrayBuffer) => {
     registration.current?.verified(null);
     const current: Source = { url, hash: null, frame: null, request: pending.current?.bytes === bytes ? pending.current : null };
     source.current = current;
+    if (!current.request) return;
     void blob.arrayBuffer().then(buffer => crypto.subtle.digest("SHA-256", buffer)).then(digest => {
       if (source.current !== current) return;
       current.hash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join(""); acknowledge();

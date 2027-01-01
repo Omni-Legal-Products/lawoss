@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query";
 
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { t } from "@/i18n";
@@ -42,7 +42,7 @@ export function artifactQueryOptions({ queryClient, client, workspaceId, target,
   const queryKey = artifactQueryKey(workspaceId, target, client.baseUrl, generation);
   return {
     queryKey,
-    queryFn: async (): Promise<ArtifactQueryState> => {
+    queryFn: async (context: QueryFunctionContext): Promise<ArtifactQueryState> => {
       const cached = queryClient.getQueryData<ArtifactQueryState>(queryKey);
       const previous = cached?.kind === "binary" ? cached : undefined;
       if (loadFile) {
@@ -64,12 +64,15 @@ export function artifactQueryOptions({ queryClient, client, workspaceId, target,
         return { kind: "text", data: result.content, updatedAt: result.updatedAt ?? null };
       }
 
+      // Reading the signal opts the query into cancellation on last unsubscribe.
+      const download = target.preview === "pdf" ? { signal: context.signal } : undefined;
       if (previous?.downloadedUpdatedAt != null && (target.preview === "pdf" || localReadOnly || isReader())) {
         // Older servers without stat/version metadata retain the download path.
         const stat = await client.statWorkspaceFile(workspaceId, target.value).catch(() => null);
         if (stat && binaryMatchesStat(previous, stat)) return previous;
       }
-      const result = await client.downloadWorkspaceFile(workspaceId, target.value);
+      download?.signal.throwIfAborted();
+      const result = await client.downloadWorkspaceFile(workspaceId, target.value, download);
       const updatedAt = result.updatedAt ?? target.updatedAt ?? null;
 
       return {

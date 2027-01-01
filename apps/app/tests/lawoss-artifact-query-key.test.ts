@@ -1,6 +1,7 @@
 // LAWOSS (#367): súbor len na čítanie sa každé 2 s nesmie sťahovať znova, keď sa nezmenil.
 import { afterEach, expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { createLegalworkServerClient } from "../src/app/lib/legalwork-server";
 import { artifactQueryOptions } from "../src/react-app/domains/session/artifacts/artifact-query";
 import type { OpenTarget } from "../src/react-app/domains/session/artifacts/open-target";
 
@@ -54,4 +55,35 @@ test("starší server bez stat stále sťahuje", async () => {
   const { calls, server } = fakeServer(null);
   await readTwice(server, undefined);
   expect(calls).toEqual({ download: 2, stat: 1 });
+});
+
+test("the last PDF observer cancels its streaming HTTP download and leaves independent readers alone", async () => {
+  const started = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let requests = 0;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    if (++requests > 1) { second.resolve(); await release.promise; return new Response(bytes); }
+    request.signal.addEventListener("abort", () => disconnected.resolve(), { once: true });
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(bytes));
+      started.resolve();
+    } }), { headers: { "content-type": "application/pdf" } });
+  } });
+  const transport = createLegalworkServerClient({ baseUrl: server.url.origin });
+  const options = artifactQueryOptions({ queryClient: client, client: transport, workspaceId: "workspace-a", target, generation: 1, localReadOnly: false, isReader: () => false });
+  const first = new QueryObserver(client, options).subscribe(() => {});
+  const last = new QueryObserver(client, options).subscribe(() => {});
+  try {
+    await started.promise;
+    const independent = transport.downloadWorkspaceFile("workspace-a", target.value);
+    await second.promise;
+    first();
+    expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe("fetching");
+    last();
+    await disconnected.promise;
+    release.resolve();
+    expect((await independent).data).toEqual(bytes);
+    expect(requests).toBe(2);
+    expect(client.getQueryData(options.queryKey)).toBeUndefined();
+  } finally { first(); last(); release.resolve(); await server.stop(true); }
 });

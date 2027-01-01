@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { LAYER_OF } from "../../../lawoss/okf-pamat/src/schema.ts";
@@ -13,6 +13,9 @@ import { appTodayTasks, buildToday, caseDateRows } from "../src/lawoss/lite/toda
 // Karty „Vaše prípady“ hlásili „Bez bližšej lehoty“, hoci prípad mal termín o 3 dni.
 
 const TODAY = "2026-10-25";
+// Dátum z iného než tohto roku sa píše s rokom, preto testy potrebujú pevný dnešok aj po Novom roku.
+setSystemTime(new Date(`${TODAY}T09:00:00`));
+afterAll(() => { setSystemTime(); });
 const task = (id: string, title: string, due?: string): OkfRecord => ({
   okf: 1, id, type: "task", title, description: "syntetický záznam", layer: LAYER_OF.task, jurisdiction: "sk", status: "active",
   created: "2026-10-01", updated: "2026-10-20", truth: "", timeline: [], state: "pending", ...(due ? { due } : {}),

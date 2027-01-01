@@ -3,6 +3,7 @@ import path from "node:path";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
 const tools = new Set(["lawoss_documents_list", "lawoss_documents_read", "lawoss_documents_export", "lawoss_documents_validate"]);
+const reviewTitle = "Review request";
 const maximum = 4 * 1024 * 1024 + 128 * 1024;
 const refuse = (reason = "context-invalid") => {throw Object.assign(new Error(`Native synthetic review refused: ${reason}`), {code: "NATIVE_SYNTHETIC_REVIEW_REFUSED"});};
 const parse = value => {try {return JSON.parse(value);} catch {refuse();}};
@@ -16,7 +17,7 @@ function currentScope(scope, expected) {
 export function validateSyntheticReview(capture, expected) {
   const endpoint = new URL(expected.endpoint);
   if (endpoint.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(endpoint.hostname) || !endpoint.port || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.pathname !== "/v1/chat/completions") refuse("provider-endpoint");
-  if (capture.protocol !== "data:" || capture.title !== "Review request" || !capture.ready || !capture.denyFocused || capture.contextElements || capture.remoteElements || capture.scripts || capture.bridge || !capture.csp?.includes("default-src 'none'; script-src 'none'")) refuse("native-window-boundary");
+  if (capture.protocol !== "data:" || capture.title !== reviewTitle || !capture.ready || !capture.denyFocused || capture.contextElements || capture.remoteElements || capture.scripts || capture.bridge || !capture.csp?.includes("default-src 'none'; script-src 'none'")) refuse("native-window-boundary");
   const detail = capture.detail;
   if (typeof detail !== "string" || Buffer.byteLength(detail) > maximum || !detail.startsWith(`Source: Host\nWorkspace: ${expected.workspaceId}\nAction: `)) refuse("complete-context-owner");
   const action = detail.match(/^Action: ([^\n]+)$/m)?.[1];
@@ -74,7 +75,7 @@ async function connectTarget(target, cdpOrigin) {
     if (message.error) entry.reject(new Error("Native review CDP command failed")); else entry.resolve(message.result);
   });
   return {send: (method, params) => new Promise((resolve, reject) => {
-    const id = ++sequence, timer = setTimeout(() => {pending.delete(id); reject(new Error("Native review CDP command expired"));}, 5000);
+    const id = ++sequence, timer = setTimeout(() => {pending.delete(id); reject(new Error("Native review CDP command expired: " + method));}, 5000);
     if (socket.readyState !== WebSocket.OPEN) {clearTimeout(timer); reject(new Error("Native review CDP input was not dispatched: target unavailable")); return;}
     pending.set(id, {resolve, reject, timer});
     try {socket.send(JSON.stringify({id, method, params}));} catch {pending.delete(id); clearTimeout(timer); reject(new Error("Native review CDP input was not dispatched"));}
@@ -128,6 +129,10 @@ export function createNativeProtectedApprover({mode, root, profile, cdpOrigin, p
       throw error;
     }
     for (const target of targets.filter(target => target.type === "page" && target.url?.startsWith("data:text/html;charset=utf-8,") && !completed.has(target.id))) {
+      // On macOS the data URL appears while the new renderer is still starting.
+      // Wait for the document title before starting the bounded CDP command.
+      // The title grants nothing. Both full DOM inspections still precede input.
+      if (target.title !== reviewTitle) continue;
       const reviewStartedAtMs = Date.now(), reviewStarted = performance.now();
       const connection = await connectTarget(target, cdpOrigin); connections.add(connection);
       try {

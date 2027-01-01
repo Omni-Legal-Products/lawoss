@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { splitReviewEvidence, combineReviewChunks, inferencePages, type EvidencePage } from "./chunks.js";
+import { splitReviewEvidence, combineReviewChunks, inferencePages, serializedEvidenceLength, type EvidencePage } from "./chunks.js";
 import { SystemOneRequestSchema } from "../systemone-schema.js";
 import type { DocumentRelation } from "@legalwork/types/document-structure";
 import { structureOffsets } from "./evidence.js";
@@ -18,6 +18,43 @@ test("source identities remain separate when native text and OCR share a page", 
   const pages: EvidencePage[] = [{ page: 1, text: "Main term " + "x".repeat(90), source: "native" }, { page: 1, text: "Margin exception", source: "ocr", regions: [{ text: "Margin exception" }] }];
   const chunks = splitReviewEvidence(pages, 110, 20);
   expect(combineReviewChunks(chunks, pages, 200)?.map(page => page.source)).toEqual(["native", "ocr"]);
+});
+test("overlapping windows exclude spans touching only the start or end of the window", () => {
+  const pages: EvidencePage[] = [
+    { page: 1, text: "a".repeat(98) },
+    { page: 2, text: "b".repeat(98), source: "native" },
+    { page: 2, text: "c".repeat(98), source: "ocr" },
+  ];
+  const chunks = splitReviewEvidence(pages, 100, 2);
+  expect(chunks.map(chunk => chunk.pages.map(page => page.text))).toEqual([
+    [pages[0].text], [pages[1].text], ["bb", "c".repeat(96)], ["cccc"],
+  ]);
+});
+test("strict windows retain empty interior pages and clip OCR cells to each fit and overlap", () => {
+  const pages: EvidencePage[] = [
+    { page: 1, text: "á".repeat(98), source: "native" },
+    { page: 2, text: "", source: "native" },
+    { page: 2, text: "y".repeat(300), source: "ocr",
+      blocks: [{ id: "b", kind: "table", start: 0, end: 300, ocrRegionIds: [3] }],
+      tables: [{ regionId: "b", rows: 1, columns: 1, status: "parsed",
+        cells: [{ row: 0, column: 0, rowSpan: 1, columnSpan: 1, start: 0, end: 300 }] }] },
+    { page: 3, text: "z".repeat(120), source: "native" },
+  ];
+  const chunks = splitReviewEvidence(pages, 500, 25, true);
+  expect(chunks.map(chunk => [chunk.start, chunk.end, serializedEvidenceLength(chunk.pages)])).toEqual([
+    [0, 170, 500], [145, 387, 500], [362, 524, 455],
+  ]);
+  expect(chunks[0].pages[1]).toMatchObject({ page: 2, text: "", source: "native" });
+  const ocr = chunks.flatMap(chunk => chunk.pages.filter(page => page.source === "ocr"));
+  expect(ocr.map(page => page.text.length)).toEqual([68, 242, 40]);
+  for (const page of ocr) {
+    expect(page.blocks?.[0]).toMatchObject({ start: 0, end: page.text.length, ocrRegionIds: [3] });
+    expect(page.tables?.[0].cells[0]).toMatchObject({ start: 0, end: page.text.length });
+  }
+  const disjoint = combineReviewChunks([chunks[2], chunks[0]], pages, 500);
+  expect(disjoint?.map(page => [page.page, page.source, page.text.length])).toEqual([
+    [1, "native", 98], [2, "native", 0], [2, "ocr", 68], [2, "ocr", 40], [3, "native", 120],
+  ]);
 });
 test("one-hop links expand selected passages in both page directions with candidate metadata", () => {
   const pages: EvidencePage[] = [

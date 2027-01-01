@@ -2,7 +2,8 @@ import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import type { OpenCodeClient } from "@opencode/client";
 import type { ServerConfig } from "../../types.js";
-import { activeProtectedRuntime, type ProtectedDocumentRuntime } from "./runtime.js";
+import { activeProtectedRuntime, isProtectedSessionId, type ProtectedDocumentRuntime, type ProtectedStatusScopes } from "./runtime.js";
+export type { ProtectedStatusScopes } from "./runtime.js";
 
 const owners = new WeakMap<ServerConfig, Set<ProtectedDocumentRuntime>>();
 // Engine v2 envelopes: `session.list` `{data, cursor}`, `session.active` `{data}`.
@@ -83,7 +84,8 @@ function sharedEventResponse(client: OpenCodeClient, signal: AbortSignal) {
 
 /** Add actual confined sessions to the existing SDK read model without granting
  * ordinary engine execution any of the confined transport's capabilities. */
-export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch, eventSource?: EngineEventSource): typeof fetch {
+export function protectedEngineFetch(config: ServerConfig, workspaceId: string, fallback: typeof fetch, eventSource?: EngineEventSource,
+    sessionListRoot?: string, statusScopes?: ProtectedStatusScopes): typeof fetch {
   return Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const request = new Request(input, init);
     const direct = await protectedSessionResponse(config, workspaceId, request);
@@ -96,20 +98,25 @@ export function protectedEngineFetch(config: ServerConfig, workspaceId: string, 
     const response = source ? sharedEventResponse(source, request.signal) : await fallback(request);
     if (!runtimes.length || !response.ok) return response;
     if (path === "/event") return mergeEvents([response, ...runtimes.map(runtime => runtime.events(workspaceId, request.signal))], request.signal);
-    if (!runtimes.some(runtime => runtime.sessionIds(workspaceId).length)) return response;
     if (path === "/session/active") {
       let current: z.infer<typeof statusesSchema>;
       try {current = statusesSchema.parse(await response.json());}
-      catch {return Response.json({code: "opencode_invalid_response", message: "The ordinary engine returned invalid session statuses."}, {status: 502});}
+      catch {request.signal.throwIfAborted(); return Response.json({code: "opencode_invalid_response", message: "The ordinary engine returned invalid session statuses."}, {status: 502});}
+      for (const id of Object.keys(current.data)) if (isProtectedSessionId(config, id)) delete current.data[id];
       // A protected status that cannot be read now (a stale captured history, a stopping
       // worker) is omitted; it never hides the ordinary chats of this client.
       for (const runtime of runtimes) {
-        try {Object.assign(current.data, statusesSchema.parse(await (await runtime.workspaceStatus(workspaceId, request)).json()).data);}
+        try {
+          const status = await runtime.workspaceStatus(workspaceId, request, undefined, statusScopes);
+          Object.assign(current.data, statusesSchema.parse(await status.json()).data);
+        }
         catch {request.signal.throwIfAborted();}
       }
+      request.signal.throwIfAborted();
       return Response.json(current);
     }
     if (path === "/session") {
+      if (!runtimes.some(runtime => runtime.sessionIds(workspaceId).length)) return response;
       let current: z.infer<typeof sessionsSchema>;
       try {current = sessionsSchema.parse(await response.json());}
       catch {return Response.json({code: "opencode_invalid_response", message: "The ordinary engine returned an invalid session list."}, {status: 502});}
@@ -122,13 +129,21 @@ export function protectedEngineFetch(config: ServerConfig, workspaceId: string, 
       const physical = directory ? await realpath(directory).catch(() => directory) : undefined;
       const merged = new Map(current.data.map(session => [session.id, session]));
       for (const runtime of runtimes) for (const id of runtime.sessionIds(workspaceId)) {
-        const target = new URL(`/session/${id}`, request.url);
+        request.signal.throwIfAborted();
+        // A live guest is bound to a single canonical case directory. In the
+        // workspace route only, the second list excludes exact root matches.
+        // Captured history always resolves its current mapping through proxy().
+        const live = runtime.liveSessionDirectory(workspaceId, id);
+        if (live && (physical ? live !== physical : live === sessionListRoot)) continue;
         try {
+          const target = new URL(`/session/${id}`, request.url);
           const session = await runtime.proxy({workspaceId, sessionId: id, request: new Request(target, {signal: request.signal})});
           if (!session.ok) {await session.body?.cancel(); continue;}
           const actual = sessionEnvelope.parse(await session.json()).data;
+          request.signal.throwIfAborted();
           if (search && !(typeof actual.title === "string" && actual.title.toLocaleLowerCase().includes(search))) continue;
-          if (physical && await realpath(actual.location.directory).catch(() => actual.location.directory) !== physical) continue;
+          const location = actual.location.directory;
+          if (physical && await realpath(location).catch(() => location) !== physical) continue;
           merged.set(actual.id, actual);
         } catch {request.signal.throwIfAborted();}
       }

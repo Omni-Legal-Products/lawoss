@@ -2,6 +2,17 @@
 // stromu procesov aplikácie. Čisté funkcie sú tu, aby sa dali testovať bez appky.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Compile outside the bundle, from an MSVC developer prompt targeting the native host. */
+export function buildWindowsSampler(root) {
+  const file = join(root, "footprint.exe");
+  execFileSync("cl.exe", [
+    "/nologo", "/O2", "/W4", "/WX", "/std:c11", "/Fe:footprint.exe",
+    join(import.meta.dirname, "footprint-win32.c"), "ntdll.lib", "user32.lib", "shell32.lib",
+  ], { cwd: root, timeout: 60_000, windowsHide: true, stdio: "inherit" });
+  return file;
+}
 
 /** `ps -Ao pid=,ppid=,command=` → záznamy procesov (macOS, Linux). */
 export function parseProcessTable(text) {
@@ -60,11 +71,14 @@ export function parseSmapsRollup(text) {
 /** Druh procesu pre prehľad (nie pre limit). */
 export function processKind(command) {
   const c = command.toLowerCase();
+  if (c.includes("lawoss-server")) return "rust";
+  if (c.includes("layout-worker.cjs")) return "layout";
+  if (/\b(?:ocr|native)-worker\.cjs/.test(c) || c.includes("llama-server")) return "ocr";
   if (c.includes("lawoss-engine-watchdog")) return "watchdog";
   if (c.includes("--type=gpu")) return "gpu";
   if (c.includes("--type=renderer")) return "renderer";
   if (c.includes("--type=utility")) return "utility";
-  if (/sidecars[\\/]opencode/.test(c) || /\bopencode(-[a-z0-9_-]+)?\s+serve\b/.test(c)) return "engine";
+  if (/sidecars[\\/]opencode/.test(c) || /\bopencode(-[a-z0-9_-]+)?(\.exe)?\s+serve\b/.test(c)) return "engine";
   if (/\bnpm(-cli)?\b/.test(c)) return "npm";
   if (c.includes("run.mjs") || c.includes(".cache/lawoss/")) return "mcp";
   if (/(^|[\\/])node(\.exe)?\s/.test(c)) return "node";
@@ -90,20 +104,84 @@ export function measureFootprints(pids, platform = process.platform) {
   throw new Error(`Memory budget measurement is not implemented for ${platform}`);
 }
 
-export function summarize(samples, budgetMb) {
-  const totals = samples.map((sample) => sample.totalMb).sort((a, b) => a - b);
-  const pick = (q) => totals.length ? totals[Math.min(totals.length - 1, Math.floor(q * totals.length))] : 0;
-  const peak = samples.reduce((best, sample) => (sample.totalMb > (best?.totalMb ?? -1) ? sample : best), null);
+export function parseFootprints(text) {
+  const rows = [], footprints = new Map();
+  for (const line of text.trimEnd().split(/\r?\n/)) {
+    const [pid, ppid, bytes, command] = line.split("\t");
+    if (!command || !/^\d+$/.test(pid) || !/^\d+$/.test(ppid) || !/^\d+$/.test(bytes) || footprints.has(Number(pid))) {
+      throw new Error("Invalid footprint data");
+    }
+    rows.push({ pid: Number(pid), ppid: Number(ppid), command });
+    footprints.set(Number(pid), Number(bytes) / 1048576);
+  }
+  return { rows, footprints };
+}
+
+export function treeSample(rows, footprints, rootPid, phase, t, unlisted = 0) {
+  let totalMb = 0, missing = unlisted;
+  const byKind = {};
+  for (const row of rows) {
+    const mb = footprints.get(row.pid);
+    if (!Number.isFinite(mb) || mb <= 0) { missing++; continue; }
+    const kind = row.pid === rootPid ? "main" : processKind(row.command);
+    byKind[kind] = (byKind[kind] ?? 0) + mb;
+    totalMb += mb;
+  }
+  for (const kind of Object.keys(byKind)) byKind[kind] = Math.round(byKind[kind]);
+  return { t, phase, processes: rows.length + unlisted, byKind, totalMb, missing,
+    ...(unlisted ? { unlisted } : {}), rootPresent: rows.some(row => row.pid === rootPid) };
+}
+
+function complete(sample) {
+  return sample.rootPresent === true && sample.missing === 0 && Number.isInteger(sample.processes) && sample.processes > 0
+    && Number.isFinite(sample.totalMb) && sample.totalMb > 0 && Number.isFinite(sample.t);
+}
+
+// A worker can exit between the job query and the system snapshot. Record
+// every lower bound, but never let one certify a peak or hide either endpoint.
+export function windowsCoverage(samples) {
+  if (!samples.length || !complete(samples[0]) || !complete(samples.at(-1))) return false;
+  let partial = 0, partialPeak = 0, completePeak = 0;
+  for (const sample of samples) {
+    if (complete(sample)) completePeak = Math.max(completePeak, sample.totalMb);
+    else {
+      if (sample.rootPresent !== true || !Number.isInteger(sample.missing) || sample.missing <= 0 ||
+          sample.missing >= sample.processes || !Number.isFinite(sample.t) || !(sample.totalMb > 0)) return false;
+      partial++;
+      partialPeak = Math.max(partialPeak, sample.totalMb);
+    }
+  }
+  return partial * 100 <= samples.length && partialPeak < completePeak;
+}
+
+export function summarize(samples, budgetMb, requiredPhases = []) {
+  const valid = samples.filter(complete);
+  const totals = valid.map(sample => sample.totalMb).sort((a, b) => a - b);
+  const pick = q => totals.length ? Math.round(totals[Math.floor(q * totals.length)]) : null;
+  // Even an incomplete reading is a lower bound. Never drop a known overrun.
+  const peak = samples.reduce((best, sample) => Number.isFinite(sample.totalMb) && sample.totalMb > (best?.totalMb ?? 0) ? sample : best, null);
+  const phaseCounts = {};
+  let maxGapSeconds = 0;
+  for (const [index, sample] of valid.entries()) {
+    phaseCounts[sample.phase] = (phaseCounts[sample.phase] ?? 0) + 1;
+    if (index) maxGapSeconds = Math.max(maxGapSeconds, sample.t - valid[index - 1].t);
+  }
+  const missingPhases = requiredPhases.filter(phase => !phaseCounts[phase]);
   return {
     budgetMb,
-    samples: samples.length,
-    peakMb: Math.round(peak?.totalMb ?? 0),
+    samples: valid.length,
+    incompleteSamples: samples.length - valid.length,
+    phaseCounts, missingPhases, maxGapSeconds: Number(maxGapSeconds.toFixed(3)),
+    peakMb: peak ? Math.ceil(peak.totalMb) : null,
+    peakBytes: peak ? Math.ceil(peak.totalMb * 1024 * 1024) : null,
     peakAtSeconds: peak?.t ?? null,
+    peakPhase: peak?.phase ?? null,
     peakByKind: peak?.byKind ?? {},
-    medianMb: Math.round(pick(0.5)),
-    p95Mb: Math.round(pick(0.95)),
-    maxProcesses: Math.max(0, ...samples.map((sample) => sample.processes)),
-    withinBudget: peak !== null && peak.totalMb > 0 && peak.totalMb <= budgetMb,
+    medianMb: pick(0.5),
+    p95Mb: pick(0.95),
+    maxProcesses: valid.reduce((max, sample) => Math.max(max, sample.processes), 0),
+    withinBudget: Number.isFinite(budgetMb) && budgetMb > 0 && valid.length > 0 && missingPhases.length === 0
+      && peak.totalMb <= budgetMb,
   };
 }
 
@@ -121,4 +199,11 @@ export function planClientVisits(workspaces, paths, clients, open) {
     throw new Error("Missing or ambiguous synthetic registration");
   }
   return [...ids.slice(0, open), ids[0]];
+}
+
+
+/** A failed shutdown cannot certify that the complete scenario stayed within budget. */
+export function cleanExit(shutdown, orphans) {
+  return shutdown.rootExited && shutdown.exitCode === 0 && shutdown.signal === null
+    && !shutdown.forcedCleanupLogged && orphans === 0;
 }

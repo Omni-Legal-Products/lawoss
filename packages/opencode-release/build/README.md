@@ -4,10 +4,20 @@ The migration target is frozen at **OpenCode 2.1.4**, with LegalWork derivative
 **`2.1.4-legalwork.lawoss-project-stop.1`** (LAWOSS #530). The recipe pins the upstream
 commit, original frozen Bun dependency graph, official Bun 1.4.4 compiler per host and
 reviewed MCP-readiness/Code Mode HTTP, migration timestamp and bounded project config
-walk (`OPENCODE_CONFIG_PROJECT_STOP`) and Windows x64 directory watch patches.
-On Windows x64 only, recursive directory subscriptions use `node:fs.watch`
-so closing a location cannot race a pending Parcel callback. The other
-backends and the SDK/client/plugin ABI stay at 2.1.4. The new patch digest
+walk (`OPENCODE_CONFIG_PROJECT_STOP`), Windows directory and macOS named watch patches.
+Windows x64, x64 baseline and ARM64 use one recursive `node:fs.watch` per watched
+directory tree. Disposing a location closes the root handle and ignores queued
+events without calling Parcel's native Windows unsubscribe path.
+
+On macOS, named file and immediate-entry watches capture a metadata baseline
+before readiness. They check only those paths 300 ms after the preceding
+sweep. This avoids starting a parent FSEvents stream for config files and
+Git or Mercurial branch metadata. Up to four stat calls run across shared
+subscriptions. Closing a watch cancels queued reads and its timer. Submitted
+reads keep their slots until completion and cannot publish after close.
+Changes that disappear between sweeps can coalesce. Recursive directory
+watches still use Parcel on macOS. The SDK/client/plugin ABI stays at 2.1.4.
+The new patch digest
 and receipt invalidate the prior cached build despite the shared version string.
 The LAWOSS identity avoids upstream's later `http-policy.5`/`.6`, which carry other patches.
 OpenCode 2.2.0 is deferred by the user's decision. See the [current acceptance

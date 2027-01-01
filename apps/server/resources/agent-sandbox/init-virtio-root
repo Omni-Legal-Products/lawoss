@@ -1,0 +1,27 @@
+#!/bin/busybox sh
+set -eu
+
+# Early userspace for the ARM virt machine. The only disk is a packaged,
+# read-only filesystem. Worker namespaces still receive private device trees.
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/busybox mount -t sysfs sysfs /sys
+for module in virtio_ring virtio virtio_mmio virtio_blk squashfs; do
+    /bin/busybox insmod "/$module.ko"
+done
+
+# Block device registration can finish asynchronously after module insertion.
+remaining=10
+until [ -b /dev/vda ] && [ -r /sys/block/vda/ro ]; do
+    [ "$remaining" -gt 0 ] || exit 1
+    /bin/busybox sleep 1
+    remaining=$((remaining - 1))
+done
+read -r readonly < /sys/block/vda/ro
+[ "$readonly" = 1 ] || exit 1
+/bin/busybox mount -t squashfs -o ro /dev/vda /newroot
+/bin/busybox mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /newroot/run
+
+# The regular /init owns the final device mounts, /tmp, network and supervisor.
+/bin/busybox umount /sys
+/bin/busybox umount /dev
+exec /bin/busybox switch_root /newroot /init

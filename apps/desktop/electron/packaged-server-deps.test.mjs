@@ -7,15 +7,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createFixtureArchive } from "../scripts/fixture-archive.mjs";
 import { findServerDepDrift } from "../scripts/check-server-deps.mjs";
 import { findMissingHostModules, findMissingServerImports } from "../scripts/check-packaged-server-imports.mjs";
 import { HOST_MODULES } from "../../server/scripts/host-modules.mjs";
 import { findUnresolvedPackagedDependencies, knownUnresolved } from "../scripts/check-packaged-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
-const builderRequire = createRequire(require.resolve("electron-builder"));
-const libRequire = createRequire(builderRequire.resolve("app-builder-lib"));
-const { createPackage, createPackageWithOptions } = libRequire("@electron/asar");
 
 test("packaging catches a server import into an excluded plugin directory", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "legalwork-server-imports-"));
@@ -25,13 +23,13 @@ test("packaging catches a server import into an excluded plugin directory", asyn
   try {
     await mkdir(routes, { recursive: true });
     await writeFile(path.join(routes, "sessions.js"), 'import { prompt } from "../opencode-plugins/recovery.js";\n');
-    await createPackage(stage, archive);
+    await createFixtureArchive(stage, archive);
     assert.deepEqual(findMissingServerImports(archive), [{ file: "server/dist/routes/sessions.js", specifier: "../opencode-plugins/recovery.js" }]);
     await mkdir(path.join(stage, "server/dist/reviews"));
     await writeFile(path.join(stage, "server/dist/reviews/recovery.js"), 'export const prompt = "Continue";\n');
     await writeFile(path.join(routes, "sessions.js"), 'import { prompt } from "../reviews/recovery.js";\n');
     const fixedArchive = path.join(root, "fixed.asar");
-    await createPackage(stage, fixedArchive);
+    await createFixtureArchive(stage, fixedArchive);
     assert.deepEqual(findMissingServerImports(fixedArchive), []);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -47,15 +45,15 @@ test("packaging catches a server module the desktop loads by path, and koffi for
   try {
     await mkdir(path.join(stage, "server/dist/bundle"), { recursive: true });
     await writeFile(path.join(stage, "server/dist/embedded.js"), 'export * from "./bundle/embedded.js";\n');
-    await createPackage(stage, path.join(root, "a.asar"));
+    await createFixtureArchive(stage, path.join(root, "a.asar"));
     assert.deepEqual(findMissingHostModules(path.join(root, "a.asar"), sourceExists), ["server/dist/windows-native/index.js", "server/dist/windows-native/meeting-activity.js"]);
     await mkdir(path.join(stage, "server/dist/windows-native"));
     for (const name of ["index.js", "meeting-activity.js"]) await writeFile(path.join(stage, "server/dist/windows-native", name), `export * from "../bundle/${name}";\n`);
-    await createPackage(stage, path.join(root, "b.asar"));
+    await createFixtureArchive(stage, path.join(root, "b.asar"));
     assert.deepEqual(findMissingHostModules(path.join(root, "b.asar"), sourceExists), ["node_modules/koffi/package.json"]);
     await mkdir(path.join(stage, "node_modules/koffi"), { recursive: true });
     await writeFile(path.join(stage, "node_modules/koffi/package.json"), "{}\n");
-    await createPackage(stage, path.join(root, "c.asar"));
+    await createFixtureArchive(stage, path.join(root, "c.asar"));
     assert.deepEqual(findMissingHostModules(path.join(root, "c.asar"), sourceExists), []);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -151,14 +149,14 @@ test("packaging catches a declared dependency that app.asar cannot resolve", asy
     await manifest("node_modules/builder-util-runtime/node_modules/sax", { name: "sax", version: "1.4.1", dependencies: { "@scope/helper": "1" } });
     await manifest("node_modules/@scope/helper", { name: "@scope/helper", version: "1.0.0" });
     const broken = path.join(root, "broken.asar");
-    await createPackage(stage, broken);
+    await createFixtureArchive(stage, broken);
     assert.deepEqual(findUnresolvedPackagedDependencies(broken),
       [{ package: "builder-util-runtime", version: "9.5.1", dependency: "debug", directory: "node_modules/builder-util-runtime" }]);
     // A dependency unpacked next to the archive (asarUnpack) counts as present.
     await manifest("node_modules/debug", { name: "debug", version: "4.4.3", dependencies: { ms: "^2" } });
     await manifest("node_modules/ms", { name: "ms", version: "2.1.3" });
     const fixed = path.join(root, "fixed.asar");
-    await createPackageWithOptions(stage, fixed, { unpack: "**/node_modules/ms/**" });
+    await createFixtureArchive(stage, fixed, { unpack: "**/node_modules/ms/**" });
     assert.deepEqual(findUnresolvedPackagedDependencies(fixed), []);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -11,7 +11,7 @@
  *   leží v praxi (okrem pamäte kancelárie). Mapa aj plugin tie isté pravidlá uplatnia znova, takže ani
  *   položka zapísaná inou cestou (napr. migrácia starej konfigurácie) nič neotvorí.
  */
-import { access, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, opendir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { ApiError } from "../errors.js";
@@ -114,9 +114,14 @@ async function appDataDirs(config: ServerConfig): Promise<string[]> {
   return [...new Set([runtime, configDir, await desktopUserData(), ...homes].filter((dir): dir is string => dir !== null))];
 }
 
+async function canonicalClientRoots(config: ServerConfig) {
+  const clients = await clientWorkspaces(config);
+  return Promise.all(clients.map(async (client) => ({ id: client.id, root: await existingCanonical(client.path) })));
+}
+
 /** Časť rozsahu spoločná pre všetkých klientov. Mapa ju číta raz, nie znova pre každého klienta (rástlo to s druhou mocninou). */
 async function sharedConflictScope(config: ServerConfig) {
-  const clients = await Promise.all((await clientWorkspaces(config)).map(async (client) => ({ id: client.id, root: await existingCanonical(client.path) })));
+  const clients = await canonicalClientRoots(config);
   const wikis = await Promise.all(config.workspaces.filter((entry) => entry.preset === "wiki" && entry.path).map((entry) => existingCanonical(entry.path)));
   return {
     clients,
@@ -127,14 +132,17 @@ async function sharedConflictScope(config: ServerConfig) {
 }
 type SharedConflictScope = Awaited<ReturnType<typeof sharedConflictScope>>;
 
-/** Rozsah pravidiel pre jeden pracovný priestor: jeho koreň, ostatní registrovaní, prax a dáta aplikácie. */
-async function conflictScope(config: ServerConfig, workspace: WorkspaceInfo, shared?: SharedConflictScope) {
-  const { clients, ...rest } = shared ?? await sharedConflictScope(config);
+async function clientScope(workspace: WorkspaceInfo, clients: SharedConflictScope["clients"]) {
   return {
-    ...rest,
     ownRoot: await existingCanonical(workspace.path),
     otherRoots: clients.flatMap((client) => client.id !== workspace.id && client.root !== null ? [client.root] : []),
   };
+}
+
+/** Rozsah pravidiel pre jeden pracovný priestor: jeho koreň, ostatní registrovaní, prax a dáta aplikácie. */
+async function conflictScope(config: ServerConfig, workspace: WorkspaceInfo, shared?: SharedConflictScope) {
+  const { clients, ...rest } = shared ?? await sharedConflictScope(config);
+  return { ...rest, ...await clientScope(workspace, clients) };
 }
 
 const conflictErrors: Record<LinkedFolderConflict, () => ApiError> = {
@@ -155,6 +163,19 @@ const CLIENT_CARDS = new Set(["client.md", "klient.md"]);
 /** Koľko úrovní nad registrovaným priečinkom sa hľadá karta (spis `Klienti/C001/Spisy/M001` = 2). */
 const CLIENT_CARD_LEVELS = 4;
 
+/** Výpis veľkého predka preskočíme iba pri preukázanej neprítomnosti oboch názvov. */
+async function mayHaveClientCard(folder: string): Promise<boolean> {
+  for (const name of CLIENT_CARDS) {
+    try {
+      await lstat(join(folder, name));
+      return true;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * N-A7-14: priečinok klienta, ku ktorému registrovaný priečinok patrí: on sám alebo najbližší predok s kartou klienta,
  * nikdy koreň praxe ani nič nad ním. Registrovaný spis tak patrí klientovi, nie je „iný klient“. Bez karty `null`.
@@ -164,8 +185,14 @@ export async function clientCardFolder(root: string, practice: string | null): P
   for (let level = 0; level <= CLIENT_CARD_LEVELS; level++) {
     // Koreň praxe ani jeho predok (napr. domov s registrovaným kontajnerom) nie je klient.
     if (practice && isPathWithin(folder, practice)) return null;
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
-    if (entries.some((entry) => entry.isFile() && CLIENT_CARDS.has(entry.name))) return folder;
+    if (await mayHaveClientCard(folder)) {
+      // Aj na disku nerozlišujúcom veľkosť písmen rozhoduje presný názov a typ položky.
+      try {
+        for await (const entry of await opendir(folder)) {
+          if (entry.isFile() && CLIENT_CARDS.has(entry.name)) return folder;
+        }
+      } catch { /* Nečitateľný priečinok ako doteraz preskočíme. */ }
+    }
     const parent = dirname(folder);
     if (parent === folder) return null;
     folder = parent;
@@ -314,7 +341,7 @@ export async function requireLinkableExternalDirectory(config: ServerConfig, wor
  * ich obchádzajú rovnako ako `externalDirectoryAllowed` (najhlbší registrovaný koreň vlastní cieľ, review #221).
  */
 export async function nestedClientRoots(config: ServerConfig, workspace: WorkspaceInfo): Promise<string[]> {
-  const { ownRoot, otherRoots } = await conflictScope(config, workspace);
+  const { ownRoot, otherRoots } = await clientScope(workspace, await canonicalClientRoots(config));
   return ownRoot ? otherRoots.filter((root) => root !== ownRoot && isPathWithin(ownRoot, root)) : [];
 }
 

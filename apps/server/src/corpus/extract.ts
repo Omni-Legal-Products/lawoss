@@ -101,7 +101,7 @@ export async function extractCorpusText(workspace: string | WorkspaceRoots, path
     // service upgrades coverage only after all descendants have been inspected.
     if (attachments.length) { complete = false; issue = "Email attachments require document preparation and separate reads."; }
   } else if (extension === ".docx") {
-    pages = docxEvidence(bytes);
+    pages = await docxEvidence(bytes, signal);
   } else if ([".xlsx", ".pptx", ".odt", ".ods", ".odp"].includes(extension)) text = officeText(bytes, extension);
   else if (TEXT.has(extension)) {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

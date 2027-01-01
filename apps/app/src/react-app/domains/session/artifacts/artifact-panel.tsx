@@ -217,7 +217,27 @@ function stringProperty(value: Record<string, unknown>, key: string) {
   return typeof property === "string" ? property : "";
 }
 
-export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps) {
+export function ArtifactPanelView(props: ArtifactPanelViewProps) {
+  const { client, workspaceId, target } = props;
+  const visible = useDocumentVisibility();
+  const entry = useDocumentRuntimeEntry();
+  const queryClient = useQueryClient();
+  // Keep the tab and its scoped review owner, but release PDFium, the blob and
+  // the file query when neither a pane nor a task miniature displays this PDF.
+  const parked = target.preview === "pdf" && !visible && ![...entry?.previews ?? []].some(node => node.isConnected);
+  const visualSource = usePdfVisualSource({ client, workspaceId, path: target.value, enabled: target.preview === "pdf", parked, refresh: async (signal, accept) => {
+    const result = await client.downloadWorkspaceFile(workspaceId, target.value, { signal });
+    if (!accept(result.data)) return;
+    const key = artifactQueryKey(workspaceId, target, client.baseUrl, entry?.generation);
+    queryClient.setQueryData<ArtifactQueryState>(key, {
+      kind: "binary", data: result.data, contentType: result.contentType, downloadedUpdatedAt: result.updatedAt,
+      updatedAt: result.updatedAt ?? null, revision: nextBinaryRevision(result.updatedAt ?? null),
+    });
+  } });
+  return parked ? null : <MountedArtifactPanel {...props} visualSource={visualSource} />;
+}
+
+function MountedArtifactPanel({ visualSource, loadFile, sourcePage, sourcePageAt, localReadOnly = false, saveActions, sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, onClose }: ArtifactPanelViewProps & { visualSource: ReturnType<typeof usePdfVisualSource> }) {
   const local = useLocal();
   const taskActive = useDocumentTaskActive();
   const documentVisible = useDocumentVisibility();
@@ -292,11 +312,17 @@ export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localRea
     gcTime: 5 * 60 * 1000,
   });
 
-  const artifactKey = artifactQueryKey(workspaceId, target, client.baseUrl, runtimeEntry?.generation);
+  const artifactKey = useMemo(() => artifactQueryKey(workspaceId, { id: target.id }, client.baseUrl, runtimeEntry?.generation),
+    [workspaceId, target.id, client.baseUrl, runtimeEntry?.generation]);
   const { data, error, isError, isLoading, refetch } = useQuery({
     ...artifactQueryOptions({ queryClient, client, workspaceId, target, generation: runtimeEntry?.generation, localReadOnly, isReader: () => reader.current, loadFile }),
     meta: !loadFile && target.preview === "pdf" ? { pdfPath: target.value } : undefined,
   });
+  useEffect(() => {
+    if (target.preview !== "pdf") return;
+    // Even a zero-delay cache timer can lose a race to an immediate tab switch.
+    return () => queryClient.removeQueries({ queryKey: artifactKey, exact: true, type: "inactive" });
+  }, [artifactKey, queryClient, target.preview]);
   const missing = isError && isMissingFileError(error); // 🟡 LAWOSS: jedna správa namiesto dvoch
   // 🟡 LAWOSS #492: prázdny/poškodený súbor (alebo DOCX, ktorý editor nenačítal) = hláška a žiadne uloženie.
   const [failedDocument, setFailedDocument] = useState<DocxSnapshot | null>(null);
@@ -373,14 +399,6 @@ export function ArtifactPanelView({ loadFile, sourcePage, sourcePageAt, localRea
   const binaryContent = data?.kind === "binary" ? data.data : null;
   const binaryObjectUrl = binarySource && binarySource.bytes === binaryContent ? binarySource.url : null;
   const binaryContentType = data?.kind === "binary" ? data.contentType : null;
-  const visualSource = usePdfVisualSource({ client, workspaceId, path: target.value, enabled: target.preview === "pdf", refresh: async accept => {
-    const result = await client.downloadWorkspaceFile(workspaceId, target.value);
-    if (!accept(result.data)) return;
-    queryClient.setQueryData<ArtifactQueryState>(artifactKey, {
-      kind: "binary", data: result.data, contentType: result.contentType, downloadedUpdatedAt: result.updatedAt,
-      updatedAt: result.updatedAt ?? null, revision: nextBinaryRevision(result.updatedAt ?? null),
-    });
-  } });
 
   useEffect(() => {
     if (!isBinaryEditor || data?.kind !== "binary") return;

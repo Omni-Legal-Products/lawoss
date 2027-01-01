@@ -1790,19 +1790,91 @@ index ef1057a..32866d9 100644
              ),
              Stream.map(() => undefined),
            ),
+diff --git a/packages/core/src/filesystem/darwin-entries.ts b/packages/core/src/filesystem/darwin-entries.ts
+new file mode 100644
+index 0000000..98d0801
+--- /dev/null
++++ b/packages/core/src/filesystem/darwin-entries.ts
+@@ -0,0 +1,65 @@
++import { stat } from "node:fs/promises"
++import path from "node:path"
++import { Effect, Fiber, Semaphore } from "effect"
++
++// Instruction globs and multiple projects may subscribe at the same time.
++const reads = Semaphore.makeUnsafe(4)
++const interval = Effect.callback<void>((resume) => {
++  const timer = setTimeout(() => resume(Effect.void), 300).unref()
++  return Effect.sync(() => clearTimeout(timer))
++})
++
++async function identity(file: string) {
++  try {
++    const s = await stat(file, { bigint: true })
++    const key = `${s.dev}:${s.ino}:${s.birthtimeNs}`
++    // Recursive changes have their own subscription. A directory here is
++    // just an entry that may disappear or be replaced.
++    return s.isDirectory() ? key : `${key}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
++  } catch (error) {
++    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return null
++    return undefined
++  }
++}
++
++// On macOS starting or stopping a parent fs.watch can block on fseventsd.
++// Never enumerate the parent (which may be /). RcMap shares one serialized
++// sweep per target. Acquire the baseline before signalling readiness.
++export function watchDarwinEntries(
++  directory: string,
++  names: readonly string[],
++  publish: (file: string) => void,
++  read = identity,
++) {
++  return Effect.gen(function* () {
++    const entries = new Map<string, string | null | undefined>()
++    for (const name of names) {
++      if (!name || name === "." || name === ".." || path.basename(name) !== name) continue
++      entries.set(path.join(directory, name), undefined)
++    }
++    if (!entries.size) return undefined
++
++    const scan = (initial: boolean) =>
++      Effect.gen(function* () {
++        for (const [file, previous] of entries) {
++          // A queued read can be cancelled. A stat already submitted to the OS
++          // keeps its permit until it settles, without blocking unsubscribe.
++          const current = yield* Effect.callback<string | null | undefined>((resume) => {
++            const work = reads.withPermit(Effect.uninterruptible(Effect.promise(() => read(file))))
++            const cancel = Effect.runCallback(work, { onExit: resume })
++            return Effect.sync(() => cancel())
++          })
++          // Preserve the last observation through transient I/O errors.
++          if (current === undefined || current === previous) continue
++          entries.set(file, current)
++          if (!initial) publish(file)
++        }
++      })
++    yield* scan(true)
++    const fiber = Effect.runFork(Effect.forever(Effect.andThen(interval, scan(false))))
++    return {
++      backend: "stat",
++      unsubscribe: () => Effect.runPromise(Fiber.interrupt(fiber)),
++    }
++  })
++}
 diff --git a/packages/core/src/filesystem/watcher.ts b/packages/core/src/filesystem/watcher.ts
-index f33413b..8e650e6 100644
+index f33413b..b668cbe 100644
 --- a/packages/core/src/filesystem/watcher.ts
 +++ b/packages/core/src/filesystem/watcher.ts
-@@ -10,6 +10,7 @@ import { lazy } from "../util/lazy.js"
+@@ -10,6 +10,8 @@ import { lazy } from "../util/lazy.js"
  import { watch } from "node:fs"
  import path from "path"
  import loadBinding from "./watcher-binding.js"
++import { watchDarwinEntries } from "./darwin-entries.js"
 +import { watchWindowsDirectory } from "./windows-directory.js"
 
  const SUBSCRIBE_TIMEOUT_MS = 10_000
 
-@@ -28,7 +29,8 @@ function getBackend() {
+@@ -28,7 +30,8 @@ function getBackend() {
  }
 
  export const hasNativeBinding = () => !!watcher()
@@ -1812,20 +1884,36 @@ index f33413b..8e650e6 100644
 
  export type WatchInput =
    | { readonly path: string; readonly type: "file" }
-@@ -55,7 +57,7 @@ export interface NativeInterface {
+@@ -55,7 +58,7 @@ export interface NativeInterface {
    ) => Effect.Effect<Subscription | undefined>
  }
 
 -/** Uses fs.watch for immediate entries and Parcel for recursive directories. */
-+/** Uses fs.watch for immediate entries and Windows x64, otherwise Parcel for recursive directories. */
++/** Named entries use stat on macOS and fs.watch elsewhere. Recursive directories use fs.watch on Windows and Parcel elsewhere. */
  export class Native extends Context.Service<Native, NativeInterface>()("@opencode/Watcher/Native") {}
 
  export interface Interface {
-@@ -218,6 +220,25 @@ export const nativeLayer = Layer.succeed(
+@@ -203,9 +206,13 @@ export const nativeLayer = Layer.succeed(
+   Native.of({
+     subscribe: (input) => {
+       if (input.type === "file" || input.type === "entries") {
++        const directory = input.type === "file" ? path.dirname(input.target) : input.target
++        const entries = input.type === "entries" ? input.names : [path.basename(input.target)]
++        if (process.platform === "darwin") {
++          return watchDarwinEntries(directory, entries, (file) => input.publish({ path: file, type: "update" }))
++        }
+         return Effect.sync(() => {
+-          const directory = input.type === "file" ? path.dirname(input.target) : input.target
+-          const names = new Set(input.type === "file" ? [path.basename(input.target)] : input.names)
++          const names = new Set(entries)
+           const subscription = watch(directory, { recursive: false }, (_event, file) => {
+             if (file && !names.has(file)) return
+             for (const name of file ? [file] : names) {
+@@ -218,6 +225,25 @@ export const nativeLayer = Layer.succeed(
            return { unsubscribe: () => Promise.resolve(subscription.close()), backend: "node" }
          })
        }
-+      if (process.platform === "win32" && process.arch === "x64") {
++      if (process.platform === "win32") {
 +        return Effect.try(() =>
 +          watchWindowsDirectory(
 +            input.target,
@@ -1898,12 +1986,117 @@ index 0000000..9bbe57b
 +    },
 +  }
 +}
+diff --git a/packages/core/test/filesystem/darwin-entries.test.ts b/packages/core/test/filesystem/darwin-entries.test.ts
+new file mode 100644
+index 0000000..d2cd999
+--- /dev/null
++++ b/packages/core/test/filesystem/darwin-entries.test.ts
+@@ -0,0 +1,99 @@
++import { expect, test } from "bun:test"
++import fs from "node:fs/promises"
++import path from "node:path"
++import { Effect } from "effect"
++import { Watcher } from "@opencode/core/filesystem/watcher"
++import { watchDarwinEntries } from "../../src/filesystem/darwin-entries"
++import { tmpdir } from "../fixture/tmpdir"
++
++test("macOS named watches cover immediate writes, replacement, deletion and recreation without FSEvents", async () => {
++  await using tmp = await tmpdir()
++  const file = path.join(tmp.path, "opencode.json")
++  const sibling = path.join(tmp.path, "other")
++  const events: string[] = []
++  const native = await Effect.runPromise(Watcher.Native.pipe(Effect.provide(Watcher.nativeLayer)))
++  const platform = Object.getOwnPropertyDescriptor(process, "platform")
++  if (!platform) throw new Error("Missing host identity")
++  const subscribe = () => {
++    try {
++      Object.defineProperty(process, "platform", { ...platform, value: "darwin" })
++      return native.subscribe({
++        type: "entries",
++        target: tmp.path,
++        names: ["opencode.json", "absent", "opencode.json"],
++        ignore: [],
++        publish: ({ path }) => events.push(path),
++      })
++    } finally {
++      Object.defineProperty(process, "platform", platform)
++    }
++  }
++  const sub = await Effect.runPromise(subscribe())
++  const next = async (count: number) => {
++    const until = performance.now() + 1_000
++    while (events.length < count && performance.now() < until) await Bun.sleep(10)
++    expect(events).toEqual(Array(count).fill(file))
++  }
++  try {
++    expect(sub?.backend).toBe("stat")
++    await fs.writeFile(file, "first")
++    await next(1)
++    await fs.writeFile(sibling, "other")
++    await fs.rename(sibling, file)
++    await next(2)
++    await fs.unlink(file)
++    await next(3)
++    await fs.writeFile(file, "again")
++    await next(4)
++    await fs.writeFile(file, "later")
++    await next(5)
++  } finally {
++    await sub?.unsubscribe()
++    await sub?.unsubscribe()
++  }
++  await fs.unlink(file)
++  await Bun.sleep(500)
++  expect(events).toHaveLength(5)
++})
++
++test("named watches bound concurrent reads and cancel queued and in-flight work on close", async () => {
++  const ready = Promise.withResolvers<void>()
++  const release = Promise.withResolvers<void>()
++  let active = 0
++  let peak = 0
++  let reads = 0
++  let events = 0
++  const read = async () => {
++    const baseline = ++reads <= 12
++    peak = Math.max(peak, ++active)
++    if (baseline) await Bun.sleep(5)
++    else {
++      if (active === 4) ready.resolve()
++      await release.promise
++    }
++    active--
++    return baseline ? "initial" : "changed"
++  }
++  const subscribe = (name: string) => Effect.runPromise(watchDarwinEntries(".", [name], () => events++, read))
++  expect(await subscribe("../parent")).toBeUndefined()
++  const subs = await Promise.all(Array.from({ length: 12 }, (_, i) => subscribe(String(i))))
++  try {
++    expect(reads).toBe(12)
++    expect(peak).toBe(4)
++    await ready.promise
++    expect(reads).toBe(16)
++  } finally {
++    await Promise.all(subs.map((sub) => sub?.unsubscribe()))
++    // Closing must not give a new watch the slot of a still-running stat.
++    const replacement = subscribe("next")
++    await Bun.sleep(20)
++    const beforeRelease = reads
++    release.resolve()
++    await (await replacement)?.unsubscribe()
++    expect(beforeRelease).toBe(16)
++  }
++  await Bun.sleep(400)
++  expect(peak).toBe(4)
++  expect(reads).toBe(17)
++  expect(events).toBe(0)
++})
 diff --git a/packages/core/test/filesystem/windows-directory.test.ts b/packages/core/test/filesystem/windows-directory.test.ts
 new file mode 100644
-index 0000000..938b173
+index 0000000..4fd8a90
 --- /dev/null
 +++ b/packages/core/test/filesystem/windows-directory.test.ts
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,134 @@
 +import { expect, test } from "bun:test"
 +import { EventEmitter } from "node:events"
 +import fs from "node:fs/promises"
@@ -1967,19 +2160,27 @@ index 0000000..938b173
 +  for (let i = 0; i < 64; i++) {
 +    await watchWindowsDirectory(tmp.path, [], onStale, onStale).unsubscribe()
 +  }
-+  const done = Promise.withResolvers<string>()
++  const moved = path.join(tmp.path, "renamed", "after.md")
++  let expected = file
++  let done = Promise.withResolvers<string>()
 +  const sub = watchWindowsDirectory(
 +    tmp.path,
 +    [],
 +    (changed) => {
-+      if (changed === file) done.resolve(changed)
++      if (changed === expected) done.resolve(changed)
 +    },
-+    done.reject,
++    (error) => done.reject(error),
 +  )
 +  const timer = setTimeout(() => done.reject(new Error("recursive watch timed out")), 4000)
 +  try {
 +    await fs.writeFile(file, "changed")
 +    expect(await done.promise).toBe(file)
++    expected = moved
++    done = Promise.withResolvers<string>()
++    await fs.rename(path.dirname(file), path.dirname(moved))
++    await fs.writeFile(moved, "after")
++    expect(await done.promise).toBe(moved)
++    expect(await fs.readFile(moved, "utf8")).toBe("after")
 +    expect(stale).toEqual([])
 +  } finally {
 +    clearTimeout(timer)
@@ -1996,9 +2197,37 @@ index 0000000..938b173
 +    }).pipe(Effect.provide(Watcher.nativeLayer)),
 +  )
 +  try {
-+    if (process.platform === "win32" && process.arch === "x64") expect(sub?.backend).toBe("node-recursive")
++    if (process.platform === "win32") expect(sub?.backend).toBe("node-recursive")
 +    else expect(sub?.backend).not.toBe("node-recursive")
 +  } finally {
 +    await sub?.unsubscribe()
 +  }
 +})
++
++// Backend selection is synchronous. Restore host values before running the subscription.
++function selectWindowsDirectory(native: Watcher.NativeInterface, target: string, arch: string) {
++  const platform = Object.getOwnPropertyDescriptor(process, "platform")
++  const cpu = Object.getOwnPropertyDescriptor(process, "arch")
++  if (!platform || !cpu) throw new Error("Missing host identity")
++  try {
++    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
++    Object.defineProperty(process, "arch", { ...cpu, value: arch })
++    return native.subscribe({ type: "directory", target, ignore: [], publish: () => {} })
++  } finally {
++    Object.defineProperty(process, "arch", cpu)
++    Object.defineProperty(process, "platform", platform)
++  }
++}
++
++for (const arch of ["x64", "arm64"]) {
++  test(`Windows ${arch} directory subscriptions use node-recursive`, async () => {
++    await using tmp = await tmpdir()
++    const native = await Effect.runPromise(Watcher.Native.pipe(Effect.provide(Watcher.nativeLayer)))
++    const sub = await Effect.runPromise(selectWindowsDirectory(native, tmp.path, arch))
++    try {
++      expect(sub?.backend).toBe("node-recursive")
++    } finally {
++      await sub?.unsubscribe()
++    }
++  })
++}

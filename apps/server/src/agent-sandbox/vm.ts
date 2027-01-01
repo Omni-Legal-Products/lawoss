@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,9 @@ import { validateMounts, type SandboxMount } from "./files.js";
 import { SandboxFilesystem, filesystemError, filesystemRequestSchema } from "./filesystem.js";
 import { SharedVmRuntime } from "./runtime.js";
 import { bootWithFallback, canUseMacHypervisor, type Accelerator } from "./acceleration.js";
+import { sandboxGuestDisk, sandboxMachine } from "../lawoss/sandbox-guest-disk.js";
 import { sandboxKernelCommandLine } from "../lawoss/sandbox-kernel-command-line.js";
+import { SandboxRuntimePool, type SandboxMode } from "../lawoss/sandbox-runtime-pool.js";
 import { vmResources } from "./resources.js";
 import { backgroundWork } from "../background-work/scheduler.js";
 export { validateMounts, within, type SandboxMount } from "./files.js";
@@ -61,14 +63,13 @@ export function sandboxResources(): string {
 /** Brokered and unrestricted commands use separate shared VMs. Only the latter
  * has a NIC. Neither has host mounts; each command has its own folder broker. */
 export class VmSandbox {
-  private static runtimes = new Map<string, Promise<SharedVmRuntime>>();
+  private static readonly runtimes = new SandboxRuntimePool<SharedVmRuntime>();
   private static booting = new Set<SharedVmRuntime>();
   static async shutdown(): Promise<void> {
-    const runtimes = [...this.runtimes.values()];
+    const runtimes = this.runtimes.drain();
     const booting = [...this.booting];
-    this.runtimes.clear();
     this.booting.clear();
-    await shutdownSandboxRuntimes(runtimes, booting);
+    await Promise.all([shutdownSandboxRuntimes(runtimes, booting), this.runtimes.waitForClosures()]);
   }
   private prepared: Promise<z.infer<typeof manifestSchema>> | undefined;
   constructor(readonly resources = sandboxResources(), private readonly acceleration: "auto" | "software" = "auto",
@@ -108,21 +109,17 @@ export class VmSandbox {
     return manifest;
   }
 
-  private sharedRuntime(directNetwork: boolean): Promise<SharedVmRuntime> {
-    const key = `${this.resources}:${this.acceleration}:${directNetwork}`;
-    let runtime = VmSandbox.runtimes.get(key);
-    if (!runtime) {
-      // The boot (file check, QEMU start, guest boot: up to a minute without hardware acceleration) is work a chat
-      // turn waits for: it starts at once and holds OCR and transcription jobs back until the guest is ready.
-      runtime = backgroundWork().run({ kind: "sandbox-boot", origin: "interactive", label: "Protected environment" },
-        () => this.startRuntime(directNetwork, () => { if (VmSandbox.runtimes.get(key) === runtime) VmSandbox.runtimes.delete(key); }));
-      VmSandbox.runtimes.set(key, runtime);
-      void runtime.catch(() => { if (VmSandbox.runtimes.get(key) === runtime) VmSandbox.runtimes.delete(key); });
-    }
-    return runtime;
+  private sharedRuntime(directNetwork: boolean) {
+    // The boot waits for an idle peer to close before occupying a scheduler slot.
+    const mode: SandboxMode = directNetwork ? "direct"
+      : this.broker && process.platform === "darwin" && process.arch === "arm64" ? "protected" : "restricted";
+    return VmSandbox.runtimes.acquire(`${this.resources}:${this.acceleration}`, mode, (onClose, current) =>
+      backgroundWork().run({ kind: "sandbox-boot", origin: "interactive", label: "Protected environment" },
+        () => this.startRuntime(mode, onClose, current)));
   }
 
-  private async startRuntime(directNetwork: boolean, onClose: () => void): Promise<SharedVmRuntime> {
+  private async startRuntime(mode: SandboxMode, onClose: () => void, current: () => boolean): Promise<SharedVmRuntime> {
+    const directNetwork = mode === "direct";
     const executable = await this.prepare();
     const manifest = await this.prepared!;
     const arm = manifest.architecture === "aarch64";
@@ -133,20 +130,30 @@ export class VmSandbox {
       await exec(executable, ["-accel", "help"], { timeout: 5000, windowsHide: true })
         .then(({ stdout }) => /^whpx\s*$/m.test(stdout), () => false);
     const preferred = nativeMac ? "hvf" : windowsHardware ? "whpx" : "tcg";
+    const disk = sandboxGuestDisk(this.resources, manifest.files);
     const resources = vmResources();
+    const machine = (accelerator: Accelerator) => sandboxMachine({ mode, accelerator, arm, disk: disk.length > 0, ...resources });
     let published = false;
     const { runtime, accelerator } = await bootWithFallback(preferred, async (accelerator: Accelerator) => {
       const diagnostics = await mkdtemp(join(tmpdir(), "legalwork-vm-"));
+      // Shutdown or the last cancellation may retire the slot during setup,
+      // including while closing an unsuccessful hardware boot before fallback.
+      if (!current()) {
+        await rmdir(diagnostics);
+        throw new Error("Sandbox retired before launch.");
+      }
       const consolePath = join(diagnostics, "console.log");
       // QEMU's Windows stdio drops input when the guest cannot accept a byte.
       // Its named-pipe backend preserves backpressure for binary file transfers.
       const pipeName = process.platform === "win32" ? `legalwork-${randomUUID()}` : undefined;
+      const config = machine(accelerator);
       const args = ["-no-user-config", "-nodefaults", "-L", this.resources, "-machine", arm ? "virt" : "q35",
-        "-accel", accelerator, "-cpu", accelerator !== "tcg" ? "host" : arm ? "cortex-a72" : "max",
-        "-m", String(resources.memoryMiB), "-smp", String(resources.cpus), "-display", "none", "-monitor", "none", "-serial", `file:${consolePath}`, "-no-reboot",
+        "-accel", config.accel, "-cpu", config.cpu,
+        "-m", String(config.memoryMiB), "-smp", String(config.cpus), "-display", "none", "-monitor", "none", "-serial", `file:${consolePath}`, "-no-reboot",
         "-device", `${arm ? "virtio-balloon-device" : "virtio-balloon-pci"},free-page-reporting=on`,
         // Direct kernel boot needs no PCI network boot ROM.
         ...(directNetwork ? ["-netdev", "user,id=outbound", "-device", `${arm ? "virtio-net-device" : "virtio-net-pci,romfile="},netdev=outbound`] : ["-nic", "none"]),
+        ...disk,
         "-kernel", join(this.resources, "kernel"), "-initrd", join(this.resources, "initrd.gz"),
         "-append", sandboxKernelCommandLine({ arm, accelerator, directNetwork }),
         "-chardev", pipeName ? `pipe,id=rpc,path=${pipeName}` : "stdio,id=rpc", "-device", arm ? "virtio-serial-device" : "virtio-serial-pci",
@@ -159,7 +166,8 @@ export class VmSandbox {
       VmSandbox.booting.add(vm);
       return vm;
     });
-    console.info(`[sandbox] ${accelerator}, ${resources.cpus} CPUs, ${resources.memoryMiB} MiB ceiling, ${directNetwork ? "unrestricted" : "restricted"} network`);
+    const config = machine(accelerator);
+    console.info(`[sandbox] ${config.accel}, ${config.cpus} CPUs, ${config.memoryMiB} MiB ceiling, ${directNetwork ? "unrestricted" : "restricted"} network`);
     published = true;
     return runtime;
   }
@@ -180,11 +188,12 @@ export class VmSandbox {
     const active = new Set<string>(), activeFilesystem = new Set<string>();
     const networkWork = new Set<Promise<void>>();
     let filesystemWork = Promise.resolve();
+    const lease = this.sharedRuntime(networkMode === "allow");
     try {
       const runtime = await new Promise<SharedVmRuntime>((resolve, reject) => {
         const abort = () => reject(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
-        void this.sharedRuntime(networkMode === "allow").then(resolve, reject)
+        void lease.ready.then(resolve, reject)
           .finally(() => signal.removeEventListener("abort", abort));
         if (signal.aborted) abort();
       });
@@ -247,6 +256,7 @@ export class VmSandbox {
       await filesystem.commit(input.signal);
       return { output: input.capture === "complete" ? Buffer.concat(completeOutput).toString("utf8") : output, exitCode, truncated };
     } finally {
+      lease.release();
       controller.abort();
       filesystem.cancel();
       await filesystemWork;

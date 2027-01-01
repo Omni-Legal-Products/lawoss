@@ -454,7 +454,7 @@ export async function searchFileContents(
           );
         }
         const matches = source
-          ? documentMatches(source, relativePath, query)
+          ? await documentMatches(source, relativePath, query, signal)
           : { sources: [], sourcesLimited: false };
         if (!pathMatch && !matches.sources.length) continue;
         (nameMatch ? nameItems : matches.sources.length ? items : pathItems).push({

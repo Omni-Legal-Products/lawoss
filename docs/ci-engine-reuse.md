@@ -27,18 +27,37 @@ are serialized, allowing the active producer to finish saving its cache.
 
 ## Runner selection (LAWOSS)
 
+Desktop packaging and integration tests request the same development engine
+for a PR. These two calls share a concurrency group for that PR merge SHA,
+starting before cache lookup. The second call looks up the verified build
+after the first call finishes. Both callers independently verify the complete
+distribution and upload their own artifacts. If the first call leaves no
+cache, the second still requires a complete build and the first check stays
+failed. Other commits, explicit reuse and production runs have separate groups.
+
 A small `runner` job on `ubuntu-latest` computes the development cache key for
-the pinned `darwin-arm64` builder and looks the cache up without downloading it.
+the pinned `darwin-x64` development builder and looks the cache up without downloading it.
 If the engine is already cached, available from the PR base producer or named
 through explicit reuse inputs, the `build` job runs on Ubuntu and only downloads
 and verifies the archives. Without a cache entry, the newest same-repository
 `dev` producer whose engine inputs are byte-identical is reused (the PR's exact
 base commit first); manual `dev` runs use the same lookup. Only a real
-compilation waits for a `macos-15` runner.
+development compilation needs `macos-26-intel`. The selection, cache key and
+build entry point share the compiler host from `scripts/ci/build-opencode-host.mjs`.
+The development builder produces all twelve archives and ad-hoc signs Mac
+outputs. Production still requires the ARM64 builder and the approved signer.
 The cache path is the workspace-relative `opencode-derivative-cache`, so macOS
 and Ubuntu share the same cache entry.
 
 ## Cache misses and recovery
+
+For a cancelled compiler job, check the assigned runner and the steps first.
+[An unassigned macOS 15 Intel job](https://github.com/Omni-Legal-Products/lawoss/actions/runs/52735862092/job/163217209846)
+expired in the queue with no steps. A longer build timeout cannot fix that.
+The [standard Intel image](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+now uses macOS 26. The cache fingerprints the image selector. A cold build
+must still sign the three Darwin binaries ad hoc and verify all twelve archives.
+The isolated macOS 15 ARM64 product tests keep their own runner requirements.
 
 Caches are temporary. If the shared cache is missing or evicted, the existing
 PR producer builds and verifies a matching engine before tests run. This can
