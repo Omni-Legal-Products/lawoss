@@ -964,3 +964,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - Found: the installed build answered GET …/calendar/rules with a wrong codeHash. build-rust-app.mjs compiled lawoss-server (include_str! of calculator-code.ts) before the server build regenerated that file. Fixed: Node build first, then cargo, then a hard check of the embedded codeHash against the regenerated file.
 - Result: /tmp/app-parity.py 168 cases (rules, list, 5 occurrence ranges x 4 tokens x 2 projects + aliases), 0 differences, 168 served by Rust.
 - Learnings: anything embedded at compile time from a generated file must be built after the generator, and verified in the build.
+
+## 2027-01-01 iCal stage 2d part 1 (Rust): MONTHLY BYDAY
+- Done: ical_recur.rs nth_week_day/is_nth_week_day, MONTHLY BYDAY init + next_month branch with BYSETPOS, by_day_and_month_day; `failed` flag for ical.js Errors; generator PARITY_MONTHLY_BYDAY.
+- Learnings: ical.js distinguishes InvalidRecurrenceRuleError (iterator silently completes) from other Errors (thrown to the caller, Node answers an error): model both, the second must defer. JS closures that mutate outer locals (initMonth/nextMonth) port cleanly as a macro over the same locals.

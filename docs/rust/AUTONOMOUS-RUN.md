@@ -83,7 +83,8 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [x] iCal stage 2b: RECURRENCE-ID exceptions (no RANGE), RDATE (1. 1. 2027)
 - [x] iCal stage 2c: YEARLY, RANGE=THISANDFUTURE, ordinal BYDAY + BYMONTH for YEARLY (1. 1. 2027)
 - [x] native `GET …/calendar/occurrences` (1. 1. 2027; registry snapshot carries `name`)
-- [ ] iCal stage 2d: BYWEEKNO, BYYEARDAY, BYSETPOS, MONTHLY BYDAY, sub-daily
+- [x] iCal stage 2d part 1: MONTHLY BYDAY (ordinals, BYSETPOS, +BYMONTHDAY) (1. 1. 2027)
+- [ ] iCal stage 2d part 2: BYWEEKNO, BYYEARDAY, YEARLY BYSETPOS, sub-daily
 - [x] occurrences route on the test app (1. 1. 2027: 168 cases, 0 differences, all Rust; the test app has no calendar items yet, so only empty lists were compared)
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)

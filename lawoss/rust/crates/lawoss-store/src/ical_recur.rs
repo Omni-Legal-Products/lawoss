@@ -214,6 +214,51 @@ impl LTime {
         self.is_date = true;
         self.pending = true;
     }
+    /// `nthWeekDay(aDayOfWeek, aPos)` (Sunday-based day numbers).
+    pub fn nth_week_day(&mut self, a_dow: i64, a_pos: i64) -> i64 {
+        let (m, y) = (self.month(), self.year());
+        let dim = days_in_month(m, y);
+        let mut pos = a_pos;
+        let mut start = 0;
+        let mut other = self.clone_js();
+        let mut weekday;
+        if pos >= 0 {
+            other.set_day(1);
+            if pos != 0 {
+                pos -= 1;
+            }
+            start = other.day();
+            let start_dow = other.day_of_week(0);
+            let mut offset = a_dow - start_dow;
+            if offset < 0 {
+                offset += 7;
+            }
+            start += offset;
+            start -= a_dow;
+            weekday = a_dow;
+        } else {
+            other.set_day(dim);
+            let end_dow = other.day_of_week(0);
+            pos += 1;
+            weekday = end_dow - a_dow;
+            if weekday < 0 {
+                weekday += 7;
+            }
+            weekday = dim - weekday;
+        }
+        weekday += pos * 7;
+        start + weekday
+    }
+
+    /// `isNthWeekDay(aDayOfWeek, aPos)`.
+    pub fn is_nth_week_day(&mut self, a_dow: i64, a_pos: i64) -> bool {
+        let dow = self.day_of_week(0);
+        if a_pos == 0 && dow == a_dow {
+            return true;
+        }
+        self.nth_week_day(a_dow, a_pos) == self.day()
+    }
+
     fn set_second(&mut self, v: i64) {
         self.s = v;
         self.pending = true;
@@ -280,6 +325,7 @@ pub struct Rule {
     pub byday: Option<Vec<String>>,
     pub bymonthday: Option<Vec<i64>>,
     pub bymonth: Option<Vec<i64>>,
+    pub bysetpos: Option<Vec<i64>>,
 }
 
 const DAYS: [&str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -352,6 +398,7 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         byday: None,
         bymonthday: None,
         bymonth: None,
+        bysetpos: None,
     };
     let mut freq = None;
     for part in value.split(';') {
@@ -415,6 +462,22 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
                 }
                 rule.bymonthday = Some(days);
             }
+            "BYSETPOS" => {
+                let mut pos: Vec<i64> = Vec::new();
+                for m in v.split(',') {
+                    let n = match m.strip_prefix('-') {
+                        Some(r) => -plain_int(r)?,
+                        None => plain_int(m.strip_prefix('+').unwrap_or(m))?,
+                    };
+                    if n.abs() > 366 || m.len() > 4 {
+                        return None;
+                    }
+                    if !pos.contains(&n) {
+                        pos.push(n);
+                    }
+                }
+                rule.bysetpos = Some(pos);
+            }
             "BYMONTH" => {
                 let mut months: Vec<i64> = Vec::new();
                 for m in v.split(',') {
@@ -433,11 +496,13 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         .byday
         .as_ref()
         .is_some_and(|d| d.iter().any(|x| x.len() > 2));
-    if rule.freq != Freq::Yearly && (ordinals || rule.bymonth.is_some()) {
+    if (ordinals && !matches!(rule.freq, Freq::Yearly | Freq::Monthly))
+        || (rule.bymonth.is_some() && rule.freq != Freq::Yearly)
+        || (rule.bysetpos.is_some() && (rule.freq != Freq::Monthly || rule.byday.is_none()))
+    {
         return None;
     }
     match rule.freq {
-        Freq::Monthly if rule.byday.is_some() => return None,
         Freq::Daily | Freq::Weekly if rule.bymonthday.is_some() => return None,
         _ => {}
     }
@@ -483,6 +548,8 @@ pub struct RecurIterator {
     by_month: Vec<i64>,
     days: Vec<i64>,
     days_index: usize,
+    /// ical.js threw an Error other than InvalidRecurrenceRuleError.
+    failed: bool,
 }
 
 /// Errors ical.js throws (the caller defers: Node answers with an error or diverges).
@@ -498,6 +565,7 @@ impl RecurIterator {
             by_month: rule.bymonth.clone().unwrap_or_default(),
             days: Vec::new(),
             days_index: 0,
+            failed: false,
             rule,
             dtstart,
             occurrence_number: 0,
@@ -510,6 +578,9 @@ impl RecurIterator {
         };
         if it.init().is_none() {
             it.completed = true; // InvalidRecurrenceRuleError
+        }
+        if it.failed {
+            return Err(Throw); // any other Error propagates out of the ical.js constructor
         }
         Ok(it)
     }
@@ -597,7 +668,52 @@ impl RecurIterator {
                 return None;
             }
         }
-        if self.rule.freq == Freq::Monthly && self.has_bymonthday() {
+        if self.rule.freq == Freq::Monthly && self.has_byday() {
+            let mut temp_last: Option<LTime> = None;
+            let init_last = self.last.clone_js();
+            let (m, y) = (self.last.month(), self.last.year());
+            let mut dim = days_in_month(m, y);
+            for code in self.by_day.clone() {
+                self.last = init_last.clone_js();
+                let (pos, dow) = rule_dow(&code, 0);
+                let mut day_of_month = self.last.nth_week_day(dow, pos);
+                if !(-5..=5).contains(&pos) {
+                    self.failed = true;
+                    return Some(());
+                }
+                if day_of_month > dim || day_of_month <= 0 {
+                    let mut il = init_last.clone_js();
+                    if temp_last.as_mut().is_some_and(|t| t.month() == il.month()) {
+                        continue;
+                    }
+                    while day_of_month > dim || day_of_month <= 0 {
+                        self.increment_month();
+                        let (m, y) = (self.last.month(), self.last.year());
+                        dim = days_in_month(m, y);
+                        day_of_month = self.last.nth_week_day(dow, pos);
+                    }
+                }
+                self.last.set_day(day_of_month);
+                let earlier = match temp_last.as_mut() {
+                    None => true,
+                    Some(t) => self.last.compare(t) < 0,
+                };
+                if earlier {
+                    temp_last = Some(self.last.clone_js());
+                }
+            }
+            self.last = temp_last?.clone_js();
+            if self.has_bymonthday() {
+                self.by_day_and_month_day(true);
+                if self.failed {
+                    return Some(());
+                }
+            }
+            let d = self.last.day();
+            if d > dim || d == 0 {
+                self.failed = true;
+            }
+        } else if self.rule.freq == Freq::Monthly && self.has_bymonthday() {
             self.last.set_day(1);
             let (y, m) = (self.last.year(), self.last.month());
             let cur = self.last.day();
@@ -720,12 +836,151 @@ impl RecurIterator {
         self.increment_monthday(7 * self.rule.interval);
     }
 
+    fn is_day_in_byday(&self, tt: &mut LTime) -> bool {
+        for code in &self.by_day {
+            let (pos, dow) = rule_dow(code, 0);
+            let this_dow = tt.day_of_week(0);
+            if (pos == 0 && dow == this_dow) || tt.nth_week_day(dow, pos) == tt.day() {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn check_set_position(&self, pos: i64) -> bool {
+        self.rule
+            .bysetpos
+            .as_ref()
+            .is_some_and(|p| p.contains(&pos))
+    }
+
+    /// `_byDayAndMonthDay(isInit)`.
+    fn by_day_and_month_day(&mut self, is_init: bool) -> i64 {
+        let mut date_idx = 0usize;
+        let mut data_is_valid = false;
+        let mut last_day = self.last.day();
+        let mut dim;
+        let mut by_month_day: Vec<i64>;
+        macro_rules! init_month {
+            () => {{
+                let (m, y) = (self.last.month(), self.last.year());
+                dim = days_in_month(m, y);
+                by_month_day = normalize_by_month_day(y, m, &self.by_month_day);
+                let len = by_month_day.len();
+                while date_idx < len
+                    && by_month_day[date_idx] <= last_day
+                    && !(is_init && by_month_day[date_idx] == last_day)
+                    && date_idx + 1 < len
+                {
+                    date_idx += 1;
+                }
+            }};
+        }
+        init_month!();
+        if is_init {
+            last_day -= 1;
+        }
+        let mut months_counter = 48;
+        while !data_is_valid && months_counter > 0 {
+            months_counter -= 1;
+            let date = last_day + 1;
+            if date > dim {
+                last_day = 0;
+                self.increment_month();
+                date_idx = 0;
+                init_month!();
+                continue;
+            }
+            let next = by_month_day.get(date_idx).copied();
+            date_idx += 1;
+            match next {
+                Some(n) if n >= date => last_day = n,
+                _ => {
+                    last_day = 0;
+                    self.increment_month();
+                    date_idx = 0;
+                    init_month!();
+                    continue;
+                }
+            }
+            for code in self.by_day.clone() {
+                let (pos, dow) = rule_dow(&code, 0);
+                self.last.set_day(last_day);
+                if self.last.is_nth_week_day(dow, pos) {
+                    data_is_valid = true;
+                    break;
+                }
+            }
+            if !data_is_valid && date_idx == by_month_day.len() {
+                last_day = 0;
+                self.increment_month();
+                date_idx = 0;
+                init_month!();
+                continue;
+            }
+        }
+        if months_counter <= 0 {
+            self.failed = true; // "Malformed values in BYDAY combined with BYMONTHDAY parts"
+        }
+        i64::from(data_is_valid)
+    }
+
     fn next_month(&mut self) -> i64 {
         let mut data_valid = 1;
         if self.next_hour() == 0 {
             return data_valid;
         }
-        if self.has_bymonthday() {
+        if self.has_byday() && self.has_bymonthday() {
+            data_valid = self.by_day_and_month_day(false);
+        } else if self.has_byday() {
+            let (m, y) = (self.last.month(), self.last.year());
+            let dim = days_in_month(m, y);
+            let (mut setpos, mut setpos_total) = (0i64, 0i64);
+            let has_setpos = self.rule.bysetpos.is_some();
+            if has_setpos {
+                let last_day = self.last.day();
+                for day in 1..=dim {
+                    self.last.set_day(day);
+                    let mut t = self.last;
+                    if self.is_day_in_byday(&mut t) {
+                        setpos_total += 1;
+                        if day <= last_day {
+                            setpos += 1;
+                        }
+                    }
+                    self.last = t;
+                }
+                self.last.set_day(last_day);
+            }
+            data_valid = 0;
+            let mut day = self.last.day() + 1;
+            while day <= dim {
+                self.last.set_day(day);
+                let mut t = self.last;
+                let hit = self.is_day_in_byday(&mut t);
+                self.last = t;
+                if hit {
+                    let ok = !has_setpos || {
+                        setpos += 1;
+                        self.check_set_position(setpos)
+                            || self.check_set_position(setpos - setpos_total - 1)
+                    };
+                    if ok {
+                        data_valid = 1;
+                        break;
+                    }
+                }
+                day += 1;
+            }
+            if day > dim {
+                self.last.set_day(1);
+                self.increment_month();
+                let mut t = self.last;
+                let hit = self.is_day_in_byday(&mut t);
+                self.last = t;
+                data_valid = i64::from(hit && (!has_setpos || self.check_set_position(1)));
+            }
+        } else if self.has_bymonthday() {
             self.by_month_day_idx += 1;
             if self.by_month_day_idx >= self.by_month_day.len() {
                 self.by_month_day_idx = 0;
@@ -1007,6 +1262,9 @@ impl RecurIterator {
                         }
                     }
                 }
+            }
+            if self.failed {
+                return Err(Throw);
             }
             if self.check_contracting_rules() && self.last.compare(&mut dtstart) >= 0 && valid != 0
             {

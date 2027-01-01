@@ -74,6 +74,10 @@ function focusIcal(uid: string) {
   if (rnd() < 0.3) parts.push(`COUNT=${pick(["1", "2", "5", "30", "500"])}`);
   else if (rnd() < 0.3) parts.push(`UNTIL=${pick([`${d()}`, `${d()}T${t()}Z`, `${d()}T${t()}`])}`);
   if (freq !== "MONTHLY" && rnd() < 0.6 && !(freq === "DAILY" && parts.some(p => p.startsWith("INTERVAL")))) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(days)).join(",")}`);
+  if (freq === "MONTHLY" && process.env.PARITY_MONTHLY_BYDAY === "1" && rnd() < 0.7) {
+    parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["", "", "1", "-1", "2", "3", "4", "-2", "5", "-5"]) + pick(days)).join(",")}`);
+    if (rnd() < 0.3) parts.push(`BYSETPOS=${Array.from({ length: 1 + Math.floor(rnd() * 2) }, () => pick(["1", "-1", "2", "3", "-2", "0", "+4"])).join(",")}`);
+  }
   if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["", "", "1", "-1", "2", "+3", "-2", "5", "-5"]) + pick(days)).join(",")}`);
   if (freq === "YEARLY" && rnd() < 0.5) parts.push(`BYMONTH=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "3", "5", "10", "12"])).join(",")}`);
   if (freq === "YEARLY" && rnd() < 0.03) parts.push(pick(["BYWEEKNO=1", "BYYEARDAY=100", "BYSETPOS=1"]));
