@@ -76,7 +76,8 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 ### WP 2.2 / 2.3 store and calendar routes
 - [x] project-sync store read path → `calendarVisible` → native `GET …/calendar/rules` (31. 12. 2026,
       registry snapshot from Node + read-only runtime.sqlite; real org-policy `RuntimeHost`)
-- [ ] calendar store read path (`GET …/calendar`, occurrences, export); Eigenwelt account path of the Host
+- [x] calendar store read path `GET …/calendar` (1. 1. 2027)
+- [ ] occurrences, export (iCal expansion); Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher
 

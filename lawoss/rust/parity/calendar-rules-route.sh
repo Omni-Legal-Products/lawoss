@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WP 2.2/2.3: GET /workspace/:id/calendar/rules served natively by Rust from the real host state
+# WP 2.2/2.3: GET /workspace/:id/calendar/rules and GET /workspace/:id/calendar served natively by Rust from the real host state
 # (workspace registry snapshot + runtime.sqlite project_links), identical to Node.
 set -euo pipefail
 export LAWOSS_PARITY_START_TIMEOUT=${LAWOSS_PARITY_START_TIMEOUT:-240}
@@ -19,6 +19,26 @@ def setup(home, config):
     config["authorizedRoots"] = [str(home / "workspace"), str(home / "ws")]
     state["home"] = home
     return config
+
+def post(port, path, token, body):
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read())
+
+def calendar_rows(home):
+    """Items through Node's own API, then a deleted copy, a conflict and a damaged row in SQLite."""
+    for ws in ("synthetic", "ws_ok", "ws_owned"):
+        for title, start in (("Lhůta 😀", "2027-02-01"), ("Jednání", "2027-02-03T09:30:00+01:00")):
+            post(NODE, f"/workspace/{ws}/calendar", "tok-e2e", {"title": title, "start": start, "kind": "deadline"})
+    db = sqlite3.connect(home / "runtime.sqlite")
+    rows = db.execute("SELECT id, data FROM calendar_items WHERE project_id = 'synthetic'").fetchall()
+    item = json.loads(rows[0][1])
+    gone = {**item, "id": "7d7a5f5e-1c2b-4a3d-8e9f-0a1b2c3d4e5f", "uid": "gone@test", "deletedAt": "2027-01-02T08:00:00.000Z"}
+    db.execute("INSERT INTO calendar_items (id, project_id, uid, data) VALUES (?, 'synthetic', ?, ?)", (gone["id"], gone["uid"], json.dumps(gone)))
+    db.execute("INSERT INTO calendar_conflicts (item_id, remote) VALUES (?, ?)", (rows[1][0], json.dumps({**json.loads(rows[1][1]), "title": "Remote"})))
+    db.execute("INSERT INTO calendar_items (id, project_id, uid, data) VALUES ('bad', 'ws_owned', 'bad@test', '{')")
+    db.commit(); db.close()
 
 def get(port, path, token):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -42,18 +62,26 @@ def links(home):
 ids = ["synthetic", "rem_synthetic", "ws_owned", "ws_member", "ws_member-off", "ws_broken", "ws_ok", "ws_gone", "ws_outside", "unknown", "rem_unknown"]
 cases = native = 0
 with servers(config_extra=setup) as (node, rust):
+    NODE = node
     # The first Node calendar request opens project-sync-store and creates its tables.
     get(node, "/workspace/synthetic/calendar/rules", "tok-e2e")
     links(state["home"])
+    calendar_rows(state["home"])
     for workspace in ids:
+      for suffix in ("/rules", "", "?deleted=include", "?deleted=%69nclude", "?deleted=INCLUDE"):
         for token in ("tok-e2e", "host-e2e", None, "wrong"):
-            path = f"/workspace/{workspace}/calendar/rules"
+            path = f"/workspace/{workspace}/calendar{suffix}"
             n, r = get(node, path, token), get(rust, path, token)
             if (n[0], n[1], n[3]) != (r[0], r[1], r[3]):
                 raise SystemExit(f"DIFF {path} token={token}: node={n[0]} {n[1][:160]!r} rust={r[0]} {r[1][:160]!r} served-by={r[2]}")
             cases += 1
             native += r[2] == "rust"
-print(f"calendar/rules route: {cases} cases, 0 differences, {native} served by Rust")
+            if suffix == "" and workspace == "synthetic" and token == "tok-e2e":
+                shown = json.loads(r[1])
+                assert len(shown["items"]) == 2 and len(shown["conflicts"]) == 1, shown
+            if suffix == "?deleted=include" and workspace == "synthetic" and token == "tok-e2e":
+                assert len(json.loads(r[1])["items"]) == 3
+print(f"calendar routes: {cases} cases, 0 differences, {native} served by Rust")
 if native < cases // 2:
     raise SystemExit("too few native answers: the registry snapshot or runtime.sqlite is not reached")
 PY

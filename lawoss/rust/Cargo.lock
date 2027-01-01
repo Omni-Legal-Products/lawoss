@@ -662,7 +662,9 @@ dependencies = [
 name = "lawoss-store"
 version = "0.1.0"
 dependencies = [
+ "lawoss-core",
  "libc",
+ "regex",
  "rusqlite",
  "serde_json",
  "tokio",

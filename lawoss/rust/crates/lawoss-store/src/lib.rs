@@ -1,5 +1,6 @@
 //! LAWOSS file-store core, WP 2.2 (docs/rust/PORTING.md). POSIX hosts only for now; Windows
 //! (`win32` path rules, share roots in `canonical-path.ts`) is tracked as a follow-up in PORTING.md.
+pub mod calendar;
 pub mod path;
 pub mod runtime;
 pub mod write;

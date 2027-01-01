@@ -76,6 +76,7 @@ pub fn router(state: AppState) -> Router {
         )
         // WP 2.2/2.3: `apps/server/src/routes/calendar.ts` (`GET …/calendar/rules`, client auth, viewer).
         .route("/workspace/{id}/calendar/rules", get(calendar_rules))
+        .route("/workspace/{id}/calendar", get(calendar_list))
         .fallback(fallback)
         .with_state(state)
 }
@@ -204,12 +205,15 @@ async fn deadline_availability(State(state): State<AppState>, request: Request) 
     }
 }
 
+/// Node-compatible API error of the gate: status, code, message.
+type GateError = (u16, &'static str, &'static str);
+
 /// Native workspace + calendar-sharing gate of the calendar routes (`route()` in routes/calendar.ts).
 /// `Ok(None)` = defer to Node.
 fn calendar_gate(
     state: &AppState,
     id: &str,
-) -> Result<Option<()>, (u16, &'static str, &'static str)> {
+) -> Result<Option<(String, lawoss_store::runtime::RuntimeDb)>, GateError> {
     use lawoss_store::runtime::{calendar_visible, runtime_dir, Outcome, Registry, RuntimeDb};
     let Some(db_path) = state.runtime_db.as_deref() else {
         return Ok(None);
@@ -235,7 +239,7 @@ fn calendar_gate(
         return Ok(None);
     };
     match calendar_visible(link.as_ref(), state.firm_services) {
-        Outcome::Ok(true) => Ok(Some(())),
+        Outcome::Ok(true) => Ok(Some((workspace.id, db))),
         Outcome::Ok(false) => Err((
             403,
             "calendar_not_shared",
@@ -269,12 +273,99 @@ async fn calendar_rules(
                 tokio::task::spawn_blocking(move || calendar_gate(&state, &id)).await
             };
             let mut r = match gate {
-                Ok(Ok(Some(()))) => (
+                Ok(Ok(Some(_))) => (
                     [(
                         header::CONTENT_TYPE,
                         HeaderValue::from_static("application/json"),
                     )],
                     body,
+                )
+                    .into_response(),
+                Ok(Err((status, code, message))) => (
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    Json(json!({ "code": code, "message": message })),
+                )
+                    .into_response(),
+                _ => return proxy(State(state), request).await,
+            };
+            r.headers_mut()
+                .insert(SERVED_BY, HeaderValue::from_static("rust"));
+            if let Some(config) = state.auth.as_deref() {
+                apply_cors(r.headers_mut(), &headers, &method, config);
+            }
+            r
+        }
+    }
+}
+
+/// `URLSearchParams.get(name)`: first match, `+` as space, percent-decoding (invalid escapes kept).
+pub fn search_param(query: Option<&str>, name: &str) -> Option<String> {
+    fn decode(s: &str) -> String {
+        let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            match (
+                b[i],
+                b.get(i + 1).copied().and_then(hex),
+                b.get(i + 2).copied().and_then(hex),
+            ) {
+                (b'+', _, _) => out.push(b' '),
+                (b'%', Some(h), Some(l)) => {
+                    out.push(h * 16 + l);
+                    i += 2;
+                }
+                (c, _, _) => out.push(c),
+            }
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+    query?
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| p.split_once('=').unwrap_or((p, "")))
+        .find(|(k, _)| decode(k) == name)
+        .map(|(_, v)| decode(v))
+}
+
+/// `GET /workspace/:id/calendar`: `{ items, conflicts }` from runtime.sqlite (calendar/store.ts).
+async fn calendar_list(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    let (method, headers) = (request.method().clone(), request.headers().clone());
+    let include = search_param(request.uri().query(), "deleted").as_deref() == Some("include");
+    match auth_native(
+        &state,
+        AuthMode::Client,
+        Some(TokenScope::Viewer),
+        &method,
+        &headers,
+    ) {
+        None => proxy(State(state), request).await,
+        Some(Err(response)) => response,
+        Some(Ok(_)) => {
+            let answer = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || {
+                    calendar_gate(&state, &id).map(|gate| {
+                        gate.and_then(|(workspace, db)| {
+                            db.calendar_list(&workspace, include).ok().flatten()
+                        })
+                    })
+                })
+                .await
+            };
+            let mut r = match answer {
+                Ok(Ok(Some(body))) => (
+                    [(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/json"),
+                    )],
+                    lawoss_core::jsonc::json_stringify(&body),
                 )
                     .into_response(),
                 Ok(Err((status, code, message))) => (
@@ -397,6 +488,39 @@ async fn proxy(State(state): State<AppState>, mut request: Request) -> Response 
                 "The LAWOSS server is starting or unavailable. Try again shortly.",
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod search_param_tests {
+    use super::search_param;
+    #[test]
+    fn follows_url_search_params() {
+        assert_eq!(
+            search_param(Some("deleted=include"), "deleted").as_deref(),
+            Some("include")
+        );
+        assert_eq!(
+            search_param(Some("a=1&deleted=%69nclude&deleted=x"), "deleted").as_deref(),
+            Some("include")
+        );
+        assert_eq!(
+            search_param(Some("del%65ted=include"), "deleted").as_deref(),
+            Some("include")
+        );
+        assert_eq!(
+            search_param(Some("deleted=in+clude"), "deleted").as_deref(),
+            Some("in clude")
+        );
+        assert_eq!(
+            search_param(Some("deleted=%+1"), "deleted").as_deref(),
+            Some("%+1".replace('+', " ").as_str())
+        );
+        assert_eq!(
+            search_param(Some("deleted"), "deleted").as_deref(),
+            Some("")
+        );
+        assert_eq!(search_param(None, "deleted"), None);
     }
 }
 

@@ -239,6 +239,21 @@ impl RuntimeDb {
         .map_err(|e| e.to_string())
     }
 
+    /// `GET …/calendar` body for `project_id`; `Ok(None)` = a row zod might reject (defer).
+    pub fn calendar_list(
+        &self,
+        project_id: &str,
+        include_deleted: bool,
+    ) -> Result<Option<lawoss_core::jsonc::JsValue>, String> {
+        match &self.conn {
+            Some(conn) => crate::calendar::list_with_conflicts(conn, project_id, include_deleted)
+                .map_err(|e| e.to_string()),
+            None => Ok(lawoss_core::jsonc::json_parse(
+                r#"{"items":[],"conflicts":[]}"#,
+            )),
+        }
+    }
+
     /// Raw `org_policy` row (`id = 'current'`) for the org-policy Host.
     pub fn org_policy_row(&self) -> Result<Option<OrgPolicyRow>, String> {
         let Some(conn) = &self.conn else {
