@@ -89,6 +89,7 @@ the real `openRememberedApprovalStore` and node:sqlite with the statements from 
 - [x] native `GET …/calendar/export` profile calendar (1. 1. 2027; `ical_write.rs`, parity 200 000 cases + route 792 cases, 0 differences)
 - [x] dated tasks in the native export (1. 1. 2027; `task_calendar` = `itemCalendar` port)
 - [x] `profile=native` of the export (1. 1. 2027; deadline VEVENT → VTODO with DUE)
+- [x] VTIMEZONE in the export (1. 1. 2027; zone map, conflicts defer)
 - [ ] stage 2 series (RecurIterator, exceptions), stage 3 VTIMEZONE; then native occurrences and export; Eigenwelt account path of the Host
       (only with `LAWOSS_EIGENWELT_ACCOUNT=1`, defers today)
 - [ ] remaining read-only store routes, then atomic writes + watcher

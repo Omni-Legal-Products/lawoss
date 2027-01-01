@@ -44,6 +44,8 @@ def calendar_rows(home):
         ("synthetic", "c0a80101-0000-4000-8000-000000000001", "weekly@test", "DTSTART;TZID=Europe/Prague:20270104T090000\r\nDTEND;TZID=Europe/Prague:20270104T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270331T000000Z",
          "BEGIN:VEVENT\r\nUID:weekly@test\r\nRECURRENCE-ID;TZID=Europe/Prague:20270111T090000\r\nDTSTART;TZID=Europe/Prague:20270112T140000\r\nSUMMARY:Přesunuto\r\nEND:VEVENT\r\n"),
         ("ws_ok", "c0a80101-0000-4000-8000-000000000002", "monthly@test", "DTSTART;VALUE=DATE:20270131\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=-1\r\nEXDATE;VALUE=DATE:20270228", ""),
+        ("ws_ok", "c0a80101-0000-4000-8000-000000000004", "zoned@test", "DTSTART;TZID=Custom:20270301T090000\r\nDTEND;TZID=Custom:20270301T100000",
+         "BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"),
         ("ws_member", "c0a80101-0000-4000-8000-000000000003", "setpos@test", "DTSTART:20270101T080000Z\r\nRRULE:FREQ=YEARLY;BYSETPOS=1;BYDAY=MO", ""),
     ]
     for ws, sid, uid, lines, extra in series:
@@ -118,6 +120,7 @@ with servers(config_extra=setup) as (node, rust):
                 exports += 1
                 assert r[0] == 200 and r[1].startswith(b"BEGIN:VCALENDAR\r\n"), r[:2]
                 if workspace == "ws_ok":
+                    assert r[2] == "rust" and b"TZID:Custom" in r[1], (r[2], r[1][:300])
                     assert b"UID:task-t-date@legalwork" in r[1] and b"UID:task-t-time@legalwork" in r[1] and b"t-gone" not in r[1], r[1][:400]
                 native_exports += r[2] == "rust"
 print(f"calendar export: {exports} checked, {native_exports} served by Rust")

@@ -944,9 +944,24 @@ fn parse_calendar(text: &str) -> Option<Comp> {
     if root.subs.len() > 2000 {
         return None;
     }
+    // getTimeZoneByID walks the VTIMEZONEs reading each first TZID; one without a text TZID can
+    // throw (TypeError) or compare a non-string: defer those calendars.
+    let mut zone_ids: Vec<&U> = Vec::new();
+    for c in root.subs.iter().filter(|c| c.name == u("vtimezone")) {
+        let p = first_prop(c, "tzid")?;
+        let Some(JVal::Str(id)) = p.values.first() else {
+            return None;
+        };
+        if p.vtype != u("text") {
+            return None;
+        }
+        zone_ids.push(id);
+    }
     for c in &root.subs {
+        if c.name == u("vtimezone") {
+            continue;
+        }
         let name = String::from_utf16(&c.name).ok()?;
-        // VTIMEZONE definitions (zone conflicts, getTimeZoneByID) stay in Node.
         if !ITEM_COMPONENTS.contains(&name.as_str()) {
             return None;
         }
@@ -987,7 +1002,9 @@ fn parse_calendar(text: &str) -> Option<Comp> {
                 return None;
             }
             if let Some((_, tz)) = p.params.iter().find(|(k, _)| *k == u("tzid")) {
-                crate::ical::zone(&String::from_utf16(tz).ok()?)?;
+                if !zone_ids.contains(&tz) {
+                    crate::ical::zone(&String::from_utf16(tz).ok()?)?;
+                }
             }
         }
     }
@@ -1095,6 +1112,7 @@ pub fn export_calendar(items: &[ExportItem], native: bool) -> Option<String> {
     root.props.push(text_prop("version", "2.0"));
     root.props
         .push(text_prop("prodid", "-//Omni Legal Products//LAWOSS//EN"));
+    let mut zones: Vec<(U, Vec<U>)> = Vec::new();
     for item in items.iter().filter(|i| !i.deleted) {
         let source = parse_calendar(item.ical)?;
         let series = source.subs.iter().any(|c| {
@@ -1104,6 +1122,21 @@ pub fn export_calendar(items: &[ExportItem], native: bool) -> Option<String> {
                     .any(|p| p.name == u("rrule") || p.name == u("rdate"))
         });
         for c in &source.subs {
+            if c.name == u("vtimezone") {
+                let Some(JVal::Str(id)) = first_prop(c, "tzid").and_then(|p| p.values.first())
+                else {
+                    return None;
+                };
+                let mut definition = Vec::new();
+                lines(c, &mut definition)?;
+                if let Some((_, known)) = zones.iter().find(|(k, _)| k == id) {
+                    if *known != definition {
+                        return None; // 422 timezone_conflict stays in Node
+                    }
+                    continue;
+                }
+                zones.push((id.clone(), definition));
+            }
             if native && item.kind == "deadline" && c.name == u("vevent") && !series {
                 root.subs.push(native_todo(item, c)?);
             } else if !native && c.name == u("vtodo") {

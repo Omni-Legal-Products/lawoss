@@ -980,3 +980,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-01 Export profile=native (Rust)
 - Done: ical_write::native_todo + value_time_in, ExportItem carries kind/uid/start/timeZone/cutoff, export_calendar(items, native), route serves both profiles; parity generator covers both profiles and counts native VTODOs.
 - Learnings: zonedInstant validates by formatting the candidate back and comparing strings, so any input precision other than the formatter's (HH:MM without seconds) silently always fails; when a JS function "round-trips to verify", port the exact accepted shape, not the parser's.
+
+## 2027-01-01 VTIMEZONE in the native export (Rust)
+- Done: parse_calendar zone_ids (getTimeZoneByID), export zone map with definition compare; generator zone variants + zoneExports counter; route item with VTIMEZONE.
+- Learnings: ical.js decorating a DATE-TIME with TZID already walks the VTIMEZONEs (getTimeZoneByID) before the caller's own check, so malformed VTIMEZONEs fail validation of unrelated events; model the walk, not just the explicit check.

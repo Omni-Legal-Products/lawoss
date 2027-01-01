@@ -36,8 +36,8 @@ const prop = () => {
   const r = n(16);
   if (r === 0) return `SUMMARY${params()}:${text()}`;
   if (r === 1) return `DESCRIPTION${params()}:${text()}`;
-  if (r === 2) return `DTSTART${pick(["", ";VALUE=DATE", ";TZID=Europe/Prague", ";TZID=Nowhere/X", ";TZID=\"Europe/Berlin\""])}:${stamp()}`;
-  if (r === 3) return `DTEND:${stamp()}`;
+  if (r === 2) return `DTSTART${pick(["", ";VALUE=DATE", ";TZID=Europe/Prague", ";TZID=Nowhere/X", ";TZID=\"Europe/Berlin\"", ";TZID=Custom", ";TZID=Custom", ";TZID=\"X;Y\""])}:${stamp()}`;
+  if (r === 3) return `DTEND${pick(["", ";TZID=Custom", ";TZID=Other\\,x"])}:${stamp()}`;
   if (r === 4) return `RRULE:${rrule()}`;
   if (r === 5) return `EXDATE${pick(["", ";VALUE=DATE"])}:${Array.from({ length: 1 + n(3) }, stamp).join(",")}`;
   if (r === 6) return `RDATE${pick(["", ";VALUE=PERIOD", ";VALUE=DATE"])}:${pick([stamp(), `${stamp()}/PT1H`, `${stamp()}/${stamp()}`, `${stamp()},${stamp()}`])}`;
@@ -51,6 +51,14 @@ const prop = () => {
   if (r === 14) return `COMPLETED:${stamp()}`;
   return pick(["URL:http://x/?a=1;b=2", "GEO:1.5;2.5", "CLASS:PUBLIC", "TRANSP:OPAQUE", "LOCATION;ALTREP=\"http://a:b\":Praha", `COMMENT:${"x".repeat(60 + n(40))}`, "X-EMPTY:", "ORGANIZER;CN=\"Říha, V.\":mailto:v@r.cz"]);
 };
+const zonesDefs: (() => string[])[] = [
+  () => ["BEGIN:VTIMEZONE", "TZID:Custom", "END:VTIMEZONE"],
+  () => ["BEGIN:VTIMEZONE", "TZID:Custom", "BEGIN:STANDARD", "DTSTART:19701025T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "TZNAME:CET", "END:STANDARD",
+    "BEGIN:DAYLIGHT", "DTSTART:19700329T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "TZNAME:CEST", "END:DAYLIGHT", "END:VTIMEZONE"],
+  () => ["BEGIN:VTIMEZONE", `TZID:${pick(["Europe/Prague", "Custom", "Other\\,x", "X;Y"])}`, "X-LIC-LOCATION:Europe/Prague", "BEGIN:STANDARD", "DTSTART:19700101T000000", `TZOFFSETFROM:${pick(["+0100", "-0530", "+01"])}`, "TZOFFSETTO:+0100", "END:STANDARD", "END:VTIMEZONE"],
+  () => ["BEGIN:VTIMEZONE", "X-NO-TZID:1", "END:VTIMEZONE"],
+  () => ["BEGIN:VTIMEZONE", "TZID;VALUE=INTEGER:5", "END:VTIMEZONE"],
+];
 const comp = (kind: string, depth = 0): string[] => {
   const lines = [`BEGIN:${kind}`];
   if (rnd() < 0.95) lines.push(`UID${pick(["", "", "", ";VALUE=INTEGER", ";X=1"])}:${pick(["u1@x", "u2", "5"])}`);
@@ -62,7 +70,7 @@ const comp = (kind: string, depth = 0): string[] => {
 };
 const cal = () => {
   const lines = [pick(["BEGIN:VCALENDAR", "BEGIN:VCALENDAR", "begin:vcalendar"]), pick(["VERSION:2.0", "VERSION:2.0", "VERSION:2.0", "VERSION:1.0", "VERSION;VALUE=INTEGER:2.0"]), "PRODID:-//t//EN"];
-  if (rnd() < 0.03) lines.push("BEGIN:VTIMEZONE", "TZID:Custom", "END:VTIMEZONE");
+  for (let k = rnd() < 0.2 ? 1 + n(2) : 0; k > 0; k--) lines.push(...pick(zonesDefs)());
   for (let k = 1 + n(3); k > 0; k--) lines.push(...comp(pick(["VEVENT", "VEVENT", "VTODO", "VTODO", "VJOURNAL", "VFREEBUSY", "VALARM"])));
   lines.push("END:VCALENDAR");
   let out = lines.join(pick(["\r\n", "\r\n", "\n"]));
@@ -116,7 +124,7 @@ const run = spawnSync(binary, { input: cases.map(c => JSON.stringify(c)).join("\
 if (run.status !== 0) throw new Error(`binary failed: ${run.stderr}`);
 const got = run.stdout.toString().trim().split("\n").map(l => JSON.parse(l));
 const misses = new Map<string, number>();
-let answered = 0, wrong = 0, skipped = 0, tasks = 0, tasksAnswered = 0, tasksNode = 0, nativeTodos = 0;
+let answered = 0, wrong = 0, skipped = 0, tasks = 0, tasksAnswered = 0, tasksNode = 0, nativeTodos = 0, zoneExports = 0;
 for (let i = 0; i < cases.length; i++) {
   const e = expected[i]!, g = got[i];
   if (cases[i]!.task) { tasks++; if ("ok" in e) tasksNode++; if (g !== "defer") tasksAnswered++;
@@ -124,11 +132,12 @@ for (let i = 0; i < cases.length; i++) {
   if (g === "defer") continue;
   if ("skip" in e) { skipped++; continue; }
   answered++;
+  if (cases[i]!.items && typeof g === "string" && /BEGIN:VTIMEZONE\r\nTZID:(?!UTC\r)/.test(g)) zoneExports++;
   if (cases[i]!.native && typeof g === "string" && /BEGIN:VTODO\r\n(?:(?!END:VTODO)[\s\S])*\r\nDUE[:;]/.test(g)) nativeTodos++;
   if (!("ok" in e) || e.ok !== g) {
     if (wrong++ < 5) console.log(JSON.stringify({ case: cases[i], node: e, rust: g }, null, 1));
   }
 }
-console.log(JSON.stringify({ cases: cases.length, answered, skipped, wrong, tasks, tasksNode, tasksAnswered, nativeTodos }));
+console.log(JSON.stringify({ cases: cases.length, answered, skipped, wrong, tasks, tasksNode, tasksAnswered, nativeTodos, zoneExports }));
 if (process.env.PARITY_TASK_MISSES) console.log([...misses].sort((a, b) => b[1] - a[1]).slice(0, 25));
 if (wrong) process.exit(1);
