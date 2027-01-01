@@ -947,3 +947,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - Done: lawoss/rust/crates/lawoss-store/src/ical_recur.rs (RecurIterator/RecurExpansion port), ical.rs series loop, parity/ical-occurrences.ts (rrule generator, PARITY_FOCUS=recur, PARITY_DUMP).
 - Result: 0 differences, 100k mixed x3 TZ, 100k+2x30k focused series.
 - Learnings: ical.js Time normalises lazily (setter -> pending, getter -> _normalize); port JS statement order 1:1 with get/set, never precompute. ical.js hangs forever on never-matching contractions (DAILY;INTERVAL=7;BYDAY=other, DAILY;BYMONTHDAY<=0, HOURLY+BY* on DATE start) - a Node-side DoS; Rust must bound loops and defer. Event.duration prefers DURATION over DTEND (VTODO with DUE+DURATION). To find hangs: PARITY_DUMP + per-case probe with timing, bisect the Rust batch with subprocess timeouts.
+
+## 2027-01-01 iCal stage 2b (Rust): exceptions + RDATE
+- Done: ical.rs exception relation/lookup, backwardsDays/laterDays; ical_recur.rs RecurExpansion with RDATE; LTime carries the UTC flag.
+- Learnings: an occurrence takes its zone from its source (RDATE value, not DTSTART) - keep the zone flag on the iterator time, and set it on every freshly built time (the MONTHLY fast-forward regressed once). zonedInstant validates the item zone even for ISO-Z input, so an invalid zone throws only when exceptions exist. Never rebuild the release binary while a background parity run uses it.

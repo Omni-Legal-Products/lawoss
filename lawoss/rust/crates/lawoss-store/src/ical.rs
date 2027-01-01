@@ -428,14 +428,23 @@ pub fn item_occurrences(
         // Series and exceptions are stage 2; ical.js relates every RECURRENCE-ID component to
         // the masters of the same kind (and throws for a foreign UID), so any of them defers.
         // Stage 2 ports one RRULE plus EXDATEs; RDATE and exception components still defer.
-        if c.has("rdate") || c.has("recurrence-id") {
+        if c.has("rdate") && (!c.has("dtstart") || dates_of(c, "rdate").is_none()) {
+            return None;
+        }
+        // Exceptions (stage 2b): one RECURRENCE-ID without RANGE, an own DTSTART, no rules.
+        if c.has("recurrence-id")
+            && (c.props.iter().filter(|p| p.name == "recurrence-id").count() > 1
+                || !c.has("dtstart")
+                || c.has("rrule")
+                || c.has("exdate"))
+        {
             return None;
         }
         let rrules = c.props.iter().filter(|p| p.name == "rrule").count();
         if rrules > 1 || (rrules == 1 && (!c.has("dtstart") || series_rule(c).is_none())) {
             return None;
         }
-        if c.has("exdate") && (rrules == 0 || exdates(c).is_none()) {
+        if c.has("exdate") && ((rrules == 0 && !c.has("rdate")) || exdates(c).is_none()) {
             return None;
         }
         for name in ["dtstart", "dtend", "due", "duration"] {
@@ -446,7 +455,14 @@ pub fn item_occurrences(
         for p in &c.props {
             if matches!(
                 p.name.as_str(),
-                "dtstart" | "dtend" | "due" | "dtstamp" | "created" | "last-modified" | "completed"
+                "dtstart"
+                    | "dtend"
+                    | "due"
+                    | "recurrence-id"
+                    | "dtstamp"
+                    | "created"
+                    | "last-modified"
+                    | "completed"
             ) {
                 time_of(p)?;
                 if let Some(tz) = p.param("tzid") {
@@ -514,12 +530,25 @@ pub fn item_occurrences(
             }
             continue;
         }
+        // new ICAL.Event(c, { exceptions, strictExceptions: true }) relates every exception of the
+        // same component name and throws for a foreign UID.
+        let master_uid = text_value(&c.first("uid")?.value);
+        let exceptions: Vec<&Component> = comps
+            .iter()
+            .filter(|e| e.name == c.name && e.has("recurrence-id"))
+            .collect();
+        for e in &exceptions {
+            if text_value(&e.first("uid")?.value) != master_uid {
+                return None;
+            }
+        }
         let (start, end) = event_times(c)?;
-        if c.has("rrule") {
+        if c.has("rrule") || c.has("rdate") {
             expand_series(
                 o,
                 project_name,
                 c,
+                &exceptions,
                 start,
                 end,
                 todo,
@@ -680,7 +709,7 @@ fn emit(
 
 fn to_lt(t: Time) -> LTime {
     let (d, tm) = (t.dt.date(), t.dt.time());
-    LTime::new(
+    let mut lt = LTime::new(
         d.year().into(),
         d.month().into(),
         d.day().into(),
@@ -688,7 +717,9 @@ fn to_lt(t: Time) -> LTime {
         tm.minute().into(),
         tm.second().into(),
         t.is_date,
-    )
+    );
+    lt.utc = t.utc;
+    lt
 }
 
 fn from_lt(mut lt: LTime, proto: Time) -> Option<Time> {
@@ -700,6 +731,7 @@ fn from_lt(mut lt: LTime, proto: Time) -> Option<Time> {
     let time = CivilTime::new(h as i8, mi as i8, s as i8, 0).ok()?;
     Some(Time {
         dt: date.to_datetime(time),
+        utc: lt.utc,
         ..proto
     })
 }
@@ -712,10 +744,14 @@ fn series_rule(c: &Component) -> Option<Rule> {
     parse_rule(&p.value)
 }
 
-/// `_extractDates(component, "exdate")` values (unsorted).
 fn exdates(c: &Component) -> Option<Vec<LTime>> {
+    dates_of(c, "exdate")
+}
+
+/// `_extractDates(component, name)` values (unsorted); PERIOD values defer.
+fn dates_of(c: &Component, name: &str) -> Option<Vec<LTime>> {
     let mut out = Vec::new();
-    for p in c.props.iter().filter(|p| p.name == "exdate") {
+    for p in c.props.iter().filter(|p| p.name == name) {
         if p.params.iter().any(|(k, _)| k != "tzid" && k != "value") {
             return None;
         }
@@ -779,7 +815,7 @@ fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
             periods -= 1;
             continue;
         }
-        let t = LTime::new(
+        let mut t = LTime::new(
             year,
             month,
             sdd,
@@ -788,6 +824,7 @@ fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
             i64::from(start.dt.second()),
             start.is_date,
         );
+        t.utc = start.utc;
         return from_lt(t, start);
     }
     None
@@ -799,6 +836,7 @@ fn expand_series(
     item: &JsObject,
     project_name: &str,
     c: &Component,
+    exceptions: &[&Component],
     start: Time,
     end: Time,
     todo: bool,
@@ -813,21 +851,66 @@ fn expand_series(
     if start.is_date != end.is_date {
         return None;
     }
-    let rule = series_rule(c)?;
+    let rule = if c.has("rrule") {
+        Some(series_rule(c)?)
+    } else {
+        None
+    };
     let duration = seconds_of(end.dt)? - seconds_of(start.dt)?;
     let wall_days = (seconds_of(end.dt.date().to_datetime(CivilTime::midnight()))?
         - seconds_of(start.dt.date().to_datetime(CivilTime::midnight()))?)
         / 86400;
-    let reach_days = wall_days.max(0) + 3;
-    let fast = series_start_before(&rule, start, &add_days(from, -reach_days)?);
-    let scan_until = add_days(to, 2)?;
-    let mut expansion =
-        RecurExpansion::new(rule, to_lt(fast.unwrap_or(start)), exdates(c)?).ok()?;
+    let day_of = |t: Time| seconds_of(t.dt.date().to_datetime(CivilTime::midnight()));
+    let instant_ms = |v: String| -> Option<i64> {
+        let iso = if v.len() == 10 {
+            zoned_instant_local(
+                v.parse::<Date>().ok()?.to_datetime(CivilTime::midnight()),
+                zone_name,
+            )?
+        } else {
+            v
+        };
+        Some(iso.parse::<jiff::Timestamp>().ok()?.as_millisecond())
+    };
+    // zonedInstant validates the item zone even for instants that are already UTC (Node: 400).
+    if !exceptions.is_empty() {
+        zone(zone_name)?;
+    }
+    let (mut backwards_days, mut later_days) = (0i64, 0i64);
+    let mut by_id: std::collections::HashMap<String, &Component> = Default::default();
+    for e in exceptions {
+        let identity = time_of(e.first("recurrence-id")?)?;
+        let moved = time_of(e.first("dtstart")?)?;
+        let original_at = instant_ms(wire_time(identity, e, zone_name, "recurrence-id")?)?;
+        let moved_at = instant_ms(wire_time(moved, e, zone_name, "dtstart")?)?;
+        let diff = original_at - moved_at;
+        backwards_days = backwards_days
+            .max(diff.div_euclid(86_400_000) + i64::from(diff.rem_euclid(86_400_000) != 0));
+        let (_, e_end) = event_times(e)?;
+        later_days = later_days.max((day_of(e_end)? - day_of(identity)?) / 86400);
+        by_id.insert(identity.to_js_string(), e);
+    }
+    let reach_days = wall_days.max(later_days).max(0) + 3;
+    let fast = match &rule {
+        Some(r) if !c.has("rdate") => series_start_before(r, start, &add_days(from, -reach_days)?),
+        _ => None,
+    };
+    let scan_until = add_days(to, backwards_days + 2)?;
+    let mut expansion = RecurExpansion::new(
+        rule,
+        to_lt(fast.unwrap_or(start)),
+        dates_of(c, "rdate")?,
+        exdates(c)?,
+    )
+    .ok()?;
     let mut steps = 0u32;
     while let Some(next) = expansion.next_occurrence().ok()? {
         steps += 1;
         if steps > 200_000 {
             return None; // Node answers 422 calendar_expansion_limit
+        }
+        if next.is_date != start.is_date {
+            return None; // a DATE rule date in a DATE-TIME series (or the reverse)
         }
         let occ = from_lt(next, start)?;
         // `Event.duration`: the DURATION property when present, else endDate - startDate.
@@ -845,6 +928,19 @@ fn expand_series(
             return None;
         }
         let identity = occ.to_js_string();
+        // getOccurrenceDetails: the exception by id, then by its UTC form (floating -> "Z").
+        let exception = by_id.get(&identity).copied().or_else(|| {
+            (!occ.is_date && !occ.utc)
+                .then(|| by_id.get(&format!("{identity}Z")).copied())
+                .flatten()
+        });
+        let (comp, occ, occ_end) = match exception {
+            Some(e) => {
+                let (es, ee) = event_times(e)?;
+                (e, es, ee)
+            }
+            None => (c, occ, occ_end),
+        };
         let (s, e, property) = if todo {
             (occ_end, None, "dtend")
         } else {
@@ -853,7 +949,7 @@ fn expand_series(
         emit(
             item,
             project_name,
-            c,
+            comp,
             s,
             e,
             &identity,

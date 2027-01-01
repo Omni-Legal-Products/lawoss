@@ -20,6 +20,8 @@ pub struct LTime {
     s: i64,
     pub is_date: bool,
     pending: bool,
+    /// `zone === Timezone.utcTimezone` (only `toString` differs; the offset is 0 either way).
+    pub utc: bool,
 }
 
 pub fn is_leap(year: i64) -> bool {
@@ -79,6 +81,7 @@ impl LTime {
             s,
             is_date: false,
             pending: true,
+            utc: false,
         };
         if is_date {
             t.adjust(0);
@@ -789,31 +792,65 @@ fn compare_special(a: &mut LTime, b: &mut LTime) -> i8 {
     a.compare(b)
 }
 
-/// `ICAL.RecurExpansion` for one RRULE, optional EXDATEs and no RDATE.
+/// `ICAL.RecurExpansion` for at most one RRULE plus RDATE and EXDATE values.
 pub struct RecurExpansion {
-    iter: RecurIterator,
+    iter: Option<RecurIterator>,
+    rule_dates: Vec<LTime>,
+    rule_idx: usize,
     ex_dates: Vec<LTime>,
     ex_idx: usize,
+    last: LTime,
+}
+
+/// `_extractDates`: insertion through `binsearchInsert` with `compare`.
+fn sorted(values: Vec<LTime>) -> Vec<LTime> {
+    let mut out: Vec<LTime> = Vec::new();
+    for mut t in values {
+        let idx = binsearch_insert(&mut out, &mut t, plain_compare);
+        out.insert(idx, t);
+    }
+    out
 }
 
 impl RecurExpansion {
-    pub fn new(rule: Rule, dtstart: LTime, exdates: Vec<LTime>) -> Result<Self, Throw> {
-        let mut iter = RecurIterator::new(rule, dtstart)?;
-        iter.next(false)?;
-        let mut ex_dates: Vec<LTime> = Vec::new();
-        for mut t in exdates {
-            let idx = binsearch_insert(&mut ex_dates, &mut t, plain_compare);
-            ex_dates.insert(idx, t);
-        }
+    pub fn new(
+        rule: Option<Rule>,
+        mut dtstart: LTime,
+        rdates: Vec<LTime>,
+        exdates: Vec<LTime>,
+    ) -> Result<Self, Throw> {
         let mut last = dtstart.clone_js();
+        let mut rule_dates = Vec::new();
+        let mut rule_idx = 0;
+        if !rdates.is_empty() {
+            rule_dates = sorted(rdates);
+            if rule_dates[0].compare(&mut dtstart) < 0 {
+                last = rule_dates[0].clone_js();
+            } else {
+                rule_idx = binsearch_insert(&mut rule_dates, &mut last, plain_compare);
+            }
+        }
+        let iter = match rule {
+            Some(rule) => {
+                let mut it = RecurIterator::new(rule, dtstart)?;
+                it.next(false)?;
+                Some(it)
+            }
+            None => None,
+        };
+        let mut ex_dates = sorted(exdates);
         let ex_idx = binsearch_insert(&mut ex_dates, &mut last, compare_special);
         Ok(RecurExpansion {
             iter,
+            rule_dates,
+            rule_idx,
             ex_dates,
             ex_idx,
+            last,
         })
     }
 
+    /// `next()`. A rule date equal to the rule's next occurrence is emitted twice, as in ical.js.
     pub fn next_occurrence(&mut self) -> Result<Option<LTime>, Throw> {
         let mut tries = 0;
         loop {
@@ -821,13 +858,28 @@ impl RecurExpansion {
             if tries > 501 {
                 return Err(Throw);
             }
-            if self.iter.completed {
-                return Ok(None);
+            if self.iter.as_ref().is_some_and(|i| i.completed) {
+                self.iter = None; // _nextRecurrenceIter drops completed iterators
             }
-            let mut next = self.iter.last.clone_js();
-            self.iter.next(false)?;
+            let rule_date = self.rule_dates.get(self.rule_idx).copied();
+            let take_rule = match (rule_date, self.iter.as_mut()) {
+                (None, None) => return Ok(None),
+                (None, Some(_)) => true,
+                (Some(mut rd), Some(it)) => rd.compare(&mut it.last) > 0,
+                (Some(_), None) => false,
+            };
+            let next = if take_rule {
+                let it = self.iter.as_mut().ok_or(Throw)?;
+                let n = it.last.clone_js();
+                it.next(false)?;
+                n
+            } else {
+                self.rule_idx += 1;
+                rule_date.ok_or(Throw)?
+            };
+            self.last = next;
             if let Some(ex) = self.ex_dates.get_mut(self.ex_idx) {
-                let c = compare_special(&mut next, ex);
+                let c = compare_special(&mut self.last, ex);
                 if c > 0 {
                     self.ex_idx += 1;
                 }
@@ -836,7 +888,7 @@ impl RecurExpansion {
                     continue;
                 }
             }
-            return Ok(Some(next));
+            return Ok(Some(self.last));
         }
     }
 }

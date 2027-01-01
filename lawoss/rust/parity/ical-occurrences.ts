@@ -76,11 +76,30 @@ function focusIcal(uid: string) {
   if (freq !== "MONTHLY" && rnd() < 0.6 && !(freq === "DAILY" && parts.some(p => p.startsWith("INTERVAL")))) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(days)).join(",")}`);
   if (freq === "MONTHLY" && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
   if (rnd() < 0.3) parts.push(`WKST=${pick(days)}`);
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN", "BEGIN:VEVENT", `UID:${uid}`, "SUMMARY:Série", start, `RRULE:${parts.join(";")}`];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//EN", "BEGIN:VEVENT", `UID:${uid}`, "SUMMARY:Série", start];
+  if (process.env.PARITY_RDATE !== "1" || rnd() < 0.7) lines.push(`RRULE:${parts.join(";")}`);
+  if (process.env.PARITY_RDATE === "1" && rnd() < 0.7) {
+    const v = () => allDay ? d() : `${d()}T${pick([st, st, t()])}${pick(["", "", "Z"])}`;
+    lines.push(`RDATE${allDay ? ";VALUE=DATE" : pick(["", "", ";TZID=Europe/Prague", ";VALUE=PERIOD", ";VALUE=DATE"])}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, v).join(",")}`);
+    if (rnd() < 0.3) lines.push(`RDATE:${v()}`);
+  }
   if (end) lines.push(end);
   if (rnd() < 0.4) lines.push(`EXDATE${allDay ? ";VALUE=DATE" : ""}:${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => allDay ? d() : `${d()}T${pick([st, t()])}${pick(["", "Z"])}`).join(",")}`);
   if (rnd() < 0.05) lines.push("STATUS:CANCELLED");
-  lines.push("END:VEVENT", "END:VCALENDAR");
+  lines.push("END:VEVENT");
+  // Exceptions: RECURRENCE-ID in the start's form on one of the generated days (often a real occurrence).
+  const startForm = start.split(":")[0]!.replace("DTSTART", "RECURRENCE-ID");
+  for (let n = rnd() < 0.5 ? 1 + Math.floor(rnd() * 3) : 0; n > 0; n--) {
+    const rid = allDay ? d() : `${pick([s, d(), d()])}T${pick([st, st, t()])}${start.startsWith("DTSTART:") && start.endsWith("Z") ? "Z" : ""}`;
+    const moved = allDay ? `DTSTART;VALUE=DATE:${pick([rid, d()])}` : pick([`DTSTART:${rid.replace(/Z$/, "")}Z`, `DTSTART;TZID=Europe/Prague:${d()}T${t()}`, `DTSTART:${d()}T${t()}`]);
+    const ex = ["BEGIN:VEVENT", `UID:${rnd() < 0.05 ? "other@x" : uid}`, `${rnd() < 0.05 ? startForm + ";RANGE=THISANDFUTURE" : startForm}:${rid}`, moved];
+    if (rnd() < 0.3) ex.push(allDay ? "DURATION:P1D" : pick(["DURATION:PT2H", "DURATION:P3D"]));
+    if (rnd() < 0.2) ex.push("STATUS:CANCELLED");
+    if (rnd() < 0.5) ex.push("SUMMARY:Přesunuto");
+    if (rnd() < 0.05) ex.splice(3, 1);
+    lines.push(...ex, "END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
   return lines.join("\r\n") + "\r\n";
 }
 function item() {
