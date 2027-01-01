@@ -326,6 +326,8 @@ impl LTime {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Freq {
+    Minutely,
+    Hourly,
     Daily,
     Weekly,
     Monthly,
@@ -496,6 +498,8 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         match k {
             "FREQ" => {
                 freq = Some(match v {
+                    "MINUTELY" => Freq::Minutely,
+                    "HOURLY" => Freq::Hourly,
                     "DAILY" => Freq::Daily,
                     "WEEKLY" => Freq::Weekly,
                     "MONTHLY" => Freq::Monthly,
@@ -617,7 +621,8 @@ pub fn parse_rule(value: &str) -> Option<Rule> {
         .as_ref()
         .is_some_and(|d| d.iter().any(|x| x.len() > 2));
     if (ordinals && !matches!(rule.freq, Freq::Yearly | Freq::Monthly))
-        || (rule.bymonth.is_some() && rule.freq != Freq::Yearly)
+        || (rule.bymonth.is_some()
+            && !matches!(rule.freq, Freq::Yearly | Freq::Hourly | Freq::Minutely))
         || (rule.bysetpos.is_some()
             && !(rule.freq == Freq::Yearly || (rule.freq == Freq::Monthly && rule.byday.is_some())))
         // init(): BYYEARDAY only in YEARLY rules and never with BYMONTH/BYMONTHDAY (Error).
@@ -740,8 +745,7 @@ impl RecurIterator {
         self.last.set_hour(self.def_hour);
         // setup_defaults("BYMONTHDAY", "DAILY", dtstart.day)
         let day = match self.rule.freq {
-            Freq::Daily => dt.day(),
-            Freq::Weekly => dt.day(),
+            Freq::Minutely | Freq::Hourly | Freq::Daily | Freq::Weekly => dt.day(),
             Freq::Monthly | Freq::Yearly => {
                 if self.by_month_day.is_empty() {
                     self.by_month_day = vec![dt.day()];
@@ -861,12 +865,60 @@ impl RecurIterator {
         Some(())
     }
 
-    fn next_hour(&mut self) -> i64 {
-        // next_second / next_minute / next_hour with the one-element default BY lists.
+    /// `next_second()`: BYSECOND always holds the one-element default list (EXPAND below SECONDLY).
+    fn next_second(&mut self) -> i64 {
         self.last.set_second(self.def_second);
+        1
+    }
+
+    /// `next_minute()`: MINUTELY increments (BYMINUTE contracts there), the rest reset the default.
+    fn next_minute(&mut self) -> i64 {
+        if self.next_second() == 0 {
+            return 0;
+        }
+        if self.rule.freq == Freq::Minutely {
+            self.increment_minute(self.rule.interval);
+            return 0;
+        }
         self.last.set_minute(self.def_minute);
+        1
+    }
+
+    /// `next_hour()`: HOURLY increments; MINUTELY never calls it, the rest reset the default.
+    fn next_hour(&mut self) -> i64 {
+        if self.next_minute() == 0 {
+            return 0;
+        }
+        if self.rule.freq == Freq::Hourly {
+            self.increment_hour(self.rule.interval);
+            return 0;
+        }
         self.last.set_hour(self.def_hour);
         1
+    }
+
+    /// `increment_generic(inc, "minute", 60, "hour")` with the lazy getters/setters.
+    fn increment_minute(&mut self, inc: i64) {
+        let m = self.last.minute();
+        self.last.set_minute(m + inc);
+        let next_unit = self.last.minute() / 60;
+        let m = self.last.minute();
+        self.last.set_minute(m % 60);
+        if next_unit != 0 {
+            self.increment_hour(next_unit);
+        }
+    }
+
+    /// `increment_generic(inc, "hour", 24, "monthday")`.
+    fn increment_hour(&mut self, inc: i64) {
+        let h = self.last.hour();
+        self.last.set_hour(h + inc);
+        let next_unit = self.last.hour() / 24;
+        let h = self.last.hour();
+        self.last.set_hour(h % 24);
+        if next_unit != 0 {
+            self.increment_monthday(next_unit);
+        }
     }
 
     fn increment_monthday(&mut self, inc: i64) {
@@ -1438,14 +1490,28 @@ impl RecurIterator {
     }
 
     fn check_contracting_rules(&mut self) -> bool {
-        if self.rule.freq == Freq::Daily && self.has_byday() {
+        let sub_daily = matches!(self.rule.freq, Freq::Hourly | Freq::Minutely);
+        if (self.rule.freq == Freq::Daily || sub_daily) && self.has_byday() {
             let name = numeric_to_ical_day(self.last.day_of_week(0));
             if !self.by_day.iter().any(|d| d == name) {
                 return false;
             }
         }
+        // BYMONTHDAY and BYMONTH contract below DAILY: the raw (or `increment_month`-normalised) list.
+        if sub_daily && self.has_bymonthday() {
+            let d = self.last.day();
+            if !self.by_month_day.contains(&d) {
+                return false;
+            }
+        }
+        if sub_daily && self.rule.bymonth.is_some() {
+            let m = self.last.month();
+            if !self.by_month.contains(&m) {
+                return false;
+            }
+        }
         if let Some(weeks) = self.rule.byweekno.clone() {
-            if matches!(self.rule.freq, Freq::Daily | Freq::Weekly) {
+            if !matches!(self.rule.freq, Freq::Monthly | Freq::Yearly) {
                 let (weekno, exact) = week_number(&mut self.last, self.rule.wkst);
                 if !exact {
                     self.failed = true;
@@ -1487,6 +1553,12 @@ impl RecurIterator {
             }
             let mut valid = 1;
             match self.rule.freq {
+                Freq::Minutely => {
+                    self.next_minute();
+                }
+                Freq::Hourly => {
+                    self.next_hour();
+                }
                 Freq::Daily => self.next_day(),
                 Freq::Weekly => self.next_week(),
                 Freq::Yearly => {

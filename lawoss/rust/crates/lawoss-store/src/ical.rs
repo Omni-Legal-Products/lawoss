@@ -817,7 +817,8 @@ fn seconds_of(dt: DateTime) -> Option<i64> {
 
 /// `seriesStartBefore(component, start, day)` for the ported frequencies.
 fn series_start_before(rule: &Rule, start: Time, day: &str) -> Option<Time> {
-    if rule.count.is_some() {
+    // `fastForwardFrequencies` has no sub-daily frequency.
+    if rule.count.is_some() || matches!(rule.freq, Freq::Hourly | Freq::Minutely) {
         return None;
     }
     let interval = rule.interval.max(1);

@@ -92,8 +92,9 @@ function focusIcal(uid: string) {
     ...(vtz ? Array(6).fill(`DTSTART;TZID=${tzid}:${s}T${st}`) : [])]);
   const end = allDay ? pick(["", "DURATION:P1D", "DURATION:P2D", `DTEND;VALUE=DATE:${s}`]) : pick(["", "DURATION:PT1H", "DURATION:P1DT2H", "DURATION:PT0S",
     ...(vtz ? [`DTEND;TZID=${tzid}:${s}T${pick(["103000", "040000", st])}`, `DTEND:${s}T${pick(["103000", "040000"])}Z`, `DTEND;TZID=Europe/Berlin:${s}T103000`] : [])]);
-  const freq = pick(process.env.PARITY_YEARLY === "1" ? ["YEARLY", "YEARLY", "DAILY", "WEEKLY", "MONTHLY"] : ["DAILY", "WEEKLY", "MONTHLY"]), parts = [`FREQ=${freq}`];
-  if (rnd() < 0.5) parts.push(`INTERVAL=${pick(["1", "2", "3", "4", "13"])}`);
+  const sub = process.env.PARITY_SUBDAILY === "1";
+  const freq = pick(sub ? ["HOURLY", "HOURLY", "MINUTELY", "MINUTELY", "DAILY"] : process.env.PARITY_YEARLY === "1" ? ["YEARLY", "YEARLY", "DAILY", "WEEKLY", "MONTHLY"] : ["DAILY", "WEEKLY", "MONTHLY"]), parts = [`FREQ=${freq}`];
+  if (rnd() < 0.5) parts.push(`INTERVAL=${pick(sub && freq !== "DAILY" ? ["1", "2", "3", "5", "15", "25", "90", "240", "1440", "7"] : ["1", "2", "3", "4", "13"])}`);
   if (rnd() < 0.3) parts.push(`COUNT=${pick(["1", "2", "5", "30", "500"])}`);
   else if (rnd() < 0.3) parts.push(`UNTIL=${pick([`${d()}`, `${d()}T${t()}Z`, `${d()}T${t()}`])}`);
   if (freq !== "MONTHLY" && rnd() < 0.6 && !(freq === "DAILY" && parts.some(p => p.startsWith("INTERVAL")))) parts.push(`BYDAY=${Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(days)).join(",")}`);
@@ -118,6 +119,14 @@ function focusIcal(uid: string) {
     }
   }
   if ((freq === "MONTHLY" || (freq === "YEARLY" && rnd() < 0.6)) && rnd() < 0.6) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "15", "28", "29", "30", "31", "-1", "-2", "-31", "+5"])).join(",")}`);
+  // PARITY_SUBDAILY=1: HOURLY/MINUTELY (seconds, and for HOURLY minutes, reset to DTSTART; the interval
+  // rolls over through the lazy normalisation) with BYDAY/BYMONTHDAY/BYMONTH/BYWEEKNO contractions.
+  if (sub && freq !== "DAILY") {
+    if (rnd() < 0.3) parts.push(`BYMONTHDAY=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "15", "28", "31", "+5", "10"])).join(",")}`);
+    if (rnd() < 0.3) parts.push(`BYMONTH=${Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => pick(["1", "2", "3", "12", "6"])).join(",")}`);
+    if (rnd() < 0.1) parts.push(`BYWEEKNO=${pick(["1", "2", "5,6", "53"])}`);
+    if (rnd() < 0.03) parts.push(pick(["BYHOUR=9", "BYMINUTE=30", "BYSECOND=0", "BYSETPOS=1"]));
+  }
   // PARITY_WEEKNO=1: BYWEEKNO for DAILY/WEEKLY (contraction, WEEKLY's 1 January + 7 × week jump) and
   // YEARLY (BYDAY filter with ical.js' `indexOf` truthiness, BYMONTH pre-pass). DAILY/WEEKLY only get
   // reachable weeks (1..53): ical.js never terminates on a contraction that cannot match.
@@ -176,7 +185,7 @@ if (process.env.PARITY_DUMP) { (await import("node:fs")).writeFileSync(process.e
 const run = spawnSync(binary, { input: cases.map(c => JSON.stringify(c)).join("\n") + "\n", maxBuffer: 1 << 30 });
 if (run.status !== 0) throw new Error(run.stderr.toString());
 const rust = run.stdout.toString("utf8").trimEnd().split("\n");
-let wrong = 0, answered = 0, throws = 0, nonEmpty = 0, zoned = 0, zonedNonEmpty = 0, weekno = 0, weeknoNonEmpty = 0;
+let wrong = 0, answered = 0, throws = 0, nonEmpty = 0, zoned = 0, zonedNonEmpty = 0, weekno = 0, weeknoNonEmpty = 0, subDaily = 0, subDailyNonEmpty = 0;
 cases.forEach((c, i) => {
   // A deferred case is Node's alone; skipping it also keeps rules ical.js never finishes (Rust stops
   // at 10^7 steps and defers) from hanging the run. PARITY_TRACE=1 prints each answered case first.
@@ -185,9 +194,10 @@ cases.forEach((c, i) => {
   let ts: string;
   try { ts = JSON.stringify(occurrences(c.item, c.name, c.from, c.to)); } catch (e) { ts = `throw:${(e as Error).message}`; throws++; }
   answered++; if (rust[i] !== "[]") nonEmpty++;
+  if (/FREQ=(HOURLY|MINUTELY)/.test(c.item.ical)) { subDaily++; if (rust[i] !== "[]") subDailyNonEmpty++; }
   if (c.item.ical.includes("BYWEEKNO=")) { weekno++; if (rust[i] !== "[]") weeknoNonEmpty++; }
   if (c.item.ical.includes("BEGIN:VTIMEZONE")) { zoned++; if (rust[i] !== "[]") zonedNonEmpty++; }
   if (rust[i] !== ts && ++wrong <= 4) console.error("DIFF", JSON.stringify(c).slice(0, 1500), "\n ts=  ", ts.slice(0, 700), "\n rust=", rust[i]!.slice(0, 700));
 });
-console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong} zoned=${zoned} zonedNonEmpty=${zonedNonEmpty} weekno=${weekno} weeknoNonEmpty=${weeknoNonEmpty}`);
+console.log(`cases=${count} answered=${answered} nonEmpty=${nonEmpty} tsThrows=${throws} wrong=${wrong} zoned=${zoned} zonedNonEmpty=${zonedNonEmpty} weekno=${weekno} weeknoNonEmpty=${weeknoNonEmpty} subDaily=${subDaily} subDailyNonEmpty=${subDailyNonEmpty}`);
 if (wrong) process.exit(1);
