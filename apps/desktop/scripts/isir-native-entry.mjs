@@ -33,7 +33,14 @@ dialog.showOpenDialog = async (...args) => {
 // Observation only: the actual production dispatcher, auth, preload and copy
 // handler run unchanged. No result is fabricated or replaced.
 const register = ipcMain.handle.bind(ipcMain);
-ipcMain.handle = (channel, handler) => register(channel, channel !== "legalwork:desktop" ? handler : async (event, command, ...args) => {
+const authorizedCopies = new Map();
+ipcMain.handle = (channel, handler) => {
+  if (channel === "legalwork:files:authorize-copy") return register(channel, async (event, input) => {
+    const capability = await handler(event, input);
+    authorizedCopies.set(capability, { workspaceId: input?.workspaceId, folder: input?.folder, paths: input?.paths });
+    return capability;
+  });
+  return register(channel, channel !== "legalwork:desktop" ? handler : async (event, command, ...args) => {
   if (command === "isirNativeQuit") {
     // Reuse the original guarded production read-only handler with the original
     // event. The raw interception must not bypass its trusted-origin check.
@@ -47,7 +54,8 @@ ipcMain.handle = (channel, handler) => register(channel, channel !== "legalwork:
     return { accepted: true }; // Request acknowledgement only, not closure.
   }
   if (command !== "workspaceCopyFiles") return handler(event,command,...args);
-  const receipt={workspaceId:args[0]?.workspaceId,folder:args[0]?.folder,paths:args[0]?.paths};
+  const receipt=authorizedCopies.get(args[0]?.capability) ?? {};
+  authorizedCopies.delete(args[0]?.capability);
   try {
     const result=await handler(event,command,...args);
     await appendFile(path.join(root,"copy-receipts.jsonl"),JSON.stringify({...receipt,result})+"\n").catch(e=>process.stderr.write(`ISIR copy audit: ${e}\n`));
@@ -56,5 +64,6 @@ ipcMain.handle = (channel, handler) => register(channel, channel !== "legalwork:
     await appendFile(path.join(root,"copy-receipts.jsonl"),JSON.stringify({...receipt,error:String(error)})+"\n").catch(e=>process.stderr.write(`ISIR copy audit: ${e}\n`));
     throw error;
   }
-});
+  });
+};
 await import("../electron/main.mjs");
