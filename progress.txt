@@ -1089,3 +1089,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 
 ## 2027-01-02 12:45 CET – plán videotestování
 - docs/rust/VIDEO-TEST-PLAN.md: 20 oddílů, body s MUSÍ/MÁ/NESMÍ a odkazy na kód; ověřeny cesty Rust tras, fallback na Node, zoom, content protection.
+
+## 2027-01-02 12:50 CET – videotestování oddíly 1–3
+- Oddíl 1 (1.1–1.6), 2 (2.1–2.3), 3 (3.1–3.5) OK; 3.6 odloženo do 15.4. Videa s1-*, s2-*, s3-* v ~/lawoss-videa.
+- Learning: spustit aplikaci přes `open`, ne binárkou z CLI (okno zůstane za aplikací na celé obrazovce). Model Ollama je připojen, body MÁ s AI lze testovat.

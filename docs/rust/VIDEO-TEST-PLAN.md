@@ -21,26 +21,26 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 1. Spuštění a obal aplikace (Electron)
 
-- [ ] 1.1 Video `01-start`: spuštění z `/Applications/LAWOSS Rust.app`. MUSÍ se otevřít okno „LAWOSS Rust“ s úvodní stránkou „Domov“ nebo „Dnes“ a bez chybové obrazovky. Kód: `apps/desktop/electron/lawoss-rust-variant.mjs` (identifikátor `app.lawoss.desktop.rust`, data v `~/Library/Application Support/app.lawoss.desktop.rust`).
-- [ ] 1.2 Proces Rust serveru běží (`Resources/rust/lawoss-server`) a naslouchá na 127.0.0.1. MUSÍ platit, pokud není `LAWOSS_RUST_FRONT=off` (`rustFrontEnabled()`).
-- [ ] 1.3 Lišta upozornění „Toto je alfa verze LAWOSS…“ MUSÍ být vidět; po kliknutí na „Rozumím“ MUSÍ zmizet.
-- [ ] 1.4 Stavový řádek MUSÍ ukazovat „Připojeno MCP: N“ se zelenou tečkou, když jsou MCP servery připojené.
-- [ ] 1.5 Ladicí port: spuštění s `--remote-debugging-port` NESMÍ otevřít port v zabalené aplikaci (`electron/remote-debugging.mjs`, `app.isPackaged`).
-- [ ] 1.6 Verze: `CFBundleShortVersionString` MUSÍ odpovídat `LAWOSS_RUST_APP_VERSION` buildu (0.0.7).
+- [x] 1.1 Video `01-start`: spuštění z `/Applications/LAWOSS Rust.app`. MUSÍ se otevřít okno „LAWOSS Rust“ s úvodní stránkou „Domov“ nebo „Dnes“ a bez chybové obrazovky. Kód: `apps/desktop/electron/lawoss-rust-variant.mjs` (identifikátor `app.lawoss.desktop.rust`, data v `~/Library/Application Support/app.lawoss.desktop.rust`).
+- [x] 1.2 Proces Rust serveru běží (`Resources/rust/lawoss-server`) a naslouchá na 127.0.0.1. MUSÍ platit, pokud není `LAWOSS_RUST_FRONT=off` (`rustFrontEnabled()`).
+- [x] 1.3 Lišta upozornění „Toto je alfa verze LAWOSS…“ MUSÍ být vidět; po kliknutí na „Rozumím“ MUSÍ zmizet.
+- [x] 1.4 Stavový řádek MUSÍ ukazovat „Připojeno MCP: N“ se zelenou tečkou, když jsou MCP servery připojené.
+- [x] 1.5 Ladicí port: spuštění s `--remote-debugging-port` NESMÍ otevřít port v zabalené aplikaci (`electron/remote-debugging.mjs`, `app.isPackaged`).
+- [x] 1.6 Verze: `CFBundleShortVersionString` MUSÍ odpovídat `LAWOSS_RUST_APP_VERSION` buildu (0.0.7).
 
 ## 2. Režim Lite a Pokročilé
 
-- [ ] 2.1 Video `02-rezimy`: přepínač „Pokročilé“ vpravo nahoře. V režimu Lite MUSÍ menu obsahovat: Dnes, Lhůty a úkoly, Pošta datových schránek, Paměť, Komentáře, Hledat (⌘K), Klienti se seznamem klientů. Pod klientem: Přehled, Případy, Dokumenty, Chaty. Dole: Nahlásit chybu nebo nápad, Nastavení. Kód: `lawoss/i18n/shell.ts` (`lawoss.lite.nav_*`), `lawoss/lite/client-nav.tsx`.
-- [ ] 2.2 V režimu Pokročilé MUSÍ přibýt levý pruh ikon (Domov, Klienti, Schránka), v menu Nový chat a Přidat klienta a pod klientem Lhůty, Připojené složky, Tabelární přehled, Úkoly, Pracovní prostor, Soubory a Chaty. Pořadí: `DEFAULT_PROJECT_ORDER` v `react-app/shell/shell-config.tsx`.
-- [ ] 2.3 Volba režimu MUSÍ přetrvat restart aplikace (akce `lawoss.lite.mode.get/set` v UI control bridge).
+- [x] 2.1 Video `02-rezimy`: přepínač „Pokročilé“ vpravo nahoře. V režimu Lite MUSÍ menu obsahovat: Dnes, Lhůty a úkoly, Pošta datových schránek, Paměť, Komentáře, Hledat (⌘K), Klienti se seznamem klientů. Pod klientem: Přehled, Případy, Dokumenty, Chaty. Dole: Nahlásit chybu nebo nápad, Nastavení. Kód: `lawoss/i18n/shell.ts` (`lawoss.lite.nav_*`), `lawoss/lite/client-nav.tsx`.
+- [x] 2.2 V režimu Pokročilé MUSÍ přibýt levý pruh ikon (Domov, Klienti, Schránka), v menu Nový chat a Přidat klienta a pod klientem Lhůty, Připojené složky, Tabelární přehled, Úkoly, Pracovní prostor, Soubory a Chaty. Pořadí: `DEFAULT_PROJECT_ORDER` v `react-app/shell/shell-config.tsx`.
+- [x] 2.3 Volba režimu MUSÍ přetrvat restart aplikace (akce `lawoss.lite.mode.get/set` v UI control bridge).
 
 ## 3. Skryté funkce alfy (negativní testy)
 
-- [ ] 3.1 Video `03-skryte`: v menu NESMÍ být Wiki, Kalendář, Plánované, Workflows ani Vyhodnocení. Kód: `UNADOPTED_UPSTREAM_SIDEBAR_ITEMS`.
-- [ ] 3.2 Pod klientem NESMÍ být Kalendář, Dashboards ani Back Office (`UNADOPTED_UPSTREAM_PROJECT_VIEWS`).
-- [ ] 3.3 Trasy `/wikis`, `/calendar`, `/scheduled`, `/workspace/:id/calendar`, `/workspace/:id/dashboards`, `/requests`, `/back-office`, `/time` MUSÍ přesměrovat na úvodní stránku režimu (`UNADOPTED_UPSTREAM_ROUTES`). Ověřit přes akci `route.*` nebo odkaz z chatu.
-- [ ] 3.4 V menu NESMÍ být Recorder, Requests, Back Office ani Time tracking (`HIDDEN_SIDEBAR_ITEMS`).
-- [ ] 3.5 V Nastavení NESMÍ být záložky Účet (account), Recorder, Asistent, Evidence času ani Fakturace (`HIDDEN_SETTINGS_TABS`).
+- [x] 3.1 Video `03-skryte`: v menu NESMÍ být Wiki, Kalendář, Plánované, Workflows ani Vyhodnocení. Kód: `UNADOPTED_UPSTREAM_SIDEBAR_ITEMS`.
+- [x] 3.2 Pod klientem NESMÍ být Kalendář, Dashboards ani Back Office (`UNADOPTED_UPSTREAM_PROJECT_VIEWS`).
+- [x] 3.3 Trasy `/wikis`, `/calendar`, `/scheduled`, `/workspace/:id/calendar`, `/workspace/:id/dashboards`, `/requests`, `/back-office`, `/time` MUSÍ přesměrovat na úvodní stránku režimu (`UNADOPTED_UPSTREAM_ROUTES`). Ověřit přes akci `route.*` nebo odkaz z chatu.
+- [x] 3.4 V menu NESMÍ být Recorder, Requests, Back Office ani Time tracking (`HIDDEN_SIDEBAR_ITEMS`).
+- [x] 3.5 V Nastavení NESMÍ být záložky Účet (account), Recorder, Asistent, Evidence času ani Fakturace (`HIDDEN_SETTINGS_TABS`).
 - [ ] 3.6 Skills `de-civil-deadlines`, `ew-civil-deadlines` a `us-federal-civil-deadlines` MUSÍ být ve výchozím stavu skryté (`UNADOPTED_UPSTREAM_SKILLS`).
 
 ## 4. Dnes
@@ -195,4 +195,15 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 6.1–6.6 | 02-ukol-TEST-zalozeni | OK | 2. 1. 2027 |
 | 6.3 | 10-oprava-datum-klavesnici | OK po opravě | PR #886 |
 | 4.10 | 03-kalendar-mesic | SKRYTO | čeká na MČ |
+| 1.1 | s1-01-start | OK | `open` → načítací obrazovka „Připravuje pracovní prostor“ → Domov; spuštění binárky z CLI nechá okno na pozadí (macOS, ne chyba) |
+| 1.2 | – | OK | lawoss-server běží, /lawoss/rust/health 200 |
+| 1.3 | s1-03-alfa-lista | OK | po „Rozumím“ lišta zmizí i po navigaci |
+| 1.4 | s1-01-start | OK | „Připravuje se…“ → „Připojeno MCP: 9“ |
+| 1.5 | – | OK | --remote-debugging-port=9333: port zavřený |
+| 1.6 | – | OK | 0.0.7, app.lawoss.desktop.rust |
+| 2.1–2.2 | s2-01-rezimy | OK | položky přesně podle kódu |
+| 2.3 | s1-01-start | OK | režim Pokročilé přetrval restart |
+| 3.1, 3.2, 3.4, 3.5 | s3-01-skryte | OK | skryté položky ani záložky nastavení nejsou |
+| 3.3 | – | OK (test) | tests/lawoss-hidden-upstream-surfaces.test.tsx 10/10; v UI nelze zadat adresu |
+| 7.x | s1-03-alfa-lista | POZOROVÁNÍ | po restartu „Připojené složky“ ukazuje „+“ místo počtu 1, prověřit v oddílu 7 |
 | … | | | |
