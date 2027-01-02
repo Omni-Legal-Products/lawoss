@@ -102,9 +102,9 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 9. Tabelární přehled (reviews)
 
-- [ ] 9.1 Video `13-tabelarni`: stránka „Zeptejte se jednou. Zkontrolujte každý dokument.“ s tlačítky Přidat soubory, Knihovna zadání a Nová kontrola.
+- [x] 9.1 Video `13-tabelarni`: stránka „Zeptejte se jednou. Zkontrolujte každý dokument.“ s tlačítky Přidat soubory, Knihovna zadání a Nová kontrola.
 - [ ] 9.2 „Nová kontrola“ s 2 TEST dokumenty a jednou otázkou MÁ vytvořit tabulku. Bez poskytovatele AI MUSÍ ukázat srozumitelnou chybu.
-- [ ] 9.3 „Knihovna zadání“ MUSÍ otevřít seznam šablon otázek.
+- [x] 9.3 „Knihovna zadání“ MUSÍ otevřít seznam šablon otázek.
 
 ## 10. Pošta datových schránek
 
@@ -246,4 +246,7 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 8.4 | s8-05…s8-08 | NEOVĚŘENO + NÁLEZY | /na-zaradenie ukazuje 4 vstupy (IN-001…004), „Zařadit do případu“ jen otevře případ Osobní; karta Čeká na vás ukazuje seznam se štítky „ověřit“ (nejsou to tlačítka). Stránka třídění /roztriedenie (`TRIAGE_PATH`) nemá v UI odkaz (jen průvodce a návrh AI). NÁLEZ: slovenské texty v české UI („Obal: Súd / orgán“, „Prípad nemá pamäť“, „Ručný stav prípadu“), snímek s8-07-slovenske-texty.png |
 | 8.5 | – | NEOVĚŘENO | drag & drop z Finderu nelze spolehlivě automatizovat; ověřit ručně |
 | 8.x | s8-00-jmeno-zalomeni.png | NÁLEZ | při najetí myší na klienta v postranním panelu se jméno láme uprostřed slova („Vojtěc h Říha“) kvůli ikonám úpravy/menu |
+| 9.1 | s9-01-tabelarni | OK | „Zeptejte se jednou. Zkontrolujte každý dokument.“, Přidat soubory, Knihovna zadání, Nová kontrola (hlavička i prázdný stav) |
+| 9.2 | s9-03-nova-kontrola | ČÁSTEČNĚ | vznikla prázdná „TEST kontrola“ (Zpracováno 0 z 0 buněk, Spustit kontrolu neaktivní); dokumenty + otázka + běh neověřeny – čeká na souhlas s AI. NÁLEZ: prázdná kontrola hlásí „Tomuto filtru neodpovídají žádné dokumenty“ bez filtru |
+| 9.3 | s9-02-knihovna-kontrola | OK + NÁLEZ | Knihovna zadání: Sady / Všechny výzvy, hledání, NDA review 15, Commercial agreement 15 …; NÁLEZ: obsah sad jen anglicky (názvy, otázky, klasifikace) |
 | … | | | |

@@ -1113,3 +1113,6 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 15:05 CET – videotestování oddíl 8 (Dokumenty)
 - 8.1 a 8.3 OK, 8.2 částečně, 8.4 a 8.5 neověřeno. Nálezy: surová anglická chyba providera v Souborech, slovenské texty v „Čeká na vás“ případu, zalomení jména klienta při hoveru, /roztriedenie bez odkazu v UI.
 - Learnings: „ověřit“ v Čeká na vás je štítek, ne akce; UI control nemá akci pro trasu /roztriedenie.
+
+## 2027-01-02 15:15 CET – videotestování oddíl 9 (Tabelární přehled)
+- 9.1 a 9.3 OK, 9.2 částečně (bez AI). Nová TEST data: kontrola „TEST kontrola“. Nálezy: anglická knihovna zadání, zavádějící prázdný stav „Tomuto filtru…“.
