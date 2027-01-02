@@ -1135,3 +1135,6 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 
 ## 2027-01-02 18:25 CET – videotestování oddíl 13 (Paměť)
 - 13.1 OK, 13.2 OK po opravě plánu: poznámka = dokument Notes/*.md, ne záznam Paměti. TEST data: Notes/TEST poznámka-bc815848.md.
+
+## 2027-01-02 19:05 CET – videotestování oddíl 14 (Hledání)
+- 14.1–14.3 OK. Learnings: během `screencapture -v` selhávají statické snímky – cp pak zkopíruje starý /tmp/w.png; snímky mazat před během a ověřovat z videa. Dvojklik na přepínací prvky (lupa) je zase zavře.

@@ -136,9 +136,9 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 14. Hledání ⌘K
 
-- [ ] 14.1 Video `18-hledani`: ⌘K i ikona lupy MUSÍ otevřít paletu. Filtry Vše, Chaty, Klienti, Úkoly a Místní soubory a filtr klienta.
-- [ ] 14.2 „TEST“ MUSÍ najít úkoly, dokumenty a klienta. Enter MUSÍ otevřít výsledek a šipky MUSÍ posouvat výběr. Escape MUSÍ zavřít.
-- [ ] 14.3 Fulltext v souborech MUSÍ zvýraznit hledaný výraz ve výňatku.
+- [x] 14.1 Video `18-hledani`: ⌘K i ikona lupy MUSÍ otevřít paletu. Filtry Vše, Chaty, Klienti, Úkoly a Místní soubory a filtr klienta.
+- [x] 14.2 „TEST“ MUSÍ najít úkoly, dokumenty a klienta. Enter MUSÍ otevřít výsledek a šipky MUSÍ posouvat výběr. Escape MUSÍ zavřít.
+- [x] 14.3 Fulltext v souborech MUSÍ zvýraznit hledaný výraz ve výňatku.
 
 ## 15. Nastavení
 
@@ -262,4 +262,7 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 12.x | s12-04-hranice-ai | NÁLEZ | sekce „Vyzkoušet AI na veřejném textu“ popisuje test v prázdné složce, ale v UI pro něj není tlačítko |
 | 13.1 | s13-01-pamet | OK | /pamat „Co LAWOSS ví o vaší praxi“: Pravidla 0, Právní prameny 0, Klienti s pamětí 0, Ověřeno 0 %, tři vrstvy Kancelář/Klienti/Případy, „Paměť je zatím prázdná“ |
 | 13.2 | s13-02…s13-05 | OK (plán opraven) | Lite přehled klienta tlačítko „Přidat poznámku“ nemá; v Pokročilém dialog „Přidat poznámku“ → editor „TEST poznámka“, Uloženo; soubor Klienti/TEST klient/Notes/TEST poznámka-bc815848.md; v Paměti se neobjeví (záměr) |
+| 14.1 | s14-01, s14-03-lupa | OK | ⌘K i lupa (Pokročilé) otevřou paletu „Prohledávejte chaty, klienty, úkoly a soubory…“; filtry Vše/Chaty/Klienti/Úkoly/Místní soubory + „Všichni klienti“; v Lite místo lupy položka „Hledat ⌘K“ |
+| 14.2 | s14-01, s14-02-enter-esc | OK | „TEST“ → 25 výsledků (klient, 3 úkoly, TEST poznámka.md, lawoss-test-odeslani.pdf…); filtr Úkoly → 3; ↓ posune výběr; Enter otevře „TEST Oprava: datum…“ na /tasks; Esc zavře |
+| 14.3 | s14-01-vysledky.png | OK | výňatky zvýrazňují výraz („**Test**ovací text poznámky z video**test**u“) |
 | … | | | |
