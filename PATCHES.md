@@ -113,7 +113,8 @@ Test zabalenej alfy `2a7fd5d` na izolovanom Macu so skutočným modelom, príči
 | `apps/server/src/server.ts` (`forwardOpencodeRequest`) | Stav nástrojov, modely, poskytovateľov a integrácie číta server z priečinka klienta, ktorý už beží, aj keď sa pýta iný jeho prípad (predtým len priečinok klienta). Dva prípady otvorené v kartách si po načítaní okna navzájom rušili nástroje bez konca (22 štartov za 15 s, po oprave 0). Vlastné nástroje spustí prípad až prácou v ňom, nie čítaním stavu. |
 | `apps/server/src/server.ts` (`admitEngineMcp`), `apps/server/src/types.ts` (`lawossEngineMcpAdmission`), LAWOSS `lawoss/engine-mcp-budget.ts` (`engineSessionAction`, `sending`; + testy `lawoss/engine-mcp-budget.test.ts`, `lawoss-engine-mcp-budget.e2e.test.ts`) | Každá požiadavka na chat sa ráta priečinku chatu, nie len samotná správa. Výber agenta a modelu, zmena chatu a povolenia sa predtým rátali klientovi: každá správa v chate prípadu spustila nástroje klienta a potom znova nástroje prípadu (2 štarty na správu, po oprave 0). |
 | `apps/server/src/routes/sessions.ts` (`send` frontu správ) | Priečinok chatu sa počas odosielania správy ráta ako bežiaci chat, takže si ho dve správy odoslané naraz v dvoch prípadoch medzi krokmi neberú. |
-| `apps/server/src/opencode-plugins/{lawoss-editor-approval.ts,legalwork-extensions-preview.ts,lawoss-file-operations.ts}`, LAWOSS `opencode-plugins/lawoss-word-original.ts` (+ test `lawoss-editor-approval.test.ts`) | Originál Wordu, ktorý advokát nemá otvorený, asistent nezmení: nástroj zápis odmietne ešte pred kartou a povie, ako otvoriť kópiu `.redlined.docx`. V jednom z troch pokusov model otvoril originál na pozadí a pokyn k otvorenému dokumentu ho poslal upraviť ho priamo. Výnimka je `edit_original: true` v `inapp_documents_open` (advokát chce zmeniť práve originál) a dokument, ktorý založil ten istý chat. |
+| `apps/server/src/opencode-plugins/{lawoss-editor-approval.ts,legalwork-extensions-preview.ts,lawoss-file-operations.ts}`, LAWOSS `opencode-plugins/lawoss-word-original.ts` (+ test `lawoss-editor-approval.test.ts`) | Originál Wordu, ktorý advokát nemá otvorený, asistent nezmení: nástroj zápis odmietne ešte pred kartou a povie, ako otvoriť kópiu `.redlined.docx`. V jednom z troch pokusov model otvoril originál na pozadí a pokyn k otvorenému dokumentu ho poslal upraviť ho priamo. Výnimka je dokument, ktorý založil ten istý chat, a originál, ktorého zmenu advokát potvrdil na karte: `edit_original: true` v `inapp_documents_open` sa pýta povolením `lawoss_word_original` vždy, aj v YOLO (`wordOriginalRules` v `legalwork-runtime-config.ts`), lebo v dvoch z ôsmich pokusov ho model poslal bez toho, aby o to advokát žiadal. |
+| `apps/app/src/react-app/domains/session/sync/interaction-state.ts`, LAWOSS `apps/app/src/lawoss/lite/word-original-card.ts` (+ test `lawoss-word-original-card.test.ts`) | Karta „Zmeniť priamo originál?“. Zamietnutie pošle enginu aj pokyn na kópiu (`message`), inak by sa odpoveď skončila a zmena by nevznikla. |
 | `apps/app/src/react-app/domains/session/artifacts/document-runtime-store.ts` (`openForUser`, + test `apps/app/tests/document-runtime.test.js`), `apps/server/src/inapp-document-bridge.ts` | Zoznam dokumentov chatu povie, či má dokument otvorený advokát (viditeľný alebo v karte panela). |
 | `apps/server/resources/core-opencode/skills/docx-edit/SKILL.md` | Krok 0, bod 4: `edit_original: true` pre obe výnimky. |
 | `apps/app/src/react-app/domains/views/view-generation.ts` (+ test `apps/app/tests/lawoss-view-v-chate.test.tsx`) | Aj návrh prehľadu, ktorý vráti upstream kontrola servera (`invalid_view_program`), je návrh na opravu: v chate po ňom neostane karta s anglickým pokynom pre model. |
@@ -3828,6 +3829,17 @@ Po Uložiť sa dokument Word aj tabuľka načítali znova, kurzor skočil na za�
 | `apps/server/src/opencode-plugins/legalwork-extensions-preview.ts` | Jedna veta v popise argumentu `copy_to` nástroja `inapp_documents_open` s tým istým pravidlom. Model skill načítal, ale `copy_to` poslal prázdne. |
 
 Testy: `apps/app/tests/lawoss-ulozenie-editora.test.ts`, `lawoss-case-contents-refresh.test.tsx`, `apps/server/src/lawoss/docx-agent-author.test.ts`.
+
+## Termín úlohy z klávesnice (2. 1. 2027)
+
+Pri písaní roka sa zmazal deň a mesiac, termín sa dal zadať len myšou.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/tasks/task-property-chip.tsx` | `DueDateChip` drží rozpísaný dátum u seba a hlási len úplný dátum od roku 1900. Rok dvomi číslicami (`27`) sa pri odchode z poľa alebo po Enteri doplní na 2027. Iný nedokončený rok vráti uložený termín; keď termín ešte nie je, ostane označený ako neplatný a novú úlohu s ním nejde vytvoriť. |
+| `apps/app/src/react-app/domains/tasks/task-format.ts` | `taskDueDateInputValue` píše rok vždy na štyri číslice. |
+
+Test: `apps/app/tests/task-format.test.ts`.
 
 ## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
 

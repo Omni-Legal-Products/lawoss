@@ -15,7 +15,8 @@
  * nespustí ani `legalwork_ui_execute_action`, ani MCP `legalwork-ui` (`lawoss-editor-write-gate.mjs`).
  */
 import { inAppDocumentSurface, taskDocumentSnapshot, type InAppDocumentSurface } from "../inapp-document-bridge.js";
-import { copyFirst, isBackgroundOriginal } from "./lawoss-word-original.js";
+import { WORD_ORIGINAL_PERMISSION } from "../lawoss/tool-permission-defaults.js";
+import { copyFirst, isBackgroundOriginal, isChatWordDocument } from "./lawoss-word-original.js";
 import type { OpenCodeContext } from "./office-plugin-shared.js";
 
 export { EDITOR_WRITE_HEADERS } from "../lawoss/editor-write-header.js";
@@ -78,6 +79,19 @@ export async function approveEditorWrite(context: OpenCodeContext, format: "docx
   if (word && !copies && isBackgroundOriginal(context.sessionID, word)) throw new Error(`Nothing was changed. ${copyFirst(path)}`);
   await ask(context, copies ? text(args.fileName) ?? path : path, proposedChange(args));
   return path;
+}
+
+/**
+ * `edit_original` is the model's claim, so the lawyer confirms it on a card of its own that says the original changes
+ * (fixed "ask", also in YOLO). Without it `inapp_documents_open` fails and the original stays refused. Nothing to ask
+ * for a copy, for this chat's own document or for one the lawyer has open.
+ */
+export async function approveWordOriginal(context: OpenCodeContext, args: { path: string; copy_to?: string | null; edit_original?: boolean | null }): Promise<void> {
+  if (!args.edit_original || args.copy_to || !/\.docx$/i.test(args.path) || isChatWordDocument(context.sessionID, args.path)) return;
+  const word = await wordDocument(context, args.path);
+  if (word && !isBackgroundOriginal(context.sessionID, word)) return;
+  if (!context.ask) throw new Error("Changing the original needs the user's approval, but approval requests are unavailable. Nothing was changed.");
+  await context.ask({ permission: WORD_ORIGINAL_PERMISSION, patterns: [args.path], always: [], metadata: { lawossWordOriginal: { path: args.path } } });
 }
 
 /** Asks before a new file is created (a template copy or a new Markdown file); nothing to ask without a path. */

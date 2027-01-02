@@ -19,6 +19,7 @@
 import { t } from "@/i18n";
 import type { PendingPermission } from "@/app/types";
 import { browserLoginCard } from "./browser-login-card";
+import { wordOriginalCard } from "./word-original-card";
 import { memoryWriteCard } from "./memory-write-card";
 import { newClientCard } from "./new-client-card";
 import { clientCardUpdateCard } from "./client-card-update-card";
@@ -143,7 +144,8 @@ export function fileOperationCard(metadata: Record<string, unknown>): { title: s
   // `lawoss_new_client` asks `lawoss_client_create`: folder, name, type, IČO, note (new-client-card.ts).
   // `lawoss_office_memory_write` asks `lawoss_office_memory_approve`: office record and its approver (office-memory-card.ts).
   // `lawoss_client_card_update` asks `lawoss_client_card`: each field old → new (client-card-update-card.ts).
-  if (!changes) return memoryWriteCard(metadata) ?? browserLoginCard(metadata) ?? newClientCard(metadata) ?? clientCardUpdateCard(metadata) ?? officeMemoryCard(metadata);
+  // `inapp_documents_open` asks `lawoss_word_original`: the Word original that would change (word-original-card.ts).
+  if (!changes) return memoryWriteCard(metadata) ?? browserLoginCard(metadata) ?? newClientCard(metadata) ?? clientCardUpdateCard(metadata) ?? officeMemoryCard(metadata) ?? wordOriginalCard(metadata);
   const reason = typeof metadata.description === "string" && metadata.description.trim() ? t("lawoss.files.reason", undefined, { text: metadata.description.trim() }) : null;
   return {
     details: { reason, lines: changes.flatMap((change) => [detailLine(change), ...contentLines(change), ...warnings(change)]) },

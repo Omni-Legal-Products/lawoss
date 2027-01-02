@@ -8,7 +8,7 @@ import { browserConnectionOutput, browserConnectionResult, compactBrowserResult 
 import { legalworkBrowserTools } from "./legalwork-browser-tools.js";
 import { requireBrowserNetwork } from "./browser-network-policy.js";
 import { serverConnected, serverUrl, workspaceToolHeaders } from "./office-plugin-shared.js";
-import { approveEditorWrite, approveNewFile, EDITOR_WRITE_HEADERS } from "./lawoss-editor-approval.js";
+import { approveEditorWrite, approveNewFile, approveWordOriginal, EDITOR_WRITE_HEADERS } from "./lawoss-editor-approval.js";
 import { backgroundOriginalInstruction, isBackgroundOriginal, openedWordDocument } from "./lawoss-word-original.js"; // LAWOSS
 import { chatToolPath } from "./lawoss-case-paths.js";
 // 🟡 LAWOSS #578: jadro editora je priame, ostatné nástroje inapp_* texty volajú ako tools.inapp_… v execute.
@@ -86,7 +86,7 @@ const inAppDocumentsOpenArgsSchema = z.object({
   path: z.string().min(1).max(4096).describe("A project-relative path or exact absolute project-file address. With connection_id, use a relative path inside that storage root (at most 4096 characters)."),
   connection_id: z.string().max(200).nullish().describe("For connected files, the ID from storage_list_connections (at most 200 characters). For workspace files, omit this field or use null or an empty string."),
   copy_to: z.string().max(4096).nullish().describe("For a new deliverable, copy the source to this new workspace-relative filename (same extension, at most 4096 characters), then open the copy without changing the original. Omit, null or an empty string opens the source without copying. To change a Word document the user does not have open, set it to \"<same folder>/<name>.redlined.docx\" and edit that copy."),
-  edit_original: z.boolean().nullish().describe("Only for an existing Word document the user does not have open. Set true when the user explicitly asked to change that file itself instead of a copy, or when this chat created it. Otherwise omit it and use copy_to; edits of the original are refused."), // LAWOSS
+  edit_original: z.boolean().nullish().describe("Only for an existing Word document the user does not have open. Set true only when the user explicitly asked to change the original file itself instead of a copy; naming the file to change is not such a request. The user confirms it on a card. Otherwise, and when the user declines, omit it and use copy_to; edits of the original are refused."), // LAWOSS
   show: z.boolean().nullish().describe("Also open the file beside the chat so the user sees it. Set true only when the user explicitly asks to see or open the file. Omit, null or false prepares the task draft in the background."),
 });
 
@@ -386,6 +386,7 @@ export function extensionToolDefinitions() {
         if (!args.connection_id) args.path = await chatToolPath(context, args.path);
         if (args.copy_to) args.copy_to = await chatToolPath(context, args.copy_to, "new");
         await approveNewFile(context, args.copy_to); // LAWOSS N-A7-8: kópia šablóny je nový súbor
+        await approveWordOriginal(context, args); // LAWOSS: zmenu originálu potvrdí advokát, nie model
         return JSON.stringify(openedWordDocument(context.sessionID, args, await uiBridgeRequest("/execute", { method: "POST", timeoutMs: 900_000, headers: EDITOR_WRITE_HEADERS, body: { // LAWOSS: openedWordDocument
           actionId: "documents.open", args: { sessionId: context.sessionID, path: args.path, ...(args.connection_id ? { connectionId: args.connection_id } : {}), ...(args.copy_to ? { copyTo: args.copy_to } : {}), ...(args.show ? { show: true } : {}) },
         } })));
