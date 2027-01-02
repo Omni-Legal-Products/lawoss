@@ -184,6 +184,18 @@ describe("workspace session read APIs", () => {
     expect((await fetch(url + "?page=true&todos=omit")).status).toBe(401);
   });
 
+  test("LAWOSS: a page shows an unfinished Gemini turn as failed, like the full snapshot", async () => {
+    const workspaceRoot = await createWorkspaceRoot();
+    const turn: SessionMessageInfo = { id: "msg_2", type: "assistant", agent: "build", model: { providerID: "openrouter", id: "google/gemini-3-pro" }, content: [], time: { created: 2, completed: 3 } };
+    const mock = startMockOpencode({ directory: workspaceRoot, idle: () => true, messagePage: url => (
+      { data: url.searchParams.get("type") ? [] : [turn], cursor: {} }) });
+    const legalwork = await startLegalworkServer({ workspaceRoot, opencodeBaseUrl: `http://127.0.0.1:${mock.server.port}` });
+    for (const query of ["", "?page=true"]) {
+      const response = await fetch(`http://127.0.0.1:${legalwork.server.port}/workspace/ws_1/sessions/ses_1/snapshot${query}`, { headers: auth(legalwork.token) });
+      expect((await response.json()).item.messages.at(-1).error?.message).toContain("This model turn is incomplete");
+    }
+  });
+
   test("an ascending history window preserves chronology and cursors in both directions", async () => {
     const workspaceRoot = await createWorkspaceRoot();
     const mock = startMockOpencode({ directory: workspaceRoot, messagePage: url => {

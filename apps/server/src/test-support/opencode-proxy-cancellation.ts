@@ -239,7 +239,7 @@ export async function verifyAdapterCancellation(start: typeof serve, scenario: A
       assert.ok(response);
       assert.equal(response.headers.get("x-fixture"), "kept");
       if (scenario.startsWith("read error")) {
-        await response.text().catch(() => undefined);
+        await assert.rejects(response.text(), Error, "a body cut off by a failed source must not look complete");
         assert.equal(await observed(() => errors.some(args => args.includes(primary))), true, "cleanup must preserve the primary body-read error");
         assert.equal(errors.some(args => args.includes(cleanupFailure)), false);
       } else {

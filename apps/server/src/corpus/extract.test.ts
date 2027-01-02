@@ -58,3 +58,12 @@ test("native text, DOCX and searchable PDFs avoid OCR; images automatically use 
     expect(image.extraction).toBe("ocr"); expect(image.text).toContain("assignment clause"); expect(ocrCalls).toBe(1);
   } finally { prep.stop(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("LAWOSS: a word split into several formatted runs stays one word, breaks and tabs still separate", () => {
+  const slide = '<p:sld><a:p><a:r><a:rPr lang="sk"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr><a:t>zmlu</a:t></a:r><a:r><a:rPr lang="cs"/><a:t>va</a:t></a:r><a:br/><a:r><a:t>kúpna</a:t></a:r></a:p></p:sld>';
+  expect(officeText(zipSync({ "ppt/slides/slide1.xml": strToU8(slide) }), ".pptx")).toContain("zmluva kúpna");
+  const odt = '<text:p>zmlu<text:span text:style-name="T1">va</text:span><text:tab/>o<text:s/>dielo</text:p>';
+  expect(officeText(zipSync({ "content.xml": strToU8(odt) }), ".odt")).toContain("zmluva o dielo");
+  const xlsx = zipSync({ "xl/sharedStrings.xml": strToU8('<sst><si><r><rPr><b/><sz val="11"/></rPr><t>zmlu</t></r><r><t>va</t></r></si></sst>'), "xl/worksheets/sheet1.xml": strToU8('<worksheet><row><c t="s"><v>0</v></c></row></worksheet>') });
+  expect(officeText(xlsx, ".xlsx")).toContain("zmluva");
+});

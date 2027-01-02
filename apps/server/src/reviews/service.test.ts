@@ -358,6 +358,16 @@ test("runs cells once, keeps prompt snapshots, rejects stale sources, and reruns
   expect(f.calls).toHaveLength(3); expect(review.cells[0].status).toBe("complete"); expect(review.cells[1].status).toBe("stale");
   await expect(f.service.verifySource(f.workspace, review.id, review.documents[0].id, oldHash)).rejects.toThrow("changed");
 });
+test("LAWOSS: an outdated answer does not discard one already rerun against the current file", async () => {
+  const f = await fixture(); let review = await f.create();
+  review = await f.service.edit(f.workspace, review.id, { revision: review.revision, columns: [column, { ...column, key: "other" }] });
+  await f.service.start(f.workspace, review.id, { revision: review.revision }, actor); review = await settled(f.service, f.workspace, review.id);
+  const oldHash = review.cells[1].result!.sourceHash;
+  await writeFile(join(f.root, "contract.md"), "Assignment is forbidden.");
+  await f.service.start(f.workspace, review.id, { revision: review.revision, columnKeys: [column.key], rerun: true }, actor); review = await settled(f.service, f.workspace, review.id);
+  await expect(f.service.verifySource(f.workspace, review.id, review.documents[0].id, oldHash)).rejects.toThrow("changed");
+  expect((await f.service.get(f.workspace, review.id)).cells.map(cell => cell.status)).toEqual(["complete", "stale"]);
+});
 test("concurrent starts deduplicate, running reviews cannot be edited, cancellation preserves progress", async () => {
   const f = await fixture(); f.hold(); const review = await f.create();
   const [a, b] = await Promise.all([f.service.start(f.workspace, review.id, { revision: review.revision }, actor), f.service.start(f.workspace, review.id, { revision: review.revision }, actor)]);
@@ -407,6 +417,27 @@ test("a multi-document review pins one OCR configuration even when defaults chan
   await service.start(workspace, review.id, { revision: review.revision }, actor);
   expect((await settled(service, workspace, review.id)).status).toBe("complete");
   expect(snapshots).toBe(1); expect(recognized).toEqual(["A", "A"]); expect(inferred).toEqual(["Recognized with A", "Recognized with A"]);
+});
+
+test("LAWOSS: a finished scan replaced on disk is prepared again when the review continues with a new one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "review-changed-scan-")); roots.push(root);
+  const workspace: WorkspaceInfo = { id: "changed-scan", name: "Test", path: root, preset: "starter", workspaceType: "local" };
+  const bytes = await readFile(new URL("../ocr/fixtures/bilingual.png", import.meta.url));
+  await writeFile(join(root, "one.png"), bytes); await writeFile(join(root, "two.png"), bytes);
+  const preparation = new DocumentPreparation(new OcrManager(join(root, "ocr")), { layout: { fingerprint: "test-layout", async detect() { return { model: "test-layout", regions: [] }; } }, snapshot: async () => (
+    { fingerprint: "A", service: new OcrService([{ info: { id: "fixture", label: "A", execution: "local", model: "A", languages: null, regions: false, warnings: [] }, recognize: async () => ({ text: "Recognized", regions: [], truncated: false }) }], "fixture") }) });
+  const service = new ReviewService({ models: async () => caps, execute: async (_workspace, _review, prompt, evidence) => (
+    { value: "Yes", reason: "", citations: [], confidence: null, evidence: "uncited", backend: "systemone", providerId: "firm", model: "jev", requestedModel: "jev", sourceHash: evidence.hash, preparationPath: evidence.preparationPath, prompt, completedAt: Date.now(), chunks: [] }),
+  }, preparation, new ReviewDefaults(join(root, "app-state"))); services.push(service);
+  let review = await service.create(workspace, { requestId: randomUUID(), name: "Scans", files: ["one.png"], columns: [column] });
+  await service.start(workspace, review.id, { revision: review.revision }, actor); review = await settled(service, workspace, review.id);
+  expect(review.status).toBe("complete");
+  // Bytes after the PNG end marker change the hash and leave the image readable.
+  await writeFile(join(root, "one.png"), Buffer.concat([bytes, Buffer.from("rescan")]));
+  review = await service.edit(workspace, review.id, { revision: review.revision, files: ["one.png", "two.png"] });
+  await service.start(workspace, review.id, { revision: review.revision }, actor); review = await settled(service, workspace, review.id);
+  expect(review.documents.map(document => document.error ?? null)).toEqual([null, null]);
+  expect(review.status).toBe("complete");
 });
 
 test("empty drafts accept files later, preserve existing results, and refuse to run without documents", async () => {

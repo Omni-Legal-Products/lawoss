@@ -611,3 +611,10 @@ test("delivery routes require host ownership, validate revisions and workspace, 
   expect(z.object({ draft: EmailDraftSchema }).parse(await result.json()).draft.delivery?.state).toBe("sent");
   expect((await readFile(join(root, draft.path), "utf8"))).toContain("X-Unsent: 1");
 });
+
+test("LAWOSS: an all-day event can be renamed without repeating that it is all-day", async () => {
+  googleEvent.start = { date: "2026-10-14" }; googleEvent.end = { date: "2026-10-15" };
+  const { draft } = await prepareConnectorCalendarUpdate(config, { eventId: "existing-event", title: "New title" }, { directory: root });
+  expect(draft).toMatchObject({ title: "New title", start: "2026-10-14", end: "2026-10-15" });
+  await expect(prepareConnectorCalendarUpdate(config, { eventId: "existing-event", allDay: false }, { directory: root })).rejects.toMatchObject({ code: "connector_calendar_dates" });
+});
