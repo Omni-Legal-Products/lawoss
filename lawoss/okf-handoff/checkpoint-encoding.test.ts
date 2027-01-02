@@ -84,3 +84,9 @@ test.skipIf(!hasWindowsPowerShell)("Windows PowerShell 5.1: card written by Set-
     await expectCheckpoint(root);
   }
 }, WINDOWS_POWERSHELL_TIMEOUT_MS);
+
+for (const line of ["type: spis ", 'type: "spis"', "type: 'matter'  "]) {
+  test(`card with ${JSON.stringify(line)} binds like a plain type line`, async () => {
+    await expectCheckpoint(matter(Buffer.from(`---\n${line}\n---\n`, "utf8")));
+  });
+}

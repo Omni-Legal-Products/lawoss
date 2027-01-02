@@ -228,6 +228,17 @@ describe("rozpory a stav návrh / schválené / vykonané", () => {
     expect(v.strip.find((s) => s.id === "next_step")?.status).toBe("not_recorded");
   });
 
+  test("lehota je schválená, len keď advokát potvrdil práve jej dátum", () => {
+    const state = (verified: string) => {
+      const v = buildMatterViews(matter("M", M001_CARD, [{ id: "L1", type: "task", title: "Lehota", updated: "2026-10-17", fields: { deadlines: '["2026-11-15 Vyjadrenie"]', "verified:\n  - by": verified } }]), TODAY);
+      return items(block(v, "procedural"), "deadlines")[0]?.state;
+    };
+    const human = '"SYN Advokát 01"\n    type: "human"\n    at: "2026-10-18"\n    truth: "Syntetický obsah."';
+    expect(state(human)).toBe("unknown");
+    expect(state(`${human}\n    deadline: "2026-12-01"`)).toBe("unknown");
+    expect(state(`${human}\n    deadline: "2026-11-15 Vyjadrenie"`)).toBe("approved");
+  });
+
   test("lehoty: prázdne pole deadlines je evidencia, chýbajúce pole nie", () => {
     expect(recordsDeadlines({ path: "M", records: [record({ id: "A", type: "task", title: "x" })] })).toBe(false);
     expect(recordsDeadlines({ path: "M", records: [record({ id: "A", type: "task", title: "x", fields: { deadlines: "[]" } })] })).toBe(true);

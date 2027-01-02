@@ -30,7 +30,7 @@ function matterBinding(directory) {
     });
     if (contents.some((text, index) => {
       const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1];
-      const type = /^type:[ \t]*([^\r\n]+)[ \t]*\r?$/m.exec(header ?? "")?.[1];
+      const type = /^type:[ \t]*([^\r\n]+)[ \t]*\r?$/m.exec(header ?? "")?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
       return !type || !MATTER_CARD_TYPES[cards[index]]?.test(type);
     })) return null;
     if (contents.some((text) => text !== contents[0])) return null;
