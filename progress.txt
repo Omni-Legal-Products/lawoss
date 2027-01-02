@@ -1123,3 +1123,4 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 
 ## 2027-01-02 15:55 CET – videotestování oddíl 11 (rozpracováno)
 - 11.1 OK; 11.2 přerušeno: dialog Klíčenky od isds-mcp (jiný klient MCP, ne LAWOSS) překryl okno. Do systémových dialogů s heslem nikdy neklikat.
+- 11.2 částečně (skok § 2910 vede na § 1). 11.3–11.4 přerušeno: dialog Klíčenky drží fokus v poli hesla; do té doby nepsat na klávesnici.

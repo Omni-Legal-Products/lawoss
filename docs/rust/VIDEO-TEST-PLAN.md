@@ -253,5 +253,6 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 10.2–10.4 | – | BLOKOVÁNO | vyžaduje připojenou (testovací) datovou schránku; bez pokynu uživatele nepřipojuji |
 | 10.x | s10-02-ceske-registry-duplicity.png | NÁLEZ | v Integrace › Nainstalováno je 8× stejný název „České registry“ – jednotlivé registry nejsou rozlišitelné |
 | 11.1 | s11-01-komentare | OK + NÁLEZ | „Komentář k paragrafu za pár vteřin“, CZ/SK · ČR · SR · EU · Vše · Další, hledání, 2 117 komentářů, Novinky (Nové: 128), Označit jako viděné. NÁLEZ: část novinek má technické názvy („Komentar-PrirLecZdr-423-2001“); přepínač je „Předpisy / V textu komentářů“ (plán uvádí „Připnuté“) |
-| 11.2 | s11-02-hledani | ROZPRACOVÁNO | „89/2012 § 2910“ → Přímý skok podle rejstříku „§ 2910 · OZ (89/2012)“; otevření přerušeno systémovým oknem Klíčenky od cizího procesu isds-mcp (neinteraguji) |
+| 11.2 | s11-02, s11-03, s11-04 | ČÁSTEČNĚ + NÁLEZ | „89/2012 § 2910“ → Přímý skok „§ 2910 · OZ (89/2012) · Samostatný výklad“; klik otevře Komentar-OZ-89-2012 na § 1 (p=1), ne na § 2910; Rychlý skok „2910“ hlásí „V tomto komentáři jsme nenašli … ustanovení“ (staženo jen 1 dílo). NÁLEZ: rejstřík nabízí skok na ustanovení, které otevřený komentář neobsahuje. Poslání do chatu neověřeno |
+| 11.3–11.4 | – | PŘERUŠENO | systémový dialog Klíčenky (isds-mcp, cizí proces) drží fokus v poli hesla – klávesnici nelze bezpečně použít |
 | … | | | |
