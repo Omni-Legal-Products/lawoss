@@ -35,7 +35,7 @@ export const ContractReviewInputSchema = z.object({
   path: z.string().trim().min(1).max(4_096).describe("The contract file as a path in the client's folder."),
   client: z.string().trim().min(1).max(160).describe("Whom we represent, e.g. zhotoviteľ. If you do not know, ask the lawyer first."),
   law: z.enum(["sk", "cz"]).describe("The law under which the contract is assessed."),
-  date: z.string().refine(isIsoDay, "Use YYYY-MM-DD.").optional().describe("Day as of which the law is read. Omit for today."),
+  date: z.string().refine(isIsoDay, "Use YYYY-MM-DD.").optional().describe("Day as of which the law is read, as the lawyer gave it: for a signed contract usually the day of signing. Omit for today."),
   missingAttachments: z.array(z.string().trim().min(1).max(120)).max(20).optional().describe("Attachments the contract refers to that are not in this file, e.g. Príloha č. 1."),
   findings: z.array(FindingInputSchema).max(30).describe("Findings; an empty list when you found none."),
 });
