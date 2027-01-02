@@ -1041,3 +1041,8 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - PR #884 do dev (fix/ical-recur-hang, worktree ~/Projects/lawoss-ical-fix): patch ical.js, 10^6 iterací → 422 calendar_expansion_limit; čeká na review MČ.
 - Rust guard v RecurIterator::next snížen z 10^7 na 10^6 (stejný limit jako patch), Rust dál předává Node.
 - alpha-rust-v0.0.6 otagováno na 61d10e6ce (ještě s limitem 10^7), CI alpha-rust-macos publikuje pre-release.
+
+## 2027-01-02 02:00 CET – alpha-rust-v0.0.6 sestaveno lokálně a vydáno
+- GitHub Actions vyčerpané (běhy zrušeny). Tag alpha-rust-v0.0.6 posunut před vydáním na 47ca3b0f1 (obsahuje limit 10^6).
+- Lokálně podle alpha-rust-macos.yml: LAWOSS_RUST_APP_VERSION=0.0.6 CSC_IDENTITY_AUTO_DISCOVERY=false node lawoss/rust/scripts/build-rust-app.mjs; packaged-startup-regression PASS; ID, verze 0.0.6, bez URL types, rust/lawoss-server, codesign --verify --deep OK; ditto zip + sha256; gh release create --prerelease --latest=false --verify-tag.
+- Gotcha: push tagu alpha-rust-v* spouští workflow – při vyčerpaných Actions ho hned zrušit (gh run cancel). Upload 687 MB zipu trvá ~30 min; release je do dokončení draft.
