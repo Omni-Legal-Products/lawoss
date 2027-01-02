@@ -23,10 +23,10 @@ afterEach(async () => {
 const auth = { authorization: "Bearer client", "content-type": "application/json" };
 const NESTED = "Dcéra s.r.o.";
 
-async function serve(nestedCard: boolean) {
+async function serve(nestedCard: boolean, nestedPath = NESTED) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "lawoss-nested-files-")));
   cleanups.push(() => removeTestDir(base));
-  const parent = join(base, "Klienti", "Tatran"), nested = join(parent, NESTED);
+  const parent = join(base, "Klienti", "Tatran"), nested = join(parent, nestedPath);
   await mkdir(join(nested, "Zmluvy"), { recursive: true });
   await mkdir(join(parent, "Spisy"), { recursive: true });
   await writeFile(join(parent, "client.md"), "# SYN Tatran\n");
@@ -131,6 +131,31 @@ test("vnorený priečinok bez karty pod kartou P je spis toho istého klienta: z
   expect(content.status).toBe(200);
   expect((await post("p", "/files/content", { path: `${NESTED}/nove.md`, content: "Syntetický zápis\n" })).status).toBe(200);
   expect(await readFile(join(nested, "nove.md"), "utf8")).toBe("Syntetický zápis\n");
+});
+
+// Audit L081-01: kontrola videla len cestu v priečinku N, nie priečinok, ktorý N obsahuje; N zmizol aj so súbormi.
+test("klient P nezmaže ani nepremenuje priečinok, v ktorom je vnorený iný klient N hlbšie", async () => {
+  const { parent, nested, post } = await serve(true, join("Skupina", NESTED));
+  const session = (await (await post("p", "/files/sessions", { write: true })).json()).session.id;
+  const ops = (...operations: unknown[]) => post("", `/files/sessions/${session}/ops`, { operations });
+  const refused = [403, "nested_client_folder"];
+  expect(await status(await ops({ type: "delete", path: "Skupina", recursive: true }))).toEqual(refused);
+  expect(await status(await ops({ type: "rename", from: "Skupina", to: "Archív" }))).toEqual(refused);
+  // Odmietnutá položka zastaví celú dávku.
+  expect(await status(await ops({ type: "delete", path: "Spisy", recursive: true }, { type: "delete", path: "Skupina", recursive: true }))).toEqual(refused);
+  expect(await readFile(join(nested, "Zmluvy", "zmluva.md"), "utf8")).toBe("Syntetická zmluva vnoreného klienta\n");
+  // Bežný priečinok klienta P sa premenuje a zmaže ako doteraz.
+  const own = await (await ops({ type: "rename", from: "Spisy", to: "Staré spisy" }, { type: "delete", path: "Staré spisy", recursive: true })).json();
+  expect(own.items.map((item: { ok: boolean }) => item.ok)).toEqual([true, true]);
+  expect(existsSync(join(parent, "Staré spisy"))).toBe(false);
+});
+
+test("priečinok so spisom toho istého klienta sa zmazať dá", async () => {
+  const { parent, post } = await serve(false, join("Skupina", NESTED));
+  const session = (await (await post("p", "/files/sessions", { write: true })).json()).session.id;
+  const result = await (await post("", `/files/sessions/${session}/ops`, { operations: [{ type: "delete", path: "Skupina", recursive: true }] })).json();
+  expect(result.items.map((item: { ok: boolean }) => item.ok)).toEqual([true]);
+  expect(existsSync(join(parent, "Skupina"))).toBe(false);
 });
 
 test("registrovaný kontajner praxe nie je klient: jeho zoznam aj čítanie klientov v ňom ostávajú", async () => {

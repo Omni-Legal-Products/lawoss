@@ -1080,6 +1080,8 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
           canonical: await resolveSafeChildPath(workspace.path, path),
           leaf: await resolveSafeChildPath(workspace.path, path, { preserveLeaf: true }),
         };
+        // LAWOSS (#264): these act on the whole tree, so a client registered deeper inside it is refused as well.
+        if (type === "delete" || type === "rename") await nestedClients.assertTree(workspace.path, target.leaf);
         approvedTargets.set(path, target);
         operationPaths.push(type === "delete" || type === "rename" ? target.leaf : target.canonical);
       }
@@ -1094,6 +1096,7 @@ export function registerFileRoutes(options: RegisterFileRoutesOptions): void {
       // A link and its target have the same realpath, but rm/rename operate on
       // different nodes. Approval must bind that node as well as containment.
       if (leaf !== approved.leaf) throw new ApiError(409, "path_changed", "File path changed while the operation was awaiting approval");
+      await nestedClients.assertTree(workspace.path, leaf);
       return leaf;
     };
 
