@@ -14,6 +14,7 @@ import { z } from "zod";
 import type { NativeRuntimeConfiguration } from "../runtime-config-upgrade.js";
 import { parseFrontmatter } from "../frontmatter.js";
 import { ApiError } from "../errors.js";
+import { nativeHandlerMissing } from "../native-delivery.js";
 import type { OpenCodeClient } from "@opencode/client";
 
 export const OUTSIDE_CLIENTS_FILE = "lawoss-outside-clients.json";
@@ -158,13 +159,17 @@ export async function scanOutsideSkills(root: string): Promise<OutsideSkill[]> {
 /**
  * After a configuration publication: an outside client has no watched project file, so its location re-reads its
  * settings explicitly (`lawoss.outside-config`). Inside clients rely on the engine's native file watching as before.
- * An RPC of a plugin that is not active would wait instead of failing, so the plugin state is checked first.
+ * The plugin runs inside a combined engine plugin (#706), so `plugin.list` never shows its id; the engine itself answers
+ * `rpc.unavailable` when it is not there. Right after a location loads the handler may still be registering.
  */
 export async function refreshOutsideEngineLocation(client: OpenCodeClient, outside: boolean, directory: string): Promise<void> {
   if (!outside) return;
-  const location = { directory };
-  const plugins = (await client.plugin.list({ location })).data;
-  if (!plugins.some((plugin) => plugin.id === outsideConfigRpc.id && plugin.state.status === "active"))
-    throw new ApiError(503, "outside_settings_unavailable", "The settings of this client are not loaded in the engine. Reload the engine and try again.");
-  await client.rpc.call({ rpcID: outsideConfigRpc.id, method: "refresh", input: {}, location });
+  for (const delay of [0, 150, 300, 600]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      await client.rpc.call({ rpcID: outsideConfigRpc.id, method: "refresh", input: {}, location: { directory } });
+      return;
+    } catch (error) { if (!nativeHandlerMissing(error)) throw error; }
+  }
+  throw new ApiError(503, "outside_settings_unavailable", "The settings of this client are not loaded in the engine. Reload the engine and try again.");
 }
