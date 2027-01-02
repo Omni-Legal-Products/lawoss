@@ -24,7 +24,8 @@ export const calendarCreateInput = calendarAccount.extend({
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
   return dateOnly.test(value.start) === value.allDay && dateOnly.test(value.end) === value.allDay && Date.parse(value.end) > Date.parse(value.start);
 }, "Use dates for all-day events, offset timestamps for timed events, and an end after the start.");
-export const googleCalendarUpdateInput = calendarEventInput.extend(z.object(eventFields).partial().shape).extend({ googleMeet: z.boolean().default(false) }).strict();
+// LAWOSS: `allDay` without the create default, which partial() keeps: an update that does not name it must not claim a timed event.
+export const googleCalendarUpdateInput = calendarEventInput.extend(z.object({ ...eventFields, allDay: z.boolean() }).partial().shape).extend({ googleMeet: z.boolean().default(false) }).strict();
 
 const googleDate = z.object({ date: z.string().optional(), dateTime: z.string().optional(), timeZone: z.string().optional() });
 const googleEvent = z.object({ id: z.string(), summary: z.string().optional(), description: z.string().optional(), location: z.string().optional(),

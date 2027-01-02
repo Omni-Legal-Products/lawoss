@@ -617,11 +617,12 @@ function kindTitle(kind: string, locale?: Language): string | undefined {
 
 
 /** Skill vyhotovení dokumentu do složky věci - konverzace nad věcí běží v ní. */
-async function installVystupSkill(client: Parameters<NonNullable<Parameters<typeof openMatterSession>[5]>>[0], workspaceId: string): Promise<void> {
-  const bundle = await import("../../okf/skill-bundle");
-  const body = bundle.vystupSkillBody();
-  await client.upsertSkill(workspaceId, { name: bundle.VYSTUP_SKILL_NAME, content: body.content, description: body.description });
-  await client.upsertSkillResource(workspaceId, bundle.VYSTUP_SKILL_NAME, { name: bundle.POSTPROCESS_RESOURCE_NAME, content: bundle.postprocessSource() });
+export async function installVystupSkill(client: Parameters<NonNullable<Parameters<typeof openMatterSession>[5]>>[0], workspaceId: string): Promise<void> {
+  const [bundle, { refreshOkfSkills }] = await Promise.all([import("../../okf/skill-bundle"), import("../../okf/skill-refresh")]);
+  // Skill, ktorý si advokát upravil, sa neprepíše; rovnaké pravidlo ako pri bežnej obnove skillov.
+  await refreshOkfSkills(client, workspaceId, [
+    { name: bundle.VYSTUP_SKILL_NAME, body: bundle.vystupSkillBody(), resource: bundle.POSTPROCESS_RESOURCE_NAME, source: bundle.postprocessSource() },
+  ]);
 }
 
 /** Drobček: meno klienta z tej istej funkcie ako stránka Klienti; vec bez klienta nemá drobček s menom. */

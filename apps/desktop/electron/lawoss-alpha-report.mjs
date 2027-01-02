@@ -57,8 +57,12 @@ const TOKEN_PATTERNS = [
 ];
 const SECRET_KEY = /(token|password|passwd|secret|credential|authorization|api[-_]?key|apikey|cookie|private[-_]?key|access[-_]?key)/i;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
-// Koniec cesty: úvodzovka, koniec riadku, alebo bežný oddeľovač za ňou v logu („: “, „, “, „)“).
-const PATH_END = String.raw`(?=["'\n\r]|: |, |\)|$)`;
+// Koniec cesty: úvodzovka, koniec riadku alebo „: “. Čiarka a zátvorka bývajú aj v mene klienta („Novák, Jan“,
+// „ALFA, s.r.o. (nájom)“), preto cestu ukončia len za súborom so známou príponou; inak sa radšej odstráni celý zvyšok riadku.
+const FILE_END = String.raw`\.(?:pdf|docx?|dotx?|xlsx?|csv|pptx?|odt|ods|rtf|txt|md|json[cl]?|ya?ml|xml|html?|eml|msg|ics|zip|7z|asic[es]|png|jpe?g|tiff?|heic|webp|gif|mp3|m4a|wav|mp4|mov|log|db|sqlite|[cm]?[jt]sx?|exe|dll|node|dylib|so)(?::\d+){0,2}`;
+const PATH_END = String.raw`(?:(?=["'\n\r]|: |$)|(?<=${FILE_END})(?=, |\)))`;
+// Priečinok klienta sám o sebe: za čiarkou alebo zátvorkou už nepokračuje cesta, alebo tam začína ďalšia.
+const ROOT_END = String.raw`(?=["'\n\r]|: |$|(?:, |\))(?:[\\/~<]|[A-Za-z]:|(?![^"'\n\r]*[\\/])))`;
 // Len systémové priečinky aplikácií; `~/Library/CloudStorage` (Google Drive, OneDrive, Dropbox) a `Mobile Documents` (iCloud) nie.
 const PROFILE_UNDER_HOME = String.raw`(?:Library[\\/](?:Application Support|Caches|Logs|Preferences)|\.config|\.local|\.cache|AppData[\\/](?:Local|Roaming))`;
 const RESIDUAL_PATHS = [
@@ -99,7 +103,7 @@ export function createRedactor({ home = "", clientRoots = [], clientNames = [], 
   prefixes.sort((a, b) => b[0].length - a[0].length);
   /** @type {Array<[RegExp, (match: string) => string]>} */
   const rules = prefixes.map(([variant, label, whole]) => whole
-    ? [new RegExp(String.raw`${escapeRegExp(variant)}(?:[\\/][^"'\n\r]*?)?${PATH_END}`, "gim"), (match) => match.length > variant.length ? `${label}/${pathPlaceholder(match)}` : label]
+    ? [new RegExp(String.raw`${escapeRegExp(variant)}(?:${ROOT_END}|(?:[\\/]|, |\))[^"'\n\r]*?${PATH_END})`, "gim"), (match) => match.length > variant.length ? `${label}/${pathPlaceholder(match)}` : label]
     : [new RegExp(String.raw`${escapeRegExp(variant)}(?=[\\/"'\s:,)]|$)`, "gim"), () => label]);
 
   // Názvy kratšie ako 3 znaky by zasiahli bežné slová.

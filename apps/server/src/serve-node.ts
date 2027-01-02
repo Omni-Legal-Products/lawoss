@@ -6,7 +6,7 @@
  * environment (including Electron's main process) without Bun.
  */
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
-import { createSecureServer, Http2ServerResponse, type Http2ServerRequest } from "node:http2";
+import { constants, createSecureServer, Http2ServerResponse, type Http2ServerRequest } from "node:http2";
 import { createServer as createTlsServer } from "node:https";
 import type { Socket } from "node:net";
 import { Readable } from "node:stream";
@@ -80,6 +80,17 @@ function endResponse(nodeRes: NodeResponse, chunk?: string): void {
     return;
   }
   nodeRes.end(chunk);
+}
+
+/** LAWOSS: an orderly end would present a file or stream cut off by a failed source as complete. */
+function abortResponse(nodeRes: NodeResponse): void {
+  if (!isResponseWritable(nodeRes)) return;
+  if (nodeRes instanceof Http2ServerResponse) nodeRes.stream.close(constants.NGHTTP2_INTERNAL_ERROR);
+  else {
+    // Headers and bytes already written still reach the client; the missing end of body then marks the failure.
+    nodeRes.flushHeaders();
+    nodeRes.socket?.destroySoon();
+  }
 }
 
 function writeHead(nodeRes: NodeResponse, status: number, headers: OutgoingHttpHeaders): void {
@@ -216,6 +227,9 @@ async function writeWebResponse(webRes: Response, nodeRes: NodeResponse): Promis
         await waitForDrainOrClose(nodeRes);
       }
     }
+  } catch (error) {
+    abortResponse(nodeRes);
+    throw error;
   } finally {
     nodeRes.off("close", cancel);
     nodeRes.off("error", cancel);

@@ -195,3 +195,52 @@ test("trial recovery is conservative for an interrupted unowned root and resumes
   await recoverTrialClone(conversion, journalDirectory, "finish");
   expect(await readFile(join(conversion.target, "client.md"), "utf8")).toBe("converted");
 });
+
+test("trial copy journals steps by appending and recovers from any interrupted step", async () => {
+  const source = await directory("okf-trial-source-");
+  const parent = await directory("okf-trial-parent-");
+  const journalDirectory = await directory("okf-trial-journal-");
+  const names = Array.from({ length: 40 }, (_, index) => `f${String(index).padStart(2, "0")}.txt`);
+  for (const name of names) await writeFile(join(source, name), name);
+  for (const action of ["finish", "rollback"] as const) {
+    const preview = await simplePreview(source, parent, action);
+    await applyTrialClone(preview, journalDirectory);
+    const journalPath = join(journalDirectory, `trial-${hash(JSON.stringify(preview))}.json`);
+    const stepsPath = journalPath.replace(/\.json$/, ".copying.jsonl");
+    const steps = (await readFile(stepsPath, "utf8")).split("\n").filter(Boolean);
+    // Dva riadky na položku (koreň + súbory) a zámer značky; celý denník sa neprepisuje.
+    expect(steps.length).toBe(2 * (names.length + 1) + 1);
+    // Stav po páde: skopírovaných 10 položiek, ďalší zámer zapísaný napoly.
+    const kept = names.slice(9);
+    for (const name of [...kept, ".lawoss-trial.json"]) await rm(join(preview.target, name));
+    await writeFile(journalPath, JSON.stringify({ ...JSON.parse(await readFile(journalPath, "utf8")), owned: [], phase: "copying" }));
+    await writeFile(stepsPath, `${steps.slice(0, 20).join("\n")}\n${steps[20]!.slice(0, 7)}`);
+    await recoverTrialClone(preview, journalDirectory, action);
+    if (action === "finish") {
+      for (const name of names) expect(await readFile(join(preview.target, name), "utf8")).toBe(name);
+      await applyTrialClone(preview, journalDirectory);
+      const done = JSON.parse(await readFile(journalPath, "utf8"));
+      expect(done.owned.length).toBe(names.length + 2);
+    } else await expect(lstat(preview.target)).rejects.toThrow();
+  }
+});
+
+test("interrupted rollback resumes from its steps, including a journal written by the older format", async () => {
+  const source = await directory("okf-trial-source-");
+  const parent = await directory("okf-trial-parent-");
+  const journalDirectory = await directory("okf-trial-journal-");
+  for (const name of ["a.txt", "b.txt"]) await writeFile(join(source, name), name);
+  const preview = await simplePreview(source, parent);
+  await applyTrialClone(preview, journalDirectory);
+  const journalPath = join(journalDirectory, `trial-${hash(JSON.stringify(preview))}.json`);
+  const complete = JSON.parse(await readFile(journalPath, "utf8"));
+  // Starší formát: celý stav v denníku, bez súboru krokov; značka je zmazaná a b.txt práve mazaný.
+  await rm(journalPath.replace(/\.json$/, ".copying.jsonl"));
+  await rm(join(preview.target, ".lawoss-trial.json"));
+  await writeFile(journalPath, JSON.stringify({ ...complete, phase: "rollback", removal: ".lawoss-trial.json" }));
+  await rm(join(preview.target, "b.txt"));
+  await writeFile(journalPath.replace(/\.json$/, ".rollback.jsonl"), `${JSON.stringify({ removed: ".lawoss-trial.json" })}\n${JSON.stringify({ removal: "b.txt" })}\n`);
+  await recoverTrialClone(preview, journalDirectory, "rollback");
+  await expect(lstat(preview.target)).rejects.toThrow();
+  expect(await readFile(join(source, "b.txt"), "utf8")).toBe("b.txt");
+});

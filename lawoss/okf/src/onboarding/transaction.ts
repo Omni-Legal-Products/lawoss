@@ -5,6 +5,7 @@ import { realpath } from "../canonical-path.ts";
 import { hostname, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { inspectOnboardingParent, inspectOnboardingRoot, VOLATILE_ENTRY, type OnboardingInspection, type TreeEntry } from "./classify.ts";
+import { readAppendLog } from "./file-durability.ts";
 
 export type CreateOperation = { path: string; kind: "file" | "directory"; content?: string };
 /**
@@ -86,25 +87,18 @@ async function appendEvent(path: string, event: Event): Promise<void> {
   await durableDirectory(dirname(path));
 }
 async function readEvents(path: string): Promise<Event[]> {
-  try {
-    const raw = await readFile(path, "utf8");
-    return raw.split("\n").filter(Boolean).map(line => {
-      const value: unknown = JSON.parse(line);
-      if (!isRecord(value) || (value.type !== "intent" && value.type !== "created" && value.type !== "remove_intent" && value.type !== "removed" && value.type !== "completed" && value.type !== "rollback_started" && value.type !== "rolled_back")) throw new Error("Invalid journal event.");
-      if (value.type === "completed" || value.type === "rolled_back" || value.type === "rollback_started") return { type: value.type };
-      if (typeof value.path !== "string" || (value.kind !== "file" && value.kind !== "directory")) throw new Error("Invalid journal event.");
-      const digest = value.digest, identity = value.identity;
-      if (value.type === "created" && (typeof digest !== "string" || typeof identity !== "string")) throw new Error("Invalid journal event.");
-      if (value.type === "created") {
-        if (typeof digest !== "string" || typeof identity !== "string") throw new Error("Invalid journal event.");
-        return { type: "created", path: value.path, kind: value.kind, digest, identity };
-      }
-      return { type: value.type, path: value.path, kind: value.kind };
-    });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
+  return (await readAppendLog(path)).map(value => {
+    if (!isRecord(value) || (value.type !== "intent" && value.type !== "created" && value.type !== "remove_intent" && value.type !== "removed" && value.type !== "completed" && value.type !== "rollback_started" && value.type !== "rolled_back")) throw new Error("Invalid journal event.");
+    if (value.type === "completed" || value.type === "rolled_back" || value.type === "rollback_started") return { type: value.type };
+    if (typeof value.path !== "string" || (value.kind !== "file" && value.kind !== "directory")) throw new Error("Invalid journal event.");
+    const digest = value.digest, identity = value.identity;
+    if (value.type === "created" && (typeof digest !== "string" || typeof identity !== "string")) throw new Error("Invalid journal event.");
+    if (value.type === "created") {
+      if (typeof digest !== "string" || typeof identity !== "string") throw new Error("Invalid journal event.");
+      return { type: "created", path: value.path, kind: value.kind, digest, identity };
+    }
+    return { type: value.type, path: value.path, kind: value.kind };
+  });
 }
 async function createJournal(journalPath: string, journal: Journal): Promise<void> {
   try {

@@ -32,3 +32,22 @@ test("a sheet past 100,000 rows is refused before the full parse", async () => {
   const big = await zip.generateAsync({ type: "arraybuffer" });
   await expect(openWorkbookOffThread(big, "big.xlsx")).rejects.toThrow();
 });
+
+test("LAWOSS: an error cell shows its error text, and saving keeps the sheet range", async () => {
+  const rows = Array.from({ length: 3 }, (_, r) => Array.from({ length: 4 }, (_, c) => r + c));
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet.A1 = { t: "e", v: 7, w: "#DIV/0!", f: "1/0" };
+  const file = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(file, sheet, "Data");
+  const adapter = await openWorkbookOffThread(XLSX.write(file, { type: "array", bookType: "xlsx" }), "errors.xlsx");
+  try {
+    const book = structuredClone(adapter.book), cells = book.sheets["sheet-0"]!.cellData!;
+    expect(cells[0]![0]).toMatchObject({ v: "#DIV/0!", f: "=1/0" });
+    cells[1]![1]!.v = 42;
+    const saved = XLSX.read(await adapter.save(book), { type: "array" }).Sheets.Data!;
+    expect(saved.B2.v).toBe(42);
+    expect(saved["!ref"]).toBe("A1:D3");
+  } finally {
+    adapter.dispose();
+  }
+});

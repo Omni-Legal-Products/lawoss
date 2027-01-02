@@ -118,6 +118,20 @@ function literal(text: string, quote: string): QuoteRange | null {
 }
 
 /**
+ * Citát bez čísla bodu, ktoré dopĺňa Word. „30 dní od doručenia“ nie je číslo bodu a číslo, ktoré v zmluve stojí
+ * priamo pred nájdeným miestom, je jej skutočný text: citát s iným číslom nesedí.
+ */
+function withoutWordNumber(text: string, quote: string): QuoteRange | "ellipsis" | null {
+  const mark = LEAD_MARK.exec(quote)?.[1];
+  if (!mark) return null;
+  const rest = quote.replace(LEAD_MARK, "");
+  if (/^\d{1,3}$/.test(mark) && !/^["„“”«»\s]*\p{Lu}/u.test(rest)) return null;
+  const passage = contractPassage(text, rest);
+  if (passage === null || passage === "ellipsis") return passage;
+  return /\d[.)]?[^\S\n]*$/.test(text.slice(0, passage.start)) ? null : passage;
+}
+
+/**
  * Miesto citátu v zmluve. Návrh znenia nahrádza presne tento úsek, preto k nemu patrí aj číslo odseku a bodka, ktoré
  * bežné hľadanie citátu prehliada; inak by v kópii ostali dvakrát.
  */
@@ -126,7 +140,7 @@ export function contractPassage(text: string, quote: string): QuoteRange | "elli
   if (exact) return exact;
   const ranges = findQuote(text, quote);
   // Word čísluje body sám: asistent číslo vidí, ale v texte odseku nie je.
-  if (!ranges) return LEAD_MARK.test(quote) ? contractPassage(text, quote.replace(LEAD_MARK, "")) : null;
+  if (!ranges) return withoutWordNumber(text, quote);
   if (ranges.length > 1) return "ellipsis";
   let [{ start, end }] = ranges;
   if (END_MARK.test(quote.trim()) && text[end] === quote.trim().at(-1)) end++;

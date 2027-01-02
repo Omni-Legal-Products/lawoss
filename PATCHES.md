@@ -3895,3 +3895,28 @@ Editor tabuliek nechal „966,09“ alebo „3 087,27“ textom, ktorý sa nesč
 | `apps/app/src/react-app/domains/session/artifacts/artifact-docx-editor.tsx` | `DocxEditor` je v `LocaleProvider` s tým istým prekladom, takže aj načítanie a chyba sú v jazyku appky. |
 
 LAWOSS súbory: `apps/app/src/lawoss/domains/artifacts/plain-cells.ts`, `apps/app/src/lawoss/i18n/file-preview.ts`. Test: `apps/app/tests/lawoss-xlsx-bunky.test.ts`.
+
+## Stredné chyby z auditu kódu (2. 1. 2027)
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/app/index.css` | `--dls-accent-rgb` berie zlatú LAWOSS. Premenná chýbala, takže rámček aktívneho prvku a jemné podfarbenie neboli vidieť. |
+| `apps/app/src/app/lib/legalwork-server.ts` | Názov sťahovaného súboru s „%“ alebo diakritikou nezhodí stiahnutie (`lawoss/shell/disposition-filename.ts`). |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx` | Počet tokenov „128k“ alebo „128 000“ sa prečíta správne (`lawoss/domains/ai/token-count.ts`). |
+| `apps/app/src/react-app/domains/session/artifacts/office-workbook.ts` (+ test) | Bunka s chybou ukáže text chyby, nie jej číselný kód. Uloženie veľkého hárka nepretečie zásobník. |
+| `apps/app/src/react-app/domains/session/surface/session-surface.tsx` | Nepodarené zastavenie odpovede sa ohlási. |
+| `apps/app/src/react-app/domains/settings/pages/{connector-browser,mcp-view}.tsx` (+ `tests/connector-browser.test.tsx`) | Chyba pripojenia MCP je vidieť a export konfigurácie je v Nainštalovaných. |
+| `apps/app/src/react-app/domains/settings/pages/personalisation-view.tsx`, `settings/panels/authorized-folders-panel.tsx` | Kým sa nastavenia nenačítajú, nedajú sa uložiť. Predtým sa prepísali prázdnou hodnotou. |
+| `apps/app/src/react-app/domains/workspace/create-project-modal.tsx` | Neplatná hodnota poľa zlyhá u volajúceho, nie v aktualizácii stavu, kde zhodila celú appku. |
+| `apps/app/src/react-app/infra/provider-list-query.ts` (+ `tests/provider-default-model.test.ts`) | Predvolený model musí vedieť volať nástroje a nesmie byť z bezplatných modelov. |
+| `apps/app/src/react-app/shell/notifications.ts` | Každé upozornenie ostane viditeľné s vlastným textom. Súhrn odkazoval na zvonček, ktorý je vypnutý. |
+| `apps/app/src/react-app/shell/use-workspace-route-state.ts` | Prepnutie klienta načíta jeho chaty. |
+| `apps/desktop/electron-builder.yml` | Systémové texty appky aj po slovensky a česky. |
+| `apps/desktop/electron/main.mjs`, `electron/runtime.mjs` (+ test) | Zlyhanie Actaportu pri štarte nezastaví appku. Upratanie pozostalých procesov pozná aj engine v2, ktorý nebeží zo `sidecars`. |
+| `apps/orchestrator/src/cli.ts` | Hodnota prepínača smie obsahovať `=`. |
+| `apps/server/src/agent-sandbox/vm.ts` | Písmeno s diakritikou rozdelené medzi dva bloky výstupu sa nepokazí. |
+| `apps/server/src/connectors/calendar.ts` (+ `drafts.test.ts`) | Celodenná udalosť sa dá upraviť bez zopakovania `allDay`. |
+| `apps/server/src/corpus/extract.ts` (+ test) | Slovo rozdelené formátovaním v PowerPointe, Exceli a ODF ostane jedným slovom. |
+| `apps/server/src/reviews/service.ts` (+ test) | Zmenené PDF sa pri pokračovaní kontroly znova pripraví. Odpoveď k aktuálnemu súboru ostane platná vedľa zastaranej. |
+| `apps/server/src/routes/sessions.ts` (+ `session-read-model.e2e.test.ts`) | Stránka histórie ukáže odmietnutú odpoveď ako chybu, rovnako ako celý chat. |
+| `apps/server/src/serve-node.ts` | Sťahovanie prerušené chybou zdroja sa neskončí ako úplné. |

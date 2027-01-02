@@ -126,7 +126,13 @@ def export_pdf(docx_path):
     if not soffice:
         print("VAROVÁNÍ: soffice nenalezen - PDF nevygenerováno (.docx je hotový).")
         return None
-    outdir = os.path.dirname(os.path.abspath(docx_path)) or "."
+    pdf_path = os.path.splitext(docx_path)[0] + ".pdf"
+    # LibreOffice skončí s kódem 0, i když PDF nezapíše (např. je otevřené v Acrobatu).
+    # Převod proto jde do dočasné složky, aby se staré PDF nevydávalo za nové.
+    with tempfile.TemporaryDirectory(prefix="lo_pdf_") as outdir:
+        return _convert_pdf(soffice, docx_path, outdir, pdf_path)
+
+def _convert_pdf(soffice, docx_path, outdir, pdf_path):
     # file:// URL z cesty platformy (na Windows file:///C:/.../Temp/..., mezery jako %20).
     profile = pathlib.Path(tempfile.gettempdir(), "lo_pdf_profile").as_uri()
     cmd = [
@@ -143,11 +149,17 @@ def export_pdf(docx_path):
     except subprocess.TimeoutExpired:
         print("VAROVÁNÍ: konverze do PDF vypršela (timeout 120 s).")
         return None
-    pdf_path = os.path.splitext(docx_path)[0] + ".pdf"
-    if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
-        return pdf_path
-    print("VAROVÁNÍ: PDF se nevytvořilo (prázdný/chybějící výstup).")
-    return None
+    fresh = os.path.join(outdir, os.path.basename(pdf_path))
+    if not os.path.exists(fresh) or os.path.getsize(fresh) == 0:
+        print("VAROVÁNÍ: PDF se nevytvořilo (prázdný/chybějící výstup). Starší PDF neodpovídá novému .docx.")
+        return None
+    try:
+        shutil.copyfile(fresh, pdf_path)
+    except OSError as e:
+        print(f"VAROVÁNÍ: PDF nelze přepsat ({e.strerror}), je asi otevřené v jiném programu. "
+              "Starší PDF neodpovídá novému .docx. Zavřete ho a spusťte převod znovu.")
+        return None
+    return pdf_path
 
 def main(path, make_pdf=True):
     doc = Document(path)

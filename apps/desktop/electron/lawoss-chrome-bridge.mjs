@@ -32,7 +32,9 @@ const cmdQuote = value => `"${String(value).replace(/%/g, "%%")}"`;
 /** Spúšťač, ktorý Chrome volá: pribalený Node s naším hostiteľom; argumenty od Chrome idú ďalej bez zmeny. */
 export function launcherScript({ node, runAsNode = false }, hostPath, platform = "darwin") {
   if (platform === "win32") {
-    return `@echo off\r\n${runAsNode ? "set ELECTRON_RUN_AS_NODE=1\r\n" : ""}${cmdQuote(node)} ${cmdQuote(hostPath)} %*\r\n`;
+    // cmd.exe číta súbor v kódovej stránke konzoly, no cesta k Node môže mať diakritiku („C:\Users\Marián“): riadky za
+    // `chcp 65001` už číta ako UTF-8. Hostiteľ leží vedľa spúšťača, `%~dp0` jeho priečinok doplní bez prekódovania.
+    return `@echo off\r\n"%SystemRoot%\\System32\\chcp.com" 65001 >nul\r\n${runAsNode ? "set ELECTRON_RUN_AS_NODE=1\r\n" : ""}${cmdQuote(node)} "%~dp0${path.win32.basename(hostPath).replace(/%/g, "%%")}" %*\r\n`;
   }
   return `#!/bin/sh\n${runAsNode ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shellQuote(node)} ${shellQuote(hostPath)} "$@"\n`;
 }
@@ -130,9 +132,13 @@ export function createChromeBridge(options) {
     finally { busy = false; }
   }
 
+  const writeLauncher = () => writeFile(files.launcher, launcherScript(options.node(), files.host, options.platform), { mode: 0o700 });
+
   async function start() {
     const config = supported && !disposed && !server ? await readConfig() : null;
     if (!config) return false;
+    // Opravený spúšťač dostanú aj tí, čo rozšírenie zapli v staršej verzii.
+    if (windows) await writeLauncher().catch(error => console.warn("[chrome-extension] launcher was not updated", error));
     // Rúra na Windows má náhodné meno uložené v bridge.json; spúšťač hostiteľa ho číta odtiaľ.
     if (windows && typeof config.socket === "string") files.socket = config.socket;
     await removeStaleSocket(files.socket);
@@ -173,7 +179,7 @@ export function createChromeBridge(options) {
       await mkdir(options.dataDir, { recursive: true, mode: 0o700 });
       await chmod(options.dataDir, 0o700);
       await writeFile(files.host, await options.hostSource(), { mode: 0o600 });
-      await writeFile(files.launcher, launcherScript(options.node(), files.host, options.platform), { mode: 0o700 });
+      await writeLauncher();
       await chmod(files.launcher, 0o700);
       const existing = await readConfig();
       if (windows && typeof existing?.socket === "string") files.socket = existing.socket;

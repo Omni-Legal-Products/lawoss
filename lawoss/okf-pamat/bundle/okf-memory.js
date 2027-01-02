@@ -605,6 +605,7 @@ function splitList(inner) {
   out.push(quoted ? cur : cur.trim());
   return out;
 }
+var PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 function parseScalar(raw) {
   const v = raw.trim();
   if (v.startsWith("[") && v.endsWith("]")) {
@@ -615,7 +616,7 @@ function parseScalar(raw) {
   }
   if (v.startsWith("{") && v.endsWith("}"))
     return parseFlowMap(v.slice(1, -1));
-  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v))
+  if (PLAIN_NUMBER.test(v))
     return Number(v);
   return unquote(v);
 }
@@ -915,6 +916,10 @@ function stringifyMap(m) {
 function emitScalar(v) {
   if (typeof v === "number")
     return String(v);
+  if (v === "")
+    return '""';
+  if (PLAIN_NUMBER.test(v) && String(Number(v)) !== v)
+    return `"${v}"`;
   return /[:#[\]"'{}]/.test(v) ? `"${v.replace(/"/g, "\\\"")}"` : v;
 }
 function emitLines(key, v) {
@@ -1505,7 +1510,7 @@ function escapeRegex(s) {
 function atWordBoundary(body) {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "u");
 }
-var LEGAL_FORM = /[\s,]*(spol\.?\s*s\s*r\.?\s*o\.?|s\.?\s*r\.?\s*o\.?|a\.\s*s\.?|v\.\s*o\.\s*s\.?|o\.\s*p\.\s*s\.?|z\.\s*s\.?|z\.\s*u\.?|k\.\s*s\.?)\s*$/;
+var LEGAL_FORM = /(?:[\s,]*(?:spol\.?\s*s\s*r\.?\s*o\.?|s\.?\s*r\.?\s*o\.?|j\.\s*s\.\s*a\.?|a\.\s*s\.?|v\.\s*o\.\s*s\.?|o\.\s*p\.\s*s\.?|z\.\s*s\.?|z\.\s*u\.?|k\.\s*s\.?|s\.\s*p\.?|n\.\s*o\.?)|[\s,]+(?:akciova spolocnost|akciova spolecnost|jednoducha spolocnost na akcie|gmbh(?:\s*&\s*co\.?\s*kg)?|ag|kg|se|ltd\.?|limited|llc|plc|inc\.?|corp\.?|kft\.?|zrt\.?|nyrt\.?|sp\.\s*z\s*o\.\s*o\.?|s\.\s*a\.?|s\.\s*p\.\s*a\.?|s\.\s*r\.\s*l\.?|b\.\s*v\.?|n\.\s*v\.?))\s*$/;
 function exactNeedle(value, source, label) {
   const chars = normalize(value).replace(/[^0-9a-z]/g, "");
   if (chars.length < 3)
@@ -1543,8 +1548,13 @@ function nameTokens(title) {
   const all = stripped.split(" ").filter((t) => t.length > 0);
   return { all, tokens: all.filter((t) => t.length >= 2), legalForm: stripped !== n };
 }
+function nameOrders(all, person) {
+  if (!person || all.length < 2 || all.length > 4)
+    return [[...all]];
+  return [[...all], [...all.slice(1), ...all.slice(0, 1)], [...all.slice(-1), ...all.slice(0, -1)]];
+}
 function nameNeedle(title, source) {
-  const { all, tokens } = nameTokens(title);
+  const { all, tokens, legalForm } = nameTokens(title);
   if (tokens.length === 0)
     return;
   let strength;
@@ -1556,7 +1566,7 @@ function nameNeedle(title, source) {
     strength = "weak";
   else
     return;
-  const body = all.map(escapeRegex).join("\\s+");
+  const body = nameOrders(all, !legalForm && all.length === tokens.length).map((order) => order.map(escapeRegex).join("\\s+")).join("|");
   return { pattern: atWordBoundary(body), label: title, source, strength };
 }
 function initialsNeedle(title, source) {
@@ -1578,9 +1588,28 @@ function surnameNeedle(title, source) {
     return;
   return { pattern: atWordBoundary(escapeRegex(surname)), label: surname, source, strength: "weak" };
 }
+function inflectedToken(token) {
+  const stem = token.replace(/[aeiouy]+$/, "");
+  if (stem.length < 2)
+    return;
+  const mobile = /^(.+[^aeiouy])[eo]([rlkc])$/.exec(stem);
+  const last = (c) => c === "k" ? "[kc]" : escapeRegex(c);
+  const body = mobile ? `${escapeRegex(mobile[1] ?? "")}[eo]?${last(mobile[2] ?? "")}` : `${escapeRegex(stem.slice(0, -1))}${last(stem.slice(-1))}`;
+  return `${body}\\p{L}{0,4}`;
+}
+function inflectedNeedle(title, source) {
+  const { all, tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2 || tokens.length > 4 || all.length !== tokens.length)
+    return;
+  const parts = tokens.map(inflectedToken).filter((p) => p !== undefined);
+  if (parts.length !== tokens.length)
+    return;
+  const body = nameOrders(parts, true).map((order) => order.join("\\s+")).join("|");
+  return { pattern: atWordBoundary(body), label: title, source, strength: "weak", inflected: true };
+}
 function personNeedles(name, source) {
   const clean = name.split(/[,;(]/)[0] ?? name;
-  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source)].filter((n) => n !== undefined);
+  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source), inflectedNeedle(clean, source)].filter((n) => n !== undefined);
 }
 var PEP_FLAG = /^(?:ano|nie|ne|yes|no|true|false|nie je|neni|je|n\/a|-|—)$/;
 function needleForField(f, value, source) {
@@ -1698,7 +1727,7 @@ function leakFinding(r, n, nameSeverity = "error") {
       severity: "warning",
       code: "L3_LEAK_SUSPECT",
       recordId: r.id,
-      message: `Právny prameň ${r.id} obsahuje „${n.label}" — zhoda so subjektom ${n.source}, ` + `ale meno je krátke a môže ísť o zhodu náhodou. Posúď a buď ho prepíš, alebo nechaj.`
+      message: `Právny prameň ${r.id} obsahuje „${n.label}" — zhoda so subjektom ${n.source}, ` + `${n.inflected ? "v inom páde alebo pri inej osobe s podobným menom" : "ale meno je krátke a môže ísť o zhodu náhodou"}. ` + `Posúď a buď ho prepíš, alebo nechaj.`
     };
   }
   return {
@@ -1711,7 +1740,7 @@ function leakFinding(r, n, nameSeverity = "error") {
 function escalateCombined(r, hits) {
   const bySource = new Map;
   for (const n of hits) {
-    if (n.strength !== "weak")
+    if (n.strength !== "weak" || n.inflected && hits.some((h) => h !== n && h.strength === "weak" && h.source === n.source && normalize(n.label).split(" ").includes(normalize(h.label))))
       continue;
     const labels = bySource.get(n.source) ?? new Set;
     labels.add(normalize(n.label));
@@ -2079,7 +2108,7 @@ function validateStore(records, opts = {}) {
         severity: "warning",
         code: "AML_EXPIRED",
         recordId: r.id,
-        message: `Preverenie ${r.id} platilo do ${r.valid_until} a je po lehote. ` + `§ 9 AML zákona vyžaduje priebežnú kontrolu — zopakuj a založ nový záznam.`
+        message: `Preverenie ${r.id} platilo do ${r.valid_until} a je po lehote. ` + `AML predpis${SCREENING_PROVISION[r.jurisdiction] ? ` (${SCREENING_PROVISION[r.jurisdiction]})` : ""} ` + `vyžaduje priebežnú kontrolu — zopakuj a založ nový záznam.`
       });
     }
   }

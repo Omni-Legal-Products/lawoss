@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { evidenceFilename, sha256, validateReleaseEvidence } from './release-evidence.mjs';
-import { publishImmutableFiles, runGh } from './immutable-upload.mjs';
+import { notFound, publishImmutableFiles, runGh } from './immutable-upload.mjs';
 
 const digestPattern = /^[a-f0-9]{64}$/;
 const encode = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
@@ -26,8 +26,16 @@ export function assertEvidenceExtension(previous, next) {
   if (previous.acceptanceHandoff && !same(previous.acceptanceHandoff, next.acceptanceHandoff)) throw new Error('Evidence revision replays another acceptance handoff');
 }
 
+/** The tag endpoint never returns a draft, so a draft is looked up in the release list. Numeric asset IDs are needed either way. */
+async function readRelease(repo, tag, gh) {
+  try { return JSON.parse(await gh(['api', `repos/${repo}/releases/tags/${encodeURIComponent(tag)}`])); }
+  catch (error) { if (!notFound(error)) throw error; }
+  const found = (await gh(['api', `repos/${repo}/releases?per_page=100`, '--paginate', '--jq', `.[] | select(.tag_name == ${JSON.stringify(tag)}) | {tag_name, draft, assets: [.assets[] | {id, name}]}`])).split('\n').filter(Boolean);
+  if (found.length !== 1) throw new Error(found.length ? 'Ambiguous metadata release tag' : 'Metadata release not found');
+  return JSON.parse(found[0]);
+}
 async function releaseState(repo, tag, gh) {
-  const raw = JSON.parse(await gh(['api', `repos/${repo}/releases/tags/${encodeURIComponent(tag)}`]));
+  const raw = await readRelease(repo, tag, gh);
   const state = {tagName:raw.tag_name,isDraft:raw.draft,assets:raw.assets};
   if (state.tagName !== tag || !Array.isArray(state.assets)) throw new Error('Exact metadata release tag unavailable');
   if (new Set(state.assets.map(item => item.name)).size !== state.assets.length) throw new Error('Ambiguous remote asset names');

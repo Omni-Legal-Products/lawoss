@@ -74,6 +74,10 @@ test("N-A11-24: polia pohľadu mimo input sa presunú dovnútra, ostatné argume
   expect(normalizeViewArgs({ input: { ...input, program: "vnútri" }, program: "vonku" })).toEqual({ input: { ...input, program: "vnútri" } });
   const plain = { owner: { kind: "workspace", id: "syn" }, input };
   expect(normalizeViewArgs(plain)).toBe(plain);
+  // Zmena rozloženia neuloženého náhľadu: `program` ostáva vedľa `preview_id`, dáta doplní náhľad.
+  const layout = { preview_id: "call_1", program: 'root = Table(vec.rows)\nvec = Query("data", {name:"lehoty"}, {rows:[],total:0})' };
+  expect(normalizeViewArgs(layout)).toBe(layout);
+  expect(normalizeViewArgs({ preview_id: "call_1", ...input, program: "p" })).toEqual({ preview_id: "call_1", input: { ...input, program: "p" } });
 });
 
 test("N-A11-24: neplatný vstup povie, ktoré pole chýba", async () => {

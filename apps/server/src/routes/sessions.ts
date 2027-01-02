@@ -357,7 +357,9 @@ export function registerSessionRoutes(options: RegisterSessionRoutesOptions): vo
     // Use one authoritative status for both the message tail and snapshot.
     const current = client.session.active();
     const [messages, todos, active] = await Promise.all([
-      page ? applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()).then(buildSessionMessages)
+      // LAWOSS: the page shows a turn the provider rejected as failed, like readMessageTail.
+      page ? Promise.all([applySessionUsageLimits(config, workspace.id, sessionID, input.pageOrder === "asc" ? [...page.data] : [...page.data].reverse()), current])
+          .then(([items, running]) => applySessionProviderFailures(config, workspace.id, sessionID, items, !running[sessionID])).then(buildSessionMessages)
         : readMessageTail(workspace, sessionID, input.limit, client, current),
       page && input.omitTodos ? [] : readTodos(client, sessionID),
       current,

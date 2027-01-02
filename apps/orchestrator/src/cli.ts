@@ -268,18 +268,19 @@ function parseArgs(argv: string[]): ParsedArgs {
       continue;
     }
 
-    const [key, inlineValue] = trimmed.split("=");
-    if (inlineValue !== undefined) {
-      flags.set(key, inlineValue);
+    // Only the first "=" separates the value: "--content=KEY=1" and base64 tokens contain more.
+    const equals = trimmed.indexOf("=");
+    if (equals >= 0) {
+      flags.set(trimmed.slice(0, equals), trimmed.slice(equals + 1));
       continue;
     }
 
     const next = argv[i + 1];
     if (next && !next.startsWith("--")) {
-      flags.set(key, next);
+      flags.set(trimmed, next);
       i += 1;
     } else {
-      flags.set(key, true);
+      flags.set(trimmed, true);
     }
   }
 

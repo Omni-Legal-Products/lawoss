@@ -165,9 +165,9 @@ async function readMemory(raw: unknown, context: OpenCodeContext): Promise<strin
   if (!context.directory) return JSON.stringify({ code: "memory_folder", error: "Reading case memory requires a chat in a client's folder." });
   const directory = context.directory;
   try {
-    const own = chatWorkspace(await listWorkspaces(context), directory);
+    const own = await chatWorkspace(await listWorkspaces(context), directory);
     if (!own) throw new Error("This chat is not in a registered client's folder.");
-    const matter = chatFilePath(parsed.data.matter ?? ".", directory, own.path);
+    const matter = chatFilePath(parsed.data.matter ?? ".", own.directory, own.path);
     return await post(context, own.id, "read", { action: parsed.data.action, matter, ...(parsed.data.offset === undefined ? {} : { offset: parsed.data.offset }) });
   } catch (error) {
     return JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
@@ -178,9 +178,9 @@ async function writeMemory(input: z.output<typeof writeArgs>, context: OpenCodeC
   if (!context.sessionID || !context.directory) throw new Error("Writing case memory requires a chat in a client's folder.");
   if (!context.ask) throw new Error("Writing case memory needs the user's approval, but approval requests are unavailable.");
   const directory = context.directory;
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
-  return previewThenWrite(context, own.id, { matter: chatFilePath(input.matter ?? ".", directory, own.path), record: input.record, reason: input.reason,
+  return previewThenWrite(context, own.id, { matter: chatFilePath(input.matter ?? ".", own.directory, own.path), record: input.record, reason: input.reason,
     ...(input.if_revision ? { ifRevision: input.if_revision } : {}), ...(input.scope === "client" ? { scope: "client" } : {}),
     ...(input.instruction ? { instruction: input.instruction } : {}), sessionID: context.sessionID });
 }
@@ -204,9 +204,9 @@ async function writeMany(input: z.output<typeof manyArgs>, context: OpenCodeCont
   const ask = context.ask;
   if (!ask) throw new Error("Writing case memory needs the user's approval, but approval requests are unavailable.");
   const directory = context.directory;
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
-  const body = { kind: "batch", matter: chatFilePath(input.matter ?? ".", directory, own.path), records: input.records, reason: input.reason, sessionID: context.sessionID };
+  const body = { kind: "batch", matter: chatFilePath(input.matter ?? ".", own.directory, own.path), records: input.records, reason: input.reason, sessionID: context.sessionID };
   const { approved, status: _status, ...card } = manyPreview.parse(JSON.parse(await post(context, own.id, "write", body)));
   const targets = card.records.map((record) => record.target);
   // `lawossMemory` as for one record: "allow for this chat" never covers it (session-approvals.ts).
@@ -221,9 +221,9 @@ async function writeOfficeMemory(input: z.output<typeof officeArgs>, context: Op
   const ask = context.ask;
   if (!ask) throw new Error("Writing office memory needs the lawyer's approval, but approval requests are unavailable.");
   const directory = context.directory;
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
-  const body = { matter: chatFilePath(input.matter ?? ".", directory, own.path), record: input.record, reason: input.reason,
+  const body = { matter: chatFilePath(input.matter ?? ".", own.directory, own.path), record: input.record, reason: input.reason,
     ...(input.if_revision ? { ifRevision: input.if_revision } : {}), sessionID: context.sessionID };
   const plan = officePreview.parse(JSON.parse(await post(context, own.id, "office-write", body)));
   const { approved, status: _status, ...card } = plan;
@@ -238,9 +238,9 @@ async function writeDeadline(input: z.output<typeof deadlineArgs>, context: Open
   if (!context.sessionID || !context.directory) throw new Error("Writing a deadline requires a chat in a client's folder.");
   if (!context.ask) throw new Error("Writing a deadline needs the user's approval, but approval requests are unavailable.");
   const directory = context.directory;
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
-  return previewThenWrite(context, own.id, { kind: "instruction_deadline", matter: chatFilePath(input.matter ?? ".", directory, own.path),
+  return previewThenWrite(context, own.id, { kind: "instruction_deadline", matter: chatFilePath(input.matter ?? ".", own.directory, own.path),
     date: input.date, what: input.what, instruction: input.instruction, sessionID: context.sessionID });
 }
 

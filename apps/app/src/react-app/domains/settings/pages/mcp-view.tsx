@@ -61,7 +61,6 @@ import {
   setLegalWorkExtensionHidden,
 } from "../extension-state";
 import { HubScopeToggle, useHubScope } from "./hub-scope-context";
-import { McpConfigExportDialog } from "../../../../lawoss/domains/integrations/mcp-config-export";
 import { marketplaceConnector } from "../../../../lawoss/domains/marketplace/mcp-servers";
 import { settleMcpRemoval } from "../../../../lawoss/domains/integrations/mcp-removal";
 import { orgPolicyAllows, orgPolicyOffText, useOrgPolicyForbids } from "../../connections/org-policy";
@@ -518,13 +517,6 @@ export function McpView(props: McpViewProps) {
         canShareWithFirm={props.canShareWithFirm}
         onShareWithFirm={props.onShareWithFirm}
       />
-      <div className="flex justify-end">
-        <McpConfigExportDialog
-          entries={props.mcpServers}
-          workspaceIdentity={props.workspaceKey?.trim() || props.selectedWorkspaceRoot.split(/[\\/]/).filter(Boolean).pop() || "workspace"}
-        />
-      </div>
-
       <Dialog open={directoryOpen} onOpenChange={setDirectoryOpen}>
         <DialogContent className="flex max-h-[calc(100dvh-3rem)] flex-col gap-5 bg-background sm:max-w-4xl">
           <DialogHeader className="shrink-0 pe-8">

@@ -70,6 +70,8 @@ export function PersonalisationView(props: PersonalisationViewProps) {
   const [instructionsDraft, setInstructionsDraft] = useState("");
   const [documentAuthorDraft, setDocumentAuthorDraft] = useState(() => local.prefs.documentAuthor);
   const [loading, setLoading] = useState(true);
+  // LAWOSS: ukladá sa celý záznam, preto sa bez načítania nesmie meniť (prepísal by uložené pokyny prázdnymi).
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -85,12 +87,14 @@ export function PersonalisationView(props: PersonalisationViewProps) {
     }
     let cancelled = false;
     setLoading(true);
+    setLoaded(false);
     setError(null);
     void props.client.getPersonalization()
-      .then(({ settings: loaded }) => {
+      .then(({ settings: saved }) => {
         if (cancelled) return;
-        setSettings(loaded);
-        setInstructionsDraft(loaded.customInstructions);
+        setSettings(saved);
+        setInstructionsDraft(saved.customInstructions);
+        setLoaded(true);
       })
       .catch((loadError) => {
         if (!cancelled) setError(describeError(loadError));
@@ -107,7 +111,7 @@ export function PersonalisationView(props: PersonalisationViewProps) {
   const normalizedDocumentAuthor = normalizeDocumentAuthor(documentAuthorDraft);
   const documentAuthorChanged = normalizedDocumentAuthor !== local.prefs.documentAuthor;
   const remainingCharacters = 12_000 - instructionsDraft.length;
-  const disabled = loading || busy || !props.client;
+  const disabled = loading || busy || !loaded || !props.client;
 
   const persist = async (next: LegalworkPersonalizationSettings, successMessage?: string) => {
     if (!props.client) return;

@@ -74,6 +74,7 @@
   --lw-text-placeholder: #9aa6b8;
 
   --lw-accent: #8c6a1f;
+  --lw-accent-rgb: 140, 106, 31; /* rovnaká farba pre rgba(var(--dls-accent-rgb), a) */
   --lw-accent-hover: #a8832e;
   --lw-accent-active: #7a5b12;
   --lw-accent-fg: #ffffff;
@@ -127,6 +128,7 @@
 
   /* gold = the stamp: one filled action per screen, active tab, seal */
   --lw-accent: #c9a24a;
+  --lw-accent-rgb: 201, 162, 74;
   --lw-accent-hover: #e3c46e;
   --lw-accent-active: #b8913c;
   --lw-accent-fg: #0a0e14;

@@ -446,6 +446,7 @@ function splitList(inner) {
   out.push(quoted ? cur : cur.trim());
   return out;
 }
+var PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 function parseScalar(raw) {
   const v = raw.trim();
   if (v.startsWith("[") && v.endsWith("]")) {
@@ -456,7 +457,7 @@ function parseScalar(raw) {
   }
   if (v.startsWith("{") && v.endsWith("}"))
     return parseFlowMap(v.slice(1, -1));
-  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v))
+  if (PLAIN_NUMBER.test(v))
     return Number(v);
   return unquote(v);
 }
@@ -2938,10 +2939,90 @@ async function planShallowClientConversion(root, input) {
 
 // src/onboarding/transaction.ts
 import { createHash as createHash3 } from "node:crypto";
-import { constants as constants3 } from "node:fs";
-import { lstat as lstat4, mkdir, open as open3, readFile as readFile2, readdir as readdir3, rm, rmdir } from "node:fs/promises";
+import { constants as constants4 } from "node:fs";
+import { lstat as lstat5, mkdir, open as open4, readFile as readFile3, readdir as readdir3, rm, rmdir } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname as dirname2, isAbsolute as isAbsolute3, join as join4, relative, resolve as resolve3, sep } from "node:path";
+
+// src/onboarding/file-durability.ts
+import { constants as constants3 } from "node:fs";
+import { chmod, lstat as lstat4, open as open3, readFile as readFile2, unlink } from "node:fs/promises";
+var errorCode2 = (error) => error && typeof error === "object" && ("code" in error) ? String(error.code) : "";
+async function syncFile(path, platform = process.platform) {
+  if (platform !== "win32") {
+    const handle = await open3(path, constants3.O_RDONLY | constants3.O_NOFOLLOW);
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    return;
+  }
+  const { mode } = await lstat4(path);
+  const readOnly = (mode & 128) === 0;
+  if (readOnly)
+    await chmod(path, mode | 128);
+  try {
+    const handle = await open3(path, constants3.O_RDWR | constants3.O_NOFOLLOW);
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    if (readOnly)
+      await chmod(path, mode & 4095);
+  }
+}
+async function unlinkFile(path, platform = process.platform) {
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (platform !== "win32" || errorCode2(error) !== "EPERM")
+      throw error;
+    const { mode } = await lstat4(path);
+    if ((mode & 128) !== 0)
+      throw error;
+    await chmod(path, mode | 128);
+    await unlink(path);
+  }
+}
+async function readAppendLog(path) {
+  let raw;
+  try {
+    raw = await readFile2(path);
+  } catch (error) {
+    if (errorCode2(error) === "ENOENT")
+      return [];
+    throw error;
+  }
+  const end = raw.lastIndexOf(10) + 1;
+  const parse = (line) => JSON.parse(line);
+  const entries = raw.subarray(0, end).toString("utf8").split(`
+`).filter(Boolean).map(parse);
+  if (end === raw.length)
+    return entries;
+  let tail;
+  try {
+    tail = parse(raw.subarray(end).toString("utf8"));
+  } catch {
+    tail = undefined;
+  }
+  const handle = await open3(path, constants3.O_RDWR | constants3.O_NOFOLLOW);
+  try {
+    if (tail === undefined)
+      await handle.truncate(end);
+    else
+      await handle.write(`
+`, raw.length);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  return tail === undefined ? entries : [...entries, tail];
+}
+
+// src/onboarding/transaction.ts
 var sha2 = (value) => createHash3("sha256").update(value).digest("hex");
 var pathInside = (parent, child) => {
   const rel = relative(parent, child);
@@ -3007,7 +3088,7 @@ async function canonicalDirectory(value, label) {
     throw new Error(`${label} must be absolute.`);
   const resolved = resolve3(value);
   try {
-    if (await realpath(value) !== resolved || !(await lstat4(resolved)).isDirectory())
+    if (await realpath(value) !== resolved || !(await lstat5(resolved)).isDirectory())
       throw new Error(`${label} must be a canonical directory.`);
   } catch {
     throw new Error(`${label} must be a canonical directory.`);
@@ -3025,7 +3106,7 @@ async function context(plan, journalDirectory) {
   return { root, journal, plan, identity: sha2(JSON.stringify(plan)) };
 }
 async function appendEvent(path, event) {
-  const handle = await open3(path, constants3.O_WRONLY | constants3.O_APPEND | constants3.O_CREAT | constants3.O_NOFOLLOW, 384);
+  const handle = await open4(path, constants4.O_WRONLY | constants4.O_APPEND | constants4.O_CREAT | constants4.O_NOFOLLOW, 384);
   try {
     await handle.writeFile(`${JSON.stringify(event)}
 `);
@@ -3036,36 +3117,27 @@ async function appendEvent(path, event) {
   await durableDirectory(dirname2(path));
 }
 async function readEvents(path) {
-  try {
-    const raw = await readFile2(path, "utf8");
-    return raw.split(`
-`).filter(Boolean).map((line) => {
-      const value = JSON.parse(line);
-      if (!isRecord(value) || value.type !== "intent" && value.type !== "created" && value.type !== "remove_intent" && value.type !== "removed" && value.type !== "completed" && value.type !== "rollback_started" && value.type !== "rolled_back")
+  return (await readAppendLog(path)).map((value) => {
+    if (!isRecord(value) || value.type !== "intent" && value.type !== "created" && value.type !== "remove_intent" && value.type !== "removed" && value.type !== "completed" && value.type !== "rollback_started" && value.type !== "rolled_back")
+      throw new Error("Invalid journal event.");
+    if (value.type === "completed" || value.type === "rolled_back" || value.type === "rollback_started")
+      return { type: value.type };
+    if (typeof value.path !== "string" || value.kind !== "file" && value.kind !== "directory")
+      throw new Error("Invalid journal event.");
+    const { digest, identity } = value;
+    if (value.type === "created" && (typeof digest !== "string" || typeof identity !== "string"))
+      throw new Error("Invalid journal event.");
+    if (value.type === "created") {
+      if (typeof digest !== "string" || typeof identity !== "string")
         throw new Error("Invalid journal event.");
-      if (value.type === "completed" || value.type === "rolled_back" || value.type === "rollback_started")
-        return { type: value.type };
-      if (typeof value.path !== "string" || value.kind !== "file" && value.kind !== "directory")
-        throw new Error("Invalid journal event.");
-      const { digest, identity } = value;
-      if (value.type === "created" && (typeof digest !== "string" || typeof identity !== "string"))
-        throw new Error("Invalid journal event.");
-      if (value.type === "created") {
-        if (typeof digest !== "string" || typeof identity !== "string")
-          throw new Error("Invalid journal event.");
-        return { type: "created", path: value.path, kind: value.kind, digest, identity };
-      }
-      return { type: value.type, path: value.path, kind: value.kind };
-    });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-      return [];
-    throw error;
-  }
+      return { type: "created", path: value.path, kind: value.kind, digest, identity };
+    }
+    return { type: value.type, path: value.path, kind: value.kind };
+  });
 }
 async function createJournal(journalPath, journal) {
   try {
-    const handle = await open3(journalPath, constants3.O_WRONLY | constants3.O_CREAT | constants3.O_EXCL | constants3.O_NOFOLLOW, 384);
+    const handle = await open4(journalPath, constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW, 384);
     try {
       await handle.writeFile(JSON.stringify(journal));
       await handle.sync();
@@ -3076,7 +3148,7 @@ async function createJournal(journalPath, journal) {
   } catch (error) {
     if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST")
       throw error;
-    const existing = parseJournal(JSON.parse(await readFile2(journalPath, "utf8")));
+    const existing = parseJournal(JSON.parse(await readFile3(journalPath, "utf8")));
     if (existing.identity !== journal.identity || JSON.stringify(existing.plan) !== JSON.stringify(journal.plan))
       throw new Error("Journal identity collision.");
   }
@@ -3090,20 +3162,20 @@ function parseJournal(value) {
   return { version: 1, identity: value.identity, plan: parseOnboardingPlan(value.plan), baseline };
 }
 async function noSymlinkRoot(root) {
-  if (await realpath(root) !== root || (await lstat4(root)).isSymbolicLink())
+  if (await realpath(root) !== root || (await lstat5(root)).isSymbolicLink())
     throw new Error("Root changed or is a symlink.");
 }
 async function targetState(root, operation) {
   const target = join4(root, operation.path);
   try {
     const parent = dirname2(target);
-    if (await realpath(parent) !== parent || (await lstat4(parent)).isSymbolicLink())
+    if (await realpath(parent) !== parent || (await lstat5(parent)).isSymbolicLink())
       return "conflict";
-    const state = await lstat4(target);
+    const state = await lstat5(target);
     if (state.isSymbolicLink() || (operation.kind === "file" ? !state.isFile() : !state.isDirectory()))
       return "conflict";
     if (operation.kind === "file")
-      return sha2(await readFile2(target, "utf8")) === sha2(operation.content ?? "") ? "correct" : "conflict";
+      return sha2(await readFile3(target, "utf8")) === sha2(operation.content ?? "") ? "correct" : "conflict";
     return "correct";
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
@@ -3114,18 +3186,18 @@ async function targetState(root, operation) {
 async function create(root, operation) {
   const full = join4(root, operation.path);
   const parent = dirname2(full);
-  const parentState = await lstat4(parent);
+  const parentState = await lstat5(parent);
   if (!parentState.isDirectory() || parentState.isSymbolicLink() || await realpath(parent) !== parent)
     throw new Error("Unsafe parent directory.");
   if (operation.kind === "directory") {
     await mkdir(full);
-    const state = await lstat4(full);
+    const state = await lstat5(full);
     if (!state.isDirectory() || state.isSymbolicLink())
       throw new Error("Created directory changed.");
     await durableDirectory(parent);
     return;
   }
-  const handle = await open3(full, constants3.O_WRONLY | constants3.O_CREAT | constants3.O_EXCL | constants3.O_NOFOLLOW, 384);
+  const handle = await open4(full, constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW, 384);
   try {
     await handle.writeFile(operation.content ?? "");
     await handle.sync();
@@ -3135,7 +3207,7 @@ async function create(root, operation) {
   await durableDirectory(parent);
 }
 async function entryIdentity(path, kind) {
-  const state = await lstat4(path, { bigint: true });
+  const state = await lstat5(path, { bigint: true });
   return kind === "directory" ? `${state.dev}:${state.ino}` : `${state.dev}:${state.ino}:${state.ctimeNs}`;
 }
 async function verifyCreated(root, operations, created) {
@@ -3165,7 +3237,7 @@ async function preflight(root, plan, baseline) {
     const parentPath = dirname2(operation.path);
     const parent = dirname2(join4(root, operation.path));
     try {
-      const state = await lstat4(parent);
+      const state = await lstat5(parent);
       if (!state.isDirectory() || state.isSymbolicLink() || await realpath(parent) !== parent)
         throw new Error(`Unsafe parent directory: ${operation.path}`);
     } catch (error) {
@@ -3180,7 +3252,7 @@ async function preflight(root, plan, baseline) {
 async function durableDirectory(path) {
   if (process.platform === "win32")
     return;
-  const handle = await open3(path, constants3.O_RDONLY);
+  const handle = await open4(path, constants4.O_RDONLY);
   try {
     await handle.sync();
   } finally {
@@ -3189,7 +3261,7 @@ async function durableDirectory(path) {
 }
 async function coordinatorDirectory() {
   const base = await realpath(tmpdir());
-  const baseState = await lstat4(base);
+  const baseState = await lstat5(base);
   if (!baseState.isDirectory() || baseState.isSymbolicLink())
     throw new Error("OS temporary directory must be a directory.");
   const user = typeof process.getuid === "function" ? String(process.getuid()) : "current-user";
@@ -3200,7 +3272,7 @@ async function coordinatorDirectory() {
     if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST")
       throw error;
   }
-  const state = await lstat4(locks);
+  const state = await lstat5(locks);
   if (await realpath(locks) !== locks || !state.isDirectory() || state.isSymbolicLink() || typeof process.getuid === "function" && (state.uid !== process.getuid() || (state.mode & 63) !== 0))
     throw new Error("Unsafe onboarding lock coordinator.");
   return locks;
@@ -3211,14 +3283,14 @@ async function lock(root) {
   const owner = { pid: process.pid, host: hostname(), token: sha2(`${process.pid}:${Date.now()}:${Math.random()}`) };
   let handle;
   try {
-    handle = await open3(path, constants3.O_WRONLY | constants3.O_CREAT | constants3.O_EXCL | constants3.O_NOFOLLOW, 384);
+    handle = await open4(path, constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW, 384);
   } catch (error) {
     if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST")
       throw error;
-    const before = await lstat4(path, { bigint: true });
+    const before = await lstat5(path, { bigint: true });
     let incumbent;
     try {
-      incumbent = JSON.parse(await readFile2(path, "utf8"));
+      incumbent = JSON.parse(await readFile3(path, "utf8"));
     } catch {
       throw new Error("Another onboarding transaction is active for this root.");
     }
@@ -3235,11 +3307,11 @@ async function lock(root) {
     }
     if (!dead)
       throw new Error("Another onboarding transaction is active for this root.");
-    const after = await lstat4(path, { bigint: true });
-    if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs || await readFile2(path, "utf8") !== JSON.stringify(incumbent))
+    const after = await lstat5(path, { bigint: true });
+    if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs || await readFile3(path, "utf8") !== JSON.stringify(incumbent))
       throw new Error("Another onboarding transaction is active for this root.");
     await rm(path);
-    handle = await open3(path, constants3.O_WRONLY | constants3.O_CREAT | constants3.O_EXCL | constants3.O_NOFOLLOW, 384);
+    handle = await open4(path, constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW, 384);
   }
   try {
     await handle.writeFile(JSON.stringify(owner));
@@ -3252,7 +3324,7 @@ async function lock(root) {
   }
   return async () => {
     await handle.close();
-    const current = JSON.parse(await readFile2(path, "utf8"));
+    const current = JSON.parse(await readFile3(path, "utf8"));
     if (isRecord(current) && current.token === owner.token)
       await rm(path, { force: true });
   };
@@ -3271,7 +3343,7 @@ async function applyOnboardingPlan(plan, journalDirectory) {
     const eventsPath = join4(journal, `${identity}.events.jsonl`);
     let stored = null;
     try {
-      stored = parseJournal(JSON.parse(await readFile2(journalPath, "utf8")));
+      stored = parseJournal(JSON.parse(await readFile3(journalPath, "utf8")));
     } catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "ENOENT")
         throw error;
@@ -3329,7 +3401,7 @@ async function recoverOnboardingPlan(plan, journalDirectory, action) {
   try {
     const journalPath = join4(journal, `${identity}.json`);
     const eventsPath = join4(journal, `${identity}.events.jsonl`);
-    const stored = parseJournal(JSON.parse(await readFile2(journalPath, "utf8")));
+    const stored = parseJournal(JSON.parse(await readFile3(journalPath, "utf8")));
     if (stored.identity !== identity || JSON.stringify(stored.plan) !== JSON.stringify(plan))
       throw new Error("Journal identity mismatch.");
     const events = await readEvents(eventsPath);
@@ -3420,7 +3492,7 @@ async function recoverOnboardingPlan(plan, journalDirectory, action) {
 }
 
 // src/onboarding/onboarding.ts
-import { lstat as lstat8, mkdir as mkdir3, readFile as readFile5, writeFile } from "node:fs/promises";
+import { lstat as lstat8, mkdir as mkdir3, readFile as readFile6, writeFile } from "node:fs/promises";
 import { dirname as dirname6, isAbsolute as isAbsolute6, join as join10, relative as relative6, resolve as resolve8, sep as sep7 } from "node:path";
 
 // templates/kancelaria/AGENTS.md
@@ -3478,7 +3550,7 @@ This folder is a law practice organised by OKF (open client folder framework). T
 `;
 
 // src/onboarding/entities.ts
-import { lstat as lstat5, readdir as readdir4, readFile as readFile3 } from "node:fs/promises";
+import { lstat as lstat6, readdir as readdir4, readFile as readFile4 } from "node:fs/promises";
 import { createHash as createHash4 } from "node:crypto";
 import { basename as basename5, join as join8, relative as relative4, resolve as resolve6, sep as sep5 } from "node:path";
 
@@ -3530,7 +3602,7 @@ var BIRTH_NUMBER_PATTERN = /\b\d{6}\s?\/\s?\d{3,4}\b/;
 var BIRTH_NUMBER_PATTERN_G = new RegExp(BIRTH_NUMBER_PATTERN.source, "g");
 
 // ../okf-pamat/src/safe-read.ts
-import { closeSync, constants as constants4, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants as constants5, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 var FILE_BYTE_LIMIT = 2 * 1024 * 1024;
 var STORE_BYTE_LIMIT = 16 * 1024 * 1024;
 function readRegularFile(path, limit = FILE_BYTE_LIMIT) {
@@ -3539,7 +3611,7 @@ function readRegularFile(path, limit = FILE_BYTE_LIMIT) {
     throw new Error(`Symbolický odkaz nie je povolený: ${path}`);
   if (!named.isFile())
     throw new Error(`Nie je bežný súbor: ${path}`);
-  const fd = openSync(path, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0) | (constants4.O_NONBLOCK ?? 0));
+  const fd = openSync(path, constants5.O_RDONLY | (constants5.O_NOFOLLOW ?? 0) | (constants5.O_NONBLOCK ?? 0));
   try {
     const opened = fstatSync(fd);
     if (!opened.isFile() || opened.dev !== named.dev || opened.ino !== named.ino)
@@ -3635,7 +3707,7 @@ function isOkfOffice(candidate) {
 }
 
 // ../okf-pamat/src/workspace-memory-fs.ts
-import { closeSync as closeSync2, constants as constants5, fstatSync as fstatSync2, lstatSync as lstatSync3, openSync as openSync2, readSync as readSync2, realpathSync as realpathSync2 } from "node:fs";
+import { closeSync as closeSync2, constants as constants6, fstatSync as fstatSync2, lstatSync as lstatSync3, openSync as openSync2, readSync as readSync2, realpathSync as realpathSync2 } from "node:fs";
 import { basename as basename4, dirname as dirname4, isAbsolute as isAbsolute4, join as join7, parse, relative as relative3, resolve as resolve5, sep as sep4 } from "node:path";
 function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -3687,7 +3759,7 @@ var safeSegment = (value) => {
 var yaml = (value) => JSON.stringify(value);
 async function rootPlan(root, operations) {
   const canonical = await realpath(root);
-  if (canonical !== resolve6(root) || !(await lstat5(canonical)).isDirectory())
+  if (canonical !== resolve6(root) || !(await lstat6(canonical)).isDirectory())
     throw new Error("Parent must be a canonical existing directory.");
   const inspection = await inspectOnboardingParent(canonical);
   if (!inspection.complete || !inspection.digest)
@@ -3774,7 +3846,7 @@ var OFFICE_DIR_NAMES2 = ["Office", "_kancelaria"];
 var OFFICE_EVIDENCE2 = ["agents.md", "claude.md", "memory"];
 var CLIENT_CARD_NAMES = ["client.md", "klient.md"];
 var lowerNames = async (path) => new Set((await readdir4(path).catch(() => [])).map((name) => name.toLowerCase()));
-var realDirectory = async (path) => (await lstat5(path).catch(() => {
+var realDirectory = async (path) => (await lstat6(path).catch(() => {
   return;
 }))?.isDirectory() ?? false;
 async function incompleteOffice(root) {
@@ -3929,7 +4001,7 @@ var CLIENT_CARDS2 = ["client.md", "klient.md"];
 async function clientCard(clientRoot) {
   for (const name of CLIENT_CARDS2) {
     const file = join8(clientRoot, name);
-    const content = await readFile3(file, "utf8").catch(() => {
+    const content = await readFile4(file, "utf8").catch(() => {
       return;
     });
     if (content === undefined)
@@ -3971,7 +4043,7 @@ async function planNewMatter(request) {
   if (existingMatters && existingMatters.kind !== "directory")
     throw new Error("Matter folder is blocked by a non-directory.");
   const office = findOfficeDir(request.parent);
-  const officeConfig = office ? await readFile3(join8(office, "okf.config")).then(decodeText, (error) => {
+  const officeConfig = office ? await readFile4(join8(office, "okf.config")).then(decodeText, (error) => {
     if (error && typeof error === "object" && "code" in error && (error.code === "ENOENT" || error.code === "EISDIR"))
       return;
     throw error;
@@ -3995,7 +4067,7 @@ async function planExistingClient(root, mode, cloneParent, map) {
   if (mode === "map") {
     if (!map || !inspection.memorySources.includes(map.memoryPath) || !map.identityAnchor.trim())
       throw new Error("Map mode requires a selected inspected memory path and identity anchor.");
-    const memory = await readFile3(join8(inspection.root, map.memoryPath), "utf8");
+    const memory = await readFile4(join8(inspection.root, map.memoryPath), "utf8");
     if (Buffer.byteLength(memory) > 1024 * 1024 || !memory.includes(map.identityAnchor))
       throw new Error("Map identity anchor must occur in the selected bounded memory source.");
     const rechecked = await inspectOnboardingRoot(inspection.root);
@@ -4013,54 +4085,8 @@ async function planExistingClient(root, mode, cloneParent, map) {
 // src/onboarding/trial-clone.ts
 import { createHash as createHash5, randomUUID } from "node:crypto";
 import { constants as constants7 } from "node:fs";
-import { copyFile, lstat as lstat7, mkdir as mkdir2, open as open5, readFile as readFile4, rename, rmdir as rmdir2 } from "node:fs/promises";
+import { copyFile, lstat as lstat7, mkdir as mkdir2, open as open5, readFile as readFile5, rename, rm as rm2, rmdir as rmdir2 } from "node:fs/promises";
 import { dirname as dirname5, isAbsolute as isAbsolute5, join as join9, relative as relative5, resolve as resolve7, sep as sep6 } from "node:path";
-
-// src/onboarding/file-durability.ts
-import { constants as constants6 } from "node:fs";
-import { chmod, lstat as lstat6, open as open4, unlink } from "node:fs/promises";
-var errorCode2 = (error) => error && typeof error === "object" && ("code" in error) ? String(error.code) : "";
-async function syncFile(path, platform = process.platform) {
-  if (platform !== "win32") {
-    const handle = await open4(path, constants6.O_RDONLY | constants6.O_NOFOLLOW);
-    try {
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    return;
-  }
-  const { mode } = await lstat6(path);
-  const readOnly = (mode & 128) === 0;
-  if (readOnly)
-    await chmod(path, mode | 128);
-  try {
-    const handle = await open4(path, constants6.O_RDWR | constants6.O_NOFOLLOW);
-    try {
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-  } finally {
-    if (readOnly)
-      await chmod(path, mode & 4095);
-  }
-}
-async function unlinkFile(path, platform = process.platform) {
-  try {
-    await unlink(path);
-  } catch (error) {
-    if (platform !== "win32" || errorCode2(error) !== "EPERM")
-      throw error;
-    const { mode } = await lstat6(path);
-    if ((mode & 128) !== 0)
-      throw error;
-    await chmod(path, mode | 128);
-    await unlink(path);
-  }
-}
-
-// src/onboarding/trial-clone.ts
 var hash = (value) => createHash5("sha256").update(value).digest("hex");
 var within = (root, path) => {
   const rel = relative5(root, path);
@@ -4100,6 +4126,49 @@ async function durableWrite(path, content, replace = false) {
   if (replace)
     await rename(temporary, path);
 }
+var stepsPath = (journalPath, phase) => journalPath.replace(/\.json$/, `.${phase}.jsonl`);
+async function appendStep(journalPath, phase, step) {
+  const handle = await open5(stepsPath(journalPath, phase), constants7.O_WRONLY | constants7.O_APPEND | constants7.O_CREAT | constants7.O_NOFOLLOW, 384);
+  try {
+    await handle.writeFile(`${JSON.stringify(step)}
+`);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function parseOwned(value) {
+  if (!isRecord2(value))
+    return null;
+  const { path, kind, identity: id, digest, size } = value;
+  return typeof path === "string" && (kind === "file" || kind === "directory") && typeof id === "string" && (digest === null || typeof digest === "string") && typeof size === "number" ? { path, kind, identity: id, digest, size } : null;
+}
+async function replaySteps(journalPath, journal) {
+  if (journal.phase !== "copying" && journal.phase !== "rollback")
+    return;
+  const owned = new Map(journal.owned.map((entry) => [entry.path, entry]));
+  for (const step of await readAppendLog(stepsPath(journalPath, journal.phase))) {
+    if (!isRecord2(step))
+      throw new Error("Invalid trial journal step.");
+    const entry = parseOwned(step.owned);
+    if (entry) {
+      owned.set(entry.path, entry);
+      if (journal.intent === entry.path)
+        delete journal.intent;
+    } else if (typeof step.intent === "string") {
+      if (!owned.has(step.intent))
+        journal.intent = step.intent;
+    } else if (typeof step.removal === "string")
+      journal.removal = step.removal;
+    else if (typeof step.removed === "string") {
+      owned.delete(step.removed);
+      delete journal.removal;
+    } else
+      throw new Error("Invalid trial journal step.");
+  }
+  journal.owned = [...owned.values()];
+}
 async function context2(preview, journalDirectory) {
   for (const path of [preview.source, dirname5(preview.target), journalDirectory]) {
     if (!isAbsolute5(path) || await realpath(path) !== resolve7(path) || !(await lstat7(path)).isDirectory())
@@ -4116,9 +4185,10 @@ async function readJournal(path, fingerprint) {
   try {
     if (!(await lstat7(path)).isFile() || (await lstat7(path)).isSymbolicLink())
       throw new Error("Unsafe trial journal.");
-    const value = JSON.parse(await readFile4(path, "utf8"));
+    const value = JSON.parse(await readFile5(path, "utf8"));
     if (value.version !== 1 || value.fingerprint !== fingerprint || hash(JSON.stringify(value.preview)) !== fingerprint || !Array.isArray(value.owned))
       throw new Error("Invalid trial journal.");
+    await replaySteps(path, value);
     return value;
   } catch (error) {
     if (missing2(error))
@@ -4175,6 +4245,8 @@ async function applyTrialClone(preview, journalDirectory, resume = false) {
           throw error;
       }
       journal = { version: 1, fingerprint, preview, sourceEntries: source.entries, owned: [], phase: "copying" };
+      for (const phase of ["copying", "rollback"])
+        await rm2(stepsPath(journalPath, phase), { force: true });
       await durableWrite(journalPath, JSON.stringify(journal));
     }
     const save = () => durableWrite(journalPath, JSON.stringify(journal), true);
@@ -4191,14 +4263,14 @@ async function applyTrialClone(preview, journalDirectory, resume = false) {
     }
     if (journal.phase === "copying") {
       const entries = [{ path: "", kind: "directory", digest: null, size: 0 }, ...journal.sourceEntries];
+      const done = new Set(journal.owned.map((owned) => owned.path));
       for (const entry of entries) {
-        if (journal.owned.some((owned) => owned.path === entry.path))
+        if (done.has(entry.path))
           continue;
         if (entry.kind !== "directory" && entry.kind !== "file")
           throw new Error("Unsupported trial entry.");
         const target = join9(preview.target, entry.path);
-        journal.intent = entry.path;
-        await save();
+        await appendStep(journalPath, "copying", { intent: entry.path });
         if (entry.kind === "directory")
           await mkdir2(target);
         else {
@@ -4210,18 +4282,19 @@ async function applyTrialClone(preview, journalDirectory, resume = false) {
             throw new Error("Trial copy digest mismatch.");
           await syncFile(target);
         }
-        journal.owned.push({ path: entry.path, kind: entry.kind, identity: await identity(target, entry.kind), digest: entry.digest, size: entry.size });
+        const owned = { path: entry.path, kind: entry.kind, identity: await identity(target, entry.kind), digest: entry.digest, size: entry.size };
+        await appendStep(journalPath, "copying", { owned });
+        journal.owned.push(owned);
         delete journal.intent;
-        await save();
       }
       const after = await inspectOnboardingRoot(preview.source);
       if (!after.complete || after.digest !== preview.sourceDigest)
         throw new Error("Trial clone source changed during copy.");
       const marker = JSON.stringify({ version: 1, trial: true, source: preview.source, sourceDigest: preview.sourceDigest, fingerprint });
-      journal.intent = ".lawoss-trial.json";
-      await save();
-      await durableWrite(join9(preview.target, journal.intent), marker);
-      journal.owned.push({ path: journal.intent, kind: "file", identity: await identity(join9(preview.target, journal.intent), "file"), digest: hash(marker), size: Buffer.byteLength(marker) });
+      const markerName = ".lawoss-trial.json";
+      await appendStep(journalPath, "copying", { intent: markerName });
+      await durableWrite(join9(preview.target, markerName), marker);
+      journal.owned.push({ path: markerName, kind: "file", identity: await identity(join9(preview.target, markerName), "file"), digest: hash(marker), size: Buffer.byteLength(marker) });
       delete journal.intent;
       if (preview.conversionPlan) {
         const inspected = await inspectOnboardingRoot(preview.target);
@@ -4298,8 +4371,7 @@ async function recoverTrialClone(preview, journalDirectory, action) {
       assertNoVolatileEntries(await verifyOwned(preview, journal));
     while (journal.owned.length) {
       const owned = journal.owned[journal.owned.length - 1];
-      journal.removal = owned.path;
-      await save();
+      await appendStep(journalPath, "rollback", { removal: owned.path });
       const path = join9(preview.target, owned.path);
       if (await identity(path, owned.kind) !== owned.identity || owned.kind === "file" && await fileDigest(path) !== owned.digest)
         throw new Error("Changed trial output; rollback stopped.");
@@ -4307,9 +4379,9 @@ async function recoverTrialClone(preview, journalDirectory, action) {
         await rmdir2(path);
       else
         await unlinkFile(path);
+      await appendStep(journalPath, "rollback", { removed: owned.path });
       journal.owned.pop();
       delete journal.removal;
-      await save();
     }
     journal.phase = "rolled_back";
     await save();
@@ -4476,7 +4548,7 @@ async function applyOnboarding(preview, options) {
     try {
       await writeFile(path, content, { flag: "wx" });
     } catch (error) {
-      if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST" || await readFile5(path, "utf8") !== content)
+      if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST" || await readFile6(path, "utf8") !== content)
         throw error;
     }
     return { root: preview.root, clientRoot: preview.root, appFiles: "outside" };
@@ -4705,7 +4777,7 @@ import { join as join12 } from "node:path";
 // src/triage/scan.ts
 import { createHash as createHash6 } from "node:crypto";
 import { constants as constants9 } from "node:fs";
-import { lstat as lstat10, mkdir as mkdir4, open as open7, readdir as readdir5, readFile as readFile6, rename as rename2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat10, mkdir as mkdir4, open as open7, readdir as readdir5, readFile as readFile7, rename as rename2, rm as rm3, writeFile as writeFile2 } from "node:fs/promises";
 import { basename as basename6, dirname as dirname8, isAbsolute as isAbsolute8, join as join11, relative as relative8, resolve as resolve10, sep as sep9 } from "node:path";
 
 // src/triage/types.ts
@@ -4788,7 +4860,7 @@ async function verifyTrialClone(rootInput, trialJournalDirectory) {
   if (trialJournalDirectory !== undefined) {
     let journal;
     try {
-      journal = JSON.parse(await readFile6(join11(trialJournalDirectory, `trial-${marker.fingerprint}.json`), "utf8"));
+      journal = JSON.parse(await readFile7(join11(trialJournalDirectory, `trial-${marker.fingerprint}.json`), "utf8"));
     } catch {
       throw new TrialCloneError("K tomuto priečinku chýba záznam o vytvorení skúšobného klona v tejto aplikácii.");
     }
@@ -4907,7 +4979,7 @@ async function scanTriage(rootInput, options = {}) {
   const card = parseFrontmatter(await readSmall(clone.root, clientCard) ?? "") ?? {};
   const language = resolveDocumentLanguage(["sk", "cs", "en"].includes(card.language ?? "") ? card.language : undefined, card.jurisdiction);
   const office = findOfficeDir(clone.root);
-  const config = office ? await readFile6(join11(office, "okf.config")).then(decodeText, () => {
+  const config = office ? await readFile7(join11(office, "okf.config")).then(decodeText, () => {
     return;
   }) : undefined;
   const officeJurisdiction = /^jurisdiction:\s*(sk|cz)\s*$/m.exec(config ?? "")?.[1];
@@ -5470,7 +5542,7 @@ function buildTriagePlan(inventory, options) {
 // src/triage/apply.ts
 import { createHash as createHash8 } from "node:crypto";
 import { constants as constants11 } from "node:fs";
-import { appendFile, copyFile as copyFile2, link, lstat as lstat12, mkdir as mkdir6, open as open9, readdir as readdir7, readFile as readFile7, rmdir as rmdir3 } from "node:fs/promises";
+import { appendFile, copyFile as copyFile2, link, lstat as lstat12, mkdir as mkdir6, open as open9, readdir as readdir7, readFile as readFile8, rmdir as rmdir3 } from "node:fs/promises";
 import { dirname as dirname9, isAbsolute as isAbsolute9, join as join13, resolve as resolve11 } from "node:path";
 class TriageConflictError extends Error {
   code = "triage_conflict";
@@ -5576,7 +5648,7 @@ async function appendEvent2(path, event) {
 async function readEvents2(path) {
   let raw;
   try {
-    raw = await readFile7(path, "utf8");
+    raw = await readFile8(path, "utf8");
   } catch (error) {
     if (missing4(error))
       return [];
@@ -5713,7 +5785,7 @@ async function applyTriagePlan(input, options = {}) {
     const planPath = join13(dir, "plan.json"), eventsPath = join13(dir, "events.jsonl");
     let stored;
     try {
-      stored = JSON.parse(await readFile7(planPath, "utf8"));
+      stored = JSON.parse(await readFile8(planPath, "utf8"));
     } catch (error) {
       if (!missing4(error))
         throw error;
@@ -5816,7 +5888,7 @@ async function readRun(root, runId) {
       throw new Error("Takýto beh roztriedenia v klone nie je.");
     throw error;
   }
-  const plan = parseTriagePlan(JSON.parse(await readFile7(join13(dir, "plan.json"), "utf8")));
+  const plan = parseTriagePlan(JSON.parse(await readFile8(join13(dir, "plan.json"), "utf8")));
   if (plan.root !== root || plan.runId !== runId)
     throw new Error("Záznam roztriedenia patrí inému priečinku.");
   const eventsPath = join13(dir, "events.jsonl");
@@ -6362,6 +6434,9 @@ function realPathInside(realRoot, path) {
     throw new Error(`Nie je bežný súbor: ${logical}`);
   return target;
 }
+function isGeneratedIndex(body) {
+  return body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).every((line) => /^#{1,2} /.test(line) || /^- \[[^\n]*\]\(\.\/[^\n]*\/(?:matter|spis|project|projekt|client|klient)\.md\)$/.test(line) || /^_\([^)]*\)_$/.test(line));
+}
 function render(root, selectedLanguage) {
   const realRoot = realpathSync4.native(root);
   if (!statSync2(realRoot).isDirectory())
@@ -6406,6 +6481,11 @@ function render(root, selectedLanguage) {
 ${body}
 `;
     if (next !== text) {
+      if (!isGeneratedIndex(text.slice(head.length))) {
+        const backup = `index.md.${Date.now()}.bak`;
+        writeFileSync2(join15(realRoot, backup), text, { encoding: "utf8", flag: "wx" });
+        written.push(backup);
+      }
       writeFileSync2(index, next, "utf8");
       written.push("index.md");
     } else

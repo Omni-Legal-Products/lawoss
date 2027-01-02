@@ -104,6 +104,18 @@ describe("fs", () => {
     expect(index).toContain('okf_version: "0.1"');
     expect(index).toContain("[Spisy/Vec A](./Spisy/Vec A/matter.md)");
   });
+  test("render backs up a hand-written index.md once and never a generated one", () => {
+    apply(plan({ type: "klient", dir: root, title: "ACME", date: "2026-09-02" }));
+    const backups = () => readdirSync(root).filter((name) => /^index\.md\.\d+\.bak$/.test(name));
+    render(root);
+    render(root);
+    expect(backups()).toEqual([]);
+    const notes = "# Poznámky\n\nKlient volá v pondelok.\n";
+    writeFileSync(join(root, "index.md"), notes);
+    expect(render(root).written).toContain("index.md");
+    render(root);
+    expect(backups().map((name) => readFileSync(join(root, name), "utf8"))).toEqual([notes]);
+  });
 });
 
 describe("cli", () => {

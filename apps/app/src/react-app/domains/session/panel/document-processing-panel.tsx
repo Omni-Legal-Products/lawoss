@@ -249,7 +249,7 @@ export function DocumentProcessingPanel(props: DocumentProcessingPanelProps) {
         {t("documents.read")}
       </Button> : null}
     </div>)}
-    {readId && previewRecord && current ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{preview?.text}</pre> : null}
+    {readId && previewRecord && canGenerate ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{preview?.text}</pre> : null}
     {!props.isRemote ? <label className="block">{t("documents.case_directory")}<input className="my-1 w-full rounded border border-border bg-background p-1" value={caseDirectory} onChange={event => {
       setCaseDirectory(event.target.value);
       persistDocumentWorkingDirectory(projectKey, event.target.value);

@@ -121,6 +121,8 @@ function AuthorizedFolderItem(props: AuthorizedFolderItemProps) {
 
 export function AuthorizedFoldersPanel(props: AuthorizedFoldersPanelProps) {
   const [serverWorkspaceRoot, setServerWorkspaceRoot] = useState("");
+  // LAWOSS: uloženie nahrádza celý zoznam, preto sa bez načítania nedá pridávať (odobralo by prístup k uloženým).
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
   const [folderState, dispatchFolderState] = useReducer(
     authorizedFoldersReducer,
     initialAuthorizedFoldersState,
@@ -157,7 +159,7 @@ export function AuthorizedFoldersPanel(props: AuthorizedFoldersPanelProps) {
   }, [canReadConfig, canWriteConfig, legalworkServerReady, legalworkServerWorkspaceReady]);
 
   const canPickAuthorizedFolder =
-    isDesktopRuntime() && canWriteConfig && props.activeWorkspaceType === "local";
+    isDesktopRuntime() && canWriteConfig && foldersLoaded && props.activeWorkspaceType === "local";
   const workspaceRootFolder = serverWorkspaceRoot || props.selectedWorkspaceRoot.trim();
   const visibleAuthorizedFolders = useMemo(() => {
     const root = workspaceRootFolder;
@@ -175,6 +177,7 @@ export function AuthorizedFoldersPanel(props: AuthorizedFoldersPanelProps) {
     }
 
     let cancelled = false;
+    setFoldersLoaded(false);
     dispatchFolderState({ type: "loadStart" });
 
     void (async () => {
@@ -182,6 +185,7 @@ export function AuthorizedFoldersPanel(props: AuthorizedFoldersPanelProps) {
         const response = await legalworkClient.listAuthorizedFolders(legalworkWorkspaceId);
         if (cancelled) return;
         setServerWorkspaceRoot(response.workspaceRoot.trim());
+        setFoldersLoaded(true);
         dispatchFolderState({
           type: "loadSuccess",
           folders: response.folders,
@@ -330,7 +334,7 @@ export function AuthorizedFoldersPanel(props: AuthorizedFoldersPanelProps) {
                 />
               ))}
             </ul>
-          ) : (
+          ) : authorizedFoldersError && !foldersLoaded ? null : (
             <Empty>
               <EmptyHeader>
                 <EmptyMedia>

@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { validateChannelPromotion } from './channel-evidence.mjs';
 import { observeAssets, sha256, createPromotionReceipt } from './release-evidence.mjs';
 import { verifyEvidenceChain } from './evidence-revision.mjs';
-import { publishImmutableFiles } from './immutable-upload.mjs';
-const notFound = error => error?.status === 404 || /\(HTTP 404\)/.test(String(error?.stderr ?? ''));
+import { notFound, publishImmutableFiles } from './immutable-upload.mjs';
 const scalar = value => value.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 /** Only the serialized acceptance-resume job writes the fixed platform/arch feed. */

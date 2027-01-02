@@ -1,15 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, open, readFile, rename, rmdir } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { realpath } from "../canonical-path.ts";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { inspectOnboardingRoot, type OnboardingInspection, type TreeEntry } from "./classify.ts";
 import { acquireOnboardingLock, applyOnboardingPlan, parseOnboardingPlan, recoverOnboardingPlan, type OnboardingPlan } from "./transaction.ts";
-import { syncFile, unlinkFile } from "./file-durability.ts";
+import { readAppendLog, syncFile, unlinkFile } from "./file-durability.ts";
 
 export type TrialClone = { source: string; sourceDigest: string; target: string; conversionPlan?: OnboardingPlan };
 type Owned = { path: string; kind: "file" | "directory"; identity: string; digest: string | null; size: number };
 type Journal = { version: 1; fingerprint: string; preview: TrialClone; sourceEntries: TreeEntry[]; owned: Owned[]; intent?: string; removal?: string; conversionPlan?: OnboardingPlan; phase: "copying" | "converting" | "complete" | "rollback" | "rolled_back" };
+/** Krok kopírovania alebo vracania; celý denník by sa inak prepisoval dvakrát na súbor. */
+type Step = { intent: string } | { owned: Owned } | { removal: string } | { removed: string };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const within = (root: string, path: string) => { const rel = relative(root, path); return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`); };
 const missing = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -29,6 +31,37 @@ async function durableWrite(path: string, content: string, replace = false): Pro
   try { await handle.writeFile(content); await handle.sync(); } finally { await handle.close(); }
   if (replace) await rename(temporary, path);
 }
+/**
+ * Kroky fázy `copying` a `rollback` idú do vlastného pripisovaného súboru vedľa denníka; celý denník sa
+ * zapíše len pri zmene fázy. Denník zo staršej verzie tento súbor nemá a všetko nesie v sebe.
+ */
+const stepsPath = (journalPath: string, phase: Journal["phase"]) => journalPath.replace(/\.json$/, `.${phase}.jsonl`);
+async function appendStep(journalPath: string, phase: Journal["phase"], step: Step): Promise<void> {
+  const handle = await open(stepsPath(journalPath, phase), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+  try { await handle.writeFile(`${JSON.stringify(step)}\n`); await handle.sync(); } finally { await handle.close(); }
+}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+function parseOwned(value: unknown): Owned | null {
+  if (!isRecord(value)) return null;
+  const { path, kind, identity: id, digest, size } = value;
+  return typeof path === "string" && (kind === "file" || kind === "directory") && typeof id === "string" && (digest === null || typeof digest === "string") && typeof size === "number"
+    ? { path, kind, identity: id, digest, size } : null;
+}
+/** Prehratie krokov je opakovateľné: krok, ktorý už denník obsahuje, nič nezmení. */
+async function replaySteps(journalPath: string, journal: Journal): Promise<void> {
+  if (journal.phase !== "copying" && journal.phase !== "rollback") return;
+  const owned = new Map(journal.owned.map(entry => [entry.path, entry]));
+  for (const step of await readAppendLog(stepsPath(journalPath, journal.phase))) {
+    if (!isRecord(step)) throw new Error("Invalid trial journal step.");
+    const entry = parseOwned(step.owned);
+    if (entry) { owned.set(entry.path, entry); if (journal.intent === entry.path) delete journal.intent; }
+    else if (typeof step.intent === "string") { if (!owned.has(step.intent)) journal.intent = step.intent; }
+    else if (typeof step.removal === "string") journal.removal = step.removal;
+    else if (typeof step.removed === "string") { owned.delete(step.removed); delete journal.removal; }
+    else throw new Error("Invalid trial journal step.");
+  }
+  journal.owned = [...owned.values()];
+}
 async function context(preview: TrialClone, journalDirectory: string) {
   for (const path of [preview.source, dirname(preview.target), journalDirectory]) {
     if (!isAbsolute(path) || await realpath(path) !== resolve(path) || !(await lstat(path)).isDirectory()) throw new Error("Trial cloning requires existing canonical directories.");
@@ -43,6 +76,7 @@ async function readJournal(path: string, fingerprint: string): Promise<Journal |
     if (!(await lstat(path)).isFile() || (await lstat(path)).isSymbolicLink()) throw new Error("Unsafe trial journal.");
     const value = JSON.parse(await readFile(path, "utf8")) as Journal;
     if (value.version !== 1 || value.fingerprint !== fingerprint || hash(JSON.stringify(value.preview)) !== fingerprint || !Array.isArray(value.owned)) throw new Error("Invalid trial journal.");
+    await replaySteps(path, value);
     return value;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
@@ -87,6 +121,7 @@ export async function applyTrialClone(preview: TrialClone, journalDirectory: str
       if (source.entries.some(entry => entry.path === ".lawoss-trial.json")) throw new Error("Source is already a trial clone.");
       try { await lstat(preview.target); throw new Error("Trial destination already exists."); } catch (error) { if (!missing(error)) throw error; }
       journal = { version: 1, fingerprint, preview, sourceEntries: source.entries, owned: [], phase: "copying" };
+      for (const phase of ["copying", "rollback"] as const) await rm(stepsPath(journalPath, phase), { force: true });
       await durableWrite(journalPath, JSON.stringify(journal));
     }
     const save = () => durableWrite(journalPath, JSON.stringify(journal), true);
@@ -97,11 +132,12 @@ export async function applyTrialClone(preview: TrialClone, journalDirectory: str
     }
     if (journal.phase === "copying") {
       const entries: TreeEntry[] = [{ path: "", kind: "directory", digest: null, size: 0 }, ...journal.sourceEntries];
+      const done = new Set(journal.owned.map(owned => owned.path));
       for (const entry of entries) {
-        if (journal.owned.some(owned => owned.path === entry.path)) continue;
+        if (done.has(entry.path)) continue;
         if (entry.kind !== "directory" && entry.kind !== "file") throw new Error("Unsupported trial entry.");
         const target = join(preview.target, entry.path);
-        journal.intent = entry.path; await save();
+        await appendStep(journalPath, "copying", { intent: entry.path });
         if (entry.kind === "directory") await mkdir(target);
         else {
           const sourcePath = join(preview.source, entry.path);
@@ -110,15 +146,18 @@ export async function applyTrialClone(preview: TrialClone, journalDirectory: str
           if (await fileDigest(target) !== entry.digest) throw new Error("Trial copy digest mismatch.");
           await syncFile(target);
         }
-        journal.owned.push({ path: entry.path, kind: entry.kind, identity: await identity(target, entry.kind), digest: entry.digest, size: entry.size });
-        delete journal.intent; await save();
+        const owned: Owned = { path: entry.path, kind: entry.kind, identity: await identity(target, entry.kind), digest: entry.digest, size: entry.size };
+        await appendStep(journalPath, "copying", { owned });
+        journal.owned.push(owned);
+        delete journal.intent;
       }
       const after = await inspectOnboardingRoot(preview.source);
       if (!after.complete || after.digest !== preview.sourceDigest) throw new Error("Trial clone source changed during copy.");
       const marker = JSON.stringify({ version: 1, trial: true, source: preview.source, sourceDigest: preview.sourceDigest, fingerprint });
-      journal.intent = ".lawoss-trial.json"; await save();
-      await durableWrite(join(preview.target, journal.intent), marker);
-      journal.owned.push({ path: journal.intent, kind: "file", identity: await identity(join(preview.target, journal.intent), "file"), digest: hash(marker), size: Buffer.byteLength(marker) });
+      const markerName = ".lawoss-trial.json";
+      await appendStep(journalPath, "copying", { intent: markerName });
+      await durableWrite(join(preview.target, markerName), marker);
+      journal.owned.push({ path: markerName, kind: "file", identity: await identity(join(preview.target, markerName), "file"), digest: hash(marker), size: Buffer.byteLength(marker) });
       delete journal.intent;
       if (preview.conversionPlan) {
         const inspected = await inspectOnboardingRoot(preview.target);
@@ -161,11 +200,12 @@ export async function recoverTrialClone(preview: TrialClone, journalDirectory: s
     if (journal.owned.length) assertNoVolatileEntries(await verifyOwned(preview, journal));
     while (journal.owned.length) {
       const owned = journal.owned[journal.owned.length - 1]!;
-      journal.removal = owned.path; await save();
+      await appendStep(journalPath, "rollback", { removal: owned.path });
       const path = join(preview.target, owned.path);
       if (await identity(path, owned.kind) !== owned.identity || owned.kind === "file" && await fileDigest(path) !== owned.digest) throw new Error("Changed trial output; rollback stopped.");
       if (owned.kind === "directory") await rmdir(path); else await unlinkFile(path);
-      journal.owned.pop(); delete journal.removal; await save();
+      await appendStep(journalPath, "rollback", { removed: owned.path });
+      journal.owned.pop(); delete journal.removal;
     }
     journal.phase = "rolled_back"; await save();
   } finally { await unlock(); }

@@ -18,7 +18,7 @@ import { nestedClientCardFolder } from "./nested-client-card";
 
 /** Klient z prehľadu OKF: priečinok s kartou klienta (`client.md`/`klient.md`), absolútne, a jeho meno. */
 export type CardClient = { folder: string; name: string };
-export type OtherClientFolder = { kind: "inside"; name: string } | { kind: "contains"; names: string[] } | { kind: "uncertain" };
+export type OtherClientFolder = { kind: "inside"; name: string } | { kind: "several"; names: string[] } | { kind: "contains"; names: string[] } | { kind: "uncertain" };
 
 const GLOB = /[*?]/;
 /** Ako `UNCERTAIN_CHARS` na serveri: pri týchto znakoch sa nedá povedať, kam rozsah siaha. */
@@ -50,7 +50,7 @@ function relation(folder: string, root: string): "inside" | "contains" | null {
 
 /**
  * Patrí rozsah otázky inému klientovi ako klient chatu? Klient = priečinok s kartou (spisy klienta sú ten istý klient).
- * `inside`: cieľ leží v inom klientovi alebo sa vzor rozvinie len naň; `contains`: cieľ alebo vzor siaha aj na iných
+ * `inside`: cieľ leží v inom klientovi alebo sa vzor rozvinie len naň; `several`: otázka má priečinky viacerých iných klientov; `contains`: cieľ alebo vzor siaha aj na iných
  * klientov (`…/Klienti`, `…/Klienti/*`, `…/Prax/K*`); `uncertain`: rozsah so znakmi `[ ] { } $ \``. Chat mimo známeho
  * klienta sa nerieši.
  */
@@ -62,6 +62,8 @@ export function otherClientFolder(patterns: readonly string[], chatDirectory: st
   const own = byDepth.find((client) => within(client.folder, chat));
   if (!own) return null;
   const contained = new Set<string>();
+  // Jedna otázka môže mať viac priečinkov; karta musí pomenovať klienta každého z nich, nie len prvého.
+  const inside = new Set<string>();
   let uncertain = false;
   for (const pattern of patterns) {
     const folder = patternFolder(pattern);
@@ -72,15 +74,17 @@ export function otherClientFolder(patterns: readonly string[], chatDirectory: st
     const holds = others.filter((client) => relation(folder, client.folder) === "contains");
     const ownTouched = relation(folder, own.folder) !== null;
     if (GLOB.test(folder)) {
-      if (!ownTouched && reached.length === 1 && !holds.length) return { kind: "inside", name: reached[0]!.name };
+      if (!ownTouched && reached.length === 1 && !holds.length) { inside.add(reached[0]!.name); continue; }
     } else {
       // Cesta bez `*` patrí najhlbšiemu klientovi (klient vnútri klienta je iný klient).
       const deepest = byDepth.find((client) => relation(folder, client.folder) === "inside");
-      if (deepest && deepest !== own) return { kind: "inside", name: deepest.name };
+      if (deepest && deepest !== own) { inside.add(deepest.name); continue; }
     }
     for (const client of GLOB.test(folder) ? [...reached, ...holds] : holds) contained.add(client.name);
   }
-  if (contained.size) return { kind: "contains", names: [...contained] };
+  if (contained.size) return { kind: "contains", names: [...new Set([...inside, ...contained])] };
+  const [only, ...rest] = inside;
+  if (only !== undefined) return rest.length ? { kind: "several", names: [only, ...rest] } : { kind: "inside", name: only };
   return uncertain ? { kind: "uncertain" } : null;
 }
 
@@ -94,7 +98,7 @@ export function otherClientFolderText(found: OtherClientFolder | null): string |
   if (found.kind === "inside") return t("lawoss.permission_card.other_client", undefined, { name: found.name });
   const more = found.names.length - NAMED_CLIENTS;
   const names = found.names.slice(0, NAMED_CLIENTS).join(", ") + (more > 0 ? ` ${t("lawoss.permission_card.more_clients", undefined, { count: String(more) })}` : "");
-  return t("lawoss.permission_card.other_clients_inside", undefined, { names });
+  return t(found.kind === "several" ? "lawoss.permission_card.other_clients" : "lawoss.permission_card.other_clients_inside", undefined, { names });
 }
 
 const folderName = (folder: string): string => folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? folder;

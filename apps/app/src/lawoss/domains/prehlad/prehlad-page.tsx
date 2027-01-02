@@ -24,7 +24,7 @@ export function RealOverview({ data }: { data: OkfReadResult }) {
   const { locale, text } = useMatterText();
   const now = today();
   const fortnight = addDays(now, 14);
-  const soon = data.upcomingDeadlines.filter((d) => d.date <= fortnight);
+  const soon = data.upcomingDeadlines.filter((d) => d.invalid || d.date <= fortnight);
   const dueToday = data.upcomingDeadlines.filter((d) => d.date === now).length;
   // Stejná totožnost jako v součtu úkolů: sdílený soubor = jedna úloha.
   const withDue = new Set(data.matters.flatMap((m) => m.openTasks.filter((t) => t.due).map((t) => recordKey(m.path, t)))).size;
@@ -103,7 +103,7 @@ export function RealOverview({ data }: { data: OkfReadResult }) {
                 </small>
               </span>
               <span className="lw-ref">{d.matter.matterRef ?? d.recordId}</span>
-              <span className="lw-st">{text("recorded")}</span>
+              <span className={`lw-st${d.invalid ? " warn" : ""}`}>{text(d.invalid ? "review" : "recorded")}</span>
             </Link>
           ))
         )}

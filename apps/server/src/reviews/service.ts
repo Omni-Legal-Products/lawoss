@@ -299,21 +299,25 @@ export class ReviewService {
   }
   private async run(workspace: WorkspaceInfo, snapshot: SavedReview, input: ReturnType<typeof RunReviewSchema.parse>, controller: AbortController, blocked: Map<string, NonNullable<ReviewCell["blockedBy"]>>, actor: Actor) {
     const store = new ReviewStore(workspace.path), signal = controller.signal, group = this.key(workspace, snapshot.id);
-    let preparationJobId: string | undefined, preparationJob: Promise<string> | undefined;
-    const cancelPreparation = () => { if (preparationJobId) void this.preparation.cancel(workspace.path, preparationJobId).catch(() => undefined); };
+    const preparationJobIds = new Set<string>();
+    let preparationJob: Promise<string> | undefined;
+    const cancelPreparation = () => { for (const id of preparationJobIds) void this.preparation.cancel(workspace.path, id).catch(() => undefined); };
     signal.addEventListener("abort", cancelPreparation, { once: true });
     // Lazily pin one OCR configuration when this review first reaches a document worker.
     // Queued documents hold paths only; extracted evidence is bounded by document workers.
-    const prepare = () => preparationJob ??= (async () => {
+    const prepared = new Set(snapshot.documents.filter(document => /\.(pdf|png|jpe?g|webp)$/i.test(document.path)
+      && snapshot.cells.some(cell => cell.documentId === document.id && cell.status === "queued")).map(document => document.path));
+    const startPreparation = async (files: string[]) => {
       signal.throwIfAborted();
-      const files = snapshot.documents.filter(document => /\.(pdf|png|jpe?g|webp)$/i.test(document.path)
-        && snapshot.cells.some(cell => cell.documentId === document.id && cell.status === "queued")).map(document => document.path);
       // LAWOSS: page layout only on the lawyer's explicit request (lawoss/layout-on-demand.ts).
-      preparationJobId = (await this.preparation.start(workspace.path, { files, force: input.reprocess, ocr: reviewOcr(snapshot.settings), layout: input.layout ?? false }, workspaceContentPath(workspace))).id;
+      const { id } = await this.preparation.start(workspace.path, { files, force: input.reprocess, ocr: reviewOcr(snapshot.settings), layout: input.layout ?? false }, workspaceContentPath(workspace));
+      preparationJobIds.add(id);
       if (signal.aborted) cancelPreparation();
       signal.throwIfAborted();
-      return preparationJobId;
-    })();
+      return id;
+    };
+    // LAWOSS: a finished document whose file changed is queued again only inside the run, so the shared job does not list it.
+    const prepare = (path: string) => prepared.has(path) ? preparationJob ??= startPreparation([...prepared]) : startPreparation([path]);
     try {
       const jobs = snapshot.documents.filter(document => (!input.documentIds || input.documentIds.includes(document.id))
         && (!input.retryFailed || snapshot.cells.some(cell => cell.documentId === document.id && cell.status === "queued"))).map(document => this.scheduler.documents.run(group, "documents", signal, async () => {
@@ -336,7 +340,7 @@ export class ReviewService {
           // Do not re-read the entire review snapshot for every cell start.
           const queuedColumns = new Set(current.cells.filter(cell => selected(cell) && cell.status === "queued").map(cell => cell.columnKey));
           await store.update(snapshot.id, review => { const item = review.documents.find(item => item.id === document.id)!; item.status = "preparing"; item.error = null; });
-          const jobId = /\.(pdf|png|jpe?g|webp)$/i.test(document.path) ? await prepare() : undefined;
+          const jobId = /\.(pdf|png|jpe?g|webp)$/i.test(document.path) ? await prepare(document.path) : undefined;
           const evidence = await prepareReviewEvidence({ workspace: workspace.path, contentPath: workspaceContentPath(workspace), path: document.path, preparation: this.preparation, preparationJobId: jobId, signal, force: input.reprocess,
             onProgress: async progress => { await store.update(snapshot.id, review => { const item = review.documents.find(item => item.id === document.id)!; item.completedPages = progress.completedPages; item.pageCount = progress.pageCount; }); },
           });
@@ -400,7 +404,12 @@ export class ReviewService {
     if (!document) throw new ApiError(404, "review_document_not_found", "Document not found in this review.");
     const { hash } = await sourceHash(workspaceFileRoot(workspace, document.path), document.path);
     if (document.sourceHash !== hash || (expectedHash && expectedHash !== hash)) {
-      if (review.status !== "running") await new ReviewStore(workspace.path).update(id, current => { for (const cell of current.cells.filter(cell => cell.documentId === documentId)) cell.status = "stale"; current.status = "needs_review"; });
+      if (review.status !== "running") await new ReviewStore(workspace.path).update(id, current => {
+        // LAWOSS: an answer already rerun against the current file stays valid next to one that was not.
+        const outdated = current.cells.filter(cell => cell.documentId === documentId && cell.result && cell.result.sourceHash !== hash);
+        for (const cell of outdated) cell.status = "stale";
+        if (outdated.length) current.status = "needs_review";
+      });
       throw new ApiError(409, "review_source_changed", "The source has changed since this review. Rerun it before using the old evidence.");
     }
     return { path: document.path, sourceHash: hash };

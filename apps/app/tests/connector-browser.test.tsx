@@ -23,7 +23,7 @@ const props: ExtensionsViewProps = {
   skillTools: { importedPackages: async () => [], removeImportedPackage: async () => {}, revealSkillsFolder: noop },
   mcpView: <McpView busy={false} selectedWorkspaceRoot="/test" isRemoteWorkspace={false} mcpServers={[]} mcpStatus={null} mcpStatuses={{}} mcpConnectingName={null} selectedMcp={null} setSelectedMcp={noop} quickConnect={[]} connectMcp={noop} authorizeMcp={noop} logoutMcpAuth={noop} removeMcp={noop} />,
 };
-function render(connection?: string, overrides: Partial<ExtensionsViewProps> = {}, packages: ImportedPlugin[] = [], firm = false) {
+function render(connection?: string, overrides: Partial<ExtensionsViewProps> = {}, packages: ImportedPlugin[] = [], firm = false, library = "") {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   cache.setQueryData(["settings", "connector-accounts", client.baseUrl], { configured: true, requiresSignIn: false, connectors: [{ id: "gmail", connections: [{ id: "personal", needsReconnect: true }] }] });
   const storage = { ...storageInputSchema.parse({ name: "Matter documents", config: { kind: "webdav", endpoint: "https://example.invalid/files" } }), id: "first", updatedAt: 1, configuredSecrets: [], ...(firm ? { team: { orgId: "firm", version: 1, installed: true } } : {}) };
@@ -32,7 +32,7 @@ function render(connection?: string, overrides: Partial<ExtensionsViewProps> = {
   cache.setQueryData(["browser-passwords", client.baseUrl], { items: [{ id: "beck-personal", label: "Beck personal", origin: "https://beck-online.beck.de", username: "test", websites: [{ providerId: "beck-online", url: "https://beck-online.beck.de/Home", name: "beck-online" }] }] });
   cache.setQueryData(["integration-packages", client.baseUrl, "test"], packages);
   cache.setQueryData(["firm-hub"], { items: [] });
-  const html = renderToStaticMarkup(<MemoryRouter initialEntries={[`/settings/extensions${connection ? `?connection=${encodeURIComponent(connection)}` : ""}`]}><QueryClientProvider client={cache}><PlatformProvider value={createDefaultPlatform()}><ExtensionsView {...props} {...overrides} /></PlatformProvider></QueryClientProvider></MemoryRouter>);
+  const html = renderToStaticMarkup(<MemoryRouter initialEntries={[`/settings/extensions?${new URLSearchParams({ ...(connection ? { connection } : {}), ...(library ? { library } : {}) })}`]}><QueryClientProvider client={cache}><PlatformProvider value={createDefaultPlatform()}><ExtensionsView {...props} {...overrides} /></PlatformProvider></QueryClientProvider></MemoryRouter>);
   cache.clear(); return html;
 }
 
@@ -208,4 +208,15 @@ test("catalog categories place storage and Eigenwelt tools correctly and omit th
   expect(ui?.iconSrc).toContain("legalwork-mark-dark.svg");
   // 🟡 LAWOSS: without the LegalWork source the Eigenwelt category has no entries and is not offered.
   expect(render()).not.toContain("Eigenwelt Extensions");
+});
+
+// LAWOSS (audit L025-01, L025-31): dôvod zlyhania a export konfigurácie mala len obrazovka, ktorú appka nezobrazuje.
+test("the connector page shows why a connector was not saved and offers the configuration export", () => {
+  const view = (servers: { name: string; config: { type: "remote"; url: string } }[], status: string | null) => ({ ...props.mcpView, props: { ...props.mcpView.props, mcpServers: servers, mcpStatus: status } });
+  const server = { name: "registre", config: { type: "remote" as const, url: "https://example.invalid/mcp" } };
+  expect(render(undefined, { mcpView: view([server], "Konektor sa neuložil") })).toContain("Konektor sa neuložil");
+  expect(render("server:registre", { mcpView: view([server], "Konektor sa neuložil") })).toContain("Konektor sa neuložil");
+  const exportOffered = (servers: typeof server[]) => render(undefined, { mcpView: view(servers, null) }, [], false, "installed").includes("Export MCP");
+  expect(exportOffered([server])).toBe(true);
+  expect(exportOffered([])).toBe(false);
 });

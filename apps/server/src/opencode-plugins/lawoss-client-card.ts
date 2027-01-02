@@ -60,7 +60,7 @@ export async function updateClientCard(input: z.output<typeof clientCardChangesS
   if (!context.sessionID || !context.directory) throw new Error("Changing the client card requires a chat in a client's folder.");
   const ask = context.ask;
   if (!ask) throw new Error("Changing the client card needs the user's approval, but approval requests are unavailable.");
-  const own = chatWorkspace(await listWorkspaces(context), context.directory);
+  const own = await chatWorkspace(await listWorkspaces(context), context.directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
   const card = await readCard(context, own.id);
   if (!card) return answer({ changed: false, code: "no_card", note: NOTES.no_card });

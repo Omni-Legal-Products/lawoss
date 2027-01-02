@@ -250,10 +250,17 @@ export function realPathInside(realRoot: string, path: string): string {
   return target;
 }
 
+/** Obsah, ktorý vytvoril OKF: len nadpisy, odkazy na karty a riadok „zatiaľ žiadne“. Čokoľvek iné napísal človek. */
+function isGeneratedIndex(body: string): boolean {
+  return body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).every((line) =>
+    /^#{1,2} /.test(line) || /^- \[[^\n]*\]\(\.\/[^\n]*\/(?:matter|spis|project|projekt|client|klient)\.md\)$/.test(line) || /^_\([^)]*\)_$/.test(line));
+}
+
 /**
  * Pregeneruje odvodené súbory: CLAUDE.md ako mirror AGENTS.md (iba ak chýba
  * alebo sa líši — pôvodný obsah sa pred synchronizáciou zálohuje) a
- * zoznam entít v index.md (iba telo pod frontmatterom, ak index existuje).
+ * zoznam entít v index.md (iba telo pod frontmatterom, ak index existuje;
+ * ručne písaný text sa pred prepísaním tiež zálohuje).
  */
 export function render(root: string, selectedLanguage?: DocumentLanguage): { written: string[]; kept: string[] } {
   // Koreň môže byť alias (napr. /tmp, ~/Dropbox); záleží na jeho skutočnej ceste.
@@ -291,7 +298,14 @@ export function render(root: string, selectedLanguage?: DocumentLanguage): { wri
       ? cards.map((rel) => `- [${rel.split("/").slice(0, -1).join("/")}](./${rel})`).join("\n")
       : { cs: "_(zatím žádné)_", sk: "_(zatiaľ žiadne)_", en: "_(none yet)_" }[language];
     const next = `${head}\n\n# ${{ cs: "Obsah", sk: "Obsah", en: "Contents" }[language]}\n\n${body}\n`;
-    if (next !== text) { writeFileSync(index, next, "utf8"); written.push("index.md"); } else kept.push("index.md");
+    if (next !== text) {
+      if (!isGeneratedIndex(text.slice(head.length))) {
+        const backup = `index.md.${Date.now()}.bak`;
+        writeFileSync(join(realRoot, backup), text, { encoding: "utf8", flag: "wx" });
+        written.push(backup);
+      }
+      writeFileSync(index, next, "utf8"); written.push("index.md");
+    } else kept.push("index.md");
   }
   return { written, kept };
 }

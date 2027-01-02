@@ -51,6 +51,7 @@ import type { FormInfo } from "@opencode/client";
 import { NativeFormPanel } from "../../session/modals/native-form-panel";
 import { t } from "@/i18n";
 import { primaryChatGptMethod, providerMethodLabel } from "@/lawoss/providers/method-labels";
+import { parseTokenCount } from "@/lawoss/domains/ai/token-count"; // 🟡 LAWOSS: „128 000“ a „128k“
 import { isCommercialSurfaceHidden } from "@/lawoss/feature-flags";
 import { commonProviders } from "@/lawoss/domains/ai/provider-list";
 import type {
@@ -109,12 +110,6 @@ function inferReasoningFromId(id: string): boolean {
     value.includes("reason") ||
     value.includes("thinking")
   );
-}
-
-/** A positive whole number of tokens from a form field, or null when blank or invalid. */
-function parseTokenCount(value: string): number | null {
-  const parsed = Number.parseInt(value.trim(), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 

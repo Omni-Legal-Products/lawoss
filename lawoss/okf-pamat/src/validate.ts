@@ -18,7 +18,7 @@
 
 import type { OkfRecord } from "./record.ts";
 import {
-  AML_REQUIRED, PERSON_KINDS, SENSITIVE_FIELDS, EVIDENCE_KINDS,
+  AML_REQUIRED, SCREENING_PROVISION, PERSON_KINDS, SENSITIVE_FIELDS, EVIDENCE_KINDS,
   fieldLabel, needleFields, truthDigest, FIELDS, EVENT_KINDS, canonicalEventKind, isRecordType, isoDay,
   type FieldDef, type Jurisdiction,
 } from "./schema.ts";
@@ -45,6 +45,8 @@ interface Needle {
   readonly label: string;
   readonly source: string;
   readonly strength: Strength;
+  /** Zhoda na kmeň mena v inom páde, nie na presný tvar. */
+  readonly inflected?: true;
 }
 
 /**
@@ -85,9 +87,13 @@ function atWordBoundary(body: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "u");
 }
 
-/** Právne formy sa odstraňujú, aby „Gh Real Estate" chytilo aj bez „s.r.o.". */
+/**
+ * Právne formy sa odstraňujú, aby „Gh Real Estate" chytilo aj bez „s.r.o.".
+ * Najprv SK a CZ skratky, potom slovné a zahraničné formy. Tie musí od názvu
+ * oddeľovať medzera alebo čiarka, inak by „ag" či „se" odsekli koniec slova.
+ */
 const LEGAL_FORM =
-  /[\s,]*(spol\.?\s*s\s*r\.?\s*o\.?|s\.?\s*r\.?\s*o\.?|a\.\s*s\.?|v\.\s*o\.\s*s\.?|o\.\s*p\.\s*s\.?|z\.\s*s\.?|z\.\s*u\.?|k\.\s*s\.?)\s*$/;
+  /(?:[\s,]*(?:spol\.?\s*s\s*r\.?\s*o\.?|s\.?\s*r\.?\s*o\.?|j\.\s*s\.\s*a\.?|a\.\s*s\.?|v\.\s*o\.\s*s\.?|o\.\s*p\.\s*s\.?|z\.\s*s\.?|z\.\s*u\.?|k\.\s*s\.?|s\.\s*p\.?|n\.\s*o\.?)|[\s,]+(?:akciova spolocnost|akciova spolecnost|jednoducha spolocnost na akcie|gmbh(?:\s*&\s*co\.?\s*kg)?|ag|kg|se|ltd\.?|limited|llc|plc|inc\.?|corp\.?|kft\.?|zrt\.?|nyrt\.?|sp\.\s*z\s*o\.\s*o\.?|s\.\s*a\.?|s\.\s*p\.\s*a\.?|s\.\s*r\.\s*l\.?|b\.\s*v\.?|n\.\s*v\.?))\s*$/;
 
 /**
  * Presný identifikátor (IČO, rodné číslo, číslo dokladu). Hľadá sa aj keď
@@ -133,8 +139,17 @@ function nameTokens(title: string): { all: string[]; tokens: string[]; legalForm
   return { all, tokens: all.filter((t) => t.length >= 2), legalForm: stripped !== n };
 }
 
+/**
+ * Meno osoby sa píše aj priezviskom napred: „Novák Ján" na karte a „Ján Novák"
+ * v rozsudku je tá istá osoba. Obchodná firma poradie slov nemení.
+ */
+function nameOrders(all: readonly string[], person: boolean): string[][] {
+  if (!person || all.length < 2 || all.length > 4) return [[...all]];
+  return [[...all], [...all.slice(1), ...all.slice(0, 1)], [...all.slice(-1), ...all.slice(0, -1)]];
+}
+
 function nameNeedle(title: string, source: string): Needle | undefined {
-  const { all, tokens } = nameTokens(title);
+  const { all, tokens, legalForm } = nameTokens(title);
   if (tokens.length === 0) return undefined;
 
   let strength: Strength;
@@ -146,7 +161,8 @@ function nameNeedle(title: string, source: string): Needle | undefined {
   // Vzor sa stavia zo všetkých slov vrátane jednopísmenových — „Kolář a Klaudy"
   // by inak hľadalo „kolar\s+klaudy" a v texte, kde spojka je, nikdy nesadlo.
   // Sila sa posudzuje bez nich, aby samotné „a" nerobilo z názvu silnú jehlu.
-  const body = all.map(escapeRegex).join("\\s+");
+  const body = nameOrders(all, !legalForm && all.length === tokens.length)
+    .map((order) => order.map(escapeRegex).join("\\s+")).join("|");
   return { pattern: atWordBoundary(body), label: title, source, strength };
 }
 
@@ -178,11 +194,40 @@ function surnameNeedle(title: string, source: string): Needle | undefined {
   return { pattern: atWordBoundary(escapeRegex(surname)), label: surname, source, strength: "weak" };
 }
 
-/** Všetky jehly mena osoby: celé meno, iniciála s priezviskom, samotné priezvisko. */
+/**
+ * Vzor slova v ktoromkoľvek páde: kmeň bez koncovej samohlásky a najviac štyri
+ * písmená koncovky. „Peter" → „Petra" a „Hudec" → „Hudca" strácajú pohyblivé
+ * „e", „Procházka" → „Procházce" mení k na c.
+ */
+function inflectedToken(token: string): string | undefined {
+  const stem = token.replace(/[aeiouy]+$/, "");
+  if (stem.length < 2) return undefined;
+  const mobile = /^(.+[^aeiouy])[eo]([rlkc])$/.exec(stem);
+  const last = (c: string): string => (c === "k" ? "[kc]" : escapeRegex(c));
+  const body = mobile
+    ? `${escapeRegex(mobile[1] ?? "")}[eo]?${last(mobile[2] ?? "")}`
+    : `${escapeRegex(stem.slice(0, -1))}${last(stem.slice(-1))}`;
+  return `${body}\\p{L}{0,4}`;
+}
+
+/**
+ * Skloňované celé meno: „žaloba Jána Nováka". Zhoda na kmeň je neistá („Jana
+ * Nováková" je iná osoba než „Ján Novák"), preto iba varuje a neblokuje.
+ */
+function inflectedNeedle(title: string, source: string): Needle | undefined {
+  const { all, tokens, legalForm } = nameTokens(title);
+  if (legalForm || tokens.length < 2 || tokens.length > 4 || all.length !== tokens.length) return undefined;
+  const parts = tokens.map(inflectedToken).filter((p): p is string => p !== undefined);
+  if (parts.length !== tokens.length) return undefined;
+  const body = nameOrders(parts, true).map((order) => order.join("\\s+")).join("|");
+  return { pattern: atWordBoundary(body), label: title, source, strength: "weak", inflected: true };
+}
+
+/** Všetky jehly mena osoby: celé meno, iniciála s priezviskom, samotné priezvisko, skloňované meno. */
 function personNeedles(name: string, source: string): Needle[] {
   // „Mária Tajná, nar. 1970" alebo „Peter Konateľ (konateľ)" — meno je pred čiarkou či zátvorkou.
   const clean = name.split(/[,;(]/)[0] ?? name;
-  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source)]
+  return [nameNeedle(clean, source), initialsNeedle(clean, source), surnameNeedle(clean, source), inflectedNeedle(clean, source)]
     .filter((n): n is Needle => n !== undefined);
 }
 
@@ -326,7 +371,8 @@ function leakFinding(r: OkfRecord, n: Needle, nameSeverity: "error" | "warning" 
       recordId: r.id,
       message:
         `Právny prameň ${r.id} obsahuje „${n.label}" — zhoda so subjektom ${n.source}, ` +
-        `ale meno je krátke a môže ísť o zhodu náhodou. Posúď a buď ho prepíš, alebo nechaj.`,
+        `${n.inflected ? "v inom páde alebo pri inej osobe s podobným menom" : "ale meno je krátke a môže ísť o zhodu náhodou"}. ` +
+        `Posúď a buď ho prepíš, alebo nechaj.`,
     };
   }
   return {
@@ -347,7 +393,8 @@ function leakFinding(r: OkfRecord, n: Needle, nameSeverity: "error" | "warning" 
 function escalateCombined(r: OkfRecord, hits: readonly Needle[]): Finding | undefined {
   const bySource = new Map<string, Set<string>>();
   for (const n of hits) {
-    if (n.strength !== "weak") continue;
+    // Skloňované meno a jeho vlastné priezvisko sú tá istá časť identifikácie, nie dve.
+    if (n.strength !== "weak" || (n.inflected && hits.some((h) => h !== n && h.strength === "weak" && h.source === n.source && normalize(n.label).split(" ").includes(normalize(h.label))))) continue;
     const labels = bySource.get(n.source) ?? new Set<string>();
     labels.add(normalize(n.label));
     bySource.set(n.source, labels);
@@ -781,7 +828,7 @@ export function validateStore(
 
   const screenings = records.filter((r) => r.type === "screening");
 
-  // § 9 — priebežná kontrola. Preverenie s uplynutou platnosťou treba zopakovať.
+  // Priebežná kontrola. Preverenie s uplynutou platnosťou treba zopakovať.
   for (const r of screenings) {
     if (r.valid_until && r.valid_until < today) {
       findings.push({
@@ -790,7 +837,8 @@ export function validateStore(
         recordId: r.id,
         message:
           `Preverenie ${r.id} platilo do ${r.valid_until} a je po lehote. ` +
-          `§ 9 AML zákona vyžaduje priebežnú kontrolu — zopakuj a založ nový záznam.`,
+          `AML predpis${SCREENING_PROVISION[r.jurisdiction as Jurisdiction] ? ` (${SCREENING_PROVISION[r.jurisdiction as Jurisdiction]})` : ""} ` +
+          `vyžaduje priebežnú kontrolu — zopakuj a založ nový záznam.`,
       });
     }
   }

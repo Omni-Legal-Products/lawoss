@@ -13,9 +13,13 @@ import { resolveWorkspaceFile, type WorkspaceRoots } from "../project-storage-pa
 const TEXT = new Set(["", ".rtf", ".js", ".ts", ".tsx", ".jsx", ".py", ".css", ".sql", ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".yaml", ".yml", ".html", ".htm", ".log"]);
 export const CORPUS_EXTENSIONS = new Set([...TEXT, ".eml", ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".png", ".jpg", ".jpeg", ".webp"]);
 const MAX_TEXT = 2_000_000;
+// LAWOSS: Office splits one word into several runs when its formatting or language changes, so run and other
+// inline tags go without a space. Breaks, tabs and `text:s` stay separators like every other tag.
+const RUN_PROPERTIES = /<((?:\w+:)?rPr)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g;
+const INLINE_TAGS = /<\/?(?:(?:\w+:)?[rt]|text:(?:span|a|bookmark|bookmark-start|bookmark-end|soft-page-break)|span|b|i|em|strong|u|s|sub|sup|font|mark|small)(?=[\s/>])[^>]*>/gi;
 function xmlText(value: string) {
   return value.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<\/(?:\w+:)?(?:p|row|tr|table-row|h[1-6])>/g, "\n").replace(/<[^>]*>/g, " ")
+    .replace(/<\/(?:\w+:)?(?:p|row|tr|table-row|h[1-6])>/g, "\n").replace(RUN_PROPERTIES, "").replace(INLINE_TAGS, "").replace(/<[^>]*>/g, " ")
     .replace(/&#(x[\da-f]+|\d+);/gi, (_, code: string) => { const n = code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code); return n <= 0x10ffff ? String.fromCodePoint(n) : "�"; })
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").trim();
 }

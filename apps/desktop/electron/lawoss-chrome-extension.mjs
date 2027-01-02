@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createChromeBridge } from "./lawoss-chrome-bridge.mjs";
-import { createChromeFilingHandlers } from "./lawoss-chrome-filing.mjs";
+import { createChromeFilingHandlers, filingWorkspaces } from "./lawoss-chrome-filing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -22,7 +22,7 @@ export function createChromeExtension({ app, dialog, shell, getMainWindow, focus
   const window = () => { const current = getMainWindow(); return current && !current.isDestroyed() ? current : null; };
   const filing = createChromeFilingHandlers({
     home: os.homedir(), locale, window, dialog, shell,
-    workspaces: async () => (await readWorkspaceState()).workspaces.map(item => ({ id: item.id, path: item.path, remote: item.workspaceType === "remote" })),
+    workspaces: async () => filingWorkspaces((await readWorkspaceState()).workspaces),
     async saveDownload(input) {
       const info = await serverInfo();
       if (!info?.running || !info.baseUrl || !info.hostToken) throw new Error("The LAWOSS server is not running.");

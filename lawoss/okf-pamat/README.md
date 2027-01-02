@@ -272,8 +272,9 @@ používateľa; markery sú kanonické.
    |---|---|---|
    | `hard` | IČO (aj písané „291 396 43"), dátum narodenia (ISO aj `11. 4. 1975`) | **chyba** — blokuje |
    | `strong` | celé meno alebo obchodná firma, aj bez právnej formy | **chyba** — blokuje |
-   | `weak` | samotné krátke priezvisko | varovanie na revíziu, neblokuje |
+   | `weak` | samotné krátke priezvisko, celé meno v inom páde („Jána Nováka") | varovanie na revíziu, neblokuje |
 
+   Meno osoby sa hľadá v oboch poradiach („Novák Ján" aj „Ján Novák").
    Zhoda musí sedieť na hranicu slova — „Rada" nechytí „porada". Meno kratšie
    než 4 znaky sa nehľadá vôbec, takže „Lex s.r.o." nespustí poplach nad
    slovom „lexikón". Prahy sú v `src/validate.ts` pomenované konštantami —

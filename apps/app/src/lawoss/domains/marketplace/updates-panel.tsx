@@ -243,11 +243,12 @@ export function LegacyInstallsPanel({ api, workspaceId, workspaceName, plugins, 
 /** Odinštalovanie pluginu pre všetkých klientov s ochranou úprav. */
 export function useGlobalRemove(api: LawossMarketplaceApi | null, onChanged: () => Promise<void>) {
   const queue = useDecisionQueue();
-  const remove = async (pluginId: string, name: string, resolutions: Resolutions = {}): Promise<string[]> => {
+  /** `onBackups`: kópie odložené až po rozhodnutí o upravených súboroch, keď pôvodné volanie už skončilo. */
+  const remove = async (pluginId: string, name: string, onBackups: (files: string[]) => void, resolutions: Resolutions = {}): Promise<string[]> => {
     if (!api) return [];
     const outcome = await api.remove(pluginId, resolutions);
     if (isDecision(outcome)) {
-      queue.ask({ id: pluginId, title: name, mode: "remove", changes: outcome.changes, retry: async (next) => { await remove(pluginId, name, next); } });
+      queue.ask({ id: pluginId, title: name, mode: "remove", changes: outcome.changes, retry: async (next) => { const files = await remove(pluginId, name, onBackups, next); if (files.length) onBackups(files); } });
       return [];
     }
     queue.done(pluginId);

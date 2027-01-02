@@ -43,7 +43,10 @@ files:
 # Chromium UI strings for these languages only (46 of 55 locale files are
 # never shown): the app's own languages plus the nearby European ones whose
 # date and number formats users see through navigator.language.
+# LAWOSS: sk a cs, aby dátumové polia nemali americké poradie mesiac/deň.
 electronLanguages:
+  - sk
+  - cs
   - en-US
   - en-GB
   - de

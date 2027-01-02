@@ -156,3 +156,11 @@ test("subjekt bez typ_osoby v neoverenej jurisdikcii varovanie nesposobi", () =>
   assert.deepEqual(validateStore([sk], DNES), [],
     "bez AML identifikácie sa nemá čo hlásiť — inak je to šum, nie signál");
 });
+
+test("slovenské preverenie po lehote necituje české ustanovenie", () => {
+  const message = (jurisdiction: "cz" | "sk") => validateStore([subjekt({ jurisdiction }), provereni({ jurisdiction, valid_until: "2026-01-01" })], DNES)
+    .find((x) => x.code === "AML_EXPIRED")?.message ?? "";
+  assert.match(message("cz"), /§ 9 zák\. č\. 253\/2008 Sb\./);
+  assert.match(message("sk"), /vyžaduje priebežnú kontrolu/);
+  assert.doesNotMatch(message("sk"), /§/);
+});

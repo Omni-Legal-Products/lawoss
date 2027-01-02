@@ -291,6 +291,8 @@ function splitList(inner: string): string[] {
   return out;
 }
 
+const PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+
 function parseScalar(raw: string): FmScalar | string[] | FmMap {
   const v = raw.trim();
   if (v.startsWith("[") && v.endsWith("]")) {
@@ -302,7 +304,7 @@ function parseScalar(raw: string): FmScalar | string[] | FmMap {
   // Číslo len bez vedúcej nuly: „04920040" je IČO, nie 4920040. Tretina
   // českých IČO začína nulou a stratená nula urobí z overeného údaja
   // nesprávny — a jehla úniku postavená na zlom čísle nikdy nesadne na to pravé.
-  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)) return Number(v);
+  if (PLAIN_NUMBER.test(v)) return Number(v);
   return unquote(v);
 }
 
@@ -625,6 +627,10 @@ function stringifyMap(m: FmMap): Record<string, string> {
 
 function emitScalar(v: FmScalar): string {
   if (typeof v === "number") return String(v);
+  // Prázdna hodnota bez úvodzoviek je pre čítač začiatok vnoreného bloku.
+  if (v === "") return '""';
+  // „1.0" alebo dlhé číslo by sa bez úvodzoviek prečítalo ako JS číslo a stratilo číslice.
+  if (PLAIN_NUMBER.test(v) && String(Number(v)) !== v) return `"${v}"`;
   return /[:#[\]"'{}]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v;
 }
 

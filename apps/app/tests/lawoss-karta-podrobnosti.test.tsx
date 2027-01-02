@@ -45,6 +45,13 @@ test("riadky zmeny bez hlavičiek a kontextu; cesta voči klientovi", () => {
   expect(permissionDetails(card("bash", { command: "ls" }))).toBeNull();
 });
 
+test("riadok zmeny, ktorý začína „-- “ alebo „++ “, nie je hlavička diffu", () => {
+  const signature = [`--- ${file}`, `+++ ${file}`, "@@ -1,3 +1,2 @@", " S pozdravom", "--- Mgr. Novák", "", "@@ -9,1 +8,2 @@", " ", "+++ príloha"].join("\n");
+  expect(changeLines(signature)).toEqual(["- -- Mgr. Novák", "+ ++ príloha"]);
+  // Druhý súbor v tom istom diffe má znova hlavičky.
+  expect(changeLines(`${diff}\n--- b.md\n+++ b.md\n@@ -1 +1 @@\n-a\n+b`)).toEqual(["- Cena diela je 1 000 EUR.", "+ Cena diela je 1 200 EUR.", "- a", "+ b"]);
+});
+
 test("karta úpravy v chate spisu: súbor voči klientovi a pridané/odobraté riadky, nie JSON", () => {
   setLocale("sk");
   const permission = card("edit", { filepath: file, diff });

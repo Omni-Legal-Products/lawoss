@@ -36,6 +36,15 @@ const OUTPUT_LIMIT = 1024 * 1024;
 const manifestSchema = z.object({ version: z.literal(1), architecture: z.enum(["aarch64", "x86_64"]),
   files: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)),
 });
+/** LAWOSS: the guest cuts output at byte boundaries, so a letter with a diacritic can span two chunks.
+ * stdout and stderr interleave and each keeps its own unfinished character. */
+export function outputDecoder() {
+  const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+  return {
+    chunk: (stream: keyof typeof decoders, bytes: Uint8Array) => decoders[stream].decode(bytes, { stream: true }),
+    end: () => decoders.stdout.decode() + decoders.stderr.decode(),
+  };
+}
 export type SandboxResult = { output: string; exitCode: number; truncated: boolean };
 export type SandboxRun = { command: string; cwd: string; mounts: SandboxMount[]; timeoutMs: number | null; capture?: "complete"; beforeCommit?: () => Promise<void>;
   signal: AbortSignal; networkMode?: NetworkMode; authorizeNetwork: (request: OutboundRequest) => Promise<boolean> };
@@ -177,6 +186,11 @@ export class VmSandbox {
     const filesystem = await SandboxFilesystem.create(mounts, signal);
     let output = "", truncated = false, requests = 0, exitCode: number | undefined;
     const completeOutput: Buffer[] = [];
+    const decode = outputDecoder();
+    const append = (text: string) => {
+      truncated ||= output.length + text.length > OUTPUT_LIMIT;
+      output = (output + text).slice(0, OUTPUT_LIMIT);
+    };
     const active = new Set<string>(), activeFilesystem = new Set<string>();
     const networkWork = new Set<Promise<void>>();
     let filesystemWork = Promise.resolve();
@@ -204,9 +218,7 @@ export class VmSandbox {
             const bytes = Buffer.from(event.data, "base64");
             if (input.capture === "complete") completeOutput.push(bytes);
             else {
-              const text = bytes.toString();
-              truncated ||= output.length + text.length > OUTPUT_LIMIT;
-              output = (output + text).slice(0, OUTPUT_LIMIT);
+              append(decode.chunk(event.stream, bytes));
             }
           }
           if (event.event === "filesystem") {
@@ -243,6 +255,7 @@ export class VmSandbox {
       filesystem.cancel();
       await filesystemWork;
       if (exitCode === undefined) throw new Error("Protected command did not finish.");
+      append(decode.end());
       await input.beforeCommit?.();
       await filesystem.commit(input.signal);
       return { output: input.capture === "complete" ? Buffer.concat(completeOutput).toString("utf8") : output, exitCode, truncated };

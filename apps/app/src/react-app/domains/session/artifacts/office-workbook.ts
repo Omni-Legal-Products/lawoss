@@ -114,7 +114,8 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
       const { r, c } = XLSX.utils.decode_cell(address);
       const value: XLSX.CellObject | undefined = source[address];
       if (!cellData[r]) cellData[r] = {};
-      cellData[r][c] = { v: value?.v instanceof Date ? value.v.toISOString() : value?.v ?? null, t: value?.t === "n" ? 2 : value?.t === "b" ? 3 : 1, s: el.getAttribute("s") || "0", ...(value?.f ? { f: `=${value.f}` } : {}) };
+      // LAWOSS: SheetJS carries an error cell's numeric code in `v` (15 for #VALUE!); show the error text instead.
+      cellData[r][c] = { v: value?.t === "e" ? value.w ?? null : value?.v instanceof Date ? value.v.toISOString() : value?.v ?? null, t: value?.t === "n" ? 2 : value?.t === "b" ? 3 : 1, s: el.getAttribute("s") || "0", ...(value?.f ? { f: `=${value.f}` } : {}) };
     }
     const used = XLSX.utils.decode_range(source["!ref"] || "A1");
     if (used.e.r > 99999 || used.e.c > 999) throw new Error(t("workbook.too_large"));
@@ -334,7 +335,12 @@ export async function openWorkbook(buffer: ArrayBuffer, name: string) {
           if (formula) for (const value of children(cell, "v")) cell.removeChild(value);
         }
         const dimension = all(doc, "dimension")[0];
-        if (dimension) { const addresses = all(doc, "c").map((cell) => XLSX.utils.decode_cell(cell.getAttribute("r") || "A1")); dimension.setAttribute("ref", XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, ...addresses.map((cell) => cell.r)), c: Math.max(0, ...addresses.map((cell) => cell.c)) } })); }
+        if (dimension) {
+          // LAWOSS: a loop, because spreading every cell into Math.max overflows the stack on a large sheet.
+          const end = { r: 0, c: 0 };
+          for (const cell of all(doc, "c")) { const { r, c } = XLSX.utils.decode_cell(cell.getAttribute("r") || "A1"); end.r = Math.max(end.r, r); end.c = Math.max(end.c, c); }
+          dimension.setAttribute("ref", XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: end }));
+        }
         output.file(original.path, serialize(doc)); changed = true;
       }
     }

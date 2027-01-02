@@ -18,9 +18,9 @@ export type ChatClient = { id: string; path: string; directory: string };
 export async function chatClient(context: OpenCodeContext): Promise<ChatClient> {
   const directory = context.directory;
   if (!context.sessionID || !directory) throw new Error("Data boxes need a chat in a client's folder.");
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
-  return { id: own.id, path: own.path, directory };
+  return own;
 }
 
 export type ServerAnswer = { ok: true; data: unknown } | { ok: false; status: number; code: string; message: string; details: unknown };

@@ -300,6 +300,14 @@ describe("commandMatchesPackagedSidecar", () => {
     );
   });
 
+  it("matches the packaged engine v2 in the app's own engine folders", () => {
+    const folders = ["/Applications/LAWOSS.app/Contents/Resources/opencode-engine", "/Users/a/Library/Application Support/LAWOSS/engines"];
+    for (const folder of folders) {
+      assert.equal(commandMatchesPackagedSidecar(`${folder}/0123abcd/darwin-arm64/opencode serve --hostname 127.0.0.1 --port 49174`, folders), true);
+    }
+    assert.equal(commandMatchesPackagedSidecar("/opt/opencode-engine/0123abcd/darwin-arm64/opencode serve", folders), false);
+  });
+
   it("does not match unrelated opencode processes outside sidecar directories", () => {
     assert.equal(
       commandMatchesPackagedSidecar(

@@ -613,7 +613,7 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
         markBootRouteReady();
       }
     }
-  }, [loadWorkspaceSessionsInBackground, markBootRouteReady, navigate, navigateToWorkspaceSession, wantedSessionLists]);
+  }, [loadWorkspaceSessionsInBackground, markBootRouteReady, wantedSessionLists]); // 🟡 LAWOSS: bez `navigate`, ktorý sa mení pri každom prepnutí chatu
   const refreshRouteState = useMemo(() => createCoalescedRefresh(refreshOnce), [refreshOnce]);
   // LAWOSS #418: keep the loaded list of this connection for the next remount of the route.
   useEffect(() => {
@@ -910,6 +910,9 @@ export function useWorkspaceRouteState(input: UseWorkspaceRouteStateInput) {
     };
     const stopDemand = useSessionListDemand.subscribe(loadNewlyWanted);
     const stopInbox = useSessionInboxStore.subscribe((state, previous) => { if (state.entries !== previous.entries) loadNewlyWanted(); });
+    // 🟡 LAWOSS: prepnutie na iného klienta načíta jeho chaty; prepnutie chatu u toho istého klienta nie.
+    const selected = workspacesRef.current.find(workspace => workspace.id === selectedWorkspaceId);
+    if (selected) void loadWorkspaceSessionsInBackground([selected]);
     return () => { stopDemand(); stopInbox(); };
   }, [loadWorkspaceSessionsInBackground, selectedWorkspaceId, wantedSessionLists]);
   return {

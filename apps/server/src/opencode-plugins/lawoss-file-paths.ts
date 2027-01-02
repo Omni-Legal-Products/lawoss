@@ -6,15 +6,24 @@
  * sa preto berie od koreňa klienta. Hranicu (koreň klienta, pripojené priečinky) overuje ďalej server.
  */
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { canonicalProjectPath, findProjectForDirectory } from "../workspace-path-match.js";
 
 const inside = (root: string, directory: string): boolean => {
   const path = relative(resolve(root), resolve(directory));
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 };
 
-/** Najbližší registrovaný priečinok klienta, v ktorom chat beží (rovnaké pravidlo ako `resolveWorkspaceId`). */
-export function chatWorkspace<T extends { id: string; path: string }>(workspaces: readonly T[], directory: string): T | undefined {
-  return [...workspaces].filter((item) => item.path && inside(item.path, directory)).sort((a, b) => b.path.length - a.path.length)[0];
+/**
+ * Najbližší registrovaný priečinok klienta, v ktorom chat beží (to isté pravidlo ako `resolveWorkspaceId`: pripojený
+ * disk a jeho sieťová cesta či odkaz na priečinok sú ten istý klient). `directory` je priečinok chatu zapísaný pod
+ * cestou klienta, aby sa cesty nástrojov skladali voči nej.
+ */
+export async function chatWorkspace(workspaces: readonly { id: string; path: string }[], directory: string): Promise<{ id: string; path: string; directory: string } | undefined> {
+  const own = await findProjectForDirectory([...workspaces], directory);
+  if (!own) return undefined;
+  if (inside(own.path, directory)) return { id: own.id, path: own.path, directory };
+  const [root, chat] = await Promise.all([canonicalProjectPath(own.path), canonicalProjectPath(directory)]);
+  return { id: own.id, path: own.path, directory: resolve(own.path, relative(root, chat)) };
 }
 
 /** NFC a bez ohľadu na veľkosť písmen: model opíše „spisy/m001“ alebo NFD z macOS a myslí ten istý priečinok (#223). */

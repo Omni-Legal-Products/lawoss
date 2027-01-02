@@ -36,7 +36,7 @@ import {
   type CockpitDeadline,
   type RegisterId,
 } from "../../../../../../lawoss/okf/cockpit";
-import { daysBetween, ISO_DAY, missingScopeLevels, scopeLevels } from "../../../../../../lawoss/okf/read";
+import { daysBetween, isCalendarDay, missingScopeLevels, scopeLevels } from "../../../../../../lawoss/okf/read";
 
 /**
  * Spisový prehľad — read-only cockpit jednej veci (spec MF, bod 3.3).
@@ -395,12 +395,13 @@ function DeadlineGroup({ title, rows, now, empty }: { title: string; rows: reado
 /**
  * Jediný obrázok obrazovky: pás lehôt veci. Okno je od najstaršej lehoty (alebo
  * dneška) po najvzdialenejšiu (minimálne 14 dní dopredu). Plná značka =
- * zapísaná alebo overená lehota, čiarkovaná = kandidát od agenta.
+ * zapísaná alebo overená lehota, čiarkovaná = kandidát od agenta. Lehota s neplatným
+ * dátumom miesto na páse nemá; ostáva v zozname lehôt pod ním.
  */
 function DeadlineStrip({ deadlines: unsorted, now }: { deadlines: readonly CockpitDeadline[]; now: string }) {
   const { locale, text } = useMatterText();
-  const deadlines = [...unsorted].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const dates = deadlines.map((d) => d.date).filter((d) => ISO_DAY.test(d));
+  const deadlines = unsorted.filter((d) => isCalendarDay(d.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const dates = deadlines.map((d) => d.date);
   const from = dates.reduce((min, d) => (d < min ? d : min), now);
   const to = dates.reduce((max, d) => (d > max ? d : max), addDays(now, 14));
   const span = Math.max(daysBetween(from, to), 1);
@@ -453,7 +454,7 @@ function DeadlineStrip({ deadlines: unsorted, now }: { deadlines: readonly Cockp
         <span className="m">{text("humanConfirmed")}</span>
         <span className="k">{text("awaitingConfirmation")}</span>
       </div>
-      {deadlines.length === 0 ? <p className="lw-empty">{text("noMatterDeadlines")}</p> : null}
+      {unsorted.length === 0 ? <p className="lw-empty">{text("noMatterDeadlines")}</p> : null}
     </div>
   );
 }

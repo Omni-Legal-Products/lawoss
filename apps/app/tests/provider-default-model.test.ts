@@ -136,3 +136,14 @@ test("an explicit provider stays authoritative when disconnected, even with a ho
   expect(resolveTimekeepingChatModel(list, { model: stale, variant: null }, undefined, hosted)).toEqual({ model: stale, variant: null });
   expect(resolveTimekeepingChatModel(list, undefined, undefined, { model: stale, variant: null })).toEqual(hosted);
 });
+
+// LAWOSS #231 (audit L038-02): automatický výber nikdy nevezme bezplatný model ani model bez nástrojov.
+test("an automatic pick skips free and image models and tries the next connected provider", () => {
+  const router = provider("openrouter", ["studio/picture-image", "studio/chat:free"]);
+  const list = { all: [router, azure], connected: ["openrouter", "azure"], default: { openrouter: "studio/picture-image" } };
+  expect(getAvailableDefaultModel(list, null)).toEqual({ providerID: "azure", modelID: "other-deployment" });
+  expect(getAvailableDefaultModel({ ...list, all: [router], connected: ["openrouter"] }, null)).toBeNull();
+  const paid = provider("openrouter", ["studio/picture-image", "studio/chat:free", "studio/chat"]);
+  expect(getAvailableDefaultModel({ ...list, all: [paid], connected: ["openrouter"] }, null)).toEqual({ providerID: "openrouter", modelID: "studio/chat" });
+  expect(getAvailableDefaultModel(list, { providerID: "openrouter", modelID: "gone" })).toBeNull();
+});

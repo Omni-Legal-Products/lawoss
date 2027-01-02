@@ -57,7 +57,7 @@ export async function createClient(input: z.output<typeof args>, context: OpenCo
   if (!context.sessionID || !context.directory) throw new Error("Creating a client requires a chat in a client's folder.");
   const ask = context.ask;
   if (!ask) throw new Error("Creating a client needs the user's approval, but approval requests are unavailable.");
-  const own = chatWorkspace(await listWorkspaces(context), context.directory);
+  const own = await chatWorkspace(await listWorkspaces(context), context.directory);
   if (!own) throw new Error("This chat is not in a registered client's folder.");
   const plan = await post(context, own.id, "plan", { name: input.name, clientType: input.client_type,
     ...(input.ico ? { ico: input.ico } : {}), ...(input.note ? { note: input.note } : {}) });

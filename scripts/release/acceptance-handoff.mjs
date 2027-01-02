@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { evidenceFilename, evidenceAssetsFromDirectory, importNativeAcceptance, observeAssets, recordPublishedEvidence, sha256, validateReleaseEvidence } from './release-evidence.mjs';
-import { publishImmutableFiles, runGh } from './immutable-upload.mjs';
+import { notFound, publishImmutableFiles, runGh } from './immutable-upload.mjs';
 import { assertEvidenceExtension, publishEvidenceRevision, recoverEvidenceSnapshot, verifyEvidenceChain } from './evidence-revision.mjs';
 
 const sourceWorkflows = {
@@ -101,15 +101,22 @@ export function mergeAcceptanceIntakes(intakes) {
   return result;
 }
 
-const notFound = error => error?.status === 404 || /\(HTTP 404\)/.test(String(error?.stderr ?? ''));
 async function optionalRelease(repo, tag, gh) {
-  try { return JSON.parse(await gh(['release', 'view', tag, '--repo', repo, '--json', 'tagName,isDraft,assets'])); }
+  try { return JSON.parse(await gh(['release', 'view', tag, '--repo', repo, '--json', 'tagName,isDraft,targetCommitish,assets'])); }
   catch (error) { if (!notFound(error)) throw error; return null; }
 }
 async function verifyReleaseTag(repo, tag, gitSha, gh) {
   let value = JSON.parse(await gh(['api', `repos/${repo}/git/ref/tags/${encodeURIComponent(tag)}`]));
   for (let depth = 0; value.object?.type === 'tag' && depth < 4; depth++) value = JSON.parse(await gh(['api', `repos/${repo}/git/tags/${value.object.sha}`]));
   if (value.object?.type !== 'commit' || value.object.sha !== gitSha) throw new Error('Existing release tag points to a foreign source SHA');
+}
+/** A draft has no git tag until it is published; its recorded target commit stands in for it. */
+async function verifyReleaseSource(repo, tag, gitSha, release, gh) {
+  try { await verifyReleaseTag(repo, tag, gitSha, gh); }
+  catch (error) {
+    if (!notFound(error) || (release && !release.isDraft)) throw error;
+    if (release && release.targetCommitish !== gitSha) throw new Error('Existing draft release targets a foreign source SHA');
+  }
 }
 async function readRemotePayloads(item, repo, gh) {
   const root = await mkdtemp(join(tmpdir(), 'lawoss-resume-readback-'));
@@ -154,12 +161,10 @@ export async function resumeAcceptance({ repo, sourceRunId, intakePath, outDir, 
     validateReleaseEvidence(accepted, await evidenceAssetsFromDirectory(accepted, dir), { requireTested: true });
     accepted.acceptanceHandoff = { source, candidateSha256: item.candidateSha256, intakeSha256: sha256(intakeBytes) };
     const existing = await optionalRelease(repo, item.evidence.releaseTag, gh);
-    try { await verifyReleaseTag(repo, item.evidence.releaseTag, item.evidence.build.gitSha, gh); }
-    catch (error) { if (existing || !notFound(error)) throw error; }
+    await verifyReleaseSource(repo, item.evidence.releaseTag, item.evidence.build.gitSha, existing, gh);
     let canonical;
     if (existing) {
       if (!existing.isDraft && !publish && !validateOnly) throw new Error('Draft resume refuses an existing public release');
-      await verifyReleaseTag(repo, item.evidence.releaseTag, item.evidence.build.gitSha, gh);
       const name = item.candidate.evidenceName;
       if (existing.assets.some(asset => asset.name === name)) canonical = await verifyEvidenceChain({ repo, tag: item.evidence.releaseTag, name, gh });
       else canonical = await recoverEvidenceSnapshot({repo,tag:item.evidence.releaseTag,name,gh});
@@ -187,7 +192,9 @@ export async function resumeAcceptance({ repo, sourceRunId, intakePath, outDir, 
     if (!await optionalRelease(repo, tag, gh)) {
       await gh(['release', 'create', tag, '--repo', repo, '--target', item.evidence.build.gitSha, '--draft', '--latest=false', ...(item.evidence.build.channel === 'alpha' ? ['--prerelease'] : []), '--notes', `Candidate from source run ${source.runId}, attempt ${source.runAttempt}. Native acceptance required.`]);
     }
-    await verifyReleaseTag(repo, tag, item.evidence.build.gitSha, gh);
+    const release = await optionalRelease(repo, tag, gh);
+    if (!release) throw new Error('Candidate release is missing after creation');
+    await verifyReleaseSource(repo, tag, item.evidence.build.gitSha, release, gh);
     const payloadPaths = item.evidence.assets.map(asset => join(item.dir, asset.name));
     await publishImmutableFiles({ files: payloadPaths, repo, tag, gh });
     if (!item.canonical) {
@@ -207,11 +214,13 @@ export async function resumeAcceptance({ repo, sourceRunId, intakePath, outDir, 
   }
   if (publish) {
     // Only explicit publish mode crosses the draft/public boundary, after all target intake gates.
-    for (const item of items) await verifyReleaseTag(repo, item.evidence.releaseTag, item.evidence.build.gitSha, gh);
+    for (const item of items) await verifyReleaseSource(repo, item.evidence.releaseTag, item.evidence.build.gitSha, await optionalRelease(repo, item.evidence.releaseTag, gh), gh);
     for (const tag of new Set(items.map(item => item.evidence.releaseTag))) {
       const state = await optionalRelease(repo, tag, gh);
       if (state.isDraft) await gh(['release', 'edit', tag, '--repo', repo, '--draft=false', '--latest=false']);
     }
+    // Publishing created the tag; from here on it must exist and name the exact source commit.
+    for (const item of items) await verifyReleaseTag(repo, item.evidence.releaseTag, item.evidence.build.gitSha, gh);
     for (const item of items) {
       const tag = item.evidence.releaseTag;
       const release = await optionalRelease(repo, tag, gh);
