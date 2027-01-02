@@ -23,6 +23,7 @@ import { classifyOpenTarget } from "@/react-app/domains/session/artifacts/open-t
 import { useDocumentRuntime } from "@/react-app/domains/session/artifacts/document-runtime";
 import { useRequestPanelTab } from "@/react-app/domains/session/panel/panel-tab-destination";
 import { freeCopyPath, showInWord, writeContractCopy, type WrittenCopy } from "./contract-review-write";
+import { formatDay } from "./source-citations";
 import { legalSourceTab } from "./source-tab";
 import "./chat-cards.css";
 import "./contract-review-card.css";
@@ -81,6 +82,17 @@ export function contractComments(review: Pick<ContractReview, "path">, findings:
   ].join("\n\n");
 }
 
+/** Komentár ku zmene v kópii: ustanovenie, jeho znenie a deň kontroly. Bez dôvodov, lebo kópia ide protistrane. */
+export function contractLawNote(finding: Pick<ContractFinding, "law">): string | null {
+  const notes = finding.law.flatMap((law) => {
+    const target = parseSourceCitation(law.href);
+    if (!law.verified || !law.checkedAt || !target?.date) return [];
+    const values = { law: law.label, date: formatDay(target.date), portal: target.jurisdiction === "cz" ? "e-Sbírka" : "Slov-Lex", checked: formatUiDate(law.checkedAt) };
+    return [law.effectiveFrom ? t("lawoss.contract_review.law_note_from", { ...values, from: formatDay(law.effectiveFrom) }) : t("lawoss.contract_review.law_note", values)];
+  });
+  return notes.length ? [...new Set(notes)].join("\n") : null;
+}
+
 /** Do pripomienok patrí len nález, z ktorého vyplýva požiadavka. */
 const hasComment = (finding: ContractFinding): boolean => finding.proposal !== null || finding.comment !== null;
 
@@ -122,7 +134,7 @@ export function ContractReviewCard({ review }: { review: ContractReview }) {
   const write = async (copy: string) => {
     if (!runtime) return;
     setWriting({ step: "busy" });
-    try { setWriting({ step: "done", result: await writeContractCopy(runtime, sessionId, review, writable, copy) }); }
+    try { setWriting({ step: "done", result: await writeContractCopy(runtime, sessionId, review, writable, copy, contractLawNote) }); }
     catch { setWriting({ step: "failed" }); }
   };
 
@@ -141,7 +153,7 @@ export function ContractReviewCard({ review }: { review: ContractReview }) {
     <footer className="lw-cr-foot">
       {!readOnly && review.findings.length > 0 && (writing.step === "confirm"
         ? <div className="lw-cr-confirm" role="group" aria-label={t("lawoss.contract_review.confirm_title")}>
-          <p><b>{t("lawoss.contract_review.confirm_title")}</b> {t("lawoss.contract_review.confirm_text", { copy: fileName(writing.copy), count: writable.length })}</p>
+          <p><b>{t("lawoss.contract_review.confirm_title")}</b> {t("lawoss.contract_review.confirm_text", { copy: fileName(writing.copy), count: writable.length })}{writable.some(contractLawNote) && ` ${t("lawoss.contract_review.confirm_law")}`}</p>
           <button type="button" className="lw-ccard-submit" onClick={() => void write(writing.copy)}><Check aria-hidden size={14} />{t("lawoss.contract_review.confirm_yes")}</button>
           <button type="button" className="lw-cr-second" onClick={() => setWriting({ step: "idle" })}>{t("lawoss.contract_review.confirm_no")}</button>
         </div>
@@ -154,6 +166,7 @@ export function ContractReviewCard({ review }: { review: ContractReview }) {
       {writing.step === "done" && <p className="lw-cr-result" role="status">
         <Check aria-hidden size={14} />{t("lawoss.contract_review.written", { count: writing.result.written.length, copy: fileName(writing.result.path) })}
         {writing.result.skipped.length > 0 && ` ${t("lawoss.contract_review.skipped", { items: review.findings.filter((item) => writing.result.skipped.includes(item.n)).map((item) => item.clause ?? item.title).join(", ") })}`}
+        {writing.result.undated.length > 0 && ` ${t("lawoss.contract_review.undated", { items: review.findings.filter((item) => writing.result.undated.includes(item.n)).map((item) => item.clause ?? item.title).join(", ") })}`}
       </p>}
       {writing.step === "failed" && <p className="lw-cr-result" role="alert" data-failed><TriangleAlert aria-hidden size={14} />{t("lawoss.contract_review.write_failed")}</p>}
       {showComments && <div className="lw-cr-comments">

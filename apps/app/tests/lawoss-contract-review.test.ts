@@ -14,7 +14,7 @@ const DAY = "2026-12-31";
 const input = (...findings: ContractFindingInput[]): ContractReviewInput => ({ path: contract.path, client: "zhotoviteľ", law: "sk", findings });
 const due: ContractFindingInput = { kind: "conflict", title: "Splatnosť 90 dní", clause: "čl. 4.2", quote: DUE, reason: "Pridlhá lehota.", law: [{ source, quote: "lehotu splatnosti najviac 60 dní" }], proposal: DUE.replace("90", "30") };
 const laws = (data: ContractReviewInput, status: "found" | "unavailable" | "not_found" = "found") => new Map([...citedLaws(data, DAY)].map(([key, target]): [string, CitedLaw] => [key, {
-  target, result: status === "found" ? { status, text: LAW, validFrom: null, validTo: null, sourceUrl: "https://static.slov-lex.sk/" } as CitedLaw["result"] : status === "not_found" ? { status } as CitedLaw["result"] : null,
+  target, result: status === "found" ? { status, text: LAW, effectiveFrom: "2026-01-01", effectiveTo: null, checkedAt: "2026-12-31T10:00:00.000Z", sourceUrl: "https://static.slov-lex.sk/" } as CitedLaw["result"] : status === "not_found" ? { status } as CitedLaw["result"] : null,
 }]));
 const run = (data: ContractReviewInput, text = contract, status?: "found" | "unavailable" | "not_found") => reviewContract(data, text, laws(data, status), DAY);
 const card = (data: ContractReviewInput, text = contract, status?: "found" | "unavailable" | "not_found") => {
@@ -39,6 +39,11 @@ describe("overenie nálezov", () => {
     expect(card(input(due)).findings[0]).toMatchObject({ kind: "conflict", lawUnverified: false });
     expect(card(input(due), contract, "unavailable").findings[0]).toMatchObject({ kind: "risk", lawUnverified: true });
     expect(card(input({ ...due, law: undefined })).findings[0]).toMatchObject({ kind: "risk", lawUnverified: true });
+  });
+
+  test("karta nesie znenie a čas kontroly len pri overenom ustanovení", () => {
+    expect(card(input(due)).findings[0].law[0]).toMatchObject({ verified: true, effectiveFrom: "2026-01-01", checkedAt: "2026-12-31T10:00:00.000Z" });
+    expect(card(input(due), contract, "unavailable").findings[0].law[0]).toMatchObject({ verified: false, effectiveFrom: null, checkedAt: null });
   });
 
   test("znenie, ktoré v ustanovení nie je, sa vráti aj s úradným textom", () => {
@@ -92,6 +97,20 @@ describe("znenie, ktoré sa zapíše", () => {
     expect([finding.quote, finding.proposal]).toEqual([DUE.slice(4), DUE.slice(4).replace("90", "30")]);
   });
 
+  // Audit L094-01: odrezané „30“ menilo sumu, ktorá by sa zapísala do zmluvy.
+  test("suma ani dátum na začiatku návrhu nie sú číslo bodu", () => {
+    const sentence = "Zmluvná pokuta je 0,5 % z ceny diela za každý deň omeškania.";
+    const auto = { ...contract, sections: [{ ...contract.sections[0], text: sentence }] };
+    const proposed = (proposal: string, clause = "čl. 9.1", quote = sentence) => card(input({ ...due, clause, quote, proposal }), auto).findings[0].proposal;
+    for (const text of ["30 EUR zaplatí zhotoviteľ za každý deň omeškania.", "15. januára 2027 zaplatí zhotoviteľ pokutu.", "2.5 EUR zaplatí zhotoviteľ za každý deň omeškania."]) {
+      expect(proposed(text)).toBe(text);
+      expect(proposed(text, "čl. 9.1", `9.1 ${sentence}`)).toBe(text);
+    }
+    expect(proposed("9.1 Pokuta je 10 EUR.")).toBe("Pokuta je 10 EUR.");
+    expect(proposed("9. Pokuta je 10 EUR.", "čl. 9")).toBe("Pokuta je 10 EUR.");
+    expect(proposed("a) pokuta je 10 EUR.")).toBe("pokuta je 10 EUR.");
+  });
+
   test("mení sa len to, čo sa líši, a hľadaný text je v odseku raz", () => {
     expect(changeParts(DUE, DUE.replace("90", "30"))).toMatchObject({ head: "4.2 Faktúra je splatná do ", before: "90", after: "30", tail: " dní odo dňa jej doručenia objednávateľovi." });
     expect(smallestChange(DUE, DUE, DUE.replace("90", "30"))).toEqual({ before: "90", after: "30" });
@@ -115,18 +134,26 @@ describe("znenie, ktoré sa zapíše", () => {
   });
 });
 
-/** Editor nad obyčajnými odsekmi: `suggest_change` nahradí jediný výskyt, `edit` vloží odsek, každá zmena zvýši revíziu. */
-function fakeEditor(paragraphs: string[], options: { locked?: number; unsaved?: boolean } = {}) {
+/** Editor nad obyčajnými odsekmi: `suggest_change` nahradí jediný výskyt, `edit` vloží odsek, každá zmena zvýši revíziu.
+ * Navrhnutý odsek `find_text` rovnako ako skutočný editor nevidí, jeho značku vráti len `edit`. */
+function fakeEditor(paragraphs: string[], options: { locked?: number; unsaved?: boolean; noComments?: boolean } = {}) {
   const state = paragraphs.map((text, index) => ({ paraId: `p${index}`, text }));
   const calls: string[] = [];
+  const comments: [string, string][] = [];
   let revision = 1;
   const editor: DocumentEditor = {
     open: async (args) => { calls.push(`open ${args.path}${args.copyTo ? ` -> ${args.copyTo}` : ""}`); return { ok: true }; },
     execute: async (_action, { path, toolName, args }) => {
       calls.push(`${toolName} ${path}`);
       const identity = { documentId: "doc", draftRevision: revision };
-      if (toolName === "find_text") return { ok: true, saved: false, data: { ...identity, matches: state.map((item, index) => ({ ...item, index, editable: index !== options.locked, location: { area: "main", story: "body" } })) } };
+      if (toolName === "find_text") return { ok: true, saved: false, data: { ...identity, matches: state.map((item, index) => ({ ...item, text: item.paraId.startsWith("n") ? "" : item.text, index, editable: index !== options.locked, location: { area: "main", story: "body" } })) } };
       if (toolName === "scroll") return { ok: true, data: String(args.paraId) };
+      if (toolName === "add_comment") {
+        if (options.noComments) return { ok: false, error: "blocked" };
+        comments.push([state.find((item) => item.paraId === args.paraId)?.text ?? "?", String(args.text)]);
+        revision++;
+        return { ok: true, saved: true, data: { ...identity, draftRevision: revision } };
+      }
       if (args.draftRevision !== revision) return { ok: false, error: "stale" };
       revision++;
       if (options.unsaved) return { ok: false, saved: false, error: "not saved", data: { applied: true } };
@@ -136,21 +163,26 @@ function fakeEditor(paragraphs: string[], options: { locked?: number; unsaved?: 
         item.text = item.text.replace(String(args.search), () => String(args.replaceWith));
       } else {
         const [operation] = args.operations as { paraId: string; paragraphs: { text: string }[] }[];
-        state.splice(state.findIndex((candidate) => candidate.paraId === operation.paraId) + 1, 0, ...operation.paragraphs.map((item, index) => ({ paraId: `n${revision}-${index}`, text: item.text })));
+        const inserted = operation.paragraphs.map((item, index) => ({ paraId: `n${revision}-${index}`, text: item.text }));
+        state.splice(state.findIndex((candidate) => candidate.paraId === operation.paraId) + 1, 0, ...inserted);
+        return { ok: true, saved: true, data: { ...identity, draftRevision: revision, operations: [{ index: 0, operation: "insert_paragraphs", success: true, data: { result: { applied: true, paragraphIds: inserted.map((item) => item.paraId) } } }], appliedOperations: [0] } };
       }
       return { ok: true, saved: true, data: { ...identity, draftRevision: revision } };
     },
   };
-  return { editor, calls, texts: () => state.map((item) => item.text) };
+  return { editor, calls, comments, texts: () => state.map((item) => item.text) };
 }
+
+const noNote = () => null;
 
 describe("zápis do kópie", () => {
   const review = card(input(due, { kind: "risk", title: "Pokuta", quote: PENALTY, reason: "Bez stropu.", proposal: PENALTY.replace("omeškania.", "omeškania, najviac 10 % z ceny diela.") }, { kind: "missing", title: "Práce navyše", quote: END, reason: "Neupravené.", proposal: "11.4 Práce navyše sa vykonajú len na základe písomného dodatku." }));
 
   test("kópia obsahuje presne znenie z karty a originál sa nikdy neupravuje", async () => {
     const word = fakeEditor([DUE, PENALTY, END]);
-    const result = await writeContractCopy(word.editor, "chat", review, review.findings, "zmluvy/dielo.redlined.docx");
-    expect(result).toEqual({ path: "zmluvy/dielo.redlined.docx", written: [1, 2, 3], skipped: [] });
+    const result = await writeContractCopy(word.editor, "chat", review, review.findings, "zmluvy/dielo.redlined.docx", noNote);
+    expect(result).toEqual({ path: "zmluvy/dielo.redlined.docx", written: [1, 2, 3], skipped: [], undated: [] });
+    expect(word.comments).toEqual([]);
     expect(word.texts()).toEqual([review.findings[0].proposal, review.findings[1].proposal, END, review.findings[2].proposal].map(String));
     expect(word.calls[0]).toBe("open zmluvy/dielo.docx -> zmluvy/dielo.redlined.docx");
     expect(word.calls.slice(1).every((call) => call.endsWith(" zmluvy/dielo.redlined.docx"))).toBe(true);
@@ -158,15 +190,24 @@ describe("zápis do kópie", () => {
 
   test("bod, ktorý sa medzitým zmenil alebo je zamknutý, sa preskočí a ostatné sa zapíšu", async () => {
     const changed = fakeEditor([DUE.replace("90", "60"), PENALTY, END]);
-    expect(await writeContractCopy(changed.editor, "chat", review, review.findings, "k.docx")).toMatchObject({ written: [2, 3], skipped: [1] });
+    expect(await writeContractCopy(changed.editor, "chat", review, review.findings, "k.docx", noNote)).toMatchObject({ written: [2, 3], skipped: [1] });
     expect(changed.texts()[0]).toBe(DUE.replace("90", "60"));
     const locked = fakeEditor([DUE, PENALTY, END], { locked: 1 });
-    expect(await writeContractCopy(locked.editor, "chat", review, review.findings, "k.docx")).toMatchObject({ written: [1, 3], skipped: [2] });
+    expect(await writeContractCopy(locked.editor, "chat", review, review.findings, "k.docx", noNote)).toMatchObject({ written: [1, 3], skipped: [2] });
+  });
+
+  test("komentár so znením zákona ide k zmenenému aj k novému odseku", async () => {
+    const note = (finding: { n: number }) => finding.n === 2 ? null : `zákon ${finding.n}`;
+    const word = fakeEditor([DUE, PENALTY, END]);
+    expect(await writeContractCopy(word.editor, "chat", review, review.findings, "k.docx", note)).toMatchObject({ written: [1, 2, 3], undated: [] });
+    expect(word.comments).toEqual([[String(review.findings[0].proposal), "zákon 1"], [String(review.findings[2].proposal), "zákon 3"]]);
+    const blocked = fakeEditor([DUE, PENALTY, END], { noComments: true });
+    expect(await writeContractCopy(blocked.editor, "chat", review, review.findings, "k.docx", note)).toMatchObject({ written: [1, 2, 3], skipped: [], undated: [1, 3] });
   });
 
   test("zmena, ktorá sa neuložila, je chyba, nie preskočený bod", async () => {
     const word = fakeEditor([DUE, PENALTY, END], { unsaved: true });
-    await expect(writeContractCopy(word.editor, "chat", review, review.findings, "k.docx")).rejects.toThrow("not saved");
+    await expect(writeContractCopy(word.editor, "chat", review, review.findings, "k.docx", noNote)).rejects.toThrow("not saved");
   });
 
   test("jestvujúca kópia sa neprepíše a súbor z pripojeného priečinka dostane kópiu u klienta", async () => {

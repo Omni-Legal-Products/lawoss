@@ -209,7 +209,9 @@ node .opencode/skills/docx-edit/assets/docx-agent.mjs reject-all "<file.docx>"
 ```
 
 Writes `<base>.redlined.docx` (or `.adopted.docx`) next to the source by default — the original
-is never touched. `--in-place` overwrites it; `--out` sets a path; `--author "Name"` stamps
+is never touched. An earlier copy is not replaced either: when the name is taken, the tool writes the
+next free `<base>.redlined-2.docx`, so always use the returned `name`. `--in-place` overwrites the file
+you pass; `--out` sets a path; `--author "Name"` stamps
 the reviewer.
 
 ## The edit plan
@@ -263,7 +265,9 @@ the `index` from `inspect`** (the same index works for body paragraphs and table
    inline; they accept/reject there. (Inside the Word add-in there is no viewer: tell the user
    to open the output file in Word instead.) Don't pass a `--out` with spaces/parens. Summarize what you
    changed and **flag any `errors`** (ops whose `search` didn't match verbatim) and retry those
-   with corrected text rather than dropping them.
+   with corrected text rather than dropping them. Apply the retry, and any later edit in this chat, to
+   the copy you already made (`apply "<returned out>" --plan - --in-place`), not to the original again:
+   otherwise the changes end up split between two copies.
 
 ## Guardrails
 

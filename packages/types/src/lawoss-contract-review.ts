@@ -35,7 +35,7 @@ export const ContractReviewInputSchema = z.object({
   path: z.string().trim().min(1).max(4_096).describe("The contract file as a path in the client's folder."),
   client: z.string().trim().min(1).max(160).describe("Whom we represent, e.g. zhotoviteľ. If you do not know, ask the lawyer first."),
   law: z.enum(["sk", "cz"]).describe("The law under which the contract is assessed."),
-  date: z.string().refine(isIsoDay, "Use YYYY-MM-DD.").optional().describe("Day as of which the law is read. Omit for today."),
+  date: z.string().refine(isIsoDay, "Use YYYY-MM-DD.").optional().describe("Day as of which the law is read, as the lawyer gave it: for a signed contract usually the day of signing. Omit for today."),
   missingAttachments: z.array(z.string().trim().min(1).max(120)).max(20).optional().describe("Attachments the contract refers to that are not in this file, e.g. Príloha č. 1."),
   findings: z.array(FindingInputSchema).max(30).describe("Findings; an empty list when you found none."),
 });
@@ -62,7 +62,11 @@ const FindingSchema = z.object({
   page: z.number().int().positive().nullable(),
   reason: z.string(),
   counterargument: z.string().nullable(),
-  law: z.array(z.object({ href: z.string(), label: z.string(), quote: z.string(), verified: z.boolean() })),
+  law: z.array(z.object({
+    href: z.string(), label: z.string(), quote: z.string(), verified: z.boolean(),
+    /** Odkedy platí znenie, s ktorým sa citát porovnal, a kedy; karty spred tejto zmeny ich nemajú. */
+    effectiveFrom: z.string().nullable().default(null), checkedAt: z.string().nullable().default(null),
+  })),
   proposal: z.string().nullable(),
   comment: z.string().nullable(),
 });
@@ -132,6 +136,21 @@ export function contractPassage(text: string, quote: string): QuoteRange | "elli
   return { start, end };
 }
 
+/**
+ * Číslo bodu, ktoré dopĺňa Word, sa do textu nevkladá. Číslo na začiatku návrhu však môže byť aj suma, počet dní alebo
+ * dátum („30 EUR za každý deň“, „15. januára“), preto sa odreže len to, o čom je isté, že označuje bod.
+ */
+function withoutClauseNumber(proposal: string, quote: string | null, clause: string | undefined): string {
+  const mark = LEAD_MARK.exec(proposal)?.[1];
+  if (!mark) return proposal;
+  const rest = proposal.replace(LEAD_MARK, "");
+  if (mark.endsWith(")") || mark === LEAD_MARK.exec(quote ?? "")?.[1]) return rest;
+  const number = mark.replace(/\.$/, "");
+  const numbersClause = number.includes(".") || (mark.endsWith(".") && /^\p{Lu}/u.test(rest));
+  const named = clause?.match(/\d+(?:\.\d+)*/g)?.some((item) => item === number) === true;
+  return numbersClause && named ? rest : proposal;
+}
+
 type Place = { text: string; next: string; page: number | null; part: "body" | "other"; repeated: boolean };
 
 /** Doslovný text zo súboru na mieste citátu. Bod, ktorý v PDF prechádza na ďalšiu stranu, sa hľadá v oboch naraz. */
@@ -177,7 +196,7 @@ export function reviewContract(input: ContractReviewInput, contract: ContractTex
     }
     let proposal = finding.proposal || null;
     if (place && proposal && finding.kind !== "missing") {
-      if (!LEAD_MARK.test(place.text)) proposal = proposal.replace(LEAD_MARK, "");
+      if (!LEAD_MARK.test(place.text)) proposal = withoutClauseNumber(proposal, quote, finding.clause);
       const mark = proposal.at(-1) ?? "";
       if (END_MARK.test(mark) && place.next === mark) place = { ...place, text: place.text + mark };
       else if (END_MARK.test(place.text) && !/[.,;:!?]$/.test(mark)) proposal += place.text.at(-1);
@@ -190,17 +209,17 @@ export function reviewContract(input: ContractReviewInput, contract: ContractTex
       else if (place.repeated && finding.kind !== "missing") reject("proposal", "The quoted passage occurs more than once in the contract. Quote more of the sentence so that it is unique.");
     }
 
-    const law = (finding.law ?? []).flatMap((item) => {
+    const law = (finding.law ?? []).flatMap((item): ContractFinding["law"] => {
       const cited = laws.get(item.source);
       if (!cited) { reject("law", "Invalid provision address. Use lawoss-zdroj://sk/predpis/<number>/<year>/<section>."); return []; }
       const { target, result } = cited;
       const base = { href: href(target), label: label(target) };
-      if (!result || result.status === "unavailable") return [{ ...base, quote: item.quote, verified: false }];
+      if (!result || result.status === "unavailable") return [{ ...base, quote: item.quote, verified: false, effectiveFrom: null, checkedAt: null }];
       if (result.status !== "found" || !result.text) { reject("law", "This provision was not found in the official collection on that day. Check the act and section, or leave the citation out."); return []; }
       const text = result.text.normalize("NFC");
       const ranges = quoteLength(item.quote) < MIN_QUOTE_CHARS ? null : findQuote(text, item.quote);
       if (!ranges) { reject("law", "This wording is not in the provision. Quote from officialText, or leave the citation out if it does not support the finding.", text.slice(0, MAX_OFFICIAL_TEXT)); return []; }
-      return [{ ...base, quote: ranges.map((range) => text.slice(range.start, range.end)).join(" … "), verified: true }];
+      return [{ ...base, quote: ranges.map((range) => text.slice(range.start, range.end)).join(" … "), verified: true, effectiveFrom: result.effectiveFrom, checkedAt: result.checkedAt }];
     });
 
     const conflict = finding.kind === "conflict";
@@ -290,4 +309,7 @@ export const WordParagraphsSchema = z.object({
   }),
 });
 export const WordEditOutcomeSchema = z.object({ ok: z.boolean(), saved: z.boolean().optional(), error: z.string().optional(), data: z.unknown().optional() });
+/** Značky odsekov, ktoré vložila prvá operácia nástroja `edit`. `find_text` navrhnutý text nevidí, inak sa k nim nedá dostať. */
+export const WordInsertedSchema = z.object({ operations: z.tuple([z.object({ data: z.object({ result: z.object({ paragraphIds: z.array(z.string()).nonempty() }) }) })]).rest(z.unknown()) })
+  .transform((data) => data.operations[0].data.result.paragraphIds);
 export const WordEditAppliedSchema = z.object({ applied: z.literal(true) }).or(z.object({ appliedOperations: z.array(z.number()).nonempty() }));

@@ -3,12 +3,16 @@ import { Schema } from "effect";
 import { ApiError, findApiError } from "./errors.js";
 import { commandSettingsRpc } from "./native-command-rpc.js";
 
+/** The combined engine plugin that contains `legalwork.commands` (legalwork-plugins-mandatory-tail.ts). */
+export const COMMANDS_COMBINED_PLUGIN_ID = "legalwork.plugins.mandatory-tail";
+
 const cancelledSchema = Schema.Struct({ cancelled: Schema.Boolean });
 
 /** The native configured-command loader expands shell outside the shell hook. */
 export async function assertManagedCommandIntegration(client: OpenCodeClient, location: { directory: string }): Promise<void> {
   const plugins = (await client.plugin.list({ location })).data;
-  if (!plugins.some(plugin => plugin.id === commandSettingsRpc.id && plugin.state.status === "active")
+  // LAWOSS: the adapter now runs inside a combined engine plugin (#706), and the engine lists only that one.
+  if (!plugins.some(plugin => (plugin.id === commandSettingsRpc.id || plugin.id === COMMANDS_COMBINED_PLUGIN_ID) && plugin.state.status === "active")
     || plugins.some(plugin => plugin.id === "opencode.config.command")) {
     throw new ApiError(503, "managed_commands_unavailable", "LegalWork's managed command integration is not ready. Reload the engine before running this shortcut so its shell steps use this chat's permissions and sandbox.");
   }

@@ -44,6 +44,8 @@ const FILES = [
   { source: "skills/pdf-tools/assets/pdf-ops.mjs", path: ".opencode/skills/pdf-tools/assets/pdf-ops.mjs" },
   { source: "skills/pdf-tools/assets/pdf-text.mjs", path: ".opencode/skills/pdf-tools/assets/pdf-text.mjs" },
   { source: "skills/pdf-tools/assets/vendor/pdf-lib.mjs", path: ".opencode/skills/pdf-tools/assets/vendor/pdf-lib.mjs" },
+  { source: "skills/pdf-tools/assets/vendor/fontkit.mjs", path: ".opencode/skills/pdf-tools/assets/vendor/fontkit.mjs" },
+  { source: "skills/pdf-tools/assets/vendor/arimo-regular.mjs", path: ".opencode/skills/pdf-tools/assets/vendor/arimo-regular.mjs" },
   { source: "commands/open.md", path: ".opencode/commands/open.md" },
   { source: "commands/annotate.md", path: ".opencode/commands/annotate.md" },
   { source: "commands/fill-form.md", path: ".opencode/commands/fill-form.md" },

@@ -1,5 +1,24 @@
 # LAWOSS downstream patches
 
+## Vážne chyby z auditu kódu (2. 1. 2027)
+
+Desať vážnych chýb z auditu appky a jedenásta, ktorá vyšla najavo pri oprave. Schválil MČ 2. 1. 2027. Chyby v súboroch upstreamu sa dajú ponúknuť LegalWorku.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | `refreshManagedEngineLocation`: pri priečinku mimo projektu sa obnova nastavení enginu končila skôr, než ich chat dostal (`return` namiesto `break`). |
+| `apps/server/src/lawoss/outside-engine-config.ts` | Obnova volá RPC pluginu priamo. Zoznam pluginov po spojení do balíkov (#706) vnútorné mená neuvádza. |
+| `apps/server/src/native-command-control.ts` (+ test) | Z rovnakého dôvodu sa v chránenom režime odmietla každá skratka s príkazom. Plugin príkazov sa pozná aj v spojenom balíku. |
+| `apps/server/src/routes/files.ts` | Zmazanie a premenovanie priečinka overí aj priečinky iných klientov vnorené v ňom (`assertTree` v `lawoss/nested-client-files.ts`). |
+| `apps/app/src/word-addin/index.tsx` | Panel vo Worde sa na účet pýta raz za interval, nie bez prestávky. |
+| `apps/app/src/react-app/domains/session/sync/transcript-reconcile.ts` (+ `tests/session-history-revert.test.ts`) | Po vrátení správy a reštarte appky chat ostal prázdny. Stránku histórie server končí pred vrátenou správou, preto sa zobrazí celá. Test upstreamu je znova zapnutý. |
+| `apps/server/resources/core-opencode/skills/docx-edit/assets/docx-agent.mjs`, `docx-edit/SKILL.md` | Druhá úprava toho istého dokumentu neprepíše prvú kópiu, dostane ďalšie voľné číslo. |
+| `apps/server/resources/core-opencode/skills/pdf-tools/assets/pdf-ops.mjs` (+ `src/pdf-tools.test.ts`), `scripts/gen-core-skills.mjs` | Slovenské a české písmená v poznámkach, formulároch a podpise v PDF. Štandardné písma PDF ich nemajú, preto sa pri nich priloží Arimo. Pribudli `vendor/fontkit.mjs` (@pdf-lib/fontkit 1.1.1 a pako 1.0.11, MIT) a `vendor/arimo-regular.mjs` (Arimo 1.341, OFL, zmenšené na latinku, gréčtinu a cyriliku). |
+| `apps/desktop/package.json` | Testy stiahnu Electron raz vopred. Súbežné testovacie súbory ho na macOS sťahovali naraz a beh občas padol. |
+| `apps/server/src/wiki/sync.test.ts` | Test úpravy počas sťahovania riadi kolá sám, synchronizácia na pozadí ho občas predbehla. |
+
+LAWOSS súbory: `apps/app/src/lawoss/domains/commentary/wording-diff.ts`, `packages/types/src/lawoss-contract-review.ts`, `lawoss/okf-pamat/src/record.ts`, `apps/server/src/lawoss/protected-ai/{runtime,vm-engine}.ts`. Testy: `apps/server/src/lawoss/{outside-engine-refresh.e2e,nested-client-files.e2e,docx-agent-author}.test.ts`, `apps/server/src/lawoss/protected-ai/runtime-expiry.test.ts`, `apps/app/tests/{lawoss-komentar-porovnanie-znenia,lawoss-contract-review}.test.ts`, `lawoss/okf-pamat/tests/record.test.ts`. Panel vo Worde automatický test nemá.
+
 ## Citácie slovenských rozhodnutí (2026-12-31)
 
 Issue #881, [návrh č. 97](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md), fáza 2. Odkaz `lawoss-zdroj://sk/rozhodnutie/<ECLI alebo značka>?bod=22` otvorí text rozhodnutia v tom istom paneli ako paragraf. Rozhodnutie nájde doplnok Judikaty SK z Marketplace, ktorý `apps/server/src/lawoss/decision-source.ts` spustí na chvíľu mimo enginu (najviac jeden naraz); PDF číta appka sama, `pdftotext` netreba.
@@ -26,7 +45,7 @@ Testy: `cd apps/app && bun test tests/lawoss-model-regime.test.tsx`, `pnpm --fil
 
 ## Kontrola jednej zmluvy (2026-12-31)
 
-Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
+Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Ku každej zapísanej zmene s overeným ustanovením pridá komentár so znením zákona a dňom kontroly (2027-01-02). Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Pri podpísanej zmluve sa asistent opýta na deň podpisu, keď ho advokát neuviedol; deň zo súboru sám nepoužije. Editor ani panel dokumentov sa nemenili.
 
 | Súbor | Zmena |
 |---|---|
@@ -60,7 +79,7 @@ Testy: `cd apps/app && bun test tests/lawoss-late-interest.test.ts tests/lawoss-
 
 ## Klikateľné citácie predpisov so zdrojom (2026-12-30)
 
-Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
+Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Citát hľadá najprv v odseku, ktorý citácia uvádza, až potom v celom paragrafe (2027-01-02). Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
 
 | Súbor | Zmena |
 |---|---|

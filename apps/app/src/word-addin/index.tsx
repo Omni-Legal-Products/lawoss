@@ -84,7 +84,7 @@ function startAnalyticsIdentityPoll() {
         if (data) { applyAnalyticsIdentity(data); applyOfficeUiLocale(data.uiLocale); }
       })
       .catch(() => undefined);
-  });
+  }, ANALYTICS_IDENTITY_POLL_MS);
 }
 
 /**

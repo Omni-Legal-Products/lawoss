@@ -118,3 +118,22 @@ test("CRLF a BOM z Windows: rovnaký záznam ako s LF", () => {
   assert.deepEqual(parseRecord(`\uFEFF${CZ}`), lf);
   assert.deepEqual(parseRecord(`\uFEFF${CZ.replace(/\n/g, "\r\n")}`), lf);
 });
+
+// Audit L085-01: čítanie nechávalo lomku pred úvodzovkou a každý zápis pridal ďalšiu.
+test("uvodzovky v titulku prezijú opakovany zapis a citanie", () => {
+  const title = 'Firma "Alfa", s. r. o.: zmluva';
+  const raw = CZ.replace("title: Nenapadat prislusnost", `title: "${title.replace(/"/g, '\\"')}"`);
+  let text = raw;
+  for (let i = 0; i < 3; i++) {
+    const record = parseRecord(text);
+    assert.equal(record.title, title);
+    text = serializeRecord(record);
+  }
+  assert.equal(text, serializeRecord(parseRecord(raw)));
+  assert.match(text, /title: "Firma \\"Alfa\\", s\. r\. o\.: zmluva"/);
+});
+
+test("titulok poskodeny starsimi zapismi sa pri citani opravi", () => {
+  const damaged = CZ.replace("title: Nenapadat prislusnost", 'title: "Firma \\\\\\\\\\"Alfa\\\\\\\\\\": zmluva"');
+  assert.equal(parseRecord(damaged).title, 'Firma "Alfa": zmluva');
+});

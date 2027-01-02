@@ -193,6 +193,8 @@ describe("Automatic independent wiki sync across local folders", () => {
   });
   test("CAS failure preserves local edits and another save made during download survives", async () => {
     const { fixture, a, b, wiki, joined, remote, save, exchange, readA, readB } = await setup();
+    // Explicit rounds only: a background round of the second computer could fetch the edit before the hook below is set.
+    await a.sync.stop(); await b.sync.stop();
     await save(a, wiki.id, "Page.md", "# Initial\n"); await exchange();
     await save(a, wiki.id, "Page.md", "# Owner edit\n");
     fixture.control.beforeCommit = async (id, path) => {

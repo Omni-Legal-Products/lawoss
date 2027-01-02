@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { OpenCode } from "@opencode/client";
 import { assertManagedCommandIntegration, assertRunnableCommand, interruptEngineSession, runNativeCommand } from "./native-command-control.js";
+import mandatoryTail from "./opencode-plugins/legalwork-plugins-mandatory-tail.js";
 import { ApiError } from "./errors.js";
 import { nativeQueueTransport } from "./native-queue-transport.js";
 import type { ServerConfig } from "./types.js";
@@ -33,16 +34,19 @@ test("Stop cancels command expansion in the saved location and still interrupts 
 });
 
 test("shortcut admission requires the active sandbox adapter and rejects the native unsafe loader", async () => {
-  let mode: "ready" | "missing" | "failed" | "unsafe" = "ready";
+  let mode: "ready" | "combined" | "missing" | "failed" | "unsafe" = "ready";
   const client = OpenCode.make({ baseUrl: "http://command-control.invalid", fetch: Object.assign(async (request: Parameters<typeof fetch>[0]) => {
     const url = new URL(typeof request === "string" ? request : request instanceof URL ? request.href : request.url);
     expect(url.pathname).toBe("/api/plugin");
     expect(url.searchParams.get("location[directory]")).toBe("/matter");
     return Response.json({ location: { directory: "/matter" }, data: mode === "missing" ? [] : [
-      { id: "legalwork.commands", state: mode === "failed" ? { status: "failed", error: "Fixture startup failed" } : { status: "active" } },
+      { id: mode === "combined" ? mandatoryTail.id : "legalwork.commands", state: mode === "failed" ? { status: "failed", error: "Fixture startup failed" } : { status: "active" } },
       ...(mode === "unsafe" ? [{ id: "opencode.config.command", state: { status: "active" } }] : []),
     ] });
   }, { preconnect: fetch.preconnect }) });
+  await expect(assertManagedCommandIntegration(client, { directory: "/matter" })).resolves.toBeUndefined();
+  // LAWOSS: what the released engine lists since the plugins are combined (#706).
+  mode = "combined";
   await expect(assertManagedCommandIntegration(client, { directory: "/matter" })).resolves.toBeUndefined();
   for (const value of ["missing", "failed", "unsafe"] satisfies Array<"missing" | "failed" | "unsafe">) {
     mode = value;

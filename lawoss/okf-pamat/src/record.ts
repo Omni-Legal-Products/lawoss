@@ -323,10 +323,14 @@ function parseFlowMap(inner: string): FmMap {
   return out;
 }
 
+/**
+ * Opak `emitScalar`. Staršia verzia `\\"` pri čítaní neodstránila, takže každý zápis pridal ďalšiu lomku; celý rad lomiek
+ * pred úvodzovkou sa preto berie ako jedno escapovanie a poškodený záznam sa pri najbližšom zápise opraví.
+ */
 function unquote(v: string): string {
-  if (v.length >= 2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))) {
-    return v.slice(1, -1);
-  }
+  if (v.length < 2) return v;
+  if (v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\+"/g, '"');
+  if (v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1);
   return v;
 }
 
