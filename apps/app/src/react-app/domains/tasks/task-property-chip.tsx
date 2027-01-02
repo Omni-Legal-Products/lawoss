@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CalendarClock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -83,9 +83,20 @@ export function PropertyChip(props: {
  * picker, no library, and a clear button once a date is set. A date-only
  * deadline is the firm's local day; the server stores it as local midnight.
  */
+/** A complete `yyyy-mm-dd` with a four-digit year from 1900 (`0002-…` appears while the year is typed). */
+export function completeDueDate(raw: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  return Boolean(match && Number(match[1]) >= 1900);
+}
+
 export function DueDateChip(props: { value: string | null; disabled: boolean; onChange: (day: string | null) => void }) {
   const id = useId();
   const tone = taskDueTone(props.value);
+  // Keyboard entry passes through partial years (0002, 0020, 0202). Keep them local so the
+  // controlled input does not reset day and month mid-typing; report only complete dates.
+  const committed = taskDueDateInputValue(props.value);
+  const [draft, setDraft] = useState(committed);
+  useEffect(() => setDraft(committed), [committed]);
   return (
     <span
       className={cn(
@@ -102,10 +113,15 @@ export function DueDateChip(props: { value: string | null; disabled: boolean; on
         id={id}
         type="date"
         disabled={props.disabled}
-        value={taskDueDateInputValue(props.value)}
+        value={draft}
         title={props.value ? t("tasks.due_label", { date: formatTaskDueDate(props.value) }) : t("tasks.due_none")}
         className="h-8 min-w-0 bg-transparent text-xs font-medium text-inherit outline-none disabled:cursor-not-allowed"
-        onChange={(event) => props.onChange(event.target.value || null)}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          if (!raw) { if (props.value) props.onChange(null); }
+          else if (completeDueDate(raw) && raw !== committed) props.onChange(raw);
+        }}
       />
       {props.value ? (
         <Button
