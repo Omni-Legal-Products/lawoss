@@ -1128,3 +1128,6 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 17:45 CET – videotestování oddíl 11 dokončen
 - 11.1 a 11.3 OK, 11.2 a 11.4 částečně. Nálezy: skok § 2910 → § 1 (OZ stažen jen z části), nevykreslený Markdown ve výkladu, technické názvy novinek.
 - Learnings: dialog Klíčenky od cizího procesu může převzít fokus – před psaním vždy ověřit frontmost proces a snímek.
+
+## 2027-01-02 17:55 CET – videotestování oddíl 12 (rozpracováno)
+- 12.1 částečně, 12.2 blokováno hranicemi AI (záměr, blokuje i Ollama na localhost). Hranice AI bez výslovného pokynu nevypínat. Nález: chybí tlačítko testu na veřejném textu.
