@@ -1082,3 +1082,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - „Připojené složky“ otevírá Přehled klienta záměrně (ClientLinkedFoldersNavItem → home se zvýrazněním sekce složky).
 - Skrytý kalendář prostoru (ALPHA_HIDE_UNADOPTED_UPSTREAM) = produktové rozhodnutí, ponecháno pro MČ.
 - Learning: pro syntetické kliky v Electronu vždy pauza ≥150 ms mezi pohybem a stiskem, jinak falešné nálezy „tlačítko nereaguje“.
+
+## 2027-01-02 12:25 CET – PR #886 (oprava data) do dev
+- Větev fix/task-due-date-keyboard (worktree ~/Projects/lawoss-date-fix), cherry-pick efc657ec7 bez konfliktů; na dev 19/19 testů + tsc OK.
+- Revize vyžádána od MČ (originalmagneto), shrnutí v komentáři. Nemergovat bez MČ (ADR 0011).
