@@ -1120,3 +1120,6 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 15:45 CET – videotestování oddíl 10 (Pošta DS)
 - 10.1 OK; 10.2–10.4 blokováno (žádná připojená schránka). Nález: 8× „České registry“ v seznamu integrací.
 - Learnings: první klik po přechodu z jiné stránky se občas projeví jen jako hover – druhý klik s pauzou 2 s projde.
+
+## 2027-01-02 15:55 CET – videotestování oddíl 11 (rozpracováno)
+- 11.1 OK; 11.2 přerušeno: dialog Klíčenky od isds-mcp (jiný klient MCP, ne LAWOSS) překryl okno. Do systémových dialogů s heslem nikdy neklikat.

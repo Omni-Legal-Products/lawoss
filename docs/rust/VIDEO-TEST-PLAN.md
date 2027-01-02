@@ -115,7 +115,7 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 11. Komentáře k paragrafu
 
-- [ ] 11.1 Video `15-komentare`: „Komentář k paragrafu za pár vteřin“, přepínač jurisdikce CZ/SK, ČR, SR, EU, Vše, pole hledání (zákon, číslo, zkratka) a novinky od poslední návštěvy (`domains/commentary`).
+- [x] 11.1 Video `15-komentare`: „Komentář k paragrafu za pár vteřin“, přepínač jurisdikce CZ/SK, ČR, SR, EU, Vše, pole hledání (zákon, číslo, zkratka) a novinky od poslední návštěvy (`domains/commentary`).
 - [ ] 11.2 Hledání „89/2012 § 2910“ MUSÍ najít předpis. Otevřený komentář MUSÍ jít přečíst a poslat do chatu.
 - [ ] 11.3 „Označit jako viděné“ MUSÍ vynulovat počítadlo v menu (128 → 0).
 - [ ] 11.4 Přepínač „Připnuté / V textu komentářů“ a klávesové ovládání výsledků (`use-commentary.ts` keydown).
@@ -252,4 +252,6 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 10.1 | s10-01-ds, s10-02-ds-pripojit | OK | „Není připojena žádná datová schránka. Připojte ji v Nastavení › Integrace › Datové schránky.“ + „Připojit datovou schránku“ → /settings/extensions (Integrace, karta Datové schránky „Nepřipojeno · Připojit“) |
 | 10.2–10.4 | – | BLOKOVÁNO | vyžaduje připojenou (testovací) datovou schránku; bez pokynu uživatele nepřipojuji |
 | 10.x | s10-02-ceske-registry-duplicity.png | NÁLEZ | v Integrace › Nainstalováno je 8× stejný název „České registry“ – jednotlivé registry nejsou rozlišitelné |
+| 11.1 | s11-01-komentare | OK + NÁLEZ | „Komentář k paragrafu za pár vteřin“, CZ/SK · ČR · SR · EU · Vše · Další, hledání, 2 117 komentářů, Novinky (Nové: 128), Označit jako viděné. NÁLEZ: část novinek má technické názvy („Komentar-PrirLecZdr-423-2001“); přepínač je „Předpisy / V textu komentářů“ (plán uvádí „Připnuté“) |
+| 11.2 | s11-02-hledani | ROZPRACOVÁNO | „89/2012 § 2910“ → Přímý skok podle rejstříku „§ 2910 · OZ (89/2012)“; otevření přerušeno systémovým oknem Klíčenky od cizího procesu isds-mcp (neinteraguji) |
 | … | | | |
