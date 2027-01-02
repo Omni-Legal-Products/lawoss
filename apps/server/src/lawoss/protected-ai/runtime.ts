@@ -14,7 +14,7 @@ import { resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import { createHostDecisionPort } from "../host-decision.js";
 import { ProtectedDocumentTools } from "./document-tools.js";
 import { ProtectedAiTransport, protectedAiTarget } from "./transport.js";
-import { ProtectedVmEngine, type ProtectedVmOpen } from "./vm-engine.js";
+import { PROTECTED_VM_LIFETIME_MS, ProtectedVmEngine, type ProtectedVmOpen } from "./vm-engine.js";
 import { runtimeStorageDir } from "../../runtime-opencode-config-store.js";
 import { MAX_PROTECTED_CHECKPOINT, ProtectedSessionStore, type StoredProtectedSession } from "./persisted-state.js";
 import { canonicalFilePath } from "../../file-write-lock.js";
@@ -59,6 +59,9 @@ const messagesEnvelope = z.object({ data: z.array(messageRecordSchema), cursor: 
 const activeEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).passthrough();
 /** The terminal receipt of one delivered queued turn, read from the guest's own history. */
 export type ProtectedTurnResult = { messageID: string; outcome: "succeeded" | "failed" | "interrupted"; assistant: Record<string, unknown> | null };
+// Closing captures the history from the live guest (15 s interrupt, 30 s capture), so it must
+// start before the guest's own limit, counted from the VM start and not from the issued session.
+const CAPTURE_MARGIN_MS = 60_000;
 type Entry = { workspaceId: string; sessionId: string; directory: string; hostDirectory: string; operationId: string;
   workspaceRoot: string; sources: Array<{ id: string; hash: string }>;
   turnUploads: Map<string, string>; submitting?: boolean; busy?: boolean; evicting?: boolean; activityRevision: number; checkpointRevision?: number; worker: WorkerSlot;
@@ -356,6 +359,7 @@ export class ProtectedDocumentRuntime {
         pendingTools.add(work); void work.finally(() => pendingTools.delete(work)).catch(() => {}); return work;
       };
       worker = await this.reserveWorker(workspace.id, controller.signal);
+      const guestStart = performance.now();
       engine = await (o.openEngine ?? ProtectedVmEngine.open)({ bundleDirectory: bundle.directory, emptyDirectory: bundle.emptyDirectory, signal: controller.signal,
         handleOutbound: (request, active) => {
           if (!issuedSessionId) throw new ApiError(403, "protected_session_missing", "The protected operation has not issued a session.");
@@ -383,7 +387,8 @@ export class ProtectedDocumentRuntime {
       if (this.entries.has(session.id)) throw new ApiError(409, "protected_session_identity", "The confined session identity is already owned.");
       if (!recovery) { this.claim(workspace.id, session.id); createdSessionId = session.id; }
       issuedSessionId = session.id;
-      const timer = setTimeout(() => { void this.closeEntry(session.id).catch(() => {}); }, 600_000); timer.unref?.();
+      const timer = setTimeout(() => { void this.closeEntry(session.id).catch(() => {}); },
+        Math.max(0, PROTECTED_VM_LIFETIME_MS - CAPTURE_MARGIN_MS - (performance.now() - guestStart))); timer.unref?.();
       const entry: Entry = { workspaceId: workspace.id, sessionId: session.id, directory: session.location.directory, hostDirectory, workspaceRoot: rootDirectory, sources: input.sources, turnUploads, providerId: input.providerId, modelId: input.modelId, operationId, engine, bundle, controller, egress, timer, assertCurrent, tools: pendingTools, input, initialSourceSetSha256: initial.sourceSetSha256, rootIdentity: initial.rootIdentity, activityRevision: 0, worker };
       worker.entry = entry;
       this.entries.set(session.id, entry);

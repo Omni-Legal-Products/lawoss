@@ -71,7 +71,10 @@ export function applySnapshotRevertCursor(
   }
   // A partial page cannot prove a cut. Keep the already known live history;
   // merging the unbounded page here could resurrect a previously reverted tail.
-  if (!incoming.some((message) => message.id === boundary) && !existing.some((message) => message.id === boundary)) return existing;
+  // A history page is the exception: the server already ended it right before the undo point, so the point is never in it.
+  if (!incoming.some((message) => message.id === boundary) && !existing.some((message) => message.id === boundary)) {
+    return snapshot.historyPage ? messages : existing;
+  }
   // A live raw assistant can coexist with its converted error row. Both
   // identify this proved raw boundary; hide whichever occurs first in the merge.
   const firstBoundary = messages.find((message) => message.id === rawId || message.id === boundary);

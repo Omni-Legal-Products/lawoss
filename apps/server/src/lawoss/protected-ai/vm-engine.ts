@@ -77,6 +77,9 @@ function enginePath(request: Request): string {
   return url.pathname + url.search;
 }
 
+/** The guest ends itself this long after its command starts, whatever it is doing. */
+export const PROTECTED_VM_LIFETIME_MS = 600_000;
+
 /** One bounded, NIC-free worker. Its private broker is not a public transport grant.
  * No host engine fallback exists, including missing assets, revocation and startup failure. */
 export class ProtectedVmEngine {
@@ -132,7 +135,7 @@ export class ProtectedVmEngine {
       checkStartup();
       engine.run = sandbox.run({
         command: "exec /usr/local/bin/node /authorized/0/protected-engine.mjs",
-        cwd: "/workspace", timeoutMs: 600_000, networkMode: "approve", signal: engine.signal,
+        cwd: "/workspace", timeoutMs: PROTECTED_VM_LIFETIME_MS, networkMode: "approve", signal: engine.signal,
         mounts: [{ source: input.emptyDirectory, target: "/workspace", writable: false },
           { source: input.bundleDirectory, target: "/authorized/0", writable: false }],
         authorizeNetwork: async () => false,

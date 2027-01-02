@@ -7,9 +7,9 @@
  * Korene sa počítajú z registrovaných priečinkov a kariet klientov (I/O), preto sa na krátko pamätajú pre koreň klienta;
  * zmena zoznamu klientov pamäť hneď zahodí. Pamäť má najviac jednu položku na registrovaný priečinok.
  */
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { ApiError } from "../errors.js";
-import type { ServerConfig } from "../types.js";
+import type { ServerConfig, WorkspaceInfo } from "../types.js";
 import { foreignNestedClientRoots, officeRoot } from "./linked-folders.js";
 import { canonicalPath } from "./linked-folders-rules.js";
 import { foldedPath, isPathWithin } from "./path-within.js";
@@ -20,18 +20,19 @@ export const nestedClientFolderError = () => new ApiError(403, "nested_client_fo
 
 export function nestedClientFileGuard(config: ServerConfig) {
   const cache = new Map<string, { at: number; key: string; roots: Promise<string[]> }>();
+  const readRoots = async (workspace: WorkspaceInfo): Promise<string[]> => {
+    // Registrovaný kontajner praxe nie je klient (ako `separateNestedClients` v plugine): jeho súbory ostávajú celé.
+    const [practice, own] = await Promise.all([officeRoot(config), canonicalPath(workspace.path)]);
+    if (practice && isPathWithin(own, practice)) return [];
+    return (await foreignNestedClientRoots(config, workspace)).map((root) => foldedPath(root));
+  };
   const rootsFor = (root: string): Promise<string[]> => {
     const workspace = config.workspaces.find((entry) => entry.path === root);
     if (!workspace || workspace.preset === "wiki") return Promise.resolve([]);
     const key = config.workspaces.map((entry) => `${entry.id}\0${entry.path}\0${entry.preset ?? ""}`).join("\n");
     const cached = cache.get(root);
     if (cached && cached.key === key && Date.now() - cached.at < CACHE_MS) return cached.roots;
-    const roots = (async () => {
-      // Registrovaný kontajner praxe nie je klient (ako `separateNestedClients` v plugine): jeho súbory ostávajú celé.
-      const [practice, own] = await Promise.all([officeRoot(config), canonicalPath(workspace.path)]);
-      if (practice && isPathWithin(own, practice)) return [];
-      return (await foreignNestedClientRoots(config, workspace)).map((root) => foldedPath(root));
-    })().catch(() => []);
+    const roots = readRoots(workspace).catch(() => []);
     for (const stale of cache.keys()) if (!config.workspaces.some((entry) => entry.path === stale)) cache.delete(stale);
     cache.set(root, { at: Date.now(), key, roots });
     return roots;
@@ -47,5 +48,15 @@ export function nestedClientFileGuard(config: ServerConfig) {
     inside,
     /** Odmietne cestu v priečinku vnoreného iného klienta. */
     assert: async (root: string, path: string): Promise<void> => { if (await inside(root, path)) throw nestedClientFolderError(); },
+    /**
+     * Zmazanie a premenovanie berú celý strom, preto odmietne aj priečinok, v ktorom iný klient leží hlbšie. Korene sa
+     * čítajú nanovo a ich chyba operáciu zastaví. `leaf` je umiestnenie položky samej; odkaz na klienta ním nie je.
+     */
+    assertTree: async (root: string, leaf: string): Promise<void> => {
+      const workspace = config.workspaces.find((entry) => entry.path === root);
+      if (!workspace || workspace.preset === "wiki") return;
+      const target = foldedPath(join(await canonicalPath(dirname(leaf)), basename(leaf)));
+      if ((await readRoots(workspace)).some((nested) => isPathWithin(target, nested) || isPathWithin(nested, target))) throw nestedClientFolderError();
+    },
   };
 }

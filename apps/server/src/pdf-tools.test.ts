@@ -19,6 +19,8 @@ const PDF_SKILL_FILES = [
   ".opencode/skills/pdf-tools/assets/pdf-ops.mjs",
   ".opencode/skills/pdf-tools/assets/pdf-text.mjs",
   ".opencode/skills/pdf-tools/assets/vendor/pdf-lib.mjs",
+  ".opencode/skills/pdf-tools/assets/vendor/fontkit.mjs",
+  ".opencode/skills/pdf-tools/assets/vendor/arimo-regular.mjs",
 ];
 
 function bundledFile(path: string) {
@@ -216,6 +218,32 @@ describe("pdf-agent script", () => {
     );
     expect(result).toMatchObject({ ok: true, name: "sample.signed-image.pdf", page: 1, x: 300, y: 120 });
     await expect(PDFDocument.load(await readFile(join(workspace, "sample.signed-image.pdf")))).resolves.toBeDefined();
+  });
+
+  // LAWOSS, audit U033-09: the standard fonts have no "č", "ľ" or "ř"; they came out as "?" or failed the form fill.
+  test("Slovak and Czech letters survive sign, annotate and fill", async () => {
+    const text = (file: string) => textResult.parse(JSON.parse(runAgent(["text", join(workspace, file)]))).pages[0]?.text;
+    // The decomposed "č" is how macOS writes names copied from a file name.
+    runAgent(["sign", samplePath, "--name", "Ľubomír C\u030cervený", "--date", "2027-01-02", "--out", join(workspace, "sk.signed.pdf")]);
+    expect(text("sk.signed.pdf")).toContain("Signed by Ľubomír Červený on 2027-01-02");
+
+    const plan = { annotations: [{ type: "note", page: 1, x: 320, y: 640, text: "Příliš nízká pokuta,\nřešit čl. 5" }] };
+    runAgent(["annotate", samplePath, "--plan", "-", "--out", join(workspace, "sk.annotated.pdf")], JSON.stringify(plan));
+    expect(text("sk.annotated.pdf")).toContain("Příliš nízká pokuta,");
+    expect(text("sk.annotated.pdf")).toContain("řešit čl. 5");
+
+    const filled = fillResult.parse(JSON.parse(runAgent(["fill", samplePath, "--data", "-", "--out", join(workspace, "sk.filled.pdf")], JSON.stringify({ "client.name": "Šťastný Ďuriš" }))));
+    expect(filled).toMatchObject({ ok: true, filled: ["client.name"] });
+    const form = (await PDFDocument.load(await readFile(join(workspace, "sk.filled.pdf")))).getForm();
+    expect(form.getTextField("client.name").getText()).toBe("Šťastný Ďuriš");
+
+    const refused = fillResult.parse(JSON.parse(runAgent(["fill", samplePath, "--data", "-", "--out", join(workspace, "cjk.filled.pdf")], JSON.stringify({ "client.name": "\u4e2d" }))));
+    expect(refused.skipped[0]?.reason).toContain("no available font");
+  });
+
+  test("text the standard fonts can draw does not embed another font", async () => {
+    runAgent(["sign", samplePath, "--name", "Jane Doe", "--out", join(workspace, "plain.signed.pdf")]);
+    expect((await readFile(join(workspace, "plain.signed.pdf"))).length).toBeLessThan(sampleBytes.length + 5_000);
   });
 
   test("sign without a name fails", () => {

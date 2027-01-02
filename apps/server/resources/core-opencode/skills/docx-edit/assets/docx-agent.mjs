@@ -15,7 +15,8 @@
  *       and `comments` summarize existing tracked changes / comments.
  *
  *   apply <file.docx> --plan <plan.json | -> [--out <file>] [--in-place] [--author "Name"]
- *       Apply an edit plan and write the result (default "<base>.redlined.docx").
+ *       Apply an edit plan and write the result (default "<base>.redlined.docx",
+ *       or the next free "<base>.redlined-2.docx"; an existing copy is never replaced).
  *       Plan: { comments:[{paragraphIndex,text,search?}],
  *               proposals:[{paragraphIndex,search,replaceWith}],
  *               accept:[changeId...], reject:[changeId...] }
@@ -85,7 +86,12 @@ function defaultOut(source, flags) {
   if (typeof flags.out === "string") return resolve(flags.out);
   if (flags["in-place"]) return source;
   const ext = extname(source);
-  return join(dirname(source), `${plainName(basename(source, ext))}.redlined${ext || ".docx"}`);
+  const base = plainName(basename(source, ext).replace(/\.redlined(?:-\d+)?$/i, ""));
+  // Never replace an earlier copy: it may already hold the lawyer's reviewed changes.
+  for (let n = 1; ; n += 1) {
+    const path = join(dirname(source), `${base}.redlined${n === 1 ? "" : `-${n}`}${ext || ".docx"}`);
+    if (!existsSync(path)) return path;
+  }
 }
 
 async function writeOut(reviewer, outPath) {

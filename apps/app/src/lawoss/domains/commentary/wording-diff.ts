@@ -18,6 +18,21 @@ export type WordingDiff = {
 
 const MAX_CELLS = 4_000_000;
 
+/**
+ * Číslo so zátvorkou je značka poznámky pod čiarou („predpisu, 5)“), alebo patrí zneniu („(§ 5 ods. 1 písm. a) a § 12
+ * ods. 2)“)? Keď sa to nedá rozhodnúť, ostáva v texte: zbytočne ukázaný rozdiel je lepší než falošná zhoda.
+ */
+function isFootnoteMark(text: string, offset: number): boolean {
+  const before = text.slice(0, offset);
+  const open = before.lastIndexOf("(");
+  if (open < 0) return true;
+  const inner = before.slice(open + 1);
+  // „(1)“ a „(a)“ sú uzavreté; „a)“ či „2)“ neskôr v zátvorke môže byť len označenie písmena alebo odseku.
+  if (/^\s*(?:\d{1,3}\p{L}?|\p{L})\s?\)/u.test(inner)) return true;
+  if (inner.replace(/(?<![\p{L}\p{N}])(?:\p{L}{1,2}|\d{1,3}\p{L}?)\s?\)/gu, "").includes(")")) return true;
+  return inner.includes(")") && /\p{L}["']?[.,;:]$/u.test(before);
+}
+
 /** Text na porovnanie: bez markdownu, nadpisu ustanovenia, značiek poznámok pod čiarou a rozdielov v medzerách. */
 export function normalizeWording(text: string, provisionLabel?: string): string {
   let out = text
@@ -26,7 +41,7 @@ export function normalizeWording(text: string, provisionLabel?: string): string 
     .replace(/\*\*|__|(?<![\p{L}\p{N}])[*_]|[*_](?![\p{L}\p{N}])/gu, "")
     .replace(/[„“”]/g, '"')
     .replace(/[‚‘’]/g, "'")
-    .replace(/(?<![(\p{L}\p{N}])\d{1,3}[a-z]?\s?\)/gu, " ")
+    .replace(/(?<![\p{L}\p{N}])\d{1,3}[a-z]?\s?\)/gu, (mark, offset: number, all: string) => isFootnoteMark(all, offset) ? " " : mark)
     .replace(/\s+/g, " ")
     .trim();
   const label = provisionLabel?.replace(/\s+/g, " ").trim();

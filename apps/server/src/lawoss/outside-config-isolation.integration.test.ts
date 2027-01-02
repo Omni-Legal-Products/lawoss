@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { startEmbeddedServer } from "../embedded.js";
+import { COMMANDS_COMBINED_PLUGIN_ID } from "../native-command-control.js";
 import { externalOpencodeConfigDir } from "./workspace-app-files.js";
 import { hasProjectTaskBoundary } from "../scheduled-tasks/access.js";
 
@@ -115,7 +116,7 @@ test.skipIf(!ready)("klient outside: príkaz, skill a konektor A len v lokáciá
     for (let attempt = 0; attempt < 80; attempt++) {
       const plugins = z.object({ data: z.array(z.object({ id: z.string(), state: z.object({ status: z.string() }).passthrough() })) })
         .parse(await call("GET", `/workspace/${id}/opencode/api/plugin?${query}`)).data;
-      status = plugins.find(plugin => plugin.id === "legalwork.commands")?.state.status ?? "missing";
+      status = plugins.find(plugin => plugin.id === COMMANDS_COMBINED_PLUGIN_ID)?.state.status ?? "missing";
       listed = named.parse(await call("GET", `/workspace/${id}/opencode/api/command?${query}`)).data.map(item => item.name);
       if (status === "failed" || listed.includes(expected)) break;
       await Bun.sleep(250);

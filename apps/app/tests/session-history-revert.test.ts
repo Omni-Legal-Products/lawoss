@@ -4,6 +4,7 @@ import type { LegalworkSessionSnapshot } from "../src/app/lib/legalwork-server";
 import { projectMessage, projectSession } from "../src/app/lib/opencode-view";
 import { getReactQueryClient } from "../src/react-app/infra/query-client";
 import { applySessionRevert, seedSessionState, snapshotKey, transcriptKey } from "../src/react-app/domains/session/sync/session-sync";
+import { deriveRenderedSessionMessages } from "../src/react-app/domains/session/surface/session-render-state";
 import { snapshotToUIMessages } from "../src/react-app/domains/session/sync/usechat-adapter";
 
 const workspaceId = "history-undo-probe";
@@ -26,12 +27,25 @@ test("undoing an unloaded message clears stale tail caches before refetch", () =
   expect(query.getQueryData<LegalworkSessionSnapshot>(snapshotKey(workspaceId, session.id))?.messages).toEqual([]);
 });
 
-// LAWOSS v0.3.26: NA POSÚDENIE: LAWOSS rez revert kurzorom (applySnapshotRevertCursor, tests/session-render-boundary) a nové okno posledných správ (recentMessages) sa pri histórii nad okno rozchádzajú; overiť Späť pri dlhom chate.
-test.skip.each([100, 0])("an authoritative undone snapshot cannot resurrect the former live tail (%s messages remain)", count => {
+test.each([100, 0])("an authoritative undone snapshot cannot resurrect the former live tail (%s messages remain)", count => {
   const query = getReactQueryClient();
   seedSessionState(workspaceId, snapshot(281, 140));
   const beforeUndo = snapshot(1, count);
   beforeUndo.session = { ...session, revert: { messageID: `msg_${count + 1}`, files: [] } };
   seedSessionState(workspaceId, beforeUndo);
   expect(query.getQueryData<UIMessage[]>(transcriptKey(workspaceId, session.id))).toEqual(snapshotToUIMessages(beforeUndo));
+});
+
+// Audit L039-05: po vrátení správy a reštarte appky nie je v pamäti nič a stránka sa končí pred vrátenou správou; chat bol prázdny.
+test("a restarted app shows the history kept before the undo point", () => {
+  const reopened = snapshot(1, 4);
+  reopened.session = { ...session, revert: { messageID: "msg_5", files: [] } };
+  const kept = snapshotToUIMessages(reopened);
+  expect(deriveRenderedSessionMessages({ transcriptState: undefined, snapshot: reopened })).toEqual(kept);
+  seedSessionState(workspaceId, reopened);
+  const cached = getReactQueryClient().getQueryData<UIMessage[]>(transcriptKey(workspaceId, session.id));
+  expect(cached).toEqual(kept);
+  // The next prompt joins that history before its first snapshot arrives.
+  const next: UIMessage = { id: "msg_new", role: "user", parts: [{ type: "text", text: "Synthetic new question" }] };
+  expect(deriveRenderedSessionMessages({ transcriptState: [...kept, next], snapshot: reopened }).map(message => message.id)).toEqual([...kept.map(message => message.id), "msg_new"]);
 });

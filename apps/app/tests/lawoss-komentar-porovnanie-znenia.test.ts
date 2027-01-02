@@ -30,6 +30,16 @@ describe("porovnanie znenia komentára s primárnym prameňom", () => {
     expect(diffWording("(1) Prvý odsek.", "(2) Prvý odsek.")?.identical).toBe(false);
   });
 
+  // Audit L007-01: „ods. 2)“ sa bral ako značka poznámky a rozdiel v čísle odseku sa stratil.
+  test("zmenené číslo pred zátvorkou v texte je rozdiel, značka poznámky nie", () => {
+    const differs = (a: string, b: string) => diffWording(a, b)?.identical === false;
+    expect(differs("Postup podľa predpisu (§ 12 ods. 2) platí.", "Postup podľa predpisu (§ 12 ods. 3) platí.")).toBe(true);
+    expect(differs("Lehota (do 15) dní platí.", "Lehota (do 30) dní platí.")).toBe(true);
+    expect(differs("(1) Nárok (§ 5 ods. 1 písm. a) a § 12 ods. 2) zaniká.", "(1) Nárok (§ 5 ods. 1 písm. a) a § 12 ods. 4) zaniká.")).toBe(true);
+    expect(differs("(1) Postupuje sa podľa osobitného predpisu.", "(1) Postupuje sa podľa osobitného predpisu. 5)")).toBe(false);
+    expect(differs("(1) Úrad (ďalej len „úrad“) koná, ak to zákon ustanoví.", "(1) Úrad (ďalej len „úrad“) 12) koná, 3a) ak to zákon ustanoví.")).toBe(false);
+  });
+
   test("bez jedného z textov sa neporovnáva", () => {
     expect(diffWording(commentary, null)).toBeNull();
     expect(diffWording("  ", commentary)).toBeNull();

@@ -6,6 +6,8 @@
  *
  * Self-contained: imports the vendored ./vendor/pdf-lib.mjs (pdf-lib, MIT — pure
  * JS, no native deps), so it runs in any seeded workspace with NO node_modules.
+ * ./vendor/fontkit.mjs (MIT) and ./vendor/arimo-regular.mjs (OFL) load only for
+ * text the standard PDF fonts cannot write.
  *
  * Conventions (documented in SKILL.md):
  * - Pages are 1-based.
@@ -64,18 +66,34 @@ function requireNumber(value, what) {
   return value;
 }
 
-/** Standard fonts only encode WinAnsi — swap anything else for "?" instead of crashing. */
+/** Composed letters ("č", not "c" + caron, as macOS file names have them): only those have a glyph. */
+function plainText(value) {
+  return String(value).normalize("NFC");
+}
+
+/** What the font can draw; anything else becomes "?". Whitespace is left for the caller to wrap. */
 function encodable(font, text) {
-  let out = "";
-  for (const ch of text) {
-    try {
-      font.widthOfTextAtSize(ch, 10);
-      out += ch;
-    } catch {
-      out += "?";
-    }
-  }
-  return out;
+  const known = new Set(font.getCharacterSet());
+  return Array.from(text, (ch) => (/\s/.test(ch) || known.has(ch.codePointAt(0)) ? ch : "?")).join("");
+}
+
+/**
+ * Picks the font for a text. The standard PDF fonts only encode WinAnsi, which has no "č", "ľ", "ť" or "ř": such text
+ * gets the bundled Arimo (same widths as Helvetica). It is embedded once per document and only when needed.
+ */
+function fontPicker(doc) {
+  let unicode;
+  const embedUnicode = async () => {
+    const [fontkit, arimo] = await Promise.all([import("./vendor/fontkit.mjs"), import("./vendor/arimo-regular.mjs")]);
+    doc.registerFontkit(fontkit.default);
+    // Whole font on purpose: fontkit's subsetting loses glyphs of this font.
+    return doc.embedFont(Buffer.from(arimo.default, "base64"), { subset: false });
+  };
+  return async (standard, text) => {
+    const font = await doc.embedFont(standard);
+    if (encodable(font, text) === text) return font;
+    return (unicode ??= embedUnicode());
+  };
 }
 
 /** Greedy word wrap; a single over-long word stays on its own line. */
@@ -140,7 +158,7 @@ const NOTE_FONT_SIZE = 10;
 const NOTE_PADDING = 6;
 
 function drawNote(page, font, annotation, what) {
-  const text = typeof annotation.text === "string" ? annotation.text.trim() : "";
+  const text = typeof annotation.text === "string" ? plainText(annotation.text).trim() : "";
   if (!text) fail(`${what}: a note needs non-empty "text"`);
   const x = requireNumber(annotation.x, `${what}: "x"`);
   const y = requireNumber(annotation.y, `${what}: "y"`);
@@ -197,7 +215,8 @@ export async function annotatePdf(bytes, plan) {
   const annotations = plan && Array.isArray(plan.annotations) ? plan.annotations : null;
   if (!annotations || annotations.length === 0) fail('the plan must be JSON with a non-empty "annotations" array');
   const doc = await loadPdf(bytes);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const noteText = annotations.map((annotation) => (typeof annotation.text === "string" ? plainText(annotation.text) : "")).join(" ");
+  const font = await fontPicker(doc)(StandardFonts.Helvetica, noteText);
   let notes = 0;
   let highlights = 0;
   annotations.forEach((annotation, i) => {
@@ -240,6 +259,7 @@ export async function fillFormFields(bytes, data) {
   const doc = await loadPdf(bytes);
   const form = doc.getForm();
   const known = new Map(form.getFields().map((field) => [field.getName(), field]));
+  const pickFont = fontPicker(doc);
   const filled = [];
   const skipped = [];
   for (const [name, value] of entries) {
@@ -250,7 +270,12 @@ export async function fillFormFields(bytes, data) {
     }
     try {
       if (field instanceof PDFTextField) {
-        field.setText(value === null || value === undefined ? "" : String(value));
+        const text = value === null || value === undefined ? "" : plainText(value);
+        if (encodable(await pickFont(StandardFonts.Helvetica, text), text) !== text) {
+          skipped.push({ field: name, reason: "the value contains characters no available font can draw" });
+          continue;
+        }
+        field.setText(text);
       } else if (field instanceof PDFCheckBox) {
         if (isChecked(value)) field.check();
         else field.uncheck();
@@ -270,7 +295,11 @@ export async function fillFormFields(bytes, data) {
       skipped.push({ field: name, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  form.updateFieldAppearances(await doc.embedFont(StandardFonts.Helvetica));
+  const shown = form.getFields().flatMap((field) => {
+    if (field instanceof PDFTextField) return [field.getText() ?? ""];
+    return field instanceof PDFDropdown || field instanceof PDFOptionList ? [...field.getOptions(), ...field.getSelected()] : [];
+  });
+  form.updateFieldAppearances(await pickFont(StandardFonts.Helvetica, shown.join(" ")));
   return { bytes: await doc.save(), filled, skipped };
 }
 
@@ -286,18 +315,20 @@ export async function fillFormFields(bytes, data) {
  * Returns { bytes, page, x, y, width, height }.
  */
 export async function signPdf(bytes, options) {
-  const signer = options && typeof options.name === "string" ? options.name.trim() : "";
+  const signer = options && typeof options.name === "string" ? plainText(options.name).replace(/\s+/g, " ").trim() : "";
   if (!signer) fail('a signer name is required (--name "Full Name")');
   const date = options.date === undefined ? new Date().toISOString().slice(0, 10) : String(options.date);
   const doc = await loadPdf(bytes);
   const pageNumber = options.page ?? doc.getPageCount();
   const page = getPage(doc, pageNumber, "sign");
 
-  const nameFont = await doc.embedFont(StandardFonts.HelveticaOblique);
-  const labelFont = await doc.embedFont(StandardFonts.Helvetica);
+  const pickFont = fontPicker(doc);
+  const labelText = `Signed by ${signer} on ${date}`;
+  const nameFont = await pickFont(StandardFonts.HelveticaOblique, signer);
+  const labelFont = await pickFont(StandardFonts.Helvetica, labelText);
   const nameSize = 18;
   const labelSize = 9;
-  const label = encodable(labelFont, `Signed by ${signer} on ${date}`);
+  const label = encodable(labelFont, labelText);
   const scriptName = encodable(nameFont, signer);
 
   let image = null;

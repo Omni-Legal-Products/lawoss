@@ -637,9 +637,12 @@ function parseFlowMap(inner) {
   return out;
 }
 function unquote(v) {
-  if (v.length >= 2 && (v.startsWith('"') && v.endsWith('"') || v.startsWith("'") && v.endsWith("'"))) {
+  if (v.length < 2)
+    return v;
+  if (v.startsWith('"') && v.endsWith('"'))
+    return v.slice(1, -1).replace(/\\+"/g, '"');
+  if (v.startsWith("'") && v.endsWith("'"))
     return v.slice(1, -1);
-  }
   return v;
 }
 var indentOf = (line) => line.length - line.trimStart().length;
