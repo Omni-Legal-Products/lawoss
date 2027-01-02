@@ -26,7 +26,7 @@ Testy: `cd apps/app && bun test tests/lawoss-model-regime.test.tsx`, `pnpm --fil
 
 ## Kontrola jednej zmluvy (2026-12-31)
 
-Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
+Issue #879, [návrh č. 100](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-31-kontrola-jednej-zmluvy.md). Model odovzdá nálezy nástroju `lawoss_contract_review` (`apps/server/src/opencode-plugins/lawoss-view-tools.ts`), appka porovná každý citát so súborom a s úradným znením zákona a ukáže kartu `apps/app/src/lawoss/chat/contract-review-card.{tsx,css}`. Vybrané zmeny zapíše `contract-review-write.ts` do kópie `.redlined.docx` cez jestvujúci editor Wordu, bez modelu; originál sa nemení. Ku každej zapísanej zmene s overeným ustanovením pridá komentár so znením zákona a dňom kontroly (2027-01-02). Pravidlá porovnania sú v `packages/types/src/lawoss-contract-review.ts` a `lawoss-quote.ts`. Editor ani panel dokumentov sa nemenili.
 
 | Súbor | Zmena |
 |---|---|
@@ -60,7 +60,7 @@ Testy: `cd apps/app && bun test tests/lawoss-late-interest.test.ts tests/lawoss-
 
 ## Klikateľné citácie predpisov so zdrojom (2026-12-30)
 
-Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
+Issue #873, [návrh č. 97, fáza 1](https://github.com/Omni-Legal-Products/lawOSS-like-SK-CZ/blob/main/specs/2026-12-30-klikatelne-citacie-so-zdrojom.md). Citácia § českého alebo slovenského predpisu v odpovedi je odkaz `lawoss-zdroj:`. Appka si úradné znenie načíta z e-Sbírky alebo Slov-Lexu, porovná s ním citát a otvorí ho v pravom paneli. Citát hľadá najprv v odseku, ktorý citácia uvádza, až potom v celom paragrafe (2027-01-02). Nový kód je v LAWOSS súboroch `apps/app/src/lawoss/chat/{source-citations.tsx,source-store.ts,source-quote.ts,source-tab.ts,legal-source-panel.tsx,source-citations.css}`, `apps/app/src/lawoss/i18n/source-citations.ts`, `packages/types/src/lawoss-source-citation.ts` a `apps/server/src/lawoss/open-commentary/{verify-primary.ts,routes.ts}`.
 
 | Súbor | Zmena |
 |---|---|

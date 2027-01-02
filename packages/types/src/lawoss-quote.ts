@@ -37,6 +37,23 @@ const isWord = (char: string | undefined): boolean => char !== undefined && /[\p
 
 export const quoteLength = (quote: string): number => fold(quote).text.length;
 
+/** Text jedného odseku: od „(2)“ na začiatku riadku po ďalšie číslo odseku. */
+function subsection(official: string, number: string): QuoteRange | null {
+  const heads = [...official.matchAll(/^[ \t]*\((\d{1,3}[a-z]?)\)/gm)];
+  const index = heads.findIndex((head) => head[1] === number);
+  return index < 0 ? null : { start: heads[index].index, end: heads[index + 1]?.index ?? official.length };
+}
+
+/** Veta sa môže v paragrafe opakovať, preto sa najprv hľadá v citovaných odsekoch a až potom v celom texte. */
+export function findQuoteIn(official: string, quote: string, subsections: readonly string[]): QuoteRange[] | null {
+  for (const number of subsections) {
+    const part = subsection(official, number);
+    const ranges = part && findQuote(official.slice(part.start, part.end), quote);
+    if (ranges) return ranges.map((range) => ({ start: range.start + part.start, end: range.end + part.start }));
+  }
+  return findQuote(official, quote);
+}
+
 /** Úseky úradného textu, ktoré citát tvoria; `null`, keď v ňom citát nie je. Vynechaný text sa píše ako „…“ alebo „[…]“. */
 export function findQuote(official: string, quote: string): QuoteRange[] | null {
   const parts = quote.normalize("NFC").split(/[[(]\s*(?:…|\.{3})\s*[\])]|…|\.{3}/)

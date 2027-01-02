@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import {
   OfficialTextResultSchema,
+  citedSubsections,
   isDecisionTarget,
   sourceCitationKey,
   withoutSourceLinks,
@@ -13,7 +14,7 @@ import {
   type SourceCitationTarget,
 } from "@legalwork/types/lawoss-source-citation";
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
-import { findPoint, findQuote, MIN_QUOTE_CHARS, quoteLength, type QuoteRange } from "./source-quote";
+import { findPoint, findQuoteIn, MIN_QUOTE_CHARS, quoteLength, type QuoteRange } from "./source-quote";
 
 export type SourceClient = Pick<LegalworkServerClient, "lawossCommentaryRequest">;
 /** `result: null` = server appky neodpovedal. */
@@ -92,7 +93,8 @@ export function requestSource(client: SourceClient, target: CitedTarget, options
 export type SourceState = "match" | "mismatch" | "not_found" | "unverified" | "checking" | "unchecked";
 export type SourceCheck = { state: SourceState; reason?: "unavailable" | "no_quote" | "plugin_missing" | "ambiguous"; ranges: QuoteRange[]; result: OfficialTextResult | null };
 
-export function checkSource(target: CitedTarget, quote: string | null): SourceCheck {
+/** `label` je názov citácie; číslo odseku v ňom určí, ktorý výskyt opakovanej vety sa zvýrazní. Stav od neho nezávisí. */
+export function checkSource(target: CitedTarget, quote: string | null, label = ""): SourceCheck {
   const entry = sourceEntry(target);
   const result = entry?.result ?? null;
   const base = { ranges: [], result };
@@ -102,7 +104,7 @@ export function checkSource(target: CitedTarget, quote: string | null): SourceCh
   if (result.status === "plugin_missing" || result.status === "ambiguous") return { ...base, state: "unverified", reason: result.status };
   if (result.status !== "found" || !result.text) return { ...base, state: "not_found" };
   if (!quote || quoteLength(quote) < MIN_QUOTE_CHARS) return { ...base, ...pointOnly(target, result.text), state: "unverified", reason: "no_quote" };
-  const ranges = findQuote(result.text, quote);
+  const ranges = findQuoteIn(result.text, quote, isDecisionTarget(target) ? [] : citedSubsections(label, target.provision));
   return ranges ? { state: "match", ranges, result } : { ...base, ...pointOnly(target, result.text), state: "mismatch" };
 }
 

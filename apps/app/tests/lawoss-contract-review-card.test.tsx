@@ -14,7 +14,7 @@ const { createRoot } = await import("react-dom/client");
 const { currentLocale, setLocale } = await import("../src/i18n");
 const { MessageListProvider } = await import("../src/components/chat/message-list-provider");
 const { ChatCardView, chatCardOf } = await import("../src/lawoss/chat/chat-cards");
-const { contractComments } = await import("../src/lawoss/chat/contract-review-card");
+const { contractComments, contractLawNote } = await import("../src/lawoss/chat/contract-review-card");
 
 const original = currentLocale();
 let cleanup = async () => {};
@@ -86,6 +86,16 @@ test("pripomienky pre protistranu neobsahujú interné dôvody a karta ich iba v
   expect(card.prompts[0]).toContain("1. čl. 4.2: Splatnosť faktúr 90 dní\nSúčasné znenie: Faktúra je splatná do 90 dní.\nNavrhované znenie: Faktúra je splatná do 30 dní.\nOdôvodnenie: Zjednotenie so zákonnou lehotou.");
   expect(card.prompts[0]).not.toMatch(/Intern/);
   expect(contractComments(review, [review.findings[2]].map((item) => ({ ...item, law: [] })))).toContain("Navrhujeme doplniť: Práce navyše len dodatkom.");
+});
+
+test("komentár v kópii nesie znenie a deň kontroly, nie dôvody; staršia karta a neoverený zákon ho nemajú", () => {
+  setLocale("sk");
+  const [{ law: [law] }] = review.findings;
+  const note = (value: object) => contractLawNote({ law: [{ ...law, effectiveFrom: null, checkedAt: null, ...value }] })?.replace(/\u00a0/g, " ");
+  const checkedAt = "2027-01-02T10:00:00.000Z";
+  expect(note({ checkedAt, effectiveFrom: "2026-01-01" })).toBe("§ 340a zákona č. 513/1991 Zb., znenie k 31. 12. 2026 (účinné od 1. 1. 2026). Citát porovnaný so zdrojom Slov-Lex 2. 1. 2027.");
+  expect(note({ checkedAt, href: law.href.replace("//sk/", "//cz/") })).toBe("§ 340a zákona č. 513/1991 Zb., znenie k 31. 12. 2026. Citát porovnaný so zdrojom e-Sbírka 2. 1. 2027.");
+  expect([note({}), note({ checkedAt, verified: false })]).toEqual([undefined, undefined]);
 });
 
 test("prázdny výsledok netvrdí, že je zmluva v poriadku", async () => {

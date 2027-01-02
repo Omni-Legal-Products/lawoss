@@ -62,7 +62,11 @@ const FindingSchema = z.object({
   page: z.number().int().positive().nullable(),
   reason: z.string(),
   counterargument: z.string().nullable(),
-  law: z.array(z.object({ href: z.string(), label: z.string(), quote: z.string(), verified: z.boolean() })),
+  law: z.array(z.object({
+    href: z.string(), label: z.string(), quote: z.string(), verified: z.boolean(),
+    /** Odkedy platí znenie, s ktorým sa citát porovnal, a kedy; karty spred tejto zmeny ich nemajú. */
+    effectiveFrom: z.string().nullable().default(null), checkedAt: z.string().nullable().default(null),
+  })),
   proposal: z.string().nullable(),
   comment: z.string().nullable(),
 });
@@ -190,17 +194,17 @@ export function reviewContract(input: ContractReviewInput, contract: ContractTex
       else if (place.repeated && finding.kind !== "missing") reject("proposal", "The quoted passage occurs more than once in the contract. Quote more of the sentence so that it is unique.");
     }
 
-    const law = (finding.law ?? []).flatMap((item) => {
+    const law = (finding.law ?? []).flatMap((item): ContractFinding["law"] => {
       const cited = laws.get(item.source);
       if (!cited) { reject("law", "Invalid provision address. Use lawoss-zdroj://sk/predpis/<number>/<year>/<section>."); return []; }
       const { target, result } = cited;
       const base = { href: href(target), label: label(target) };
-      if (!result || result.status === "unavailable") return [{ ...base, quote: item.quote, verified: false }];
+      if (!result || result.status === "unavailable") return [{ ...base, quote: item.quote, verified: false, effectiveFrom: null, checkedAt: null }];
       if (result.status !== "found" || !result.text) { reject("law", "This provision was not found in the official collection on that day. Check the act and section, or leave the citation out."); return []; }
       const text = result.text.normalize("NFC");
       const ranges = quoteLength(item.quote) < MIN_QUOTE_CHARS ? null : findQuote(text, item.quote);
       if (!ranges) { reject("law", "This wording is not in the provision. Quote from officialText, or leave the citation out if it does not support the finding.", text.slice(0, MAX_OFFICIAL_TEXT)); return []; }
-      return [{ ...base, quote: ranges.map((range) => text.slice(range.start, range.end)).join(" … "), verified: true }];
+      return [{ ...base, quote: ranges.map((range) => text.slice(range.start, range.end)).join(" … "), verified: true, effectiveFrom: result.effectiveFrom, checkedAt: result.checkedAt }];
     });
 
     const conflict = finding.kind === "conflict";
@@ -290,4 +294,7 @@ export const WordParagraphsSchema = z.object({
   }),
 });
 export const WordEditOutcomeSchema = z.object({ ok: z.boolean(), saved: z.boolean().optional(), error: z.string().optional(), data: z.unknown().optional() });
+/** Značky odsekov, ktoré vložila prvá operácia nástroja `edit`. `find_text` navrhnutý text nevidí, inak sa k nim nedá dostať. */
+export const WordInsertedSchema = z.object({ operations: z.tuple([z.object({ data: z.object({ result: z.object({ paragraphIds: z.array(z.string()).nonempty() }) }) })]).rest(z.unknown()) })
+  .transform((data) => data.operations[0].data.result.paragraphIds);
 export const WordEditAppliedSchema = z.object({ applied: z.literal(true) }).or(z.object({ appliedOperations: z.array(z.number()).nonempty() }));

@@ -3,12 +3,12 @@
 import { afterEach, expect, test } from "bun:test";
 import type { UIMessage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parseCitation, parseSourceCitation, prepareSourceCitations, sourceCitations, withoutSourceLinks, type OfficialTextResult } from "@legalwork/types/lawoss-source-citation";
+import { citedSubsections, parseCitation, parseSourceCitation, prepareSourceCitations, sourceCitations, withoutSourceLinks, type OfficialTextResult } from "@legalwork/types/lawoss-source-citation";
 import { currentLocale, setLocale } from "../src/i18n";
 import { MessageListProvider } from "../src/components/chat/message-list-provider";
 import { CitedSources, citedSources, sourceCitationHtml } from "../src/lawoss/chat/source-citations";
 import { LegalSourcePanel, OfficialText } from "../src/lawoss/chat/legal-source-panel";
-import { findQuote } from "../src/lawoss/chat/source-quote";
+import { findQuote, findQuoteIn } from "../src/lawoss/chat/source-quote";
 import { checkSource, requestSource, resetSourcesForTest, sourceEntry, subscribeSources, textForClipboard, type SourceClient } from "../src/lawoss/chat/source-store";
 import { legalSourceTab, restoreLegalSourceTab } from "../src/lawoss/chat/source-tab";
 
@@ -80,6 +80,28 @@ test("citát sa nájde napriek medzerám, úvodzovkám, číslam odsekov a pozn�
   expect(findQuote(marked, 'doba je trojročná. Právo sa "premlčí" - vždy')).not.toBeNull();
   const omitted = findQuote(TEXT, "Neplatnosť skončenia pracovného pomeru […] uplatniť na súde");
   expect(omitted?.length).toBe(2);
+});
+
+test("čísla odsekov sa prečítajú z názvu citácie, aj keď je v ňom viac paragrafov", () => {
+  for (const [label, expected] of [
+    ["§ 61 ods. 1 a 2 Zákonníka práce", ["1", "2"]], ["§ 2254 odst. 1 zákona č. 89/2012 Sb.", ["1"]], ["§ 9 ods. 1 až 3", ["1", "2", "3"]], ["§ 9 ods. 1, 3 a 4a písm. b)", ["1", "3", "4a"]],
+    ["odsek 2", ["2"]], ["podľa odseku 3", ["3"]], ["podle odstavce 2", ["2"]], ["§ 77 Zákonníka práce", []], ["§ 61 zákona č. 311/2001 Z. z.", []],
+  ] as const) expect([label, citedSubsections(label, label.match(/\d+/)![0])]).toEqual([label, [...expected]]);
+  expect(citedSubsections("§ 61 ods. 1 a § 63 ods. 5 ZP", "63")).toEqual(["5"]);
+  expect(citedSubsections("§ 61 ods. 1 a § 63 ZP", "63")).toEqual([]);
+});
+
+const REPEATED = "§ 9\n(1) Zmluva musí byť písomná.\na) Výpoveď musí mať písomnú formu.\n(2) Nájomca platí vopred podľa odseku (1).\nVýpoveď musí mať písomnú formu.\n(2a) Iné dojednanie je neplatné.";
+test("veta, ktorá sa v paragrafe opakuje, sa zvýrazní v citovanom odseku, inak v celom paragrafe", () => {
+  const sentence = "Výpoveď musí mať písomnú formu";
+  const place = (...subsections: string[]) => findQuoteIn(REPEATED, sentence, subsections)?.[0].start;
+  const [first, second] = [REPEATED.indexOf(sentence), REPEATED.lastIndexOf(sentence)];
+  expect([place(), place("1"), place("2"), place("7", "2")]).toEqual([first, first, second, second]);
+  // V odseku 2a ani v neexistujúcom odseku veta nie je: stav ostane „text sedí“ podľa celého paragrafu.
+  expect([place("2a"), place("7")]).toEqual([first, first]);
+  // Citát cez hranicu odsekov.
+  expect(findQuoteIn(REPEATED, "podľa odseku (1). Výpoveď musí mať písomnú formu. Iné dojednanie", ["2"])).not.toBeNull();
+  expect(findQuoteIn(REPEATED, "Výpoveď musí mať ústnu formu", ["2"])).toBeNull();
 });
 
 test("zmenené, doplnené alebo z polovice slova vybraté znenie nesedí", () => {
@@ -172,6 +194,17 @@ test("panel zvýrazní pasáž a pri nesúlade ukáže citát aj skutočný text
   expect(bad).toContain("odo dňa, keď sa mal pracovný pomer skončiť");
   expect(bad).not.toContain("<mark>");
   expect(renderToStaticMarkup(<OfficialText text={"prvý odsek\ndruhý odsek"} ranges={[{ start: 5, end: 16 }]} />)).toBe("<p>prvý <mark>odsek</mark></p><p><mark>druhý</mark> odsek</p>");
+});
+
+test("panel aj zoznam zvýraznia opakovanú vetu v odseku, ktorý citácia uvádza", async () => {
+  setLocale("sk");
+  await load(() => official({ text: REPEATED }));
+  const panel = (label: string) => renderToStaticMarkup(<LegalSourcePanel client={null} tab={legalSourceTab(target, label, "Výpoveď musí mať písomnú formu")} />);
+  expect(panel("§ 77 ods. 2 ZP")).toContain("<p><mark>Výpoveď musí mať písomnú formu</mark>.</p>");
+  expect(panel("§ 77 ods. 1 ZP")).toContain("<p>a) <mark>Výpoveď musí mať písomnú formu</mark>.</p>");
+  const link = (subsection: number, quote: string) => `[§ 77 ods. ${subsection} ZP](lawoss-zdroj://sk/predpis/311/2001/77?k=2026-12-30 "${quote}")`;
+  const [source] = citedSources(answer(`${link(1, "Zmluva musí byť písomná")} ${link(2, "Výpoveď musí mať písomnú formu")}`));
+  expect(source.quotes.map(({ label }) => label)).toEqual(["§ 77 ods. 1 ZP", "§ 77 ods. 2 ZP"]);
 });
 
 test("schránka dostane úradnú adresu, inak len názov citácie", async () => {

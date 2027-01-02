@@ -52,6 +52,20 @@ export function parseSourceCitation(href: string): SourceCitationTarget | null {
   return { jurisdiction: match[1].toLowerCase() === "sk" ? "sk" : "cz", number: String(Number(number)), year, provision, date: date || null };
 }
 
+const SUBSECTION = /(?<!\p{L})ods(?:t?\.?|ek\p{L}*|tav\p{L}*)\s*(\d{1,3}[a-z]?(?:\s*(?:,|a|i|až|alebo|nebo|[-–])\s*\d{1,3}[a-z]?(?![\p{L}\p{N}]))*)/giu;
+
+/** Čísla odsekov z názvu citácie: „§ 61 ods. 1 a 2 Zákonníka práce“ → `1`, `2`. Adresa odkazu nesie len paragraf. */
+export function citedSubsections(label: string, provision: string): string[] {
+  const own = new RegExp(`§\\s*${provision}(?![\\p{L}\\p{N}])[^§]*`, "iu").exec(label)?.[0] ?? label;
+  return [...own.matchAll(SUBSECTION)].flatMap((match) => {
+    const range = /^(\d+)\s*(?:až|[-–])\s*(\d+)$/i.exec(match[1]);
+    const count = range ? Number(range[2]) - Number(range[1]) + 1 : 0;
+    return range && count > 0 && count <= 50
+      ? Array.from({ length: count }, (_, index) => String(Number(range[1]) + index))
+      : match[1].toLowerCase().match(/\d+[a-z]?/g) ?? [];
+  });
+}
+
 const DECISION_HREF = /^lawoss-zdroj:\/{0,2}sk\/rozhodnutie\/([^?#\s]+?)\/?(?:\?([^#\s]*))?(?:#.*)?$/i;
 const DECISION_REFERENCE = /^(?:ECLI:SK:[A-Z][A-Z0-9]{1,11}:\d{4}:[0-9A-Z.]{1,40}|(?:(?:[IVX]{1,5}|PL)\.?ÚS|Rvp|(?:[A-Z]{1,2}\d{0,2}-)?\d{1,3}\p{L}{1,8}\/?)\d{1,6}\/(?:19|20)\d{2}(?:-\d{1,6})?)$/iu;
 
