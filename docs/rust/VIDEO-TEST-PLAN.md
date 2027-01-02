@@ -59,12 +59,12 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 5. Lhůty a úkoly (Lite) a Lhůty (Pokročilé)
 
-- [ ] 5.1 Video `06-lhuty`: stránka „Lhůty a úkoly“ s přepínačem Vše/Lhůty/Úkoly, filtrem Klient a malým kalendářem vpravo (`lite/lehoty-dashboard.tsx`, `MonthCalendar variant="compact"`).
-- [ ] 5.2 Blok „Kontrola lhůty z dokumentu“: výběr případu, profil `cz-civil-appeal · 2026-proposed · právní schválení neuděleno`. Neschválený profil MUSÍ ukázat varování „CZ/SK profily čekají na samostatné právní schválení…“ a potvrzení i export MUSÍ být nedostupné (`LAWOSS_DEADLINE_WORKFLOW=1`, `LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1` v `lawoss-rust-variant.mjs`, `domains/lehoty/deadline-review.tsx`).
+- [x] 5.1 Video `06-lhuty`: stránka „Lhůty a úkoly“ s přepínačem Vše/Lhůty/Úkoly, filtrem Klient a malým kalendářem vpravo (`lite/lehoty-dashboard.tsx`, `MonthCalendar variant="compact"`).
+- [x] 5.2 Blok „Kontrola lhůty z dokumentu“: výběr případu, profil `cz-civil-appeal · 2026-proposed · právní schválení neuděleno`. Neschválený profil MUSÍ ukázat varování „CZ/SK profily čekají na samostatné právní schválení…“ a potvrzení i export MUSÍ být nedostupné (`LAWOSS_DEADLINE_WORKFLOW=1`, `LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1` v `lawoss-rust-variant.mjs`, `domains/lehoty/deadline-review.tsx`).
 - [ ] 5.3 „Připravit čtení“ nad dokumentem (např. `rozhodnuti.pdf`) MÁ připravit kandidáta lhůty. Výsledek MUSÍ být jen předběžný a nepotvrditelný.
-- [ ] 5.4 „Nový návrh z ručního výběru“ MUSÍ otevřít ruční zadání kandidáta.
-- [ ] 5.5 Pokročilé → Lhůty: „Registr lhůt ze všech případů v paměti“ s upozorněním, že přehled nic nepočítá ani nezapisuje. Sekce „Nadcházející“ s počtem do 7 dnů (`domains/lehoty/lehoty-page.tsx`).
-- [ ] 5.6 Rust: `GET /workspace/:id/lawoss/deadlines/availability` MUSÍ vracet hlavičku `x-lawoss-served-by: rust` (trasa v `lawoss-server/src/lib.rs`, WP 2.3). Ověřit curlem během videa.
+- [x] 5.4 „Nový návrh z ručního výběru“ MUSÍ otevřít ruční zadání kandidáta.
+- [x] 5.5 Pokročilé → Lhůty: „Registr lhůt ze všech případů v paměti“ s upozorněním, že přehled nic nepočítá ani nezapisuje. Sekce „Nadcházející“ s počtem do 7 dnů (`domains/lehoty/lehoty-page.tsx`).
+- [x] 5.6 Rust: `GET /workspace/:id/lawoss/deadlines/availability` MUSÍ vracet hlavičku `x-lawoss-served-by: rust` (trasa v `lawoss-server/src/lib.rs`, WP 2.3). Ověřit curlem během videa.
 
 ## 6. Úkoly
 
@@ -214,4 +214,10 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 4.10 | s4-03 | SKRYTO | položky kalendáře prostoru v Měsíci nejsou (čeká na MČ) |
 | 4.11 | s4-06-dnes-navrh-chat | OK | návrh předvyplní chat na /home, neodešle |
 | 0.x | – | POUČENÍ | titulek okna se u /welcome nemění; trasu ověřovat přes UI control `/snapshot` (`route`); po `route.back` čekat ≥5 s |
+| 5.1 | s5-04-lhuty-lite, s5-05 | OK | Lite: Vše/Lhůty/Úkoly (Lhůty skryje 2 úkoly TEST), filtr Klient, malý kalendář s body 20. a 21. 1., počty 0 po termínu / 0 tento týden |
+| 5.2 | s5-01, s5-02 | OK | varování „CZ/SK profily čekají na samostatné právní schválení… potvrzení a export jsou nedostupné“; profil rozbalen (§204, §57, §1–3, výjimky) |
+| 5.3 | s5-02 | NEOVĚŘENO | „Připravit čtení“ je neaktivní, dokud není zadána cesta (rozhodnuti.pdf je jen placeholder, `disabled={!preparePath.trim()}`); chybí testovací dokument v případu |
+| 5.4 | s5-03-lhuty-rucni | OK | ruční návrh: výběr rozhodnutí a dokladu doručení, okamžik s UTC offsetem, místní den, adresát, způsob, počet dnů, procesní situace; „Uložit kandidáta“ neaktivní bez dokumentu |
+| 5.5 | s5-01-lhuty-pokrocile | OK | registr s upozorněním, že nic nepočítá ani nezapisuje; Nadcházející „0 · 0 do 7 dnů · 1 případ“ |
+| 5.6 | curl | OK | GET …/lawoss/deadlines/availability → 200, `x-lawoss-served-by: rust`, enabled true, approvedProfiles [], cz-civil-appeal synthetic_only |
 | … | | | |

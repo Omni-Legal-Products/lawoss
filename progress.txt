@@ -1097,3 +1097,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 13:15 CET – videotestování oddíl 4 (Dnes)
 - 4.1–4.7, 4.9–4.11 OK, 4.8 částečně (+N neověřeno), 4.10 skryto. Videa s4-01…s4-06.
 - Learnings: trasu ověřovat přes UI control /snapshot (route), ne titulkem okna; po route.back čekat ≥5 s; AX stisk odkazu „k zavedení“ otevře průvodce Přidat složku (v něm nic nepotvrzovat).
+
+## 2027-01-02 13:35 CET – videotestování oddíl 5 (Lhůty)
+- 5.1, 5.2, 5.4–5.6 OK; 5.3 neověřeno (chybí testovací PDF v případu). Videa s5-01…s5-05.
+- Learnings: před záznamem vždy `tell application "LAWOSS Rust" to activate` – uživatelův terminál může být vpředu a klik jde do něj; placeholder v inputu není hodnota (tlačítko zůstane disabled).
