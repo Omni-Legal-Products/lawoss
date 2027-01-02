@@ -1071,3 +1071,14 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
   (2) „Připojené složky“ a „Tabelární přehled“ otevřou stránku Přehled klienta; (3) horní „+ Nová úloha“ napoprvé nereagovalo; (4) datum v poli Termín nejde zadat klávesnicí (číslice padají do roku), výběr myší OK;
   (5) „Zrušit“ v dialogu Nová úloha jednou dialog nezavřel a koncept zůstal.
 - Learnings: TCC přiřazuje příkazy zařízení k /usr/libexec/sshd-keygen-wrapper (Nahrávání obrazovky + Zpřístupnění povolit tomu); první klik po aktivaci okna jen fokusuje; spolehlivé ovládání přes AX (AXPress podle názvu tlačítka) + keystroke/pbcopy pro češtinu.
+
+## 2027-01-02 12:15 CET – opravy z video QA (commit efc657ec7)
+- Zadání data klávesnicí (Nová úloha / detail úkolu): příčina – Chromium hlásí při psaní roku 0002-01-20, DueDateChip to poslal výš,
+  taskDueDateInputValue vrátil „2-01-20“ (rok bez doplnění) → řízený input se vyprázdnil a další číslice padaly do roku; v detailu úkolu hrozilo uložení roku 0002.
+  Oprava: lokální koncept v DueDateChip, nahoru jen úplné datum od roku 1900 (completeDueDate), rok padStart(4). Testy tests/task-format.test.ts 19/19, tsc OK.
+  Ověřeno v přestavěné 0.0.7 videem 10-oprava-datum-klavesnici: Tab + 21012027 → 21.01.2027, export .ics (rust) DTSTART;VALUE=DATE:20270121.
+- „+ Nová úloha“, „Zrušit“, „Tabelární přehled“: chyba aplikace se nepotvrdila. Ztrácely se syntetické kliky odeslané hned po rychlém pohybu myši
+  (0/20 ztrát s pauzou 150 ms před stiskem; horní tlačítko opakovaně otevřelo dialog, Zrušit 5/5 zavřel; Tabelární přehled se otevře).
+- „Připojené složky“ otevírá Přehled klienta záměrně (ClientLinkedFoldersNavItem → home se zvýrazněním sekce složky).
+- Skrytý kalendář prostoru (ALPHA_HIDE_UNADOPTED_UPSTREAM) = produktové rozhodnutí, ponecháno pro MČ.
+- Learning: pro syntetické kliky v Electronu vždy pauza ≥150 ms mezi pohybem a stiskem, jinak falešné nálezy „tlačítko nereaguje“.
