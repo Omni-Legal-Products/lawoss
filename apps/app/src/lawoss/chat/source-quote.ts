@@ -8,4 +8,4 @@ export function findPoint(text: string, point: string): { start: number; end: nu
   return { start, end: start + match[1].length };
 }
 
-export { MIN_QUOTE_CHARS, findQuote, quoteLength, type QuoteRange } from "@legalwork/types/lawoss-quote";
+export { MIN_QUOTE_CHARS, findQuote, findQuoteIn, quoteLength, type QuoteRange } from "@legalwork/types/lawoss-quote";

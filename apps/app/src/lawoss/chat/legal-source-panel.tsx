@@ -62,7 +62,7 @@ export function LegalSourcePanel({ tab, client }: { tab: LegalSourceTab; client:
     return parsed && (isDecisionTarget(parsed) ? parsed : datedTarget(parsed));
   }, [tab.href]);
   const textRef = useRef<HTMLDivElement>(null);
-  const check = useMemo(() => target && checkSource(target, tab.quote ?? null), [target, tab.quote, version]);
+  const check = useMemo(() => target && checkSource(target, tab.quote ?? null, tab.label), [target, tab.quote, tab.label, version]);
 
   useEffect(() => {
     if (client && target) requestSource(client, target, { urgent: true });

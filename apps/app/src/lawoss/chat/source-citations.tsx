@@ -92,7 +92,7 @@ export function useSourceCitationLinks(rootRef: RefObject<HTMLElement | null>, h
   }, [rootRef, html, openTab]);
 }
 
-type CitedSource = { key: string; target: CitedTarget; label: string; quotes: Array<string | null> };
+type CitedSource = { key: string; target: CitedTarget; label: string; quotes: Array<{ quote: string | null; label: string }> };
 
 /** Každé ustanovenie raz; citáty z viacerých miest odpovede ostanú pri ňom. */
 export function citedSources(messages: UIMessage[]): CitedSource[] {
@@ -104,8 +104,8 @@ export function citedSources(messages: UIMessage[]): CitedSource[] {
       for (const { target, label, quote } of sourceCitations(part.text)) {
         const key = sourceKey(target);
         const source = sources.get(key);
-        if (!source) sources.set(key, { key, target, label, quotes: [quote] });
-        else if (!source.quotes.includes(quote)) source.quotes.push(quote);
+        if (!source) sources.set(key, { key, target, label, quotes: [{ quote, label }] });
+        else if (!source.quotes.some((cited) => cited.quote === quote)) source.quotes.push({ quote, label });
       }
     }
   }
@@ -115,9 +115,9 @@ export function citedSources(messages: UIMessage[]): CitedSource[] {
 const WORST: SourceState[] = ["not_found", "mismatch", "checking", "unchecked", "unverified", "match"];
 
 /** Pri viacerých citátoch rozhoduje najhorší výsledok a klik otvorí práve ten. Chýbajúci citát nezhorší ten, ktorý sedí. */
-function worstCheck(source: CitedSource): SourceCheck & { quote: string | null } {
-  const quotes = source.quotes.length > 1 ? source.quotes.filter((quote) => quote !== null) : source.quotes;
-  const checks = quotes.map((quote) => ({ ...checkSource(source.target, quote), quote }));
+function worstCheck(source: CitedSource): SourceCheck & { quote: string | null; label: string } {
+  const quotes = source.quotes.length > 1 ? source.quotes.filter(({ quote }) => quote !== null) : source.quotes;
+  const checks = quotes.map(({ quote, label }) => ({ ...checkSource(source.target, quote), quote, label }));
   return checks.reduce((worst, check) => WORST.indexOf(check.state) < WORST.indexOf(worst.state) ? check : worst);
 }
 
@@ -145,9 +145,9 @@ export function CitedSources({ messages, automatic }: { messages: UIMessage[]; a
       </header>
       <ul>
         {sources.map((source) => {
-          const { state, result, quote } = worstCheck(source);
+          const { state, result, quote, label } = worstCheck(source);
           return <li key={source.key}>
-            <button type="button" onClick={() => openTab(legalSourceTab(source.target, source.label, quote), { preview: true, besideChat: true })}>
+            <button type="button" onClick={() => openTab(legalSourceTab(source.target, label, quote), { preview: true, besideChat: true })}>
               <span>
                 <b>{source.label}</b>
                 <small>{isDecisionTarget(source.target) ? decisionLine(result) : [result?.citation, result?.effectiveFrom ? t("lawoss.source.version_from", { date: formatDay(result.effectiveFrom) }) : null].filter(Boolean).join(" · ")}</small>
