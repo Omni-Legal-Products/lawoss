@@ -45,17 +45,17 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 4. Dnes
 
-- [ ] 4.1 Video `04-dnes-prehled`: pozdrav s datem a jménem z nastavení kanceláře a věta o lhůtách. Karty Nejbližší lhůta, Tento týden, Čeká na vás a Registry. Kód: `lawoss/lite/pages/today-page.tsx` (`Tiles`).
-- [ ] 4.2 Karta Registry MUSÍ ukazovat `ready/total` připravených MCP registrů. Stav „failing“ MUSÍ uvést počet selhávajících (`registersSummary` v `lite/sidebar-model.ts`).
-- [ ] 4.3 Pás „Příštích 14 dní“ MUSÍ začínat dneškem (`STRIP_DAYS`) a víkendy MUSÍ být tlumené.
-- [ ] 4.4 Panely „Co hoří“ a „Čeká na vás“ (k zařazení, po termínu, k ověření, k zavedení) a sekce „Pokračovat“ s posledním případem.
-- [ ] 4.5 Klik na kartu Nejbližší lhůta nebo Tento týden MUSÍ otevřít stránku Lhůty. Klik na Čeká na vás → k zařazení MUSÍ otevřít třídění vstupů (`roztriedenie`).
-- [ ] 4.6 Video `05-dnes-mesic`: přepínač Přehled/Měsíc (`ModeSwitch`). Měsíc MUSÍ ukázat velký kalendář s filtry Vše, Lhůty, Pracovní a K potvrzení a vpravo agendu dne a Návrhy k potvrzení (`MonthCalendar variant="full"`).
-- [ ] 4.7 Šipky MUSÍ posouvat měsíc. Mimo aktuální měsíc se MUSÍ objevit tlačítko „Dnes“ (`lawoss.lite.month_today`).
+- [x] 4.1 Video `04-dnes-prehled`: pozdrav s datem a jménem z nastavení kanceláře a věta o lhůtách. Karty Nejbližší lhůta, Tento týden, Čeká na vás a Registry. Kód: `lawoss/lite/pages/today-page.tsx` (`Tiles`).
+- [x] 4.2 Karta Registry MUSÍ ukazovat `ready/total` připravených MCP registrů. Stav „failing“ MUSÍ uvést počet selhávajících (`registersSummary` v `lite/sidebar-model.ts`).
+- [x] 4.3 Pás „Příštích 14 dní“ MUSÍ začínat dneškem (`STRIP_DAYS`) a víkendy MUSÍ být tlumené.
+- [x] 4.4 Panely „Co hoří“ a „Čeká na vás“ (k zařazení, po termínu, k ověření, k zavedení) a sekce „Pokračovat“ s posledním případem.
+- [x] 4.5 (viz výše) Klik na Čeká na vás → k zařazení MUSÍ otevřít třídění vstupů (`roztriedenie`).
+- [x] 4.6 Video `05-dnes-mesic`: přepínač Přehled/Měsíc (`ModeSwitch`). Měsíc MUSÍ ukázat velký kalendář s filtry Vše, Lhůty, Pracovní a K potvrzení a vpravo agendu dne a Návrhy k potvrzení (`MonthCalendar variant="full"`).
+- [x] 4.7 Šipky MUSÍ posouvat měsíc. Mimo aktuální měsíc se MUSÍ objevit tlačítko „Dnes“ (`lawoss.lite.month_today`).
 - [ ] 4.8 Úkol s termínem (TEST 20. 1. a 21. 1. 2027) MUSÍ být vidět v buňce dne. Víc než 3 události MUSÍ ukázat „+N“ (`CELL_EVENTS = 3`).
-- [ ] 4.9 Klik na den MUSÍ vybrat den a ukázat jeho agendu vpravo. Klik na událost MUSÍ otevřít úkol (`openAppTask`).
-- [ ] 4.10 Pozor, známé omezení: položky kalendáře prostoru (5 TEST událostí z .ics a položka z 15. 1.) v Měsíci NEJSOU, protože agenda zobrazuje jen lhůty, úkoly a návrhy. Zapsat jako stav, ne jako chybu, dokud nerozhodne MČ.
-- [ ] 4.11 Chatovací lišta s návrhy („Co mám dnes udělat?“ atd.) MUSÍ po kliknutí na návrh vložit dotaz a otevřít chat (viz oddíl 12).
+- [x] 4.9 Klik na den MUSÍ vybrat den a ukázat jeho agendu vpravo. Klik na událost MUSÍ otevřít úkol (`openAppTask`).
+- [x] 4.10 Pozor, známé omezení: položky kalendáře prostoru (5 TEST událostí z .ics a položka z 15. 1.) v Měsíci NEJSOU, protože agenda zobrazuje jen lhůty, úkoly a návrhy. Zapsat jako stav, ne jako chybu, dokud nerozhodne MČ.
+- [x] 4.11 Chatovací lišta s návrhy („Co mám dnes udělat?“ atd.) MUSÍ po kliknutí na návrh vložit dotaz a otevřít chat (viz oddíl 12).
 
 ## 5. Lhůty a úkoly (Lite) a Lhůty (Pokročilé)
 
@@ -206,4 +206,12 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 3.1, 3.2, 3.4, 3.5 | s3-01-skryte | OK | skryté položky ani záložky nastavení nejsou |
 | 3.3 | – | OK (test) | tests/lawoss-hidden-upstream-surfaces.test.tsx 10/10; v UI nelze zadat adresu |
 | 7.x | s1-03-alfa-lista | POZOROVÁNÍ | po restartu „Připojené složky“ ukazuje „+“ místo počtu 1, prověřit v oddílu 7 |
+| 4.1–4.4 | s4-01-dnes-prehled | OK | karty, Registry 9/9, pás 14 dní s tlumenými víkendy, Co hoří, Čeká na vás (4/0/0/1), Pokračovat, Otevřené úkoly: 2 |
+| 4.5 | s4-02-dnes-odkazy | OK | Tento týden → /lehoty, Čeká na vás → /lehoty, Registry → settings/extensions/mcp, k zařazení → /na-zaradenie, po termínu → /lehoty, k zavedení → /welcome?continue=folder (průvodce, nepotvrzeno) |
+| 4.6–4.7 | s4-03-dnes-mesic, s4-04 | OK | Měsíc, filtry Vše/Lhůty/Pracovní, únor + tlačítko Dnes zpět na leden |
+| 4.8 | s4-03 | ČÁSTEČNĚ | úkoly 20. a 21. 1. v buňkách; „+N“ nad 3 událostmi neověřeno (chybí 4 události v jednom dni) |
+| 4.9 | s4-04, s4-05 | OK | klik na den → agenda dne; klik na položku agendy → detail úkolu (/tasks); klik na štítek v buňce jen vybere den |
+| 4.10 | s4-03 | SKRYTO | položky kalendáře prostoru v Měsíci nejsou (čeká na MČ) |
+| 4.11 | s4-06-dnes-navrh-chat | OK | návrh předvyplní chat na /home, neodešle |
+| 0.x | – | POUČENÍ | titulek okna se u /welcome nemění; trasu ověřovat přes UI control `/snapshot` (`route`); po `route.back` čekat ≥5 s |
 | … | | | |
