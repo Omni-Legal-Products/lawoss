@@ -18,6 +18,7 @@ import { renderDeliveryReceiptPdf } from "./delivery-pdf.js";
 import { IsdsFailure, parseZfo, safeAttachmentName, type DeliveryEvent, type Direction, type IsdsClient, type MessageId, type ParsedZfo } from "./isds-runtime.js";
 import { line, matterFolder, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
 import type { DataBoxAccount, DataBoxImport } from "./model.js";
+import { withReceipt } from "./receipt.js";
 
 export const DATA_BOX_INPUT_SOURCE = "datová schránka";
 const NOTE_FILE = "zprava.md";
@@ -155,7 +156,8 @@ export async function importMessage(input: {
     : null;
   const names = attachmentNames(parsed.files, [zfoName, deliveryName, deliveryPdfName, NOTE_FILE]);
   const attachments = parsed.files.map((file, index) => ({ name: names[index] ?? `attachment_${index}`, original: file.originalName, mimeType: file.mimeType, bytes: file.bytes }));
-  const note = messageNote(account, direction, parsed, {
+  const reconciled = { ...parsed, envelope: withReceipt(parsed.envelope, delivery?.parsed ?? null) };
+  const note = messageNote(account, direction, reconciled, {
     zfo: zfoName,
     deliveryInfo: delivery ? { name: deliveryName, pdfName: deliveryPdfName, events: delivery.parsed.events } : null,
     attachments,

@@ -37,6 +37,22 @@ test("a message lands in the intake folder with its ZFO, delivery info, attachme
   expect(register).toMatch(/\| IN-001 \| \S+ \| datová schránka \| 00_K_zarazeni\/IN-001\/DS-TEST-9001\.zfo \| pending \| \|/);
 });
 
+test("the imported note uses the matching receipt when the original predates acceptance", async () => {
+  const h = await start();
+  const box = await connectedBox(h), spis = await matter(h);
+  const accepted = "2026-04-02T08:15:00.000+02:00";
+  const original = messageZfo("8001", "Podání", [{ name: "podani.pdf", content: "PDF" }], { accepted: false });
+  h.isds.messages.set("8001", original);
+  h.isds.delivery.set("8001", deliveryZfo("8001", { accepted }));
+  const result = await h.call("POST", importPath(box, "8001"), { actor: COLLABORATOR, body: { spis, smer: "odeslane" } });
+  expect(result.status).toBe(200);
+  const folder = join(h.clientDir, spis, "00_K_zarazeni", "IN-001");
+  const note = await readFile(join(folder, "zprava.md"), "utf8");
+  expect(note).toContain(`**Doručeno:** ${accepted}`);
+  expect(note).toContain("**Stav:** Doručena přihlášením");
+  expect(await readFile(join(folder, "DS-TEST-8001.zfo"))).toEqual(Buffer.from(original));
+});
+
 test("importing the same message again changes nothing and returns the existing input", async () => {
   const h = await start();
   const box = await connectedBox(h), spis = await matter(h);

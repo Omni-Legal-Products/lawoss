@@ -6,10 +6,11 @@
  */
 import { ApiError } from "../../errors.js";
 import type { HostDecisionPort } from "../host-decision.js";
-import type { CacheQuery, DataBoxCache } from "./cache.js";
+import type { CacheQuery, DataBoxCache, SyncCursor, SyncWatermark } from "./cache.js";
 import { renderDeliveryReceiptPdf } from "./delivery-pdf.js";
-import { IsdsFailure, parseZfo, type Direction, type IsdsClient, type MessageEnvelope, type MessageId, type ParsedZfo } from "./isds-runtime.js";
+import { IsdsFailure, parseZfo, type Direction, type MessageEnvelope, type MessageId, type ParsedZfo } from "./isds-runtime.js";
 import type { DataBoxAccount, DataBoxAccountId } from "./model.js";
+import { withReceipt } from "./receipt.js";
 import { confirmSignIn } from "./sign-in.js";
 import type { DataBoxStore } from "./store.js";
 
@@ -23,6 +24,7 @@ const SYNC_MAX_PAGES = 5;
 /** Rechecking older undelivered messages may span months, so it reads larger pages (ISDS allows 1000 envelopes). */
 const RECHECK_PAGE_SIZE = 1000;
 const DELTA_SKEW_MS = 5 * 60 * 1000;
+const DAY_MS = 86_400_000;
 
 export type MailboxFile = { index: number; name: string; originalName: string | null; mimeType: string | null; metaType: string | null; size: number };
 export type MailboxDetail = {
@@ -42,20 +44,14 @@ function pragueDay(ms: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
 }
 
-function pragueDateTime(ms: number): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Prague",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(ms);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "00";
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}:${get("second")}`;
+function startListing(mark: SyncWatermark | null, days: number, startedAt: number): NonNullable<SyncWatermark["listing"]> {
+  const windowStart = startedAt - days * DAY_MS;
+  const newestDeliveryTs = mark?.newestDeliveryTs ?? null;
+  const from = mark && mark.oldestDeliveryTs !== null && mark.oldestDeliveryTs <= windowStart && newestDeliveryTs !== null
+    ? new Date(Math.max(windowStart, newestDeliveryTs - DELTA_SKEW_MS)).toISOString()
+    : pragueDay(windowStart);
+  // Pin both ends for the lifetime of this offset. New arrivals belong to the next delta.
+  return { days, startedAt, newestDeliveryTs, from, to: new Date(startedAt).toISOString(), offset: 0 };
 }
 
 function contactsFromEnvelopes(envelopes: readonly MessageEnvelope[], ownDbId: string) {
@@ -76,6 +72,7 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
   const sessions = new Map<DataBoxAccountId, number>();
   const cache: Opened[] = [];
   const inFlight = new Map<string, Promise<Opened>>();
+  const syncing = new Set<string>();
 
   const openUntil = (id: DataBoxAccountId): number | null => {
     const until = sessions.get(id);
@@ -171,26 +168,78 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
     return fresh;
   }
 
-  /**
-   * Older sent messages the delta listing no longer covers, but whose recipient had not accepted them yet. One range from
-   * the oldest to the newest of them is listed again; a message without a delivery time starts the range at `floorMs`.
-   */
-  async function recheckUndelivered(client: IsdsClient, id: DataBoxAccountId, known: ReadonlySet<MessageId | null>, floorMs: number, syncNow: number): Promise<MessageEnvelope[]> {
-    const pending = (await deps.cache?.undeliveredSent(id) ?? []).filter((item) => !known.has(item.id));
-    if (pending.length === 0) return [];
-    const waiting = new Set<MessageId>(pending.map((item) => item.id));
-    const times = pending.map((item) => item.deliveryTs);
-    const from = pragueDay(Math.min(...times.map((ts) => ts || floorMs)));
-    const to = pragueDay(times.includes(0) ? syncNow + 86_400_000 : Math.max(...times));
-    const found: MessageEnvelope[] = [];
-    let offset = 0;
-    for (let pageIndex = 0; pageIndex < SYNC_MAX_PAGES && waiting.size > 0; pageIndex += 1) {
-      const page = await client.listMessages({ direction: "sent", from, to, offset, limit: RECHECK_PAGE_SIZE });
-      for (const env of page.messages) if (env.id && waiting.delete(env.id)) found.push(env);
-      if (page.nextOffset === null || page.messages.length === 0) break;
-      offset = page.nextOffset;
-    }
-    return found;
+  async function syncBatch(storage: DataBoxCache, id: DataBoxAccountId, direction: Direction, days: number) {
+    const session = openUntil(id);
+    if (session === null) throw closed();
+    const mark = await storage.getWatermark(id, direction);
+    const resume = mark?.listing?.days === days ? mark.listing : null;
+    const listing = resume ?? startListing(mark, days, now());
+    const windowStart = listing.startedAt - days * DAY_MS;
+    // Only overlapping completed ranges can be joined.
+    const oldestDeliveryTs = mark && mark.lastSyncedAt !== null && mark.lastSyncedAt >= windowStart && mark.oldestDeliveryTs !== null
+      ? Math.min(windowStart, mark.oldestDeliveryTs)
+      : windowStart;
+    let recheck = resume ? mark?.recheck ?? null : null;
+    const collected: MessageEnvelope[] = [];
+
+    const partial = await deps.store.use(id, async (client, account) => {
+      // Only a completed range advances the watermark. An interrupted batch can be replayed safely.
+      async function readPages(cursor: SyncCursor, limit: number, waiting?: Set<MessageId>) {
+        for (let pageIndex = 0; pageIndex < SYNC_MAX_PAGES; pageIndex += 1) {
+          if (openUntil(id) !== session) throw closed();
+          const page = await client.listMessages({ direction, from: cursor.from, to: cursor.to, offset: cursor.offset, limit });
+          for (const env of page.messages) {
+            if (waiting && (!env.id || !waiting.delete(env.id))) continue;
+            collected.push(env);
+          }
+          if (page.nextOffset === null || waiting?.size === 0) return true;
+          cursor.offset = page.nextOffset;
+        }
+        return false;
+      }
+
+      // A saved recheck cursor means every page of the ordinary listing is already cached.
+      const listed = recheck !== null || await readPages(listing, SYNC_PAGE_SIZE);
+      for (const env of collected) {
+        const ts = env.deliveryTime ? Date.parse(env.deliveryTime) : NaN;
+        if (Number.isFinite(ts) && (listing.newestDeliveryTs === null || ts > listing.newestDeliveryTs)) listing.newestDeliveryTs = ts;
+      }
+      if (listed && direction === "sent") {
+        const seen = new Set(collected.map((env) => env.id));
+        const waiting = new Set<MessageId>();
+        const listedFrom = Date.parse(listing.from);
+        let first = listing.startedAt;
+        let last = 0;
+        for (const item of await storage.undeliveredSent(id)) {
+          if (seen.has(item.id) || item.deliveryTs >= listedFrom) continue;
+          waiting.add(item.id);
+          first = Math.min(first, item.deliveryTs || oldestDeliveryTs);
+          last = Math.max(last, item.deliveryTs || listing.startedAt);
+        }
+        if (waiting.size > 0) {
+          recheck ??= { from: pragueDay(first), to: new Date(last).toISOString(), offset: 0 };
+          if (await readPages(recheck, RECHECK_PAGE_SIZE, waiting)) recheck = null;
+        } else {
+          recheck = null;
+        }
+      }
+      if (collected.length > 0) {
+        await storage.upsertEnvelopes(id, account.ownDbId, direction, collected);
+        const contacts = contactsFromEnvelopes(collected, account.ownDbId);
+        if (contacts.length > 0) await storage.upsertContacts(id, contacts);
+      }
+      return !listed || recheck !== null;
+    });
+
+    const syncedAt = partial ? mark?.lastSyncedAt ?? null : listing.startedAt;
+    await storage.setWatermark(id, direction, {
+      lastSyncedAt: syncedAt,
+      newestDeliveryTs: partial ? mark?.newestDeliveryTs ?? null : listing.newestDeliveryTs,
+      oldestDeliveryTs: partial ? mark?.oldestDeliveryTs ?? null : oldestDeliveryTs,
+      listing: partial ? listing : null,
+      recheck,
+    });
+    return { syncedCount: collected.length, syncedAt, partial, openUntil: openUntil(id) };
   }
 
   return {
@@ -223,52 +272,17 @@ export function createMailbox(deps: { store: DataBoxStore; host: HostDecisionPor
       if (!deps.cache) throw new ApiError(500, "data_box_internal", "Mailbox cache is not configured.");
       return deps.cache.queryEnvelopes(id, query);
     },
-    async sync(id: DataBoxAccountId, input: { direction: Direction; days: number }): Promise<{ syncedCount: number; syncedAt: number; openUntil: number | null }> {
+    async sync(id: DataBoxAccountId, input: { direction: Direction; days: number }) {
       requireOpen(id);
       if (!deps.cache) throw new ApiError(500, "data_box_internal", "Mailbox cache is not configured.");
-      const syncNow = now();
-      const windowStartMs = syncNow - input.days * 86_400_000;
-      const wm = await deps.cache.getWatermark(id, input.direction);
-      const isDelta = Boolean(
-        wm &&
-        wm.newestDeliveryTs !== null &&
-        wm.oldestDeliveryTs !== null &&
-        wm.oldestDeliveryTs <= windowStartMs + 60_000,
-      );
-      const fromMs = isDelta && wm?.newestDeliveryTs ? Math.max(windowStartMs, wm.newestDeliveryTs - DELTA_SKEW_MS) : windowStartMs;
-      const from = isDelta ? pragueDateTime(fromMs) : pragueDay(fromMs);
-      const to = pragueDay(syncNow + 86_400_000);
-
-      const collected: MessageEnvelope[] = [];
-      await deps.store.use(id, async (client, account) => {
-        let offset = 0;
-        for (let pageIndex = 0; pageIndex < SYNC_MAX_PAGES; pageIndex += 1) {
-          const page = await client.listMessages({ direction: input.direction, from, to, offset, limit: SYNC_PAGE_SIZE });
-          collected.push(...page.messages);
-          if (page.nextOffset === null || page.messages.length === 0) break;
-          offset = page.nextOffset;
-        }
-        if (input.direction === "sent") {
-          collected.push(...await recheckUndelivered(client, id, new Set(collected.map((env) => env.id)), Math.min(windowStartMs, wm?.oldestDeliveryTs ?? windowStartMs), syncNow));
-        }
-        if (collected.length > 0) {
-          await deps.cache!.upsertEnvelopes(id, account.ownDbId, input.direction, collected);
-          const contacts = contactsFromEnvelopes(collected, account.ownDbId);
-          if (contacts.length > 0) await deps.cache!.upsertContacts(id, contacts);
-        }
-      });
-
-      let newestDeliveryTs: number | null = wm?.newestDeliveryTs ?? null;
-      for (const env of collected) {
-        const ts = env.deliveryTime ? Date.parse(env.deliveryTime) : NaN;
-        if (Number.isFinite(ts) && (newestDeliveryTs === null || ts > newestDeliveryTs)) newestDeliveryTs = ts;
+      const key = `${id}:${input.direction}`;
+      if (syncing.has(key)) throw new ApiError(409, "data_box_sync_busy", "This mailbox is already syncing.");
+      syncing.add(key);
+      try {
+        return await syncBatch(deps.cache, id, input.direction, input.days);
+      } finally {
+        syncing.delete(key);
       }
-      await deps.cache.setWatermark(id, input.direction, {
-        lastSyncedAt: syncNow,
-        newestDeliveryTs,
-        oldestDeliveryTs: windowStartMs,
-      });
-      return { syncedCount: collected.length, syncedAt: syncNow, openUntil: openUntil(id) };
     },
     async getCachedBytes(id: DataBoxAccountId, direction: Direction, messageId: MessageId): Promise<{ zfo: Uint8Array; delivery: Uint8Array | null } | null> {
       const hit = await tryLocalBytes(id, direction, messageId);
@@ -323,13 +337,6 @@ function parseDeliveryReceipt(bytes: Uint8Array, messageId: MessageId): ParsedZf
     if (error instanceof IsdsFailure) return null;
     throw error;
   }
-}
-
-/** The kept message is a snapshot from its download; the receipt knows whether it has been accepted since. */
-function withReceipt(envelope: MessageEnvelope, receipt: ParsedZfo | null): MessageEnvelope {
-  if (!receipt || receipt.envelope.acceptanceTime === null || envelope.acceptanceTime !== null) return envelope;
-  const { acceptanceTime, status, statusText } = receipt.envelope;
-  return { ...envelope, acceptanceTime, ...(status === null ? {} : { status, statusText }) };
 }
 
 function deliveryOf(bytes: Uint8Array, messageId: MessageId): ParsedZfo["events"] | null {

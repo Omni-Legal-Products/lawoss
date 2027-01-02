@@ -99,8 +99,12 @@ test("cached mailbox page, sync result, contacts, and new paths parse cleanly", 
   expect(cached.messages[0]).toMatchObject({ hasZfo: true, imported: { inputId: "IN-002" } });
 
   expect(parseSyncResult({ syncedCount: 4, syncedAt: 1700000001000, openUntil: null })).toEqual({
-    syncedCount: 4, syncedAt: 1700000001000, openUntil: null,
+    syncedCount: 4, syncedAt: 1700000001000, openUntil: null, partial: false,
   });
+  expect(parseSyncResult({ syncedCount: 500, syncedAt: null, openUntil: null, partial: true })).toEqual({
+    syncedCount: 500, syncedAt: null, openUntil: null, partial: true,
+  });
+  expect(parseCachedMailPage({ messages: [], syncedAt: null, partial: true }).partial).toBe(true);
   expect(parseContacts({ contacts: [{ id: "soud001", name: "Soud", ic: null, type: "OVM", address: "Praha", publicAuthority: true }, { id: "bad" }] })).toHaveLength(1);
 });
 
