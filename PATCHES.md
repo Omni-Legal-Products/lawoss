@@ -3781,6 +3781,18 @@ LAWOSS súbory: `apps/app/src/lawoss/lite/{folder-map,client-journey}.tsx`, `fol
 
 LAWOSS súbory: `scripts/release/publish-macos-alpha.mjs` a jeho test, časť „Mac alfa cez GitHub“ v `docs/release-evidence.md`. Súbory upstreamu sa nemenia. `alpha-macos-latest` posúva tento skript, len na podpísaný a notarizovaný koncept z `dev` so schváleným SHA-256.
 
+## Opakovanie v kalendári, ktoré sa nikdy neskončí (2. 1. 2027)
+
+`ical.js` 2.2.1 sa pri pravidle, ktorému nevyhovie žiadny deň (napr. `DAILY;INTERVAL=7;BYDAY=<iný deň>`), zacyklil a zablokoval celý server.
+
+| Súbor | Zmena |
+|---|---|
+| nový `patches/ical.js@2.2.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `RecurIterator.next()` po 10^6 krokoch vyhodí `RecurrenceIterationLimitError` (ESM aj CJS). |
+| `apps/server/src/calendar/ical.ts` | `occurrences()` z tejto chyby spraví `422 calendar_expansion_limit`. `occurrencesOrSkip()` takú udalosť preskočí a zapíše jej ID do logu. |
+| `apps/server/src/calendar/{service,reminder-watch}.ts` | Zoznam kalendára a pripomienky volajú `occurrencesOrSkip()`, aby jedna chybná udalosť nezhodila ostatné. |
+
+Test: `apps/server/src/calendar/occurrences-window.test.ts`.
+
 ## Automatické sťahovanie aktualizácie (23. 12. 2026)
 
 | Súbor | Zmena |

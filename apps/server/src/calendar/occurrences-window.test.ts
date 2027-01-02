@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ICAL from "ical.js";
 import { CalendarStore } from "./store.js";
-import { occurrences, seriesStartBefore } from "./ical.js";
+import { occurrences, occurrencesOrSkip, seriesStartBefore } from "./ical.js";
 import { dayInZone, zonedInstant } from "./dates.js";
 import { reminderHorizon } from "./service.js";
 import { ApiError } from "../errors.js";
@@ -134,6 +134,16 @@ describe("rules ical.js never finishes", () => {
     try { occurrences(item, "P", "2026-12-01", "2026-12-31"); } catch (e) { error = e; }
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 422, code: "calendar_expansion_limit" });
+  }, 60_000);
+
+  test("a list skips the entry that never ends and keeps the others", async () => {
+    const db = await store();
+    db.import("project", calendar(hanging["weekly step on another weekday"]!), "h.ics");
+    db.import("other", calendar("DTSTART:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO"), "ok.ics");
+    const items = [...db.list("project"), ...db.list("other")];
+    expect(items).toHaveLength(2);
+    const listed = items.flatMap(item => occurrencesOrSkip(item, "P", "2026-12-01", "2026-12-31"));
+    expect(listed.map(occurrence => occurrence.start.slice(0, 10))).toEqual(["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
   }, 60_000);
 });
 

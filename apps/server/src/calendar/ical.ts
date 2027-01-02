@@ -246,11 +246,14 @@ export function seriesStartBefore(component: ICAL.Component, start: ICAL.Time, d
 }
 // ical.js loops forever on rules whose contraction never matches (DAILY;INTERVAL=7;BYDAY=<other day>,
 // DAILY;BYMONTHDAY=0, WEEKLY;BYWEEKNO=10, YEARLY BYSETPOS without a match). The patched ical.js
-// (patches/ical.js@2.2.1.patch) stops after 10^7 iterations; report that as the expansion limit.
+// (patches/ical.js@2.2.1.patch) stops after 10^6 iterations; report that as the expansion limit.
+class EndlessRecurrenceError extends ApiError {
+  constructor() { super(422, "calendar_expansion_limit", "This recurrence exceeds the expansion limit."); }
+}
 function nextOccurrence(iterator: ICAL.RecurExpansion | ReturnType<ICAL.Event["iterator"]>) {
   try { return iterator.next(); }
   catch (error) {
-    if (error instanceof Error && error.name === "RecurrenceIterationLimitError") throw new ApiError(422, "calendar_expansion_limit", "This recurrence exceeds the expansion limit.");
+    if (error instanceof Error && error.name === "RecurrenceIterationLimitError") throw new EndlessRecurrenceError();
     throw error;
   }
 }
@@ -300,6 +303,15 @@ export function occurrences(item: CalendarItem, projectName: string, from: strin
       title: typeof title === "string" ? title : item.title, start: startValue, end: endValue, allDay: start.isDate, timeZone: item.timeZone,
       status: item.status, assigneeUserId: item.assigneeUserId, provenance: item.provenance, verified: item.verified, recurring,
       ...(worker ? { participantUserId: worker.userId } : {}) });
+  }
+}
+/** Occurrences for a list or the reminders: one entry with a rule that never ends must not take the others down. */
+export function occurrencesOrSkip(...args: Parameters<typeof occurrences>): CalendarOccurrence[] {
+  try { return occurrences(...args); }
+  catch (error) {
+    if (!(error instanceof EndlessRecurrenceError)) throw error;
+    console.warn(`[calendar] Skipped entry ${args[0].id}: its recurrence rule never ends.`);
+    return [];
   }
 }
 export function exportCalendar(items: CalendarItem[], profile: "calendar" | "native" = "calendar"): string {
