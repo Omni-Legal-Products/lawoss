@@ -296,9 +296,10 @@ function InstallDialog({ entry, context, installed, installedGlobal, globalReady
   const uninstall = async () => {
     setWorking(true); setFailure(null);
     try {
-      const backups = await removal.remove(catalogPluginId(entry), entry.name);
+      const saved = (files: string[]): InstallResult => ({ ok: true, message: t("lawoss.marketplace.updates.backups_note", locale, { files: files.join(", ") }) });
+      const backups = await removal.remove(catalogPluginId(entry), entry.name, (files) => onResult(saved(files)));
       // Upravené súbory rieši formulár v riadku (`FileDecisionForm`), dialóg sa preto zavrie hneď.
-      onResult(backups.length ? { ok: true, message: t("lawoss.marketplace.updates.backups_note", locale, { files: backups.join(", ") }) } : { ok: true, message: "" });
+      onResult(backups.length ? saved(backups) : { ok: true, message: "" });
     } catch (error) { setFailure(error instanceof Error ? error.message : String(error)); }
     finally { setWorking(false); }
   };
@@ -401,8 +402,9 @@ function CatalogCard({ entry, context, installed, installedGlobal, targetPicker 
   const uninstall = async () => {
     setWorking(true); setStatus(null);
     try {
-      const backups = await removal.remove(catalogPluginId(entry), entry.name);
-      if (backups.length) setStatus({ ok: true, message: t("lawoss.marketplace.updates.backups_note", locale, { files: backups.join(", ") }) });
+      const showBackups = (files: string[]) => setStatus({ ok: true, message: t("lawoss.marketplace.updates.backups_note", locale, { files: files.join(", ") }) });
+      const backups = await removal.remove(catalogPluginId(entry), entry.name, showBackups);
+      if (backups.length) showBackups(backups);
     }
     catch (error) { setStatus({ ok: false, message: error instanceof Error ? error.message : String(error) }); }
     finally { setWorking(false); }

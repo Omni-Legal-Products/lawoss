@@ -91,9 +91,12 @@ export function ClientsView({ groups: all, meta, locale: forced, actions, choice
     return matterUrgency(own, now) === "hot" || own.some((d) => d.invalid || d.date < now);
   });
   const hasHot = baseGroups.some(isGroupHot);
-  const needle = query.trim().toLowerCase();
+  // Skrytý filter nesmie filtrovať: jeden klient z bočného panela nemá pole hľadania ani prepínač.
+  const filterable = baseGroups.length > 1;
+  const needle = filterable ? query.trim().toLowerCase() : "";
+  const onlyHot = filterable && hasHot && urgentOnly;
   const groups = baseGroups.filter((group) => {
-    if (urgentOnly && !isGroupHot(group)) return false;
+    if (onlyHot && !isGroupHot(group)) return false;
     if (!needle) return true;
     const hay = [group.client, ...group.matters.flatMap((m) => [m.title, m.matterRef, m.court])].filter(Boolean).join(" ").toLowerCase();
     return hay.includes(needle);
@@ -115,7 +118,7 @@ export function ClientsView({ groups: all, meta, locale: forced, actions, choice
         </div>
       </header>
 
-      {baseGroups.length > 1 ? <div className="lw-clients-toolbar" data-lawoss-clients-filter="">
+      {filterable ? <div className="lw-clients-toolbar" data-lawoss-clients-filter="">
         {hasHot ? <div className="lw-mode" role="group" aria-label={text("lehoty_kind_label")}>
           <button type="button" aria-pressed={!urgentOnly} onClick={() => setUrgentOnly(false)}>{text("lehoty_kind_all")}</button>
           <button type="button" aria-pressed={urgentOnly} onClick={() => setUrgentOnly(true)}>{text("hot_title")}</button>
@@ -130,7 +133,7 @@ export function ClientsView({ groups: all, meta, locale: forced, actions, choice
         <FolderOpen aria-hidden size={28} />
         <p>{text("clients_empty")}</p>
         <Link className="lw-today-primary" to={NEW_CLIENT_PATH}>{text("add_client")}</Link>
-      </div> : groups.length === 0 ? <p className="lw-clients-none">{text("lehoty_empty")}</p> : <div className="lw-clients-grid">
+      </div> : groups.length === 0 ? <p className="lw-clients-none">{t("project_filters.no_matches", locale)}</p> : <div className="lw-clients-grid">
         {groups.map((group, index) => {
           const hot = group.matters.some((m) => matterUrgency(m.deadlines, now) === "hot");
           return (

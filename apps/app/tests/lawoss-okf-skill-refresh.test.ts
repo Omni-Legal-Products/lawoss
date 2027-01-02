@@ -11,6 +11,7 @@ import {
   pamatSkillBody,
   usporiadajSpisSkillBody,
   roztriedSpisSkillBody,
+  VYSTUP_SKILL_NAME,
   vystupSkillBody,
 } from "../src/lawoss/okf/skill-bundle";
 import { okfSkillBodyHash, refreshOkfSkills, type OkfSkillClient } from "../src/lawoss/okf/skill-refresh";
@@ -155,4 +156,17 @@ describe("alfa 2 B1: skilly pred zmenou sa pri otvorení klienta aktualizujú", 
     expect(await refreshOkfSkills(f.client, "w", [skill])).toEqual({ modified: [], written: [item.name] });
     expect(f.installed[item.name]?.content).toContain("lawoss_files");
   });
+});
+
+test("rýchla akcia dokumentu neprepíše upravený /vystup-dokumentu, chýbajúci doplní", async () => {
+  const { installVystupSkill } = await import("../src/lawoss/lite/pages/matter-page");
+  const custom = stored("Vlastný postup kancelárie.");
+  const edited = fixture({ [VYSTUP_SKILL_NAME]: { content: custom, resources: new Map() } });
+  await installVystupSkill(edited.client, "ws");
+  expect(edited.installed[VYSTUP_SKILL_NAME]!.content).toBe(custom);
+  expect(edited.writes).not.toContain(`skill:${VYSTUP_SKILL_NAME}`);
+  const missing = fixture({});
+  await installVystupSkill(missing.client, "ws");
+  expect(missing.installed[VYSTUP_SKILL_NAME]!.content).toBe(stored(vystupSkillBody().content));
+  expect([...missing.installed[VYSTUP_SKILL_NAME]!.resources.keys()]).toHaveLength(1);
 });

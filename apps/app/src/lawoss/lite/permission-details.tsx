@@ -35,7 +35,16 @@ export function clientRelativePath(path: string, clientFolder: string | null | u
 
 /** Pridané a odobraté riadky zmeny (`+ text`, `- text`); kontext a hlavičky diffu sa vynechajú. */
 export function changeLines(diff: string): string[] {
-  const changed = diff.split(/\r?\n/).filter((line) => !DIFF_HEADER.test(line) && /^[+-]/.test(line))
+  // Riadky ohlásené v `@@ -a,b +c,d @@`: kým nie sú všetky prečítané, je `-- Mgr. Novák` odobratý text, nie hlavička `---`.
+  let removed = 0, added = 0;
+  const changed = diff.split(/\r?\n/).filter((line) => {
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (hunk) { removed = Number(hunk[1] ?? 1); added = Number(hunk[2] ?? 1); return false; }
+    if (line[0] === "-" && removed > 0) { removed--; return true; }
+    if (line[0] === "+" && added > 0) { added--; return true; }
+    if (line === "" || line[0] === " ") { removed--; added--; return false; }
+    return !DIFF_HEADER.test(line) && /^[+-]/.test(line);
+  })
     .map((line) => `${line[0]} ${line.slice(1).replace(/^ (?=\S)/, "")}`);
   if (changed.length <= MAX_LINES) return changed;
   return [...changed.slice(0, MAX_LINES), t("lawoss.permission_details.more_lines", undefined, { count: String(changed.length - MAX_LINES) })];

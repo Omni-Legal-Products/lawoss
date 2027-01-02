@@ -97,6 +97,16 @@ describe("znenie, ktoré sa zapíše", () => {
     expect([finding.quote, finding.proposal]).toEqual([DUE.slice(4), DUE.slice(4).replace("90", "30")]);
   });
 
+  test("citát s iným číslom na začiatku v zmluve nie je", () => {
+    const text = "4. Faktúra je splatná do 60 dní od doručenia faktúry.";
+    expect(contractPassage(text, "30 dní od doručenia faktúry")).toBeNull();
+    expect(contractPassage(text, "60 dní od doručenia faktúry")).not.toBeNull();
+    expect(contractPassage(text, "5. Faktúra je splatná do 60 dní")).toBeNull();
+    expect(contractPassage("Účinnosť od 14. januára nasledujúceho roka.", "15. januára nasledujúceho roka")).toBeNull();
+    // Číslo bodu dopĺňa Word, v texte nie je.
+    for (const mark of ["4.2", "4.", "4", "a)"]) expect(contractPassage("Úvod 2026\nFaktúra je splatná do 60 dní.", `${mark} Faktúra je splatná do 60 dní.`)).not.toBeNull();
+  });
+
   // Audit L094-01: odrezané „30“ menilo sumu, ktorá by sa zapísala do zmluvy.
   test("suma ani dátum na začiatku návrhu nie sú číslo bodu", () => {
     const sentence = "Zmluvná pokuta je 0,5 % z ceny diela za každý deň omeškania.";

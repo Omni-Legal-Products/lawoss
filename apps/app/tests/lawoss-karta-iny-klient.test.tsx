@@ -50,6 +50,15 @@ describe("priečinok iného klienta", () => {
     expect(otherClientFolder([`${P}/Klienti/C00[23]*/*`, `${c002}/*`], c001, clients)).toEqual(hron);
   });
 
+  test("viac priečinkov v jednej otázke: karta pomenuje každého iného klienta, nie len prvého", () => {
+    const names = ["SYN Hron Technológie, a. s.", "SYN Orava, s. r. o."];
+    expect(otherClientFolder([`${c002}/*`, `${c003}/*`], c001, clients)).toEqual({ kind: "several", names });
+    expect(otherClientFolder([`${c002}/*`, `${c002}/Spisy/*`], c001, clients)).toEqual(hron);
+    expect(otherClientFolder([`${c002}/*`, `${P}/Klienti/*`], c001, clients)).toEqual({ kind: "contains", names });
+    setLocale("sk");
+    expect(otherClientFolderText({ kind: "several", names })).toBe(`Pozor: priečinky patria iným klientom (${names.join(", ")}). Ak ich povolíte, agent uvidí ich súbory.`);
+  });
+
   test("neisté znaky `[ ] { } $ \\``: varovanie, nie ticho", () => {
     for (const pattern of [`${P}/Klienti/C00[2]-x/*`, `${P}/Klienti/{C002,C003}/*`, "$HOME/Prax/Klienti/*", `${P}/\`ls\`/*`])
       expect(otherClientFolder([pattern], c001, clients)).toEqual({ kind: "uncertain" });

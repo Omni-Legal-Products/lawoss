@@ -121,12 +121,12 @@ async function execute(input: z.output<typeof args>, context: OpenCodeContext): 
   const ask = context.ask;
   if (!ask) throw new Error("File changes need the user's approval, but approval requests are unavailable.");
   const directory = context.directory;
-  const own = chatWorkspace(await listWorkspaces(context), directory);
+  const own = await chatWorkspace(await listWorkspaces(context), directory);
   if (!own) throw new Error(`No LegalWork workspace matches the working directory ${directory}.`);
-  const absolute = (value: string) => chatFilePath(value, directory, own.path);
+  const absolute = (value: string) => chatFilePath(value, own.directory, own.path);
   const operations = input.operations.map((item) => {
     if (item.operation === "register_case") {
-      if (resolve(directory) !== resolve(own.path)) throw new Error("Register cases in the client root chat.");
+      if (resolve(own.directory) !== resolve(own.path)) throw new Error("Register cases in the client root chat.");
       if (!item.title || !item.source) throw new Error("register_case needs a title and an existing source path.");
       return { operation: item.operation, title: item.title, source: item.source, phase: item.phase, next_step: item.next_step };
     }
