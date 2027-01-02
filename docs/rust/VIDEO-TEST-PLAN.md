@@ -108,7 +108,7 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 10. Pošta datových schránek
 
-- [ ] 10.1 Video `14-ds`: bez připojené schránky MUSÍ stránka ukázat „Není připojena žádná datová schránka…“ a tlačítko „Připojit datovou schránku“, které MUSÍ vést do Nastavení → Integrace → Datové schránky (`integrations/data-box-mail-page.tsx`, `datove-schranky-card.tsx`).
+- [x] 10.1 Video `14-ds`: bez připojené schránky MUSÍ stránka ukázat „Není připojena žádná datová schránka…“ a tlačítko „Připojit datovou schránku“, které MUSÍ vést do Nastavení → Integrace → Datové schránky (`integrations/data-box-mail-page.tsx`, `datove-schranky-card.tsx`).
 - [ ] 10.2 S připojenou testovací schránkou MÁ ukázat přijaté a odeslané zprávy, náhled (`data-box-preview.tsx`) a párování s případem (`data-box-matcher.ts`).
 - [ ] 10.3 Koncept zprávy (`data-box-composer.tsx`, `data-box-drafts.ts`) MUSÍ jít uložit a smazat. Odeslat NESMÍ bez výslovného schválení uživatele. Ve videu neodesílat.
 - [ ] 10.4 Klávesové zkratky pošty (`onShortcut`) a Escape pro zavření composeru.
@@ -249,4 +249,7 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 9.1 | s9-01-tabelarni | OK | „Zeptejte se jednou. Zkontrolujte každý dokument.“, Přidat soubory, Knihovna zadání, Nová kontrola (hlavička i prázdný stav) |
 | 9.2 | s9-03-nova-kontrola | ČÁSTEČNĚ | vznikla prázdná „TEST kontrola“ (Zpracováno 0 z 0 buněk, Spustit kontrolu neaktivní); dokumenty + otázka + běh neověřeny – čeká na souhlas s AI. NÁLEZ: prázdná kontrola hlásí „Tomuto filtru neodpovídají žádné dokumenty“ bez filtru |
 | 9.3 | s9-02-knihovna-kontrola | OK + NÁLEZ | Knihovna zadání: Sady / Všechny výzvy, hledání, NDA review 15, Commercial agreement 15 …; NÁLEZ: obsah sad jen anglicky (názvy, otázky, klasifikace) |
+| 10.1 | s10-01-ds, s10-02-ds-pripojit | OK | „Není připojena žádná datová schránka. Připojte ji v Nastavení › Integrace › Datové schránky.“ + „Připojit datovou schránku“ → /settings/extensions (Integrace, karta Datové schránky „Nepřipojeno · Připojit“) |
+| 10.2–10.4 | – | BLOKOVÁNO | vyžaduje připojenou (testovací) datovou schránku; bez pokynu uživatele nepřipojuji |
+| 10.x | s10-02-ceske-registry-duplicity.png | NÁLEZ | v Integrace › Nainstalováno je 8× stejný název „České registry“ – jednotlivé registry nejsou rozlišitelné |
 | … | | | |
