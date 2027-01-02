@@ -1101,3 +1101,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 13:35 CET – videotestování oddíl 5 (Lhůty)
 - 5.1, 5.2, 5.4–5.6 OK; 5.3 neověřeno (chybí testovací PDF v případu). Videa s5-01…s5-05.
 - Learnings: před záznamem vždy `tell application "LAWOSS Rust" to activate` – uživatelův terminál může být vpředu a klik jde do něj; placeholder v inputu není hodnota (tlačítko zůstane disabled).
+
+## 2027-01-02 13:40 CET – videotestování oddíl 6 (Úkoly)
+- 6.2, 6.3, 6.5–6.12 OK; 6.1 a 6.4 částečně. Videa s6-01…s6-10. Dočasný úkol „TEST smazat (upraveno)“ zůstal obnovený v seznamu.
+- Learnings: Historie úkolu = jen poznámky, ne audit změn polí; ICS SEQUENCE se po úpravě nezvyšuje (zvážit pro klienty kalendáře); po otevření ⌘K nad otevřeným menu zůstává menu pod overlayem.

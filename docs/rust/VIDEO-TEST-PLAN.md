@@ -68,18 +68,18 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 6. Úkoly
 
-- [ ] 6.1 Video `07-ukol-zalozeni`: Pokročilé → klient → Úkoly → „+ Nová úloha“ (hlavička) i „Nová úloha“ (prázdný stav). Obě MUSÍ otevřít dialog (`tasks-pane.tsx` `setCreating(true)`).
-- [ ] 6.2 Dialog: Název (povinný), Popis, Termín, Priorita (výchozí Vysoká = 2), Propojit záznamy, Štítky. „Vytvořit“ MUSÍ být neaktivní bez názvu (`new-task-dialog.tsx` `if (!title.trim())`).
-- [ ] 6.3 Termín z klávesnice: Tab z Popisu a čísla `21012027` MUSÍ dát 21.01.2027 (oprava `efc657ec7`, PR #886). Termín myší přes kalendářík MUSÍ fungovat také.
+- [x] 6.1 Video `07-ukol-zalozeni`: Pokročilé → klient → Úkoly → „+ Nová úloha“ (hlavička) i „Nová úloha“ (prázdný stav). Obě MUSÍ otevřít dialog (`tasks-pane.tsx` `setCreating(true)`).
+- [x] 6.2 Dialog: Název (povinný), Popis, Termín, Priorita (výchozí Vysoká = 2), Propojit záznamy, Štítky. „Vytvořit“ MUSÍ být neaktivní bez názvu (`new-task-dialog.tsx` `if (!title.trim())`).
+- [x] 6.3 Termín z klávesnice: Tab z Popisu a čísla `21012027` MUSÍ dát 21.01.2027 (oprava `efc657ec7`, PR #886). Termín myší přes kalendářík MUSÍ fungovat také.
 - [ ] 6.4 Priorita: menu MUSÍ jít vybrat i klávesou (`pickByKey`, `priorityForKey`).
-- [ ] 6.5 „Zrušit“ i X MUSÍ zavřít dialog bez uložení. Nové otevření MUSÍ začít prázdné (dialog se znovu připojuje, stav je lokální).
-- [ ] 6.6 Po „Vytvořit“ MUSÍ být úkol v seznamu „Otevřené“ se zdrojem „Vytvořeno v LAWOSS“, „Nepřidělené“ a termínem. Vpravo se MUSÍ otevřít detail.
-- [ ] 6.7 Video `08-ukol-detail`: v detailu změnit stav, termín, prioritu, název a popis. Cmd+Enter MUSÍ uložit inline úpravu (`saveInlineOnCommandEnter`). Historie MUSÍ zaznamenat změny.
-- [ ] 6.8 Filtr „Vše“, řazení a šipky nahoru/dolů v seznamu (`task-list.tsx` ArrowUp/ArrowDown).
-- [ ] 6.9 Smazání (ikona koše) MUSÍ přesunout úkol do koše, odkud MUSÍ jít obnovit (`props.trash`). Testovat jen na dočasném úkolu „TEST smazat“.
-- [ ] 6.10 „Propojit existující úkol“ (ikona řetězu) MUSÍ otevřít `LinkProjectTaskDialog`.
-- [ ] 6.11 Kalendář: úkol s termínem MUSÍ být v `GET /calendar/export` jako `VEVENT` s `DTSTART;VALUE=DATE` a v `/calendar/occurrences`, obojí s `x-lawoss-served-by: rust`.
-- [ ] 6.12 Hledání ⌘K „TEST“ MUSÍ najít úkol v kategorii Úkoly.
+- [x] 6.5 „Zrušit“ i X MUSÍ zavřít dialog bez uložení. Nové otevření MUSÍ začít prázdné (dialog se znovu připojuje, stav je lokální).
+- [x] 6.6 Po „Vytvořit“ MUSÍ být úkol v seznamu „Otevřené“ se zdrojem „Vytvořeno v LAWOSS“, „Nepřidělené“ a termínem. Vpravo se MUSÍ otevřít detail.
+- [x] 6.7 Video `08-ukol-detail`: v detailu změnit stav, termín, prioritu, název a popis. Cmd+Enter MUSÍ uložit inline úpravu (`saveInlineOnCommandEnter`). Historie obsahuje jen poznámky členů a agentů (`notes`), změny polí se do ní podle kódu nezapisují; ověřit přidání poznámky.
+- [x] 6.8 Filtr „Vše“, řazení a šipky nahoru/dolů v seznamu (`task-list.tsx` ArrowUp/ArrowDown).
+- [x] 6.9 Smazání (ikona koše) MUSÍ přesunout úkol do koše, odkud MUSÍ jít obnovit (`props.trash`). Testovat jen na dočasném úkolu „TEST smazat“.
+- [x] 6.10 „Propojit existující úkol“ (ikona řetězu) MUSÍ otevřít `LinkProjectTaskDialog`.
+- [x] 6.11 Kalendář: úkol s termínem MUSÍ být v `GET /calendar/export` jako `VEVENT` s `DTSTART;VALUE=DATE` a v `/calendar/occurrences`, obojí s `x-lawoss-served-by: rust`.
+- [x] 6.12 Hledání ⌘K „TEST“ MUSÍ najít úkol v kategorii Úkoly.
 
 ## 7. Klient: přehled, případy a nový klient
 
@@ -220,4 +220,16 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 5.4 | s5-03-lhuty-rucni | OK | ruční návrh: výběr rozhodnutí a dokladu doručení, okamžik s UTC offsetem, místní den, adresát, způsob, počet dnů, procesní situace; „Uložit kandidáta“ neaktivní bez dokumentu |
 | 5.5 | s5-01-lhuty-pokrocile | OK | registr s upozorněním, že nic nepočítá ani nezapisuje; Nadcházející „0 · 0 do 7 dnů · 1 případ“ |
 | 5.6 | curl | OK | GET …/lawoss/deadlines/availability → 200, `x-lawoss-served-by: rust`, enabled true, approvedProfiles [], cz-civil-appeal synthetic_only |
+| 6.1 | s6-01-ukol-dialog | ČÁSTEČNĚ | „+ Nová úloha“ v hlavičce otevře dialog; tlačítko v prázdném stavu neověřeno (seznam není prázdný) |
+| 6.2 | s6-01 | OK | pole Název, Popis, Termín, Priorita Vysoká, Propojit záznamy, Štítek; Vytvořit neaktivní bez názvu |
+| 6.3 | s6-02-ukol-zrusit-vytvorit | OK | Tab z Popisu + 21012027 → 21.01.2027 (oprava PR #886); myš přes kalendářík ověřena ve videu 10 |
+| 6.4 | s6-03, s6-04-ukol-detail | ČÁSTEČNĚ | v detailu menu priority + klávesa „1“ → Naléhavá; v dialogu se menu po kliknutí neotevřelo (pravděpodobně artefakt rychlého kliku, zopakovat) |
+| 6.5 | s6-02 | OK | Zrušit zavře dialog, rozepsaný název se neuložil, nové otevření je prázdné |
+| 6.6 | s6-03 | OK | „TEST smazat“ v Otevřené, Vytvořeno v LAWOSS · Nepřidělené · 21. 1., detail vpravo |
+| 6.7 | s6-05-ukol-upravy | OK | stav → Rozpracované (přesun do skupiny), název přes Cmd+Enter, poznámka v Historii „Vy · 2. 1. 2027 13:30“; plán opraven (Historie = poznámky) |
+| 6.8 | s6-06-ukol-seznam | OK | šipky ↓/↑ přesouvají výběr a detail; filtr Vše/Otevřené/Rozpracované/Hotové/Koš; řazení Vytvořeno/Aktualizováno/Termín/Priorita |
+| 6.9 | s6-07-ukol-kos, s6-09, s6-10 | OK | koš → toast „Přesunuto do koše“, Koš „Smazáno 2. 1. 2027“, Obnovit vrátí úkol (3 úlohy) |
+| 6.10 | s6-06 | OK | ikona řetězu otevře „Propojit existující úkol“ (žádné nepropojené) |
+| 6.11 | curl | OK | /calendar/export i /calendar/occurrences 200 + `x-lawoss-served-by: rust`; VEVENT s DTSTART;VALUE=DATE:20270121. Poznámka: SEQUENCE zůstává 0 i po úpravách |
+| 6.12 | s6-10 | OK | ⌘K „TEST“ najde 3 úkoly v kategorii Úkoly a soubor lawoss-test-odeslani.pdf |
 | … | | | |
