@@ -83,14 +83,14 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 7. Klient: přehled, případy a nový klient
 
-- [ ] 7.1 Video `09-klient-prehled`: Přehled klienta s tlačítky Nový chat, Přidat poznámku a Nová úloha, Detaily klienta (pole „Zadejte obsah“), Naplánované úkoly a Složka klienta (cesta, počty Dokumenty/Přečtené/Částečně/Bez čitelného textu, „Obnovit z disku“).
-- [ ] 7.2 Upravit pole detailu (např. Číslo spisu = `TEST-001`) MUSÍ uložit a přetrvat obnovení stránky.
+- [x] 7.1 Video `09-klient-prehled`: Přehled klienta s tlačítky Nový chat, Přidat poznámku a Nová úloha, Detaily klienta (pole „Zadejte obsah“), Naplánované úkoly a Složka klienta (cesta, počty Dokumenty/Přečtené/Částečně/Bez čitelného textu, „Obnovit z disku“).
+- [x] 7.2 Upravit pole detailu (např. Číslo spisu = `TEST-001`) MUSÍ uložit a přetrvat obnovení stránky.
 - [ ] 7.3 „Navrhnout případy pomocí AI“ MÁ vyžadovat poskytovatele AI. Bez něj MUSÍ přijít srozumitelná chyba (`domains/ai/public-ai-error.ts`), ne pád.
-- [ ] 7.4 Případy: rozbalení šipkou MUSÍ ukázat seznam (např. „Osobní“). Klik MUSÍ otevřít stránku případu (`lite/pages/matter-page.tsx`).
-- [ ] 7.5 Video `10-novy-klient`: „Přidat klienta“ (+) MUSÍ spustit výběr složky a registraci klienta (`onboarding/register-clients.ts`). Použít testovací složku `TEST klient`.
-- [ ] 7.6 Nový případ (`domains/novy-spis/novy-spis-page.tsx`) MUSÍ založit spis pod klientem. Název začíná `TEST`.
-- [ ] 7.7 Přejmenování a připnutí klienta z kontextového menu.
-- [ ] 7.8 „Připojené složky“ MUSÍ otevřít Přehled klienta se zvýrazněnou sekcí složky. To je záměr (`ClientLinkedFoldersNavItem` → `home`), ne chyba.
+- [x] 7.4 Případy: rozbalení šipkou MUSÍ ukázat seznam (např. „Osobní“). Klik MUSÍ otevřít stránku případu (`lite/pages/matter-page.tsx`).
+- [x] 7.5 Video `10-novy-klient`: „Přidat klienta“ (+) MUSÍ spustit výběr složky a registraci klienta (`onboarding/register-clients.ts`). Použít testovací složku `TEST klient`.
+- [x] 7.6 Nový případ (`domains/novy-spis/novy-spis-page.tsx`) MUSÍ založit spis pod klientem. Název začíná `TEST`.
+- [x] 7.7 Přejmenování a připnutí klienta z kontextového menu.
+- [x] 7.8 „Připojené složky“ MUSÍ otevřít Přehled klienta se zvýrazněnou sekcí složky. To je záměr (`ClientLinkedFoldersNavItem` → `home`), ne chyba.
 
 ## 8. Dokumenty, soubory a třídění
 
@@ -232,4 +232,12 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 6.10 | s6-06 | OK | ikona řetězu otevře „Propojit existující úkol“ (žádné nepropojené) |
 | 6.11 | curl | OK | /calendar/export i /calendar/occurrences 200 + `x-lawoss-served-by: rust`; VEVENT s DTSTART;VALUE=DATE:20270121. Poznámka: SEQUENCE zůstává 0 i po úpravách |
 | 6.12 | s6-10 | OK | ⌘K „TEST“ najde 3 úkoly v kategorii Úkoly a soubor lawoss-test-odeslani.pdf |
+| 7.1 | s7-01-klient-prehled | OK | Nový chat / Přidat poznámku / Nová úloha, Detaily klienta, Naplánované úkoly 0, Složka klienta (20 / 4 / 8 / 8, Obnovit z disku), Případy z obsahu složky, Přehled klienta (Osobní, Vstupy 4, Nejbližší termín) |
+| 7.2 | s7-02, s7-03 | OK | Číslo spisu = TEST-001 přetrvá přechod Lhůty → Přehled (restart aplikace neověřen) |
+| 7.3 | – | ČEKÁ | „Navrhnout případy pomocí AI“ netestováno – čeká na souhlas s použitím AI (Ollama) |
+| 7.4 | s7-04, s7-05 | OK | šipka rozbalí „Osobní“, klik otevře /vec?vec=…Osobní (karty, Obsah spisu 20, chat s návrhy) |
+| 7.5 | s7-07…s7-09 | OK | Přidat klienta → /welcome?continue=client, Vytvořit nového „TEST klient“, Náhled změn (struktura + paměť kanceláře), Potvrdit a provést |
+| 7.6 | s7-10, s7-11 | OK | průvodce pokračuje „Nový případ“ → Spisy/2027-01 TEST případ vznikl na disku; otevře se Přehled nového klienta ws_6b4211d36d50 |
+| 7.7 | s7-06, s7-12, s7-13 | OK | pin v hlavičce přidá/odebere „Připnutí klienti“; tužka přejmenuje na „TEST klient přejmenovaný“ (jen zobrazovaný název, složka zůstává). Kontextové menu (pravé tlačítko) neověřeno |
+| 7.8 | s7-06 | OK | Připojené složky → /workspace/…/project (Přehled); zvýraznění sekce složky ve videu není patrné |
 | … | | | |

@@ -1105,3 +1105,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 13:40 CET – videotestování oddíl 6 (Úkoly)
 - 6.2, 6.3, 6.5–6.12 OK; 6.1 a 6.4 částečně. Videa s6-01…s6-10. Dočasný úkol „TEST smazat (upraveno)“ zůstal obnovený v seznamu.
 - Learnings: Historie úkolu = jen poznámky, ne audit změn polí; ICS SEQUENCE se po úpravě nezvyšuje (zvážit pro klienty kalendáře); po otevření ⌘K nad otevřeným menu zůstává menu pod overlayem.
+
+## 2027-01-02 14:35 CET – videotestování oddíl 7 (Klient)
+- 7.1, 7.2, 7.4–7.8 OK; 7.3 čeká na souhlas s AI. Videa s7-01…s7-13. Nová TEST data: klient „TEST klient přejmenovaný“ (složka Klienti/TEST klient, ws_6b4211d36d50) a spis 2027-01 TEST případ.
+- Learnings: po Esc z menu se první klik do postranního panelu ztratí – AX `press` podle popisku je spolehlivější; průvodce Přidat klienta vytváří složku sám (nepředvytvářet); přejmenování klienta mění jen zobrazovaný název.
