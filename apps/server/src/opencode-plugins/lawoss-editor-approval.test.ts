@@ -184,6 +184,7 @@ describe("an original the user does not have open", () => {
     }
     await plugin.tool.inapp_documents_open.execute({ path: "Sablony/Plnomocenstvo.docx", copy_to: TEMPLATE_COPY }, context);
     await plugin.tool.inapp_documents_open.execute({ path: ASKED, edit_original: true }, context);
+    expect(cards.at(-1)).toEqual({ permission: "lawoss_word_original", patterns: [ASKED], always: [], metadata: { lawossWordOriginal: { path: ASKED } } });
     allowWordOriginal(SESSION, `/praca/SYN Klient/${CREATED}`); // lawoss_files knows the absolute path
     const before = cards.length;
     for (const path of [TEMPLATE_COPY, ASKED, CREATED]) await edit(path);
@@ -193,6 +194,34 @@ describe("an original the user does not have open", () => {
     await withBridge(background(CONTRACT));
     await expect(plugin.tool.inapp_docx_suggest_change.execute(change, context)).rejects.toThrow("Nothing was changed");
     expect(isBackgroundOriginal("ses_iny", { format: "docx", sessionId: SESSION, name: "Vyzva.docx", path: ASKED, editable: true, agentEditsTracked: true, openForUser: false })).toBe(true);
+  });
+
+  test("edit_original opens nothing and stays refused until the user confirms the original on its own card", async () => {
+    const path = "Spisy/M004-syn/Neziadana.docx";
+    const actions = await withBridge(background(path));
+    const plugin = await LegalWorkExtensionsPreview();
+    const { cards, context } = approver("reject");
+    await expect(plugin.tool.inapp_documents_open.execute({ path, edit_original: true }, context)).rejects.toThrow("rejected");
+    expect(cards.map((card) => [card.permission, card.patterns])).toEqual([["lawoss_word_original", [path]]]);
+    expect(actions).toEqual([]);
+    await expect(plugin.tool.inapp_docx_suggest_change.execute(change, approver().context)).rejects.toThrow("Nothing was changed");
+  });
+
+  test("the original's card is not shown for a copy, for a document the user has open, or twice for one file", async () => {
+    const plugin = await LegalWorkExtensionsPreview();
+    const { cards, context } = approver();
+    const open = async (active: object | null, args: Record<string, unknown>) => {
+      await withBridge(active);
+      await plugin.tool.inapp_documents_open.execute(args, context);
+    };
+    const OPEN = "Spisy/M004-syn/Otvorena.docx", FIRST = "Spisy/M004-syn/Prva.docx";
+    await open(null, { path: COPY, edit_original: true });
+    await open({ ...surface("docx", OPEN), openForUser: true }, { path: OPEN, edit_original: true });
+    await open(null, { path: FIRST, copy_to: "Spisy/M004-syn/Prva-kopia.docx", edit_original: true });
+    expect(cards.map((card) => card.permission)).toEqual(["edit"]);
+    await open(null, { path: FIRST, edit_original: true });
+    await open(null, { path: FIRST, edit_original: true });
+    expect(cards.map((card) => card.permission)).toEqual(["edit", "lawoss_word_original"]);
   });
 
   test("a refused or failed copy gives no permission to an existing file of that name", async () => {

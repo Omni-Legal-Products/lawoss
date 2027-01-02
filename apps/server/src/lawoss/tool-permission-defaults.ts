@@ -138,6 +138,22 @@ export function clientCardRules(rules: readonly LawossPermissionRule[]): LawossP
 }
 
 /**
+ * The permission `inapp_documents_open` asks with when the model wants to change a Word original the lawyer does not
+ * have open (`edit_original`, opencode-plugins/lawoss-editor-approval.ts). Its own key, so YOLO never covers it.
+ */
+export const WORD_ORIGINAL_PERMISSION = "lawoss_word_original";
+
+/**
+ * Whether the original or a copy changes is the lawyer's choice, not the model's (test of alpha 56: 2 of 8 edits went
+ * into the original unasked). Its card always asks, also after a `*` allow and in YOLO Mode; placed after every other
+ * rule, like `newClientRules`. A forbidden file change forbids it too.
+ */
+export function wordOriginalRules(rules: readonly LawossPermissionRule[]): LawossPermissionRule[] {
+  const forbidden = fileChangeRules(rules, false).some(rule => rule.resource === "*" && rule.effect === "deny");
+  return [{ action: WORD_ORIGINAL_PERMISSION, resource: "*", effect: forbidden ? "deny" : "ask" }];
+}
+
+/**
  * The permission `lawoss_office_memory_write` asks with before it writes an L1 or L3 record into the practice's
  * office memory (koord. #115, B; opencode-plugins/lawoss-memory-tools.ts). Its own key, so YOLO and the app's
  * "allow for this chat" never cover it.
