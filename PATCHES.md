@@ -3810,6 +3810,17 @@ Po Uložiť sa dokument Word aj tabuľka načítali znova, kurzor skočil na za�
 
 Testy: `apps/app/tests/lawoss-ulozenie-editora.test.ts`, `lawoss-case-contents-refresh.test.tsx`, `apps/server/src/lawoss/docx-agent-author.test.ts`.
 
+## Termín úlohy z klávesnice (2. 1. 2027)
+
+Pri písaní roka sa zmazal deň a mesiac, termín sa dal zadať len myšou.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/app/src/react-app/domains/tasks/task-property-chip.tsx` | `DueDateChip` drží rozpísaný dátum u seba a hlási len úplný dátum od roku 1900. Rok dvomi číslicami (`27`) sa pri odchode z poľa alebo po Enteri doplní na 2027. Iný nedokončený rok vráti uložený termín; keď termín ešte nie je, ostane označený ako neplatný a novú úlohu s ním nejde vytvoriť. |
+| `apps/app/src/react-app/domains/tasks/task-format.ts` | `taskDueDateInputValue` píše rok vždy na štyri číslice. |
+
+Test: `apps/app/tests/task-format.test.ts`.
+
 ## Dátumy a zoznamy v tabuľkách (27. 12. 2026)
 
 Editor tabuliek (Univer 0.25.1) čítal text po americky: vložený 01.02.2025 sa v zošite uložil ako 2. január, hoci na obrazovke ostal 01.02.2025, a 12,5 % ako 125 %. Napísané „1. 2. 2025“ alebo „a) text“ zmenil na zoznam a celý zošit sa potom nedal uložiť. Bunky skopírované z Excelu s formátom čísla `Standard` (#,##0.00) alebo `Percent` sa nevložili vôbec.

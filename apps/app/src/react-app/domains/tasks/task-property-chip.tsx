@@ -78,17 +78,23 @@ export function PropertyChip(props: {
   );
 }
 
-/**
- * The due date as a chip around a native date input: the platform's own
- * picker, no library, and a clear button once a date is set. A date-only
- * deadline is the firm's local day; the server stores it as local midnight.
- */
 /** A complete `yyyy-mm-dd` with a four-digit year from 1900 (`0002-…` appears while the year is typed). */
 export function completeDueDate(raw: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   return Boolean(match && Number(match[1]) >= 1900);
 }
 
+/** What leaving the field does with a typed date: `27` means 2027; any other unfinished year stays unfinished. */
+export function finishedDueDate(raw: string): string {
+  const match = /^00([1-9]\d)-(\d{2}-\d{2})$/.exec(raw);
+  return match ? `20${match[1]}-${match[2]}` : raw;
+}
+
+/**
+ * The due date as a chip around a native date input: the platform's own
+ * picker, no library, and a clear button once a date is set. A date-only
+ * deadline is the firm's local day; the server stores it as local midnight.
+ */
 export function DueDateChip(props: { value: string | null; disabled: boolean; onChange: (day: string | null) => void }) {
   const id = useId();
   const tone = taskDueTone(props.value);
@@ -97,6 +103,15 @@ export function DueDateChip(props: { value: string | null; disabled: boolean; on
   const committed = taskDueDateInputValue(props.value);
   const [draft, setDraft] = useState(committed);
   useEffect(() => setDraft(committed), [committed]);
+  // Never leave a date on screen that is not the saved one. Without a saved date the unfinished
+  // one stays, marked invalid (`min`), so a new task cannot be created without its deadline.
+  const finish = () => {
+    if (!draft || completeDueDate(draft)) return;
+    const finished = finishedDueDate(draft);
+    if (!completeDueDate(finished)) { if (committed) setDraft(committed); return; }
+    setDraft(finished);
+    if (finished !== committed) props.onChange(finished);
+  };
   return (
     <span
       className={cn(
@@ -112,10 +127,13 @@ export function DueDateChip(props: { value: string | null; disabled: boolean; on
       <input
         id={id}
         type="date"
+        min="1900-01-01"
         disabled={props.disabled}
         value={draft}
         title={props.value ? t("tasks.due_label", { date: formatTaskDueDate(props.value) }) : t("tasks.due_none")}
-        className="h-8 min-w-0 bg-transparent text-xs font-medium text-inherit outline-none disabled:cursor-not-allowed"
+        className="h-8 min-w-0 bg-transparent text-xs font-medium text-inherit outline-none disabled:cursor-not-allowed [&:invalid:not(:focus)]:text-red-9"
+        onBlur={finish}
+        onKeyDown={(event) => { if (event.key === "Enter") finish(); }}
         onChange={(event) => {
           const raw = event.target.value;
           setDraft(raw);
