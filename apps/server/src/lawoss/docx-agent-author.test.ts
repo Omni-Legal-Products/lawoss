@@ -33,6 +33,29 @@ test("sledovaná zmena bez zadaného autora nesie LAWOSS", async () => {
   }
 });
 
+// Audit L046-30: druhý beh nad tým istým originálom prepísal kópiu, v ktorej už mohli byť skontrolované zmeny.
+test("ďalší beh neprepíše skoršiu kópiu, ale zapíše vedľa nej", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lawoss-docx-copy-"));
+  try {
+    const source = join(root, "zmluva.docx");
+    await writeFile(source, buildDocx({ blocks: [{ type: "paragraph", text: "Lehota je 30 dní." }] }));
+    const apply = (file: string, text: string, ...flags: string[]) => {
+      const child = spawnSync(process.execPath, [agent, "apply", file, "--plan", "-", ...flags], { cwd: root, encoding: "utf8", input: JSON.stringify({ comments: [{ paragraphIndex: 0, text }] }) });
+      expect(child.stderr).toBe("");
+      return JSON.parse(child.stdout);
+    };
+    const first = apply(source, "prvá");
+    const reviewed = await readFile(first.out);
+    expect(apply(source, "druhá").name).toBe("zmluva.redlined-2.docx");
+    expect(apply(first.out, "tretia")).toMatchObject({ name: "zmluva.redlined-3.docx", totalComments: 2 });
+    expect(await readFile(first.out)).toEqual(reviewed);
+    // Oprava neúspešnej úpravy pokračuje v kópii, ktorú chat už má.
+    expect(apply(first.out, "oprava", "--in-place")).toMatchObject({ name: "zmluva.redlined.docx", totalComments: 2 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 // Test alfy 50 (27. 12. 2026): asistent otvoril zmluvu v editore appky a zmenu uložil rovno do originálu.
 test("dokument, ktorý advokát nemá otvorený, sa podľa skillu upravuje v kópii", async () => {
   const skill = await readFile(new URL("../../resources/core-opencode/skills/docx-edit/SKILL.md", import.meta.url), "utf8");
