@@ -72,18 +72,34 @@ pub fn router(state: AppState) -> Router {
         // WP 2.3: `apps/server/src/lawoss/deadlines/routes.ts` (`GET …/availability`, client auth, no scope).
         .route(
             "/workspace/{id}/lawoss/deadlines/availability",
-            get(deadline_availability),
+            native_get(deadline_availability),
         )
         // WP 2.2/2.3: `apps/server/src/routes/calendar.ts` (`GET …/calendar/rules`, client auth, viewer).
-        .route("/workspace/{id}/calendar/rules", get(calendar_rules))
-        .route("/workspace/{id}/calendar", get(calendar_list))
+        .route("/workspace/{id}/calendar/rules", native_get(calendar_rules))
+        .route("/workspace/{id}/calendar", native_get(calendar_list))
         .route(
             "/workspace/{id}/calendar/occurrences",
-            get(calendar_occurrences),
+            native_get(calendar_occurrences),
         )
-        .route("/workspace/{id}/calendar/export", get(calendar_export))
+        .route(
+            "/workspace/{id}/calendar/export",
+            native_get(calendar_export),
+        )
         .fallback(fallback)
+        // A native path with another method (POST/PUT/PATCH/DELETE/OPTIONS) is still Node's route
+        // (e.g. `POST /workspace/:id/calendar` creates an item): without this axum answers 405.
+        .method_not_allowed_fallback(fallback)
         .with_state(state)
+}
+
+/// GET served natively; HEAD goes to Node (axum would otherwise run the GET handler for it and
+/// answer with headers computed by Rust for a request Node handles on its own).
+fn native_get<H, T>(handler: H) -> axum::routing::MethodRouter<AppState>
+where
+    H: axum::handler::Handler<T, AppState>,
+    T: 'static,
+{
+    get(handler).head(fallback)
 }
 
 async fn health(State(state): State<AppState>) -> Response {

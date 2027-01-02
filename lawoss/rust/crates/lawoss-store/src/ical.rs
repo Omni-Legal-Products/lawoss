@@ -455,6 +455,10 @@ pub fn item_occurrences(
         }
         defs.push((id, crate::ical_zone::ZoneDef::from_component(c)?));
     }
+    // Zone indexes are u8 (0 = offset 0), so at most 255 definitions fit; more defer to Node.
+    if u8::try_from(defs.len()).is_err() {
+        return None;
+    }
     let scope = crate::ical_zone::ZoneScope::install(defs);
     for c in &root.subs {
         if c.name == "vtimezone" {
@@ -1120,4 +1124,41 @@ fn find_range(list: &[(i64, String)], key: i64) -> Option<&str> {
     let idx = range_insert(list, key).checked_sub(1)?;
     let item = &list[idx];
     (key >= item.0).then_some(item.1.as_str())
+}
+
+#[cfg(test)]
+mod zone_limit_tests {
+    use super::item_occurrences;
+    use lawoss_core::jsonc::json_parse;
+
+    fn item(zones: usize, tzid: &str) -> lawoss_core::jsonc::JsValue {
+        let mut ical = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n");
+        for i in 0..zones {
+            ical.push_str(&format!(
+                "BEGIN:VTIMEZONE\r\nTZID:Z{i}\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0{h}00\r\nTZOFFSETTO:+0{h}00\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n",
+                h = i % 10
+            ));
+        }
+        ical.push_str(&format!(
+            "BEGIN:VEVENT\r\nUID:u1@test\r\nSUMMARY:S\r\nDTSTART;TZID={tzid}:20270105T100000\r\nDURATION:PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        let body = serde_json::json!({
+            "id": "3f2b6c1e-8d4a-4f7b-9c2e-1a2b3c4d5e6f", "uid": "u1@test", "projectId": "ws_a", "kind": "event",
+            "title": "T", "description": "", "start": "2027-01-05", "end": null, "timeZone": "Europe/Prague",
+            "status": "active", "verified": false, "assigneeUserId": null, "taskIds": [], "attachmentPaths": [],
+            "sessionIds": [], "reminders": [], "provenance": { "kind": "manual", "source": "", "reason": "" },
+            "revision": 1, "createdAt": "2027-01-01T08:00:00.000Z", "updatedAt": "2027-01-01T08:00:00.000Z",
+            "deletedAt": null, "ical": ical
+        });
+        json_parse(&body.to_string()).expect("json")
+    }
+
+    #[test]
+    fn more_zones_than_a_u8_index_defers_instead_of_using_another_zone() {
+        // 255 definitions still fit (the last one is index 255) and are answered.
+        assert!(item_occurrences(&item(255, "Z254"), "P", "2027-01-01", "2027-02-01").is_some());
+        // 256 or more would wrap the index to "no zone" or another zone: defer to Node.
+        assert!(item_occurrences(&item(256, "Z255"), "P", "2027-01-01", "2027-02-01").is_none());
+        assert!(item_occurrences(&item(300, "Z1"), "P", "2027-01-01", "2027-02-01").is_none());
+    }
 }

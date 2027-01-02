@@ -359,10 +359,13 @@ impl Drop for ZoneScope {
 /// `getTimeZoneByID(tzid)`: the 1-based index of the first definition with this TZID.
 pub fn zone_index(tzid: &str) -> u8 {
     ZONE_IDS.with(|z| {
-        z.borrow()
-            .iter()
-            .position(|id| id == tzid)
-            .map_or(0, |i| (i + 1) as u8)
+        z.borrow().iter().position(|id| id == tzid).map_or(0, |i| {
+            // Never wrap to another zone: an index past u8 fails the scope (the caller defers).
+            u8::try_from(i + 1).unwrap_or_else(|_| {
+                FAILED.with(|f| *f.borrow_mut() = true);
+                0
+            })
+        })
     })
 }
 
@@ -394,4 +397,23 @@ pub fn utc_seconds(tt: Fields) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     days * 86_400 + tt.3 * 3600 + tt.4 * 60 + tt.5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zone_index_past_u8_fails_the_scope_instead_of_wrapping() {
+        let ids: Vec<String> = (0..300).map(|i| format!("Z{i}")).collect();
+        ZONE_IDS.with(|z| *z.borrow_mut() = ids);
+        FAILED.with(|f| *f.borrow_mut() = false);
+        assert_eq!(zone_index("Z0"), 1);
+        assert_eq!(zone_index("Z254"), 255);
+        assert!(!FAILED.with(|f| *f.borrow()));
+        assert_eq!(zone_index("Z255"), 0);
+        assert!(FAILED.with(|f| *f.borrow()));
+        ZONE_IDS.with(|z| z.borrow_mut().clear());
+        FAILED.with(|f| *f.borrow_mut() = false);
+    }
 }

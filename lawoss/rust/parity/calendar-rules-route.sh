@@ -123,6 +123,20 @@ with servers(config_extra=setup) as (node, rust):
                     assert r[2] == "rust" and b"TZID:Custom" in r[1], (r[2], r[1][:300])
                     assert b"UID:task-t-date@legalwork" in r[1] and b"UID:task-t-time@legalwork" in r[1] and b"t-gone" not in r[1], r[1][:400]
                 native_exports += r[2] == "rust"
+    # Other methods on natively served paths must still reach Node (axum answered 405 before
+    # method_not_allowed_fallback): create through the front, read back from Node directly.
+    before = len(json.loads(get(node, "/workspace/ws_ok/calendar", "tok-e2e")[1])["items"])
+    created = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{rust}/workspace/ws_ok/calendar",
+        data=json.dumps({"title": "Přes front", "start": "2027-03-10", "kind": "deadline"}).encode(), method="POST",
+        headers={"Authorization": "Bearer tok-e2e", "Content-Type": "application/json"}), timeout=30)
+    assert created.status == 200 and created.headers.get("x-lawoss-served-by") != "rust", (created.status, dict(created.headers))
+    after = json.loads(get(node, "/workspace/ws_ok/calendar", "tok-e2e")[1])["items"]
+    assert len(after) == before + 1 and any(i["title"] == "Přes front" for i in after), (before, len(after))
+    for path in ("/workspace/ws_ok/calendar", "/workspace/ws_ok/calendar/occurrences", "/workspace/ws_ok/calendar/export"):
+        preflight = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{rust}{path}", method="OPTIONS",
+            headers={"Origin": "http://localhost", "Access-Control-Request-Method": "POST"}), timeout=20)
+        assert preflight.status == 204, (path, preflight.status)
+    print("calendar methods: POST through the front reached Node, OPTIONS preflight 204 on native paths")
 print(f"calendar export: {exports} checked, {native_exports} served by Rust")
 print(f"calendar routes: {cases} cases, 0 differences, {native} served by Rust")
 if native < cases // 2:

@@ -144,3 +144,81 @@ async fn native_health_and_upstream_down() {
         "{down}"
     );
 }
+
+/// Every method other than GET on a path Rust serves natively must still reach Node: the Node
+/// router owns e.g. `POST /workspace/:id/calendar` (create) and `DELETE …` on the same paths.
+#[tokio::test]
+async fn non_get_methods_on_native_paths_reach_node() {
+    let node = spawn(Router::new().fallback(any(|req: Request| async move {
+        Response::builder()
+            .status(201)
+            .header("x-seen", format!("{} {}", req.method(), req.uri().path()))
+            .body(Body::from("node"))
+            .unwrap()
+    })))
+    .await;
+    let front = spawn(router(AppState::new(
+        format!("http://{node}").parse().unwrap(),
+    )))
+    .await;
+    let paths = [
+        "/workspace/ws_a/calendar",
+        "/workspace/ws_a/calendar/rules",
+        "/workspace/ws_a/calendar/occurrences",
+        "/workspace/ws_a/calendar/export",
+        "/workspace/ws_a/lawoss/deadlines/availability",
+    ];
+    for path in paths {
+        for method in ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] {
+            let body = if method == "HEAD" { "" } else { "{}" };
+            let response = raw(
+                &front,
+                &format!(
+                    "{method} {path} HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                ),
+            )
+            .await;
+            assert!(
+                response.starts_with("HTTP/1.1 201"),
+                "{method} {path}: {response}"
+            );
+            assert!(
+                response.to_ascii_lowercase().contains(
+                    &format!("x-seen: {} {path}", method.to_ascii_lowercase()).to_ascii_lowercase()
+                ),
+                "{method} {path} did not reach Node: {response}"
+            );
+        }
+    }
+}
+
+/// With desktop auth configured, OPTIONS on a native path is the Rust preflight (204), not 405.
+#[tokio::test]
+async fn options_on_native_paths_is_the_preflight() {
+    let front = spawn(router(
+        AppState::new("http://127.0.0.1:9".parse().unwrap()).with_auth(lawoss_auth::AuthConfig {
+            token: "client-token-0123456789".into(),
+            host_token: "host-token-0123456789".into(),
+            cors_origins: vec!["*".into()],
+        }),
+    ))
+    .await;
+    for path in [
+        "/workspace/ws_a/calendar",
+        "/workspace/ws_a/calendar/export",
+    ] {
+        let response = raw(
+            &front,
+            &format!("OPTIONS {path} HTTP/1.1\r\nhost: x\r\norigin: http://localhost\r\naccess-control-request-method: POST\r\nconnection: close\r\n\r\n"),
+        )
+        .await;
+        assert!(response.starts_with("HTTP/1.1 204"), "{path}: {response}");
+        assert!(
+            response
+                .to_ascii_lowercase()
+                .contains("x-lawoss-served-by: rust"),
+            "{path}: {response}"
+        );
+    }
+}

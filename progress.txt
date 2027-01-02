@@ -1046,3 +1046,9 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - GitHub Actions vyčerpané (běhy zrušeny). Tag alpha-rust-v0.0.6 posunut před vydáním na 47ca3b0f1 (obsahuje limit 10^6).
 - Lokálně podle alpha-rust-macos.yml: LAWOSS_RUST_APP_VERSION=0.0.6 CSC_IDENTITY_AUTO_DISCOVERY=false node lawoss/rust/scripts/build-rust-app.mjs; packaged-startup-regression PASS; ID, verze 0.0.6, bez URL types, rust/lawoss-server, codesign --verify --deep OK; ditto zip + sha256; gh release create --prerelease --latest=false --verify-tag.
 - Gotcha: push tagu alpha-rust-v* spouští workflow – při vyčerpaných Actions ho hned zrušit (gh run cancel). Upload 687 MB zipu trvá ~30 min; release je do dokončení draft.
+
+## 2027-01-02 09:50 CET – oprava 405 na nativních cestách a přetečení indexu zón (nálezy Model Council)
+- lawoss-server/src/lib.rs: `.method_not_allowed_fallback(fallback)`; nativní cesty přes `native_get` (GET nativně, HEAD na Node). Dřív POST/PUT/PATCH/DELETE/OPTIONS na /workspace/:id/calendar… vracely axum 405 (založení položky kalendáře přes front nefungovalo, CORS preflight selhal).
+- lawoss-store: ical.rs defer při > 255 VTIMEZONE; ical_zone.rs zone_index při indexu > u8 označí scope failed místo tichého přetečení.
+- Testy: tests/proxy.rs (6 metod × 5 nativních cest dojdou na Node; OPTIONS s auth = 204 z Rustu), ical_zone::tests, ical::zone_limit_tests – na původním kódu selžou, s opravou projdou. calendar-rules-route.sh nově zakládá položku přes front a ověřuje ji v Node + OPTIONS 204; 792 případů, 0 rozdílů, 780 Rust.
+- Pattern: každá nativní trasa v axum = jen GET; ostatní metody musí jít fallbackem na Node – testovat všechny metody, ne jen GET.
