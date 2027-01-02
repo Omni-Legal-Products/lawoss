@@ -14,7 +14,7 @@ import { useLocale } from "@/i18n/use-locale";
 import { DATA_BOX_MAIL_PATH } from "../../lite/links";
 import { useClientNav } from "../../lite/client-nav";
 import type { OkfConnection } from "../../okf/connection";
-import { locateInScope, revalidateOkfOverview, type localMatter, type OkfScope } from "../../okf/read-model";
+import { revalidateOkfOverview, type localMatter, type OkfScope } from "../../okf/read-model";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { dataBoxDraftApi } from "./data-box-drafts";
 import { dataBoxApi, type DataBoxView } from "./datove-schranky";
@@ -78,30 +78,30 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
     return () => { current = false; };
   }, [client, disabled]);
 
-  const matterCandidate = useMemo(() => {
-    const fullMatter = nav?.data?.matters.find((m) => {
-      const loc = locateInScope(scope, m.path);
-      return loc ? loc.workspace.id === workspace.id && loc.path === selected.path : m.path === selected.path;
-    });
-    const base = fullMatter ?? selected;
-    const all = candidatesFromOverview([base], nav?.data?.inputs ?? [], scope);
-    return {
-      ...(all[0] ?? { path: base.path, title: base.title, matterRef: base.matterRef, court: base.court }),
-      workspaceId: workspace.id,
-      localPath: selected.path,
-    };
-  }, [selected, workspace.id, nav?.data?.matters, nav?.data?.inputs, scope]);
+  const candidates = useMemo(
+    () => candidatesFromOverview(nav?.data?.matters ?? [], nav?.data?.inputs ?? [], scope),
+    [nav?.data?.matters, nav?.data?.inputs, scope],
+  );
+  const matterCandidate = candidates.find((candidate) =>
+    candidate.workspaceId === workspace.id && candidate.localPath === selected.path,
+  );
 
+  const complete = nav?.data?.coverage?.status === "complete";
   const matched = useMemo(() => {
+    if (!matterCandidate) return [];
     const rows = cached.map((item) => item.row);
-    const matches = messagesForMatter(rows, matterCandidate);
-    const boxMap = new Map(cached.map((item) => [item.row.id, item.boxId]));
-    return matches.map((m) => ({ ...m, boxId: boxMap.get(m.row.id) ?? boxes?.[0]?.id ?? "" }));
-  }, [cached, matterCandidate, boxes]);
+    const matches = messagesForMatter(rows, matterCandidate, candidates);
+    const boxMap = new Map(cached.map((item) => [item.row, item.boxId]));
+    return matches.flatMap((m) => {
+      const boxId = boxMap.get(m.row);
+      const certain = m.match.reason === "imported" || (complete && !isPossibleMatch(m.match));
+      return boxId ? [{ ...m, boxId, certain }] : [];
+    });
+  }, [cached, matterCandidate, candidates, complete]);
 
   // Možná související zpráva nesmí předvyplnit adresáta ani zvýšit počet zpráv k případu.
-  const certain = useMemo(() => matched.filter((item) => !isPossibleMatch(item.match)), [matched]);
-  const prefill = useMemo(() => prefillFromMatterAndMessages(matterCandidate, certain), [matterCandidate, certain]);
+  const certain = useMemo(() => matched.filter((item) => item.certain), [matched]);
+  const prefill = useMemo(() => prefillFromMatterAndMessages(matterCandidate ?? selected, certain), [matterCandidate, selected, certain]);
   const defaultSender = boxes?.find((b) => b.allowSend && b.credentialState === "ok")?.id;
   const composerInitial = useMemo(() => ({
     ...(defaultSender ? { sender: defaultSender } : {}),
@@ -126,7 +126,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
       const inputId = answer && typeof answer === "object" && "inputId" in answer && typeof answer.inputId === "string" ? answer.inputId : "";
       if (inputId) {
         setCached((prev) => prev.map((item) => (
-          item.row.id === row.id ? { ...item, row: { ...item.row, imported: { workspaceId: workspace.id, matterPath: selected.path, inputId } } } : item
+          item.boxId === boxId && item.row.id === row.id ? { ...item, row: { ...item.row, imported: { workspaceId: workspace.id, matterPath: selected.path, inputId } } } : item
         )));
       }
       revalidateOkfOverview(queries);
@@ -166,14 +166,14 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
             <p className="text-xs text-muted-foreground">{t("lawoss.datove_schranky.matter_messages_empty", locale)}</p>
           ) : (
             <ul className="grid gap-1.5">
-              {matched.map(({ row, match, boxId }) => (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+              {matched.map(({ row, match, boxId, certain: confirmed }) => (
+                <li key={`${boxId}:${row.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{row.annotation ?? "—"}</p>
                     <p className="truncate text-muted-foreground">
                       {row.senderName ?? row.senderBoxId ?? "—"} · {formatTime(row.deliveryTime, locale)}
                       {row.senderRefNumber ? ` · ${row.senderRefNumber}` : ""}
-                      {isPossibleMatch(match) ? ` · ${t("lawoss.datove_schranky.match_possible", locale)}` : ""}
+                      {!confirmed ? ` · ${t("lawoss.datove_schranky.match_possible", locale)}` : ""}
                     </p>
                   </div>
                   {match.reason === "imported" && match.inputId ? (
@@ -181,7 +181,7 @@ export function MatterDataBoxPanel({ connection, scope, target }: {
                       <CheckCircle2 className="size-3" />
                       {match.inputId}
                     </span>
-                  ) : row.hasZfo && !isPossibleMatch(match) ? (
+                  ) : row.hasZfo && confirmed ? (
                     <Button type="button" size="xs" variant="outline" disabled={busyId === row.id} onClick={() => void importHere(boxId, row)}>
                       <FolderInput aria-hidden />
                       {t("lawoss.datove_schranky.mail_save_here", locale)}

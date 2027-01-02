@@ -35,7 +35,7 @@ function makeRow(id: string, overrides: Partial<MailRow> = {}): MailRow {
 
 test("matchMessageToMatters prioritizes imported cache and VSTUPY.md, then matterRef, court, and party", () => {
   const matters = [
-    { path: "Klienti/Novak/Spisy/2026-001", title: "Novák vs. Dvořák", matterRef: "10 C 12/2026", court: "Okresní soud Praha-západ", clientTitle: "Petr Novák", otherParty: "Karel Dvořák" },
+    { workspaceId: "ws1", path: "Klienti/Novak/Spisy/2026-001", title: "Novák vs. Dvořák", matterRef: "10 C 12/2026", court: "Okresní soud Praha-západ", clientTitle: "Petr Novák", otherParty: "Karel Dvořák" },
     { path: "Klienti/Svoboda/Spisy/2026-002", title: "Svoboda s.r.o.", matterRef: "55 ICm 99/2026", intakeContent: "| IN-004 | 2026-12-10 | datová schránka | `00_K_zarazeni/IN-004/DS-9002.zfo` | pending |" },
   ];
 
@@ -55,10 +55,10 @@ test("matchMessageToMatters prioritizes imported cache and VSTUPY.md, then matte
 test("messagesForMatter and prefillFromMatterAndMessages select matched mail and counterparty refs", () => {
   const matter = { path: "Spisy/A", title: "Žaloba Alfa", matterRef: "21 C 4/2026", court: "Městský soud v Brně" };
   const rows = [
-    makeRow("1", { senderBoxId: "brno123", senderRefNumber: "21 C 4/2026-15", senderIdent: "MSBR-4-2026", deliveryTime: "2026-12-11T09:00:00Z" }),
+    makeRow("1", { senderName: matter.court, senderBoxId: "brno123", senderRefNumber: "21 C 4/2026-15", senderIdent: "MSBR-4-2026", deliveryTime: "2026-12-11T09:00:00Z" }),
     makeRow("2", { senderBoxId: "other99", senderRefNumber: "99 C 1/2020", senderName: "Okresní soud v Chebu" }),
   ];
-  const matched = messagesForMatter(rows, matter);
+  const matched = messagesForMatter(rows, matter, [matter]);
   expect(matched).toHaveLength(1);
   expect(matched[0]?.row.id).toBe("1");
 
@@ -162,7 +162,45 @@ test("only one full case number match offers one-click saving; court, name and a
 
 test("a message saved into another case is not listed under this one", () => {
   const imported = { workspaceId: "ws1", matterPath: "Jiny/2026-2", inputId: "IN-001" };
-  expect(messagesForMatter([makeRow("1", { imported })], praha)).toEqual([]);
-  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: "" } })], praha)).toEqual([]);
-  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: praha.path } })], praha)[0]?.match.reason).toBe("imported");
+  const target = { ...praha, workspaceId: imported.workspaceId };
+  expect(messagesForMatter([makeRow("1", { imported })], target, [target])).toEqual([]);
+  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: "" } })], target, [target])).toEqual([]);
+  expect(messagesForMatter([makeRow("1", { imported: { ...imported, matterPath: target.path } })], target, [target])[0]?.match.reason).toBe("imported");
+});
+
+test("a cached client association outranks a matching path and reference under another client", () => {
+  const selected = { ...praha, workspaceId: "ws_b", localPath: "Spisy/001", path: "Spisy/001" };
+  const row = makeRow("1", {
+    senderRefNumber: praha.matterRef, senderName: praha.court,
+    imported: { workspaceId: "ws_a", matterPath: selected.localPath, inputId: "IN-001" },
+  });
+  expect(matchMessageToMatters(row, [selected])).toEqual([]);
+  expect(messagesForMatter([row], selected, [selected])).toEqual([]);
+});
+
+test("numbered court names must match the complete district in both directions", () => {
+  const one = { ...praha, court: "Obvodní soud pro Prahu 1" };
+  const ten = { ...praha, court: "Obvodní soud pro Prahu 10" };
+  for (const [source, candidate] of [[one, ten], [ten, one]] as const) {
+    const row = makeRow("1", { senderName: source.court, senderRefNumber: source.matterRef });
+    const matches = matchMessageToMatters(row, [candidate]);
+    expect(matches[0]?.reason).toBe("matter_ref_other_court");
+    expect(certainMatch(matches)).toBeNull();
+    expect(certainMatch(matchMessageToMatters(row, [source]))?.matterPath).toBe(source.path);
+  }
+});
+
+test("neither panel offers one-click filing or a recipient when two cases share the same reference", () => {
+  const cases = [praha, { ...praha, path: "Jiny/2026-2" }];
+  const row = makeRow("1", { senderRefNumber: praha.matterRef, senderName: praha.court, hasZfo: true });
+  for (const target of cases) {
+    const matched = messagesForMatter([row], target, cases);
+    expect(matched).toHaveLength(1);
+    const certain = matched.filter(({ match }) => !isPossibleMatch(match));
+    expect(certain).toHaveLength(0);
+    expect(prefillFromMatterAndMessages(target, certain).recipient).toBeUndefined();
+  }
+  const unique = messagesForMatter([row], praha, [praha]);
+  expect(unique[0]?.match.reason).toBe("matter_ref");
+  expect(prefillFromMatterAndMessages(praha, unique).recipient).toBe(row.senderBoxId);
 });

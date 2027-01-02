@@ -669,6 +669,7 @@ function MailListRow({ row, direction, locale, active, bestMatch, clientOptions,
 const MATCH_REASON_KEYS = {
   imported: "lawoss.datove_schranky.match_ref",
   matter_ref: "lawoss.datove_schranky.match_ref",
+  matter_ref_ambiguous: "lawoss.datove_schranky.match_ref",
   matter_ref_other_court: "lawoss.datove_schranky.match_ref_other_court",
   court_ref: "lawoss.datove_schranky.match_court",
   party: "lawoss.datove_schranky.match_party",
@@ -722,7 +723,7 @@ function DraftDetailView({ draft, boxes, client, locale, onDeleted, onUpdated }:
     }
     const match = matters.find((m) => {
       const loc = locateInScope(nav.scope!, m.path);
-      return loc ? loc.workspace.id === draft.workspaceId && loc.path === draft.matterPath : m.path === draft.matterPath;
+      return loc?.workspace.id === draft.workspaceId && loc.path === draft.matterPath;
     });
     return match ? localMatter(nav.scope, match, matters) : null;
   }, [nav?.scope, matters, draft.workspaceId, draft.matterPath, draft.matterTitle]);
@@ -901,9 +902,9 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
   const importedRef: MailRow["imported"] = importedMatch && importedMatch.inputId && importedMatch.workspaceId
     ? { workspaceId: importedMatch.workspaceId, matterPath: importedMatch.matterPath, inputId: importedMatch.inputId }
     : null;
-  const suggestedMatch = !importedMatch ? certainMatch(matches) : null;
+  const suggestedMatch = !importedMatch && nav?.data?.coverage?.status === "complete" ? certainMatch(matches) : null;
   const possibleMatches = !importedMatch && !suggestedMatch ? matches.slice(0, 3) : [];
-  const defaultMatch = importedMatch ?? suggestedMatch;
+  const defaultMatch = importedMatch && matches.length > 1 ? null : importedMatch ?? suggestedMatch;
   const defaultMatterPath = defaultMatch?.isClientRoot ? "" : (defaultMatch?.matterPath ?? "");
   const defaultWorkspaceId = defaultMatch?.workspaceId;
   const composeAvailable = Boolean(nav?.connection?.client?.hasDataBoxHostAccess && clientOptions.length > 0);
@@ -966,7 +967,7 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
   const quickSaveSuggested = async (match: MatterMatch) => {
     const matter = matters.find((m) => m.path === match.matterPath);
     const target = matter && nav?.scope ? localMatter(nav.scope, matter, matters) : null;
-    if (!target) return;
+    if (!target || target.workspace.id !== match.workspaceId) return;
     setSavingQuick(true); setFailure(null);
     try {
       const answer = await request("POST", paths.import(envelope.id, selected.direction), {
@@ -1069,7 +1070,7 @@ function MessageView({ client, paths, selected, locale, clientOptions, matches, 
       {notice && <p role="status" className="text-xs font-medium text-[var(--ds-ok)]">{notice}</p>}
       {saveOpen && (
         <CaseAction locale={locale} client={client} envelope={envelope}
-          clientOptions={clientOptions} defaultMatterPath={importedMatch?.matterPath || suggestedMatch?.matterPath || ""}
+          clientOptions={clientOptions} defaultMatterPath={defaultMatterPath} defaultWorkspaceId={defaultWorkspaceId}
           save={(workspaceId, spis) => request("POST", paths.import(envelope.id, selected.direction), { workspaceId, spis, smer: selected.direction })}
           done={(text, importedRef) => { setNotice(text); setSaveOpen(false); if (importedRef) onImported(envelope.id, importedRef); }}
           failed={(error) => setFailure(errorKey(error))} />
@@ -1361,7 +1362,7 @@ function MailComposeModal({
       if (!member || isRetiredRemoteWorkspace(member.workspace)) continue;
       for (const matter of opt.matters) {
         const lm = localMatter(scope, matter, allMatters);
-        if (!lm) continue;
+        if (!lm || lm.workspace.id !== opt.workspaceId) continue;
         out.push({
           key: `${opt.workspaceId}::${matter.path}`,
           workspaceId: opt.workspaceId,
@@ -1668,9 +1669,9 @@ function MailComposeModal({
 }
 
 /** „Uložit do případu“ (klient → případ / nový případ jedním klikem / složka klienta). */
-function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath, save, done, failed }: {
+function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath, defaultWorkspaceId, save, done, failed }: {
   locale: Language; client: Client; envelope: MailEnvelope;
-  clientOptions: readonly ClientOption[]; defaultMatterPath: string;
+  clientOptions: readonly ClientOption[]; defaultMatterPath: string; defaultWorkspaceId: string | undefined;
   save: (workspaceId: string, spis: string) => Promise<unknown>;
   done: (text: string, imported?: NonNullable<MailRow["imported"]>) => void;
   failed: (error: unknown) => void;
@@ -1680,7 +1681,9 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
   const practiceJurisdiction = usePracticeJurisdiction();
   const matters = nav?.data?.matters ?? [];
 
-  const initialClient = (defaultMatterPath && clientOptions.find((c) => c.matters.some((m) => m.path === defaultMatterPath))) || null;
+  const initialClient = clientOptions.find((c) =>
+    c.workspaceId === defaultWorkspaceId && c.matters.some((m) => m.path === defaultMatterPath),
+  );
   const [clientId, setClientId] = useState(initialClient?.workspaceId ?? "");
   const selectedClient = clientOptions.find((c) => c.workspaceId === clientId) ?? null;
   const [saveMode, setSaveMode] = useState<SaveMode>("existing");
@@ -1707,7 +1710,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
     const out: ComposeChoice[] = [];
     for (const matter of selectedClient.matters) {
       const lm = localMatter(nav.scope, matter, matters);
-      if (!lm) continue;
+      if (!lm || lm.workspace.id !== selectedClient.workspaceId) continue;
       out.push({
         key: `${selectedClient.workspaceId}::${matter.path}`,
         workspaceId: selectedClient.workspaceId,
@@ -1726,10 +1729,7 @@ function CaseAction({ locale, client, envelope, clientOptions, defaultMatterPath
 
   const effectiveMode: SaveMode = selectedClient && selectedClient.matters.length === 0 && saveMode === "existing" ? "new_matter" : saveMode;
   const effectiveMatterPath = selectedClient?.matters.some((m) => m.path === matterPath) ? matterPath : "";
-  const existingTarget = (() => {
-    const matter = matters.find((item) => item.path === effectiveMatterPath);
-    return matter && nav?.scope ? localMatter(nav.scope, matter, matters) : null;
-  })();
+  const existingTarget = existingChoices.find((choice) => choice.matterPath === effectiveMatterPath)?.target;
 
   const saveToExisting = async () => {
     if (!existingTarget || working) return;
