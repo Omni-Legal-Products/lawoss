@@ -117,8 +117,8 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 - [x] 11.1 Video `15-komentare`: „Komentář k paragrafu za pár vteřin“, přepínač jurisdikce CZ/SK, ČR, SR, EU, Vše, pole hledání (zákon, číslo, zkratka) a novinky od poslední návštěvy (`domains/commentary`).
 - [ ] 11.2 Hledání „89/2012 § 2910“ MUSÍ najít předpis. Otevřený komentář MUSÍ jít přečíst a poslat do chatu.
-- [ ] 11.3 „Označit jako viděné“ MUSÍ vynulovat počítadlo v menu (128 → 0).
-- [ ] 11.4 Přepínač „Připnuté / V textu komentářů“ a klávesové ovládání výsledků (`use-commentary.ts` keydown).
+- [x] 11.3 „Označit jako viděné“ MUSÍ vynulovat počítadlo v menu (128 → 0).
+- [ ] 11.4 Přepínač „Předpisy / V textu komentářů“ a klávesy podle `use-commentary.ts`: „/“ fokus do hledání (mimo input), ←/→ předchozí/další ustanovení v detailu. Šipky ↑/↓ ve výsledcích kód neobsluhuje.
 
 ## 12. Chat a agent
 
@@ -254,5 +254,6 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 10.x | s10-02-ceske-registry-duplicity.png | NÁLEZ | v Integrace › Nainstalováno je 8× stejný název „České registry“ – jednotlivé registry nejsou rozlišitelné |
 | 11.1 | s11-01-komentare | OK + NÁLEZ | „Komentář k paragrafu za pár vteřin“, CZ/SK · ČR · SR · EU · Vše · Další, hledání, 2 117 komentářů, Novinky (Nové: 128), Označit jako viděné. NÁLEZ: část novinek má technické názvy („Komentar-PrirLecZdr-423-2001“); přepínač je „Předpisy / V textu komentářů“ (plán uvádí „Připnuté“) |
 | 11.2 | s11-02, s11-03, s11-04 | ČÁSTEČNĚ + NÁLEZ | „89/2012 § 2910“ → Přímý skok „§ 2910 · OZ (89/2012) · Samostatný výklad“; klik otevře Komentar-OZ-89-2012 na § 1 (p=1), ne na § 2910; Rychlý skok „2910“ hlásí „V tomto komentáři jsme nenašli … ustanovení“ (staženo jen 1 dílo). NÁLEZ: rejstřík nabízí skok na ustanovení, které otevřený komentář neobsahuje. Poslání do chatu neověřeno |
-| 11.3–11.4 | – | PŘERUŠENO | systémový dialog Klíčenky (isds-mcp, cizí proces) drží fokus v poli hesla – klávesnici nelze bezpečně použít |
+| 11.3 | s11-05-oznacit-videne | OK | „Označit jako viděné“ → odznak 128 u Komentářů zmizel, místo novinek „Vaše knihovna“ (OZ staženo 764 §, TZ 458 §, Stáhnout připnuté (12)) |
+| 11.4 | s11-06, s11-07, s11-08 | ČÁSTEČNĚ + NÁLEZ | „V textu komentářů“: „náhrada škody“ → 40 nálezů; → v detailu § 3006 → § 3007 OK; „/“ neověřeno. Plán opraven (↑/↓ kód neobsluhuje). NÁLEZ: výklad zobrazuje nevykreslený Markdown („**Klasická *negotiorum gestio utilis* …**“). Pozn.: OZ má staženo jen 764 § – proto § 2910 chybí |
 | … | | | |
