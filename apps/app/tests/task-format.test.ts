@@ -130,3 +130,21 @@ describe("taskMemberOptions", () => {
     expect(bare).toEqual({ value: "u5", label: "u5", primary: "u5" });
   });
 });
+
+describe("due date keyboard entry", () => {
+  test("years typed digit by digit stay four digits wide", () => {
+    // Chromium reports 0002-01-20 after the first year digit; "2-01-20" would reset the input.
+    expect(taskDueDateInputValue("0002-01-20")).toBe("0002-01-20");
+    expect(taskDueDateInputValue("0202-01-20")).toBe("0202-01-20");
+  });
+  test("only complete dates from 1900 are reported", async () => {
+    const { completeDueDate } = await import("../src/react-app/domains/tasks/task-property-chip");
+    for (const partial of ["", "0002-01-20", "0020-01-20", "0202-01-20", "2027-1-20"]) expect(completeDueDate(partial)).toBe(false);
+    expect(completeDueDate("2027-01-20")).toBe(true);
+  });
+  test("a two-digit year is finished as 20xx, other unfinished years are not guessed", async () => {
+    const { finishedDueDate } = await import("../src/react-app/domains/tasks/task-property-chip");
+    expect(finishedDueDate("0027-01-21")).toBe("2027-01-21");
+    for (const other of ["0002-01-21", "0202-01-21", "2027-01-21", ""]) expect(finishedDueDate(other)).toBe(other);
+  });
+});

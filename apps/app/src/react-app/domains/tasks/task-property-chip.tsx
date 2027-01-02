@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CalendarClock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -78,6 +78,18 @@ export function PropertyChip(props: {
   );
 }
 
+/** A complete `yyyy-mm-dd` with a four-digit year from 1900 (`0002-…` appears while the year is typed). */
+export function completeDueDate(raw: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  return Boolean(match && Number(match[1]) >= 1900);
+}
+
+/** What leaving the field does with a typed date: `27` means 2027; any other unfinished year stays unfinished. */
+export function finishedDueDate(raw: string): string {
+  const match = /^00([1-9]\d)-(\d{2}-\d{2})$/.exec(raw);
+  return match ? `20${match[1]}-${match[2]}` : raw;
+}
+
 /**
  * The due date as a chip around a native date input: the platform's own
  * picker, no library, and a clear button once a date is set. A date-only
@@ -86,6 +98,20 @@ export function PropertyChip(props: {
 export function DueDateChip(props: { value: string | null; disabled: boolean; onChange: (day: string | null) => void }) {
   const id = useId();
   const tone = taskDueTone(props.value);
+  // Keyboard entry passes through partial years (0002, 0020, 0202). Keep them local so the
+  // controlled input does not reset day and month mid-typing; report only complete dates.
+  const committed = taskDueDateInputValue(props.value);
+  const [draft, setDraft] = useState(committed);
+  useEffect(() => setDraft(committed), [committed]);
+  // Never leave a date on screen that is not the saved one. Without a saved date the unfinished
+  // one stays, marked invalid (`min`), so a new task cannot be created without its deadline.
+  const finish = () => {
+    if (!draft || completeDueDate(draft)) return;
+    const finished = finishedDueDate(draft);
+    if (!completeDueDate(finished)) { if (committed) setDraft(committed); return; }
+    setDraft(finished);
+    if (finished !== committed) props.onChange(finished);
+  };
   return (
     <span
       className={cn(
@@ -101,11 +127,19 @@ export function DueDateChip(props: { value: string | null; disabled: boolean; on
       <input
         id={id}
         type="date"
+        min="1900-01-01"
         disabled={props.disabled}
-        value={taskDueDateInputValue(props.value)}
+        value={draft}
         title={props.value ? t("tasks.due_label", { date: formatTaskDueDate(props.value) }) : t("tasks.due_none")}
-        className="h-8 min-w-0 bg-transparent text-xs font-medium text-inherit outline-none disabled:cursor-not-allowed"
-        onChange={(event) => props.onChange(event.target.value || null)}
+        className="h-8 min-w-0 bg-transparent text-xs font-medium text-inherit outline-none disabled:cursor-not-allowed [&:invalid:not(:focus)]:text-red-9"
+        onBlur={finish}
+        onKeyDown={(event) => { if (event.key === "Enter") finish(); }}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          if (!raw) { if (props.value) props.onChange(null); }
+          else if (completeDueDate(raw) && raw !== committed) props.onChange(raw);
+        }}
       />
       {props.value ? (
         <Button
