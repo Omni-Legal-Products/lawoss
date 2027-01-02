@@ -1,5 +1,21 @@
 # LAWOSS downstream patches
 
+## OpenUI 1.3.1 z upstreamu (2. 1. 2027)
+
+Prevzatý jeden commit upstreamu `3b58f437` ([legalwork #655](https://github.com/eigenweltlabs/legalwork/pull/655), vydané vo v0.3.42) mimo plného syncu. `@openuidev/lang-core` a `react-lang` 1.3.1, `react-ui` a `react-headless` 0.20.7. Starší uložený prehľad sa pri prvom otvorení vo vlastnej karte prevedie na nový zápis; zdieľané, cloudové, sieťové a len čitateľné súbory až pri uložení. Súbory upstreamu sú prevzaté bez zmeny, okrem:
+
+| Súbor | Zmena LAWOSS |
+|---|---|
+| `apps/app/src/react-app/domains/views/view-renderer.tsx` | Migrácia pri otvorení, ale bez 15 s obnovy (#367) a s lenivým načítaním OpenUI. Hlavička programu sa berie z `@legalwork/openui/program`, aby sa kvôli nej nenačítali grafy. |
+| `apps/server/src/views/repository.ts`, nový `apps/server/src/lawoss/network-folder.ts` (+ test) | `isNetworkFolder` upstreamu stojí na `folder-location.ts` z neskorších verzií. Vlastná kontrola číta zväzok cez `df`, na Windows UNC cestu. Priečinok, ktorý sa nedá overiť, berie ako sieťový. Pri syncu nahradiť upstreamom. |
+| `apps/server/src/routes/views.ts` | Bez `sharedFolders`, LAWOSS ho v `ProjectDetails` nemá. Pri syncu vrátiť. |
+| `packages/openui/src/{catalog.ts,runtime.tsx}` | `LegalComparisonReport`, `CommentaryExcerpt`, ich šablóny, výpis tónov a príklad k pozičným argumentom ostávajú. Pravidlo nespomína Back Office. |
+| `packages/openui/package.json` | Export `./program`. |
+| `patches/@openuidev__lang-core@1.3.1.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Patch telemetrie obnovený pre 1.3.1: bez kľúča a adresy PostHog, vždy vypnutá. Upstream ju vypína len premennou prostredia. |
+| `apps/server/src/{session-view-delete.e2e,wikis.e2e}.test.ts` | Testy bez očakávaní z neskorších verzií upstreamu (`workflow` v katalógu, prázdny systémový prompt). |
+
+Testy: `bun test ./packages/openui/src`, `cd apps/app && bun test tests/view-legacy.test.tsx tests/view-save-locations.test.ts tests/lawoss-view-v-chate.test.tsx`, `pnpm --filter legalwork-server exec bun test src/views/ src/lawoss/network-folder.test.ts src/session-view-delete.e2e.test.ts src/wikis.e2e.test.ts`.
+
 ## Vážne chyby z auditu kódu (2. 1. 2027)
 
 Desať vážnych chýb z auditu appky a jedenásta, ktorá vyšla najavo pri oprave. Schválil MČ 2. 1. 2027. Chyby v súboroch upstreamu sa dajú ponúknuť LegalWorku.
@@ -692,7 +708,7 @@ Merge upstream `v0.3.26` do `dev`; postup, rozhodnutia a overenie sú v [docs/up
 | `apps/server/src/corpus/extract.ts`, `apps/server/src/lawoss/hidden-bundled-workflows.ts` | v0.3.26: `postal-mime` (LAWOSS čítanie EML) a texty pribalených skillov (skryté postupy) sa načítajú až pri prvom použití, nie s importom servera (upstream `startup-import.test.ts`). |
 | `apps/server/src/calendar/subscriptions.test.ts`, `opencode-plugins/legalwork-storage-tools.test.ts`, `opencode-plugins/pdf-reading.integration.test.ts`, `session-view-delete.e2e.test.ts`, `workspace-activate.e2e.test.ts` | v0.3.26: fixture nových upstream testov doplnené o LAWOSS kontrakty: životnosť runtime DB, `/agent/file-workspace` a tajomstvo agenta cez `wiki-agent-secret.ts`; poradie požiadaviek pri aktivácii lokácie v rozpočte MCP. |
 | `apps/server/src/engine-client.released.test.ts` | v0.3.26: zobrazenie histórie s odkazmi na súbory (`fileReferences`) potrebuje patch enginu `history-file-references`, ktorý derivát `lawoss-project-stop.1` nemá. Test overuje, že klient zobrazenia vráti úplnú históriu; upstream tvrdenia (pod 3000 znakov, `file://` odkaz) sú v komentári a platia znovu s novým derivátom. |
-| `pnpm-workspace.yaml`, `pnpm-lock.yaml`, nový `patches/@openuidev__lang-core@0.4.1.patch` | v0.3.26: OpenUI lang-core bez kľúča a adresy PostHog, telemetria vždy vypnutá (aj `postinstall`); stráž analytiky v buildnutom serveri. Pri novej verzii balíka patch obnoviť. |
+| `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `patches/@openuidev__lang-core@<verzia>.patch` (od 2. 1. 2027 pre 1.3.1) | v0.3.26: OpenUI lang-core bez kľúča a adresy PostHog, telemetria vždy vypnutá (aj `postinstall`); stráž analytiky v buildnutom serveri. Pri novej verzii balíka patch obnoviť. |
 | `.github/**`, `scripts/ci/**` | Ostávajú na LAWOSS verzii; z upstreamu len `run-tests.mjs`, `timing.cjs`, `portable-assets.mjs`, `sandbox-test-files.mjs` a kroky jobu `windows-meetings` (build Windows API vrstvy servera pred testom). |
 | `packages/opencode-release/**` | Derivát `2.1.4-legalwork.lawoss-project-stop.1` bez zmeny (upstream http-policy.7 neprevzatý). |
 | `lawoss/user-guide/screens.mjs`, `lawoss/scripts/check-no-eigenwelt.mjs` (+ test) | Nové upstream obrazovky skryté v pomocníkovi; `ALLOWED` a pravidlo Marketplace podľa v0.3.26. |

@@ -6,15 +6,16 @@ import { useRequestOpenTask } from "../session/panel/panel-tab-destination";
 import { DashboardIcon } from "../../design-system/dashboard-icon";
 import { ViewSaveDialog } from "./view-save-dialog";
 import { ViewSaveActions } from "./view-save-actions";
-import { savedViewKey } from "./view-save-locations";
+import { savedViewKey, useViewCopyStore } from "./view-save-locations";
 import { viewInput } from "./view-save";
 import { currentLocale, subscribeLocale, t } from "@/i18n";
-import { Component, lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { getResolvedThemeMode, subscribeToTheme } from "@/app/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DASHBOARD_PROGRAM_HEADER } from "@legalwork/openui/program";
 import "@legalwork/openui/styles.css";
 import type { ViewOwner, ViewPreview, ViewRecord, WikiDataResult } from "@legalwork/types/views";
-import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
+import { LegalworkServerError, type LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import { downloadViewFile, resolveViewBinding } from "./view-file";
@@ -121,7 +122,36 @@ function ResolvedView({ client, view, refreshKey, openSource, readOnly, streamin
 export function SavedView({ client, reference, inline = false, onTitle, openSource, readOnly }: { client: LegalworkServerClient | null; reference: ViewReference; inline?: boolean; readOnly?: boolean; onTitle?: (title: string) => void; openSource?: (path: string) => void }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [saving, setSaving] = useState(false);
-  const view = useQuery({ queryKey: ["ui-view", client?.baseUrl, reference.owner.kind, reference.owner.id, reference.viewId], queryFn: () => { if (!client) throw new Error(t("views.connection_unavailable")); return client.readView(reference.owner, reference.viewId); }, enabled: Boolean(client), staleTime: 15_000, gcTime: 30_000 }); // 🟡 LAWOSS: no 15 s poll of an open view (#367)
+  const cache = useQueryClient();
+  const opened = useRef<string | null>(null);
+  const open = !readOnly && !inline;
+  const { owner, viewId } = reference;
+  const queryKey = ["ui-view", client?.baseUrl, owner.kind, owner.id, viewId, client?.credentialScope, open];
+  const view = useQuery({
+    queryKey, enabled: Boolean(client), staleTime: 15_000, gcTime: 30_000, refetchOnMount: "always", // 🟡 LAWOSS: no 15 s poll of an open view (#367)
+    queryFn: async () => {
+      if (!client) throw new Error(t("views.connection_unavailable"));
+      const saved = await client.readView(owner, viewId);
+      // Only a new tab open can request a write. Polling, embedded views and
+      // previews stay read-only, even when an older file appears during sync.
+      const key = JSON.stringify(queryKey);
+      if (!open || !client.migrateView || opened.current === key) return saved;
+      opened.current = key;
+      if (saved.program.startsWith(DASHBOARD_PROGRAM_HEADER)) return saved;
+      try {
+        const current = await client.migrateView(owner, viewId, saved.revision);
+        useViewCopyStore.getState().migrate(client.baseUrl, saved, current);
+        for (const name of ["ui-views", "view-file", "workspace-view-files", "wiki-snapshot"])
+          void cache.invalidateQueries({ queryKey: [name, client.baseUrl] });
+        return current;
+      } catch (error) {
+        if (error instanceof LegalworkServerError && error.status === 409) return client.readView(owner, viewId);
+        // Shared or read-only file, older server or failed conversion. Display
+        // the original without retrying the write on every metadata refresh.
+        return saved;
+      }
+    },
+  });
   const download = useMutation({ mutationFn: async () => { if (client && view.data) await downloadViewFile(client, view.data); } });
   const status = view.data ? viewDataStatus(view.data) : null;
   useEffect(() => { if (view.data) onTitle?.(view.data.title); }, [view.data?.title, onTitle]);
