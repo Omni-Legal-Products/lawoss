@@ -216,3 +216,31 @@ test("volatile Windows and Office names neither block apply nor appear in a plan
     await expect(applyOnboardingPlan(plan(root, digest, [{ path, kind: "file", content: "x" }]), journal)).rejects.toThrow("unsafe operation path");
   }
 });
+
+test("a torn last journal line does not block finish or rollback; a broken middle line still does", async () => {
+  for (const action of ["finish", "rollback"] as const) {
+    const { root, journal, digest } = await setup();
+    const value = plan(root, digest, [{ path: "matter", kind: "directory" }, { path: "matter/card.md", kind: "file", content: "hello" }]);
+    await applyOnboardingPlan(value, journal);
+    const events = join(journal, `${sha(JSON.stringify(value))}.events.jsonl`);
+    const full = await readFile(events, "utf8");
+    await writeFile(events, full.slice(0, -8));
+    const expected = action === "finish" ? { status: "applied", created: ["matter", "matter/card.md"] } : { status: "rolled_back", created: [] };
+    expect(await recoverOnboardingPlan(value, journal, action)).toEqual(expected as never);
+    const lines = (await readFile(events, "utf8")).trim().split("\n");
+    expect(() => lines.map(line => JSON.parse(line))).not.toThrow();
+    await writeFile(events, full.replace('"intent"', '"int'));
+    await expect(recoverOnboardingPlan(value, journal, action)).rejects.toThrow();
+  }
+});
+
+test("a complete last journal line without its newline is kept", async () => {
+  const { root, journal, digest } = await setup();
+  const value = plan(root, digest, [{ path: "card.md", kind: "file", content: "hello" }]);
+  await applyOnboardingPlan(value, journal);
+  const events = join(journal, `${sha(JSON.stringify(value))}.events.jsonl`);
+  const full = await readFile(events, "utf8");
+  await writeFile(events, full.trimEnd());
+  expect(await recoverOnboardingPlan(value, journal, "finish")).toEqual({ status: "already_applied", created: ["card.md"] });
+  expect(await readFile(events, "utf8")).toBe(full);
+});

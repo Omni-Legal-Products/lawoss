@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { chmod, lstat, open, unlink } from "node:fs/promises";
+import { chmod, lstat, open, readFile, unlink } from "node:fs/promises";
 
 const errorCode = (error: unknown) => error && typeof error === "object" && "code" in error ? String(error.code) : "";
 
@@ -34,4 +34,27 @@ export async function unlinkFile(path: string, platform: NodeJS.Platform = proce
     await chmod(path, mode | 0o200);
     await unlink(path);
   }
+}
+
+/**
+ * Riadky denníka, do ktorého sa len pripisuje. Pád alebo plný disk uprostred zápisu nechá posledný
+ * riadok bez konca: celý JSON sa iba ukončí, polovičný sa zahodí aj v súbore, aby ďalší zápis začal
+ * na novom riadku. Poškodený riadok uprostred sa neopravuje. Volať iba pod zámkom operácie.
+ */
+export async function readAppendLog(path: string): Promise<unknown[]> {
+  let raw: Buffer;
+  try { raw = await readFile(path); } catch (error) { if (errorCode(error) === "ENOENT") return []; throw error; }
+  const end = raw.lastIndexOf(0x0a) + 1;
+  const parse = (line: string): unknown => JSON.parse(line);
+  const entries = raw.subarray(0, end).toString("utf8").split("\n").filter(Boolean).map(parse);
+  if (end === raw.length) return entries;
+  let tail: unknown;
+  try { tail = parse(raw.subarray(end).toString("utf8")); } catch { tail = undefined; }
+  const handle = await open(path, constants.O_RDWR | constants.O_NOFOLLOW);
+  try {
+    if (tail === undefined) await handle.truncate(end);
+    else await handle.write("\n", raw.length);
+    await handle.sync();
+  } finally { await handle.close(); }
+  return tail === undefined ? entries : [...entries, tail];
 }
