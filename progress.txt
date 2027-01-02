@@ -1052,3 +1052,12 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - lawoss-store: ical.rs defer při > 255 VTIMEZONE; ical_zone.rs zone_index při indexu > u8 označí scope failed místo tichého přetečení.
 - Testy: tests/proxy.rs (6 metod × 5 nativních cest dojdou na Node; OPTIONS s auth = 204 z Rustu), ical_zone::tests, ical::zone_limit_tests – na původním kódu selžou, s opravou projdou. calendar-rules-route.sh nově zakládá položku přes front a ověřuje ji v Node + OPTIONS 204; 792 případů, 0 rozdílů, 780 Rust.
 - Pattern: každá nativní trasa v axum = jen GET; ostatní metody musí jít fallbackem na Node – testovat všechny metody, ne jen GET.
+
+## 2027-01-02 09:55 CET – testovací aplikace 0.0.7, založení položky kalendáře
+- Přestavěno lokálně (LAWOSS_RUST_APP_VERSION=0.0.7, rc=0, codesign --verify --deep OK), nainstalováno do /Applications.
+- Prostor Vojtěch Říha (ws_15d77f02be2a): GET /calendar 200 served-by rust (5 položek) → POST přes Rust front 200 served-by node
+  (položka „TEST založení přes UI front 0.0.7“, 15. 1. 2027 10–11) → GET 200 rust, 6 položek; export .ics 200 rust, 7 VEVENT, obsahuje novou položku. Oprava 405 v aplikaci potvrzena.
+- Pozorování: Node doplnil timeZone „Europe/Berlin“ i pro vstup s offsetem +01:00 (ověřit výchozí zónu prostoru, uživatel je v Praze).
+- Video nenatočeno: packaged app záměrně maže --remote-debugging-port (remote-debugging.mjs); screencapture/ffmpeg avfoundation
+  bez TCC oprávnění nevrací snímky (screencapture tiše nevytvoří soubor, avfoundation visí). Oprávnění se projeví až po restartu hostitelského procesu perplexity CLI.
+- Learnings: UI control bridge (legalwork-ui-control.json) nabízí jen sémantické akce (route.*, session.*), kalendář mezi nimi není; na video je nutný systémový záznam.
