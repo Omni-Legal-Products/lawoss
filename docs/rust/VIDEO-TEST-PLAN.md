@@ -143,18 +143,18 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 ## 15. Nastavení
 
 Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřením a jednou vratnou změnou:
-- [ ] 15.1 Přehled „Vše je připraveno“ (AI model, Rejstříky N/N, Advokát, Úkoly agenta) (`settings/overview.tsx`).
-- [ ] 15.2 Poskytovatelé AI: seznam, přidání klíče (jen zobrazit formulář) a čtení skenů (OCR opt-in).
-- [ ] 15.3 Integrace: Datové schránky, slovensko.sk, Autogram, Chevron7, rozšíření Chrome, Office, MCP (export konfigurace), zdroje. Každá karta MUSÍ ukázat stav (`domains/integrations/*-card.tsx`).
-- [ ] 15.4 Skills: seznam, detail a import. Skryté skills podle 3.6.
-- [ ] 15.5 Kancelář a styl: jméno advokáta (zdroj pozdravu v 4.1), profil kanceláře a pokyny. Změna MUSÍ se projevit na Dnes.
-- [ ] 15.6 Doplňky Office: průvodce přístupem (`office/office-access-guide.tsx`).
-- [ ] 15.7 Tabelární přehled (nastavení) a Přístup ke složkám: seznam autorizovaných složek.
-- [ ] 15.8 Oprávnění nástrojů: YOLO, Sandbox (Vypnuto/Zapnuto), „Zkontrolovat znovu“, pravidla pro jednotlivé nástroje (Povolit, Nejprve se zeptat, Nikdy nepovolit).
+- [x] 15.1 Přehled „Vše je připraveno“ (AI model, Rejstříky N/N, Advokát, Úkoly agenta) (`settings/overview.tsx`).
+- [x] 15.2 Poskytovatelé AI: seznam, přidání klíče (jen zobrazit formulář) a čtení skenů (OCR opt-in).
+- [x] 15.3 Integrace: Datové schránky, slovensko.sk, Autogram, Chevron7, rozšíření Chrome, Office, MCP (export konfigurace), zdroje. Každá karta MUSÍ ukázat stav (`domains/integrations/*-card.tsx`).
+- [x] 15.4 Skills: seznam, detail a import. Skryté skills podle 3.6.
+- [x] 15.5 Kancelář a styl: jméno advokáta (zdroj pozdravu v 4.1), profil kanceláře a pokyny. Změna MUSÍ se projevit na Dnes.
+- [x] 15.6 Doplňky Office: průvodce přístupem (`office/office-access-guide.tsx`).
+- [x] 15.7 Tabelární přehled (nastavení) a Přístup ke složkám: seznam autorizovaných složek.
+- [x] 15.8 Oprávnění nástrojů: YOLO, Sandbox (Vypnuto/Zapnuto), „Zkontrolovat znovu“, pravidla pro jednotlivé nástroje (Povolit, Nejprve se zeptat, Nikdy nepovolit).
 - [ ] 15.9 Tajné údaje: hodnoty NESMÍ být vidět v otevřené podobě.
 - [ ] 15.10 Soukromí: skrytí okna při sdílení obrazovky (`setContentProtection`). Při zapnutí MUSÍ být okno v záznamu černé, proto testovat na konci.
-- [ ] 15.11 Jazyk: přepnutí čeština → slovenčina → čeština MUSÍ přeložit rozhraní (`i18n/locales/cs.ts`, `sk.ts`).
-- [ ] 15.12 Zobrazení, Oznámení, Aktualizace (kanál alpha-rust) a Obnova.
+- [x] 15.11 Jazyk: přepnutí čeština → slovenčina → čeština MUSÍ přeložit rozhraní (`i18n/locales/cs.ts`, `sk.ts`).
+- [x] 15.12 Zobrazení, Oznámení, Aktualizace (kanál alpha-rust) a Obnova.
 - [ ] 15.13 Marketplace/Rozšíření: katalog, nainstalované a aktualizace (`domains/marketplace`).
 - [ ] 15.14 Experimenty (`experimenty-page.tsx`), pokud jsou v menu.
 
@@ -265,4 +265,13 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 14.1 | s14-01, s14-03-lupa | OK | ⌘K i lupa (Pokročilé) otevřou paletu „Prohledávejte chaty, klienty, úkoly a soubory…“; filtry Vše/Chaty/Klienti/Úkoly/Místní soubory + „Všichni klienti“; v Lite místo lupy položka „Hledat ⌘K“ |
 | 14.2 | s14-01, s14-02-enter-esc | OK | „TEST“ → 25 výsledků (klient, 3 úkoly, TEST poznámka.md, lawoss-test-odeslani.pdf…); filtr Úkoly → 3; ↓ posune výběr; Enter otevře „TEST Oprava: datum…“ na /tasks; Esc zavře |
 | 14.3 | s14-01-vysledky.png | OK | výňatky zvýrazňují výraz („**Test**ovací text poznámky z video**test**u“) |
+| 15.1 | s15-01, s15-prehled-rejstriky.png | OK + NÁLEZ | „Nastavení v přehledu 2/3“: AI model Ollama, Advokát Test testovací, Úkony agenta Podle pravidel; NÁLEZ: Rejstříky „Spouští se 0/9“ (v kontextu TEST klienta; dříve 9/9) a Integrace 0/9 |
+| 15.2 | s15-01 | OK | Poskytovatelé AI: hranice AI (zapnuté), Ollama, OCR opt-in (vypnuto); formulář klíče neotevřen |
+| 15.3 | s15-01 | OK + NÁLEZ | Integrace: karty Chevron7/Datové schránky/slovensko.sk/Komentáře/Google Workspace se stavem; detail „České registry · Připojování“. Po otevření Integrací se levé menu přepne na seznam integrací (zpět jen „Přehled integrací“). NÁLEZ: 8× stejný název „České registry“ |
+| 15.4–15.8 | s15-02 | OK (jen zobrazení) | Skills (seznam + Importovat skill), Kancelář a styl (jméno „Test testovací“ = zdroj pozdravu na Dnes), Doplňky Office (Word/Excel/PowerPoint Nainstalovat), Tabelární přehled (výchozí režim, model, OCR), Přístup ke složkám (TEST klient, tool-output, Office), Oprávnění nástrojů (YOLO vypnuto, Sandbox Vypnuto/Zapnuto, pravidla) |
+| 15.9 | s15-02 | NEOVĚŘENO | Tajné údaje prázdné – maskování hodnot nelze ověřit bez uloženého tajemství |
+| 15.10 | – | ČEKÁ | ochrana při sdílení obrazovky – čeká na souhlas |
+| 15.11 | s15-03, s15-04 | OK | čeština → slovenčina přeloží celé Nastavenia (Poskytovatelia AI, Súkromie, Aktualizácie…) → zpět čeština |
+| 15.12 | s15-aktualizace.png | OK + NÁLEZY | Zobrazení (jazyk, šablony metadat), Oznámení (přepínače úloh a doručování), Aktualizace v0.0.7. NÁLEZ: kanál vydání „Stabilní“ místo alpha-rust a anglická chyba „No suitable published LAWOSS app release is available“; volba jazyka je zdvojená v Jazyk i Zobrazení |
+| 15.13–15.14 | – | NEOVĚŘENO | Marketplace viděn jen v Integracích (oddíl 10); Experimenty v menu nejsou |
 | … | | | |

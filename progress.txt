@@ -1138,3 +1138,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 
 ## 2027-01-02 19:05 CET – videotestování oddíl 14 (Hledání)
 - 14.1–14.3 OK. Learnings: během `screencapture -v` selhávají statické snímky – cp pak zkopíruje starý /tmp/w.png; snímky mazat před během a ověřovat z videa. Dvojklik na přepínací prvky (lupa) je zase zavře.
+
+## 2027-01-02 19:40 CET – videotestování oddíl 15 (Nastavení)
+- 15.1–15.8, 15.11, 15.12 OK (zobrazení), 15.9/15.13/15.14 neověřeno, 15.10 čeká. Nálezy: Rejstříky 0/9 v TEST klientovi, kanál Stabilní + anglická chyba aktualizací, zdvojená volba jazyka.
+- Learnings: Integrace přepne levé menu – při procházení se vracet přes route.settings.general; dropdowny otevírat jedním klikem (dvojklik zavře).
