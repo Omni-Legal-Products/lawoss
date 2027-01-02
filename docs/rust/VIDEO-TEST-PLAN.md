@@ -152,7 +152,7 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 - [x] 15.7 Tabelární přehled (nastavení) a Přístup ke složkám: seznam autorizovaných složek.
 - [x] 15.8 Oprávnění nástrojů: YOLO, Sandbox (Vypnuto/Zapnuto), „Zkontrolovat znovu“, pravidla pro jednotlivé nástroje (Povolit, Nejprve se zeptat, Nikdy nepovolit).
 - [ ] 15.9 Tajné údaje: hodnoty NESMÍ být vidět v otevřené podobě.
-- [ ] 15.10 Soukromí: skrytí okna při sdílení obrazovky (`setContentProtection`). Při zapnutí MUSÍ být okno v záznamu černé, proto testovat na konci.
+- [x] 15.10 Soukromí: skrytí okna při sdílení obrazovky (`setContentProtection`). Při zapnutí MUSÍ být okno v záznamu černé, proto testovat na konci.
 - [x] 15.11 Jazyk: přepnutí čeština → slovenčina → čeština MUSÍ přeložit rozhraní (`i18n/locales/cs.ts`, `sk.ts`).
 - [x] 15.12 Zobrazení, Oznámení, Aktualizace (kanál alpha-rust) a Obnova.
 - [ ] 15.13 Marketplace/Rozšíření: katalog, nainstalované a aktualizace (`domains/marketplace`).
@@ -270,7 +270,7 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 15.3 | s15-01 | OK + NÁLEZ | Integrace: karty Chevron7/Datové schránky/slovensko.sk/Komentáře/Google Workspace se stavem; detail „České registry · Připojování“. Po otevření Integrací se levé menu přepne na seznam integrací (zpět jen „Přehled integrací“). NÁLEZ: 8× stejný název „České registry“ |
 | 15.4–15.8 | s15-02 | OK (jen zobrazení) | Skills (seznam + Importovat skill), Kancelář a styl (jméno „Test testovací“ = zdroj pozdravu na Dnes), Doplňky Office (Word/Excel/PowerPoint Nainstalovat), Tabelární přehled (výchozí režim, model, OCR), Přístup ke složkám (TEST klient, tool-output, Office), Oprávnění nástrojů (YOLO vypnuto, Sandbox Vypnuto/Zapnuto, pravidla) |
 | 15.9 | s15-02 | NEOVĚŘENO | Tajné údaje prázdné – maskování hodnot nelze ověřit bez uloženého tajemství |
-| 15.10 | – | ČEKÁ | ochrana při sdílení obrazovky – čeká na souhlas |
+| 15.10 | – (záznam smazán) | OK + NÁLEZ | Soukromí › Skrýt LAWOSS: Nikdy / Během nahrávání (výchozí) / Vždy. „Vždy“ okno ze záznamu vyřadí (screencapture zachytí jen okna pod ním) – záznam smazán, protože zachytil jiná okna uživatele; vráceno na „Během nahrávání“. NÁLEZ: „Během nahrávání“ okno při nahrávání přes `screencapture -v` neskryje (všechna videa tohoto plánu okno obsahují) |
 | 15.11 | s15-03, s15-04 | OK | čeština → slovenčina přeloží celé Nastavenia (Poskytovatelia AI, Súkromie, Aktualizácie…) → zpět čeština |
 | 15.12 | s15-aktualizace.png | OK + NÁLEZY | Zobrazení (jazyk, šablony metadat), Oznámení (přepínače úloh a doručování), Aktualizace v0.0.7. NÁLEZ: kanál vydání „Stabilní“ místo alpha-rust a anglická chyba „No suitable published LAWOSS app release is available“; volba jazyka je zdvojená v Jazyk i Zobrazení |
 | 15.13–15.14 | – | NEOVĚŘENO | Marketplace viděn jen v Integracích (oddíl 10); Experimenty v menu nejsou |

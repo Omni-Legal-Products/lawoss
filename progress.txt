@@ -1142,3 +1142,5 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 19:40 CET – videotestování oddíl 15 (Nastavení)
 - 15.1–15.8, 15.11, 15.12 OK (zobrazení), 15.9/15.13/15.14 neověřeno, 15.10 čeká. Nálezy: Rejstříky 0/9 v TEST klientovi, kanál Stabilní + anglická chyba aktualizací, zdvojená volba jazyka.
 - Learnings: Integrace přepne levé menu – při procházení se vracet přes route.settings.general; dropdowny otevírat jedním klikem (dvojklik zavře).
+- 15.10 OK: „Vždy“ skryje okno, vráceno na „Během nahrávání“ (to screencapture -v nedetekuje). Videa s režimem Vždy nesdílet – zachytí okna pod aplikací.
+- Vydání alpha-rust-v0.0.7: zip z dist-electron (ad-hoc), gh release --target vyžaduje plné SHA; upload 721 MB trvá přes 1 h při ~100 kB/s.
