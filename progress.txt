@@ -1109,3 +1109,7 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 14:35 CET – videotestování oddíl 7 (Klient)
 - 7.1, 7.2, 7.4–7.8 OK; 7.3 čeká na souhlas s AI. Videa s7-01…s7-13. Nová TEST data: klient „TEST klient přejmenovaný“ (složka Klienti/TEST klient, ws_6b4211d36d50) a spis 2027-01 TEST případ.
 - Learnings: po Esc z menu se první klik do postranního panelu ztratí – AX `press` podle popisku je spolehlivější; průvodce Přidat klienta vytváří složku sám (nepředvytvářet); přejmenování klienta mění jen zobrazovaný název.
+
+## 2027-01-02 15:05 CET – videotestování oddíl 8 (Dokumenty)
+- 8.1 a 8.3 OK, 8.2 částečně, 8.4 a 8.5 neověřeno. Nálezy: surová anglická chyba providera v Souborech, slovenské texty v „Čeká na vás“ případu, zalomení jména klienta při hoveru, /roztriedenie bez odkazu v UI.
+- Learnings: „ověřit“ v Čeká na vás je štítek, ne akce; UI control nemá akci pro trasu /roztriedenie.

@@ -94,9 +94,9 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 8. Dokumenty, soubory a třídění
 
-- [ ] 8.1 Video `11-soubory`: Soubory ukazují strom složky klienta (00_K_zarazeni, 01_Podklady…), „Přidat soubory“, výběr, zpracování dokumentů („Připravit tuto složku“, „Obnovit stav“) a hledání v souborech.
+- [x] 8.1 Video `11-soubory`: Soubory ukazují strom složky klienta (00_K_zarazeni, 01_Podklady…), „Přidat soubory“, výběr, zpracování dokumentů („Připravit tuto složku“, „Obnovit stav“) a hledání v souborech.
 - [ ] 8.2 Otevření PDF MUSÍ ukázat náhled. U PDF bez textové vrstvy MÁ nabídnout OCR (`reviews/ocr-download-hint.tsx`, `settings/ocr-opt-in-section.tsx`).
-- [ ] 8.3 Lite → Dokumenty MUSÍ ukázat dokumenty klienta.
+- [x] 8.3 Lite → Dokumenty MUSÍ ukázat dokumenty klienta.
 - [ ] 8.4 Video `12-trideni`: Čeká na vás → k zařazení (`roztriedenie/triage-page.tsx`). Zařadit jeden TEST dokument do případu MUSÍ ho přesunout a snížit počet „k zařazení“.
 - [ ] 8.5 Drag & drop souboru na Soubory (`ProjectFileDropTarget`) MUSÍ soubor přidat.
 
@@ -240,4 +240,10 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 7.6 | s7-10, s7-11 | OK | průvodce pokračuje „Nový případ“ → Spisy/2027-01 TEST případ vznikl na disku; otevře se Přehled nového klienta ws_6b4211d36d50 |
 | 7.7 | s7-06, s7-12, s7-13 | OK | pin v hlavičce přidá/odebere „Připnutí klienti“; tužka přejmenuje na „TEST klient přejmenovaný“ (jen zobrazovaný název, složka zůstává). Kontextové menu (pravé tlačítko) neověřeno |
 | 7.8 | s7-06 | OK | Připojené složky → /workspace/…/project (Přehled); zvýraznění sekce složky ve videu není patrné |
+| 8.1 | s8-01-soubory, s8-02 | OK + NÁLEZ | strom 00_K_zarazeni…03_Navrhy, Přidat soubory, Připravit tuto složku / Obnovit stav, hledání „odeslani“ najde PDF, MD i doručenku. NÁLEZ: v panelu zpracování visí anglická surová chyba „Error: Select a configured OpenAI-compatible provider and model.“, i když je připojen model Ollama |
+| 8.2 | s8-03-pdf-nahled | ČÁSTEČNĚ | PDF se otevře v Pracovním prostoru s náhledem a hlášením „V PDF nebyl nalezen elektronický podpis“; nabídka OCR u skenu neověřena (nevybrán PDF bez textové vrstvy) |
+| 8.3 | s8-04-lite-dokumenty | OK | Lite → Dokumenty = Soubory klienta, zpracování sbalené do „Zpracování dokumentů pro asistenta“ |
+| 8.4 | s8-05…s8-08 | NEOVĚŘENO + NÁLEZY | /na-zaradenie ukazuje 4 vstupy (IN-001…004), „Zařadit do případu“ jen otevře případ Osobní; karta Čeká na vás ukazuje seznam se štítky „ověřit“ (nejsou to tlačítka). Stránka třídění /roztriedenie (`TRIAGE_PATH`) nemá v UI odkaz (jen průvodce a návrh AI). NÁLEZ: slovenské texty v české UI („Obal: Súd / orgán“, „Prípad nemá pamäť“, „Ručný stav prípadu“), snímek s8-07-slovenske-texty.png |
+| 8.5 | – | NEOVĚŘENO | drag & drop z Finderu nelze spolehlivě automatizovat; ověřit ručně |
+| 8.x | s8-00-jmeno-zalomeni.png | NÁLEZ | při najetí myší na klienta v postranním panelu se jméno láme uprostřed slova („Vojtěc h Říha“) kvůli ikonám úpravy/menu |
 | … | | | |
