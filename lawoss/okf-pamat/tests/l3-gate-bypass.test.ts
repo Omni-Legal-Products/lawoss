@@ -74,3 +74,40 @@ test("#116 samotné priezvisko ostáva varovaním, čistý prameň prechádza", 
   const cisty = validateStore([OSOBA, FIRMA, pramen("Premlčacia doba začína plynúť odo dňa, keď sa právo mohlo vykonať.")]);
   assert.ok(!cisty.some((x) => x.code.startsWith("L3_LEAK")), JSON.stringify(cisty));
 });
+
+function findings(title: string, truth: string) {
+  return validateStore([base({ id: "S-009", type: "subject", title }), pramen(truth)]).filter((f) => f.code.startsWith("L3_LEAK"));
+}
+
+test("meno uložené priezviskom napred blokuje aj v obvyklom poradí a naopak", () => {
+  for (const [title, text] of [
+    ["Novák Ján", "Žalobca Ján Novák namietal."], ["Ján Novák", "Žalobca Novák Ján namietal."],
+    ["Novák Ján Peter", "Žalobca Ján Peter Novák namietal."],
+  ] as const) assert.equal(findings(title, text)[0]?.severity, "error", title);
+  // Zoznam dvoch iných osôb nie je obrátené meno klienta.
+  assert.ok(!findings("Ján Novák", "Svedkovia Peter Novák, Ján Kováč.").some((f) => f.severity === "error"));
+});
+
+test("skloňované meno varuje, neblokuje a neopakuje sa pri presnej zhode", () => {
+  for (const [title, text] of [
+    ["Ján Novák", "Žaloba Jána Nováka bola zamietnutá."], ["Mária Nováková", "Žaloba Márie Novákovej bola zamietnutá."],
+    ["Peter Hudec", "Žaloba Petra Hudca bola zamietnutá."], ["Jan Procházka", "K žalobě proti Janu Procházkovi."],
+    ["Novák Ján", "Žalobe Jána Nováka súd vyhovel."],
+  ] as const) {
+    const f = findings(title, text);
+    assert.deepEqual(f.map((x) => [x.code, x.severity]), [["L3_LEAK_SUSPECT", "warning"]], title);
+  }
+  assert.deepEqual(findings("Ján Novák", "Žalobca Ján Novák namietal.").map((f) => f.severity), ["error"]);
+  assert.equal(findings("Ján Novák", "Jana Novotná a Janko Hraško.").length, 0);
+  // Priezvisko a skloňované meno tej istej osoby nie sú dve časti identifikácie.
+  assert.ok(!findings("Ján Novák", "Jana Novák namietala.").some((f) => f.severity === "error"));
+});
+
+test("firma sa nájde bez právnej formy aj pri j. s. a. a zahraničných formách", () => {
+  for (const form of ["j.s.a.", "j. s. a.", "GmbH", "GmbH & Co. KG", "AG", "SE", "Ltd.", "Kft.", "Sp. z o.o.", "š.p.", "akciová spoločnosť", "s.r.o."]) {
+    assert.equal(findings(`Alfa Trade ${form}`, "Spoločnosť Alfa Trade namietala.")[0]?.severity, "error", form);
+  }
+  assert.equal(findings("Beta Trade j.s.a.", "Spoločnosť Gama j.s.a. namietala.").length, 0);
+  // „ag“ na konci slova nie je právna forma.
+  assert.equal(findings("Autobag", "Firma Autob namietala.").length, 0);
+});

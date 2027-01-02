@@ -192,3 +192,12 @@ test("citacia predpisu bez cisla a roku sa kontroluje v title pramena", () => {
     .find((x) => x.code === "CITATION_INCOMPLETE");
   assert.ok(f);
 });
+
+test("prázdny údaj prameňa a hodnoty podobné číslu prežijú zápis a čítanie", () => {
+  const values = ["", "1.0", "1.10", "12345678901234567890", "04920040", "29139643", "-0", "1.5"];
+  const r = { ...pramen({ version: "1.10" }), sources: values.map((title, i) => ({ id: `p${i}`, title })) };
+  const back = parseRecord(serializeRecord(r));
+  assert.equal(back.version, "1.10");
+  assert.deepEqual(back.sources?.map((s) => s.title), values);
+  assert.equal(serializeRecord(back), serializeRecord(r));
+});
