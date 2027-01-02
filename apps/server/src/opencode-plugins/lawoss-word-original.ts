@@ -7,7 +7,9 @@
  * nástroj: zápis do takého originálu odmietne a povie, ako otvoriť kópiu. Karta schválenia sa pri tom neukáže.
  *
  * Priamo sa mení dokument, ktorý má advokát otvorený v paneli, dokument založený alebo skopírovaný týmto chatom
- * a originál, o ktorého zmenu advokát výslovne požiadal (`edit_original`). Čítanie a kópie na porovnanie sa nemenia.
+ * a originál, ktorého zmenu advokát potvrdil na karte. Samotné `edit_original` od modelu nestačí: v dvoch z ôsmich
+ * pokusov (alfa 56, 31. 12. 2026) ho poslal bez toho, aby o to advokát žiadal (`approveWordOriginal`).
+ * Čítanie a kópie na porovnanie sa nemenia.
  */
 import { getBooleanProperty, type InAppDocumentSurface } from "../inapp-document-bridge.js";
 
@@ -37,7 +39,16 @@ export function allowWordOriginal(sessionID: string | undefined, path: string): 
   }
 }
 
-/** The window's answer to `inapp_documents_open`: a copy made by this chat, or an original it was asked to change, is its own. */
+/** This chat may change the file without asking about the original: it is a redline copy, or its own or confirmed document. */
+export function isChatWordDocument(sessionID: string | undefined, path: string): boolean {
+  if (COPY.test(path)) return true;
+  const prefix = `${sessionID ?? ""}\n`, wanted = slashed(path);
+  // `lawoss_files` knows the absolute path, the editor the one from the client's folder.
+  for (const known of chatDocuments()) if (known.startsWith(prefix) && known.slice(prefix.length).endsWith(wanted)) return true;
+  return false;
+}
+
+/** The window's answer to `inapp_documents_open`: a copy made by this chat, or an original the user confirmed on the card, is its own. */
 export function openedWordDocument<T>(sessionID: string, args: { path: string; copy_to?: string | null; edit_original?: boolean | null }, opened: T): T {
   if ((args.copy_to || args.edit_original) && getBooleanProperty(opened, "ok") === true) allowWordOriginal(sessionID, args.copy_to || args.path);
   return opened;
@@ -45,17 +56,13 @@ export function openedWordDocument<T>(sessionID: string, args: { path: string; c
 
 /** A Word document only the assistant has open, in the background, that this chat may not change in place. */
 export function isBackgroundOriginal(sessionID: string | undefined, surface: InAppDocumentSurface): boolean {
-  if (surface.format !== "docx" || surface.openForUser !== false || COPY.test(surface.path)) return false;
-  const prefix = `${sessionID ?? ""}\n`, path = slashed(surface.path);
-  // `lawoss_files` knows the absolute path, the editor the one from the client's folder.
-  for (const known of chatDocuments()) if (known.startsWith(prefix) && known.slice(prefix.length).endsWith(path)) return false;
-  return true;
+  return surface.format === "docx" && surface.openForUser === false && !isChatWordDocument(sessionID, surface.path);
 }
 
 /** What the model is told about such a document, before and instead of a write. */
 export function copyFirst(path: string): string {
   const copy = path.replace(/\.docx$/i, ".redlined.docx");
-  return `The user does not have ${JSON.stringify(path)} open, so the original stays unchanged. To change it, call inapp_documents_open with path ${JSON.stringify(path)} (and its connection_id for a connected file) and copy_to ${JSON.stringify(copy)}, or the next free name such as .redlined-2.docx, then edit that copy. Only when the user asked to change the original itself, or this chat created it, call inapp_documents_open with that path and edit_original: true instead.`;
+  return `The user does not have ${JSON.stringify(path)} open, so the original stays unchanged. To change it, call inapp_documents_open with path ${JSON.stringify(path)} (and its connection_id for a connected file) and copy_to ${JSON.stringify(copy)}, or the next free name such as .redlined-2.docx, then edit that copy. Only when the user explicitly asked to change the original file itself instead of a copy, call inapp_documents_open with that path and edit_original: true; the user then confirms it on a card.`;
 }
 
 /** The sidebar reminder for such a document, in place of the one that says to edit the open document. */

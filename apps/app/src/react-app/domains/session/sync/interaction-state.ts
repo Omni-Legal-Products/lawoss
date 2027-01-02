@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { unwrap } from "@/app/lib/opencode";
 import { getReactQueryClient } from "@/react-app/infra/query-client";
 import { useSessionActivityStore } from "../status/session-activity-store";
+import { wordOriginalRefusal } from "@/lawoss/lite/word-original-card"; // LAWOSS
 
 export const permissionKey = (workspaceId: string, sessionId: string) =>
   ["react-session-permissions", workspaceId, sessionId] as const;
@@ -254,7 +255,7 @@ export async function replyToPermission(client: Client, permission: PendingPermi
     if (!serverClient?.canApprove || !permission.host || (reply === "always" && !permission.host.canRemember)) throw new Error(t("app.error_request_failed"));
     await serverClient.replyHostApproval(permission.host, reply === "once" ? "allow" : reply === "always" ? "always" : "deny");
   } else {
-    await client.permission.reply({sessionID:permission.sessionID,requestID:permission.id,decision:reply});
+    await client.permission.reply({sessionID:permission.sessionID,requestID:permission.id,decision:reply,...wordOriginalRefusal(permission,reply)}); // LAWOSS: zamietnutý originál = pokračovať v kópii
   }
 }
 

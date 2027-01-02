@@ -18,7 +18,8 @@
  * vykoná sa) a odvodí sa len z existujúcich polí:
  *   proposed — `generated` (AI návrh bez ľudského overenia), `instrument_status: draft|negotiated`.
  *   approved — `instrument_status: final`, `fulfillment_status: waived`, ľudské overenie
- *              (`verified` type human k aktuálnej Truth), potvrdená riadená lehota.
+ *              (`verified` type human k aktuálnej Truth), potvrdená riadená lehota,
+ *              bežná lehota s ľudským potvrdením práve jej dátumu.
  *   executed — riadok `## History` záznamu, ktorý nie je AI návrhom; `procedural_status: taken`,
  *              `instrument_status: signed|effective|registered`, úloha `state: done`,
  *              `fulfillment_status: met` — iba ak história záznamu má zápis z dňa poslednej
@@ -46,7 +47,7 @@ import type { FmValue, OkfRecord } from "../okf-pamat/src/record.ts";
 import { isManagedDeadline, managedDeadlineTrusted } from "./deadline-workflow.ts";
 import { provenance } from "./cockpit.ts";
 import { documentLink, documentRoots } from "./documents.ts";
-import { deadlineLabel, isOfficeFile, isRetired, recordDeadlines, scopeLevels, taskDue, type MatterInput } from "./read.ts";
+import { deadlineConfirmed, deadlineLabel, isOfficeFile, isRetired, recordDeadlines, scopeLevels, taskDue, type MatterInput } from "./read.ts";
 
 export const VIEW_FAMILIES = ["procedural", "corporate", "ip"] as const;
 export type ViewFamily = (typeof VIEW_FAMILIES)[number];
@@ -323,7 +324,8 @@ function deadlineItems(ctx: Ctx, records: readonly OkfRecord[], officeScope = fa
       const flags: ItemFlag[] = d.invalid ? ["invalid"] : d.date < ctx.today ? ["overdue"] : [];
       out.push({
         key: `deadline:${fileOf(ctx, r)}:${d.raw}`, label: (d.invalid ? undefined : deadlineLabel(d.raw)) ?? r.title, date: d.date,
-        state: prov === "overené" ? "approved" : prov === "AI návrh" ? "proposed" : "unknown",
+        // Overenie textu záznamu nepotvrdzuje dátum: bežná lehota je schválená, len keď advokát potvrdil práve ju (ako zoznam lehôt).
+        state: (managed ? prov === "overené" : deadlineConfirmed(r, d.raw)) ? "approved" : prov === "AI návrh" ? "proposed" : "unknown",
         ...tagsOf(officeScope && "scope:office"), ...(flags.length ? { flags } : {}), source: recordSource(ctx, r, { field: "deadlines" }),
       });
     }
