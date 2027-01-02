@@ -1,0 +1,198 @@
+# Plán videotestování testovací aplikace LAWOSS Rust
+
+Stav: návrh 2. 1. 2027, sestaveno z kódu větve `rust/test-app` (HEAD `9657ec320`+). Každý bod je samostatně ověřitelný: má video, kroky, očekávaný výsledek a odkaz na kód, ze kterého očekávání plyne.
+
+## 0. Pravidla testování
+
+Legenda povinnosti:
+- **MUSÍ**: chování plyne přímo z kódu nebo z pravidel projektu; selhání je chyba.
+- **MÁ**: očekávané chování podle kódu, ale závislé na prostředí (poskytovatel AI, připojená schránka, síť); selhání zapsat a rozlišit příčinu.
+- **NESMÍ**: funkce je v alfě záměrně skrytá (`apps/app/src/lawoss/feature-flags.ts`); test ověřuje, že se neobjeví.
+
+Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
+- [ ] 0.1 Natáčí se `screencapture -v -V <s> -x -R60,40,1380,900`; okno LAWOSS Rust má pozici 60,40 a velikost 1380×900. Oprávnění Nahrávání obrazovky a Zpřístupnění má `/usr/libexec/sshd-keygen-wrapper`.
+- [ ] 0.2 Syntetický klik: pohyb myši, **pauza ≥150 ms**, stisk 120 ms (`/tmp/clk2`). Bez pauzy se kliky ztrácejí a vznikají falešné nálezy.
+- [ ] 0.3 První klik po přepnutí aplikace okno jen aktivuje; před záznamem vždy `activate` a jeden neutrální klik.
+- [ ] 0.4 Česká diakritika se vkládá přes `pbcopy` + Cmd+V, ne `keystroke`.
+- [ ] 0.5 Každé video se zkontroluje z kontaktního archu (`ffmpeg … fps=12/délka, tile=3x4`) a závěr se zapíše do tabulky výsledků (oddíl 20).
+- [ ] 0.6 Nové testovací položky mají předponu `TEST` a v prostoru zůstávají.
+- [ ] 0.7 Prostor: „Vojtěch Říha“ (`ws_15d77f02be2a`). Přihlašovací údaje se nikdy nevypisují.
+- [ ] 0.8 Každé video se jmenuje `NN-oblast-funkce.mov` a po kontrole se převede na MP4 (`libx264 -crf 26`).
+
+## 1. Spuštění a obal aplikace (Electron)
+
+- [ ] 1.1 Video `01-start`: spuštění z `/Applications/LAWOSS Rust.app`. MUSÍ se otevřít okno „LAWOSS Rust“ s úvodní stránkou „Domov“ nebo „Dnes“ a bez chybové obrazovky. Kód: `apps/desktop/electron/lawoss-rust-variant.mjs` (identifikátor `app.lawoss.desktop.rust`, data v `~/Library/Application Support/app.lawoss.desktop.rust`).
+- [ ] 1.2 Proces Rust serveru běží (`Resources/rust/lawoss-server`) a naslouchá na 127.0.0.1. MUSÍ platit, pokud není `LAWOSS_RUST_FRONT=off` (`rustFrontEnabled()`).
+- [ ] 1.3 Lišta upozornění „Toto je alfa verze LAWOSS…“ MUSÍ být vidět; po kliknutí na „Rozumím“ MUSÍ zmizet.
+- [ ] 1.4 Stavový řádek MUSÍ ukazovat „Připojeno MCP: N“ se zelenou tečkou, když jsou MCP servery připojené.
+- [ ] 1.5 Ladicí port: spuštění s `--remote-debugging-port` NESMÍ otevřít port v zabalené aplikaci (`electron/remote-debugging.mjs`, `app.isPackaged`).
+- [ ] 1.6 Verze: `CFBundleShortVersionString` MUSÍ odpovídat `LAWOSS_RUST_APP_VERSION` buildu (0.0.7).
+
+## 2. Režim Lite a Pokročilé
+
+- [ ] 2.1 Video `02-rezimy`: přepínač „Pokročilé“ vpravo nahoře. V režimu Lite MUSÍ menu obsahovat: Dnes, Lhůty a úkoly, Pošta datových schránek, Paměť, Komentáře, Hledat (⌘K), Klienti se seznamem klientů. Pod klientem: Přehled, Případy, Dokumenty, Chaty. Dole: Nahlásit chybu nebo nápad, Nastavení. Kód: `lawoss/i18n/shell.ts` (`lawoss.lite.nav_*`), `lawoss/lite/client-nav.tsx`.
+- [ ] 2.2 V režimu Pokročilé MUSÍ přibýt levý pruh ikon (Domov, Klienti, Schránka), v menu Nový chat a Přidat klienta a pod klientem Lhůty, Připojené složky, Tabelární přehled, Úkoly, Pracovní prostor, Soubory a Chaty. Pořadí: `DEFAULT_PROJECT_ORDER` v `react-app/shell/shell-config.tsx`.
+- [ ] 2.3 Volba režimu MUSÍ přetrvat restart aplikace (akce `lawoss.lite.mode.get/set` v UI control bridge).
+
+## 3. Skryté funkce alfy (negativní testy)
+
+- [ ] 3.1 Video `03-skryte`: v menu NESMÍ být Wiki, Kalendář, Plánované, Workflows ani Vyhodnocení. Kód: `UNADOPTED_UPSTREAM_SIDEBAR_ITEMS`.
+- [ ] 3.2 Pod klientem NESMÍ být Kalendář, Dashboards ani Back Office (`UNADOPTED_UPSTREAM_PROJECT_VIEWS`).
+- [ ] 3.3 Trasy `/wikis`, `/calendar`, `/scheduled`, `/workspace/:id/calendar`, `/workspace/:id/dashboards`, `/requests`, `/back-office`, `/time` MUSÍ přesměrovat na úvodní stránku režimu (`UNADOPTED_UPSTREAM_ROUTES`). Ověřit přes akci `route.*` nebo odkaz z chatu.
+- [ ] 3.4 V menu NESMÍ být Recorder, Requests, Back Office ani Time tracking (`HIDDEN_SIDEBAR_ITEMS`).
+- [ ] 3.5 V Nastavení NESMÍ být záložky Účet (account), Recorder, Asistent, Evidence času ani Fakturace (`HIDDEN_SETTINGS_TABS`).
+- [ ] 3.6 Skills `de-civil-deadlines`, `ew-civil-deadlines` a `us-federal-civil-deadlines` MUSÍ být ve výchozím stavu skryté (`UNADOPTED_UPSTREAM_SKILLS`).
+
+## 4. Dnes
+
+- [ ] 4.1 Video `04-dnes-prehled`: pozdrav s datem a jménem z nastavení kanceláře a věta o lhůtách. Karty Nejbližší lhůta, Tento týden, Čeká na vás a Registry. Kód: `lawoss/lite/pages/today-page.tsx` (`Tiles`).
+- [ ] 4.2 Karta Registry MUSÍ ukazovat `ready/total` připravených MCP registrů. Stav „failing“ MUSÍ uvést počet selhávajících (`registersSummary` v `lite/sidebar-model.ts`).
+- [ ] 4.3 Pás „Příštích 14 dní“ MUSÍ začínat dneškem (`STRIP_DAYS`) a víkendy MUSÍ být tlumené.
+- [ ] 4.4 Panely „Co hoří“ a „Čeká na vás“ (k zařazení, po termínu, k ověření, k zavedení) a sekce „Pokračovat“ s posledním případem.
+- [ ] 4.5 Klik na kartu Nejbližší lhůta nebo Tento týden MUSÍ otevřít stránku Lhůty. Klik na Čeká na vás → k zařazení MUSÍ otevřít třídění vstupů (`roztriedenie`).
+- [ ] 4.6 Video `05-dnes-mesic`: přepínač Přehled/Měsíc (`ModeSwitch`). Měsíc MUSÍ ukázat velký kalendář s filtry Vše, Lhůty, Pracovní a K potvrzení a vpravo agendu dne a Návrhy k potvrzení (`MonthCalendar variant="full"`).
+- [ ] 4.7 Šipky MUSÍ posouvat měsíc. Mimo aktuální měsíc se MUSÍ objevit tlačítko „Dnes“ (`lawoss.lite.month_today`).
+- [ ] 4.8 Úkol s termínem (TEST 20. 1. a 21. 1. 2027) MUSÍ být vidět v buňce dne. Víc než 3 události MUSÍ ukázat „+N“ (`CELL_EVENTS = 3`).
+- [ ] 4.9 Klik na den MUSÍ vybrat den a ukázat jeho agendu vpravo. Klik na událost MUSÍ otevřít úkol (`openAppTask`).
+- [ ] 4.10 Pozor, známé omezení: položky kalendáře prostoru (5 TEST událostí z .ics a položka z 15. 1.) v Měsíci NEJSOU, protože agenda zobrazuje jen lhůty, úkoly a návrhy. Zapsat jako stav, ne jako chybu, dokud nerozhodne MČ.
+- [ ] 4.11 Chatovací lišta s návrhy („Co mám dnes udělat?“ atd.) MUSÍ po kliknutí na návrh vložit dotaz a otevřít chat (viz oddíl 12).
+
+## 5. Lhůty a úkoly (Lite) a Lhůty (Pokročilé)
+
+- [ ] 5.1 Video `06-lhuty`: stránka „Lhůty a úkoly“ s přepínačem Vše/Lhůty/Úkoly, filtrem Klient a malým kalendářem vpravo (`lite/lehoty-dashboard.tsx`, `MonthCalendar variant="compact"`).
+- [ ] 5.2 Blok „Kontrola lhůty z dokumentu“: výběr případu, profil `cz-civil-appeal · 2026-proposed · právní schválení neuděleno`. Neschválený profil MUSÍ ukázat varování „CZ/SK profily čekají na samostatné právní schválení…“ a potvrzení i export MUSÍ být nedostupné (`LAWOSS_DEADLINE_WORKFLOW=1`, `LAWOSS_DEADLINE_PREVIEW_UNAPPROVED=1` v `lawoss-rust-variant.mjs`, `domains/lehoty/deadline-review.tsx`).
+- [ ] 5.3 „Připravit čtení“ nad dokumentem (např. `rozhodnuti.pdf`) MÁ připravit kandidáta lhůty. Výsledek MUSÍ být jen předběžný a nepotvrditelný.
+- [ ] 5.4 „Nový návrh z ručního výběru“ MUSÍ otevřít ruční zadání kandidáta.
+- [ ] 5.5 Pokročilé → Lhůty: „Registr lhůt ze všech případů v paměti“ s upozorněním, že přehled nic nepočítá ani nezapisuje. Sekce „Nadcházející“ s počtem do 7 dnů (`domains/lehoty/lehoty-page.tsx`).
+- [ ] 5.6 Rust: `GET /workspace/:id/lawoss/deadlines/availability` MUSÍ vracet hlavičku `x-lawoss-served-by: rust` (trasa v `lawoss-server/src/lib.rs`, WP 2.3). Ověřit curlem během videa.
+
+## 6. Úkoly
+
+- [ ] 6.1 Video `07-ukol-zalozeni`: Pokročilé → klient → Úkoly → „+ Nová úloha“ (hlavička) i „Nová úloha“ (prázdný stav). Obě MUSÍ otevřít dialog (`tasks-pane.tsx` `setCreating(true)`).
+- [ ] 6.2 Dialog: Název (povinný), Popis, Termín, Priorita (výchozí Vysoká = 2), Propojit záznamy, Štítky. „Vytvořit“ MUSÍ být neaktivní bez názvu (`new-task-dialog.tsx` `if (!title.trim())`).
+- [ ] 6.3 Termín z klávesnice: Tab z Popisu a čísla `21012027` MUSÍ dát 21.01.2027 (oprava `efc657ec7`, PR #886). Termín myší přes kalendářík MUSÍ fungovat také.
+- [ ] 6.4 Priorita: menu MUSÍ jít vybrat i klávesou (`pickByKey`, `priorityForKey`).
+- [ ] 6.5 „Zrušit“ i X MUSÍ zavřít dialog bez uložení. Nové otevření MUSÍ začít prázdné (dialog se znovu připojuje, stav je lokální).
+- [ ] 6.6 Po „Vytvořit“ MUSÍ být úkol v seznamu „Otevřené“ se zdrojem „Vytvořeno v LAWOSS“, „Nepřidělené“ a termínem. Vpravo se MUSÍ otevřít detail.
+- [ ] 6.7 Video `08-ukol-detail`: v detailu změnit stav, termín, prioritu, název a popis. Cmd+Enter MUSÍ uložit inline úpravu (`saveInlineOnCommandEnter`). Historie MUSÍ zaznamenat změny.
+- [ ] 6.8 Filtr „Vše“, řazení a šipky nahoru/dolů v seznamu (`task-list.tsx` ArrowUp/ArrowDown).
+- [ ] 6.9 Smazání (ikona koše) MUSÍ přesunout úkol do koše, odkud MUSÍ jít obnovit (`props.trash`). Testovat jen na dočasném úkolu „TEST smazat“.
+- [ ] 6.10 „Propojit existující úkol“ (ikona řetězu) MUSÍ otevřít `LinkProjectTaskDialog`.
+- [ ] 6.11 Kalendář: úkol s termínem MUSÍ být v `GET /calendar/export` jako `VEVENT` s `DTSTART;VALUE=DATE` a v `/calendar/occurrences`, obojí s `x-lawoss-served-by: rust`.
+- [ ] 6.12 Hledání ⌘K „TEST“ MUSÍ najít úkol v kategorii Úkoly.
+
+## 7. Klient: přehled, případy a nový klient
+
+- [ ] 7.1 Video `09-klient-prehled`: Přehled klienta s tlačítky Nový chat, Přidat poznámku a Nová úloha, Detaily klienta (pole „Zadejte obsah“), Naplánované úkoly a Složka klienta (cesta, počty Dokumenty/Přečtené/Částečně/Bez čitelného textu, „Obnovit z disku“).
+- [ ] 7.2 Upravit pole detailu (např. Číslo spisu = `TEST-001`) MUSÍ uložit a přetrvat obnovení stránky.
+- [ ] 7.3 „Navrhnout případy pomocí AI“ MÁ vyžadovat poskytovatele AI. Bez něj MUSÍ přijít srozumitelná chyba (`domains/ai/public-ai-error.ts`), ne pád.
+- [ ] 7.4 Případy: rozbalení šipkou MUSÍ ukázat seznam (např. „Osobní“). Klik MUSÍ otevřít stránku případu (`lite/pages/matter-page.tsx`).
+- [ ] 7.5 Video `10-novy-klient`: „Přidat klienta“ (+) MUSÍ spustit výběr složky a registraci klienta (`onboarding/register-clients.ts`). Použít testovací složku `TEST klient`.
+- [ ] 7.6 Nový případ (`domains/novy-spis/novy-spis-page.tsx`) MUSÍ založit spis pod klientem. Název začíná `TEST`.
+- [ ] 7.7 Přejmenování a připnutí klienta z kontextového menu.
+- [ ] 7.8 „Připojené složky“ MUSÍ otevřít Přehled klienta se zvýrazněnou sekcí složky. To je záměr (`ClientLinkedFoldersNavItem` → `home`), ne chyba.
+
+## 8. Dokumenty, soubory a třídění
+
+- [ ] 8.1 Video `11-soubory`: Soubory ukazují strom složky klienta (00_K_zarazeni, 01_Podklady…), „Přidat soubory“, výběr, zpracování dokumentů („Připravit tuto složku“, „Obnovit stav“) a hledání v souborech.
+- [ ] 8.2 Otevření PDF MUSÍ ukázat náhled. U PDF bez textové vrstvy MÁ nabídnout OCR (`reviews/ocr-download-hint.tsx`, `settings/ocr-opt-in-section.tsx`).
+- [ ] 8.3 Lite → Dokumenty MUSÍ ukázat dokumenty klienta.
+- [ ] 8.4 Video `12-trideni`: Čeká na vás → k zařazení (`roztriedenie/triage-page.tsx`). Zařadit jeden TEST dokument do případu MUSÍ ho přesunout a snížit počet „k zařazení“.
+- [ ] 8.5 Drag & drop souboru na Soubory (`ProjectFileDropTarget`) MUSÍ soubor přidat.
+
+## 9. Tabelární přehled (reviews)
+
+- [ ] 9.1 Video `13-tabelarni`: stránka „Zeptejte se jednou. Zkontrolujte každý dokument.“ s tlačítky Přidat soubory, Knihovna zadání a Nová kontrola.
+- [ ] 9.2 „Nová kontrola“ s 2 TEST dokumenty a jednou otázkou MÁ vytvořit tabulku. Bez poskytovatele AI MUSÍ ukázat srozumitelnou chybu.
+- [ ] 9.3 „Knihovna zadání“ MUSÍ otevřít seznam šablon otázek.
+
+## 10. Pošta datových schránek
+
+- [ ] 10.1 Video `14-ds`: bez připojené schránky MUSÍ stránka ukázat „Není připojena žádná datová schránka…“ a tlačítko „Připojit datovou schránku“, které MUSÍ vést do Nastavení → Integrace → Datové schránky (`integrations/data-box-mail-page.tsx`, `datove-schranky-card.tsx`).
+- [ ] 10.2 S připojenou testovací schránkou MÁ ukázat přijaté a odeslané zprávy, náhled (`data-box-preview.tsx`) a párování s případem (`data-box-matcher.ts`).
+- [ ] 10.3 Koncept zprávy (`data-box-composer.tsx`, `data-box-drafts.ts`) MUSÍ jít uložit a smazat. Odeslat NESMÍ bez výslovného schválení uživatele. Ve videu neodesílat.
+- [ ] 10.4 Klávesové zkratky pošty (`onShortcut`) a Escape pro zavření composeru.
+
+## 11. Komentáře k paragrafu
+
+- [ ] 11.1 Video `15-komentare`: „Komentář k paragrafu za pár vteřin“, přepínač jurisdikce CZ/SK, ČR, SR, EU, Vše, pole hledání (zákon, číslo, zkratka) a novinky od poslední návštěvy (`domains/commentary`).
+- [ ] 11.2 Hledání „89/2012 § 2910“ MUSÍ najít předpis. Otevřený komentář MUSÍ jít přečíst a poslat do chatu.
+- [ ] 11.3 „Označit jako viděné“ MUSÍ vynulovat počítadlo v menu (128 → 0).
+- [ ] 11.4 Přepínač „Připnuté / V textu komentářů“ a klávesové ovládání výsledků (`use-commentary.ts` keydown).
+
+## 12. Chat a agent
+
+- [ ] 12.1 Video `16-chat`: Nový chat u klienta. Bez poskytovatele MUSÍ karta „Připojit poskytovatele modelu“ vést do Nastavení → Poskytovatelé AI.
+- [ ] 12.2 S poskytovatelem MÁ dotaz „TEST: shrň dokumenty klienta“ vrátit odpověď se streamováním. Výběr modelu MUSÍ jít otevřít (`session.model_picker.open`).
+- [ ] 12.3 Oprávnění: „Ptát se před úpravou souborů“ a „Ptát se před spuštěním příkazů“ MUSÍ vyvolat schvalovací dialog před akcí. YOLO vypnuto = ptát se (`domains/yolo`).
+- [ ] 12.4 Chaty klienta: seznam, přejmenování, připnutí, archivace a skupiny (`session.rename/pin/archive/group.*`).
+- [ ] 12.5 Přílohy přes „+“ a Soubory v composeru. Diktování MÁ fungovat, je-li mikrofon povolen (`use-composer-dictation.ts`).
+- [ ] 12.6 Nástroje agenta ze skrytých ploch MUSÍ být blokované serverem (`apps/server/src/lawoss/hidden-upstream-tools.ts`).
+
+## 13. Paměť
+
+- [ ] 13.1 Video `17-pamet`: stránka Paměť (`lite/pages/memory-page.tsx`) se záznamy případů, lhůt a poznámek.
+- [ ] 13.2 „Přidat poznámku“ z přehledu klienta (TEST poznámka) MUSÍ přibýt v Paměti.
+
+## 14. Hledání ⌘K
+
+- [ ] 14.1 Video `18-hledani`: ⌘K i ikona lupy MUSÍ otevřít paletu. Filtry Vše, Chaty, Klienti, Úkoly a Místní soubory a filtr klienta.
+- [ ] 14.2 „TEST“ MUSÍ najít úkoly, dokumenty a klienta. Enter MUSÍ otevřít výsledek a šipky MUSÍ posouvat výběr. Escape MUSÍ zavřít.
+- [ ] 14.3 Fulltext v souborech MUSÍ zvýraznit hledaný výraz ve výňatku.
+
+## 15. Nastavení
+
+Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřením a jednou vratnou změnou:
+- [ ] 15.1 Přehled „Vše je připraveno“ (AI model, Rejstříky N/N, Advokát, Úkoly agenta) (`settings/overview.tsx`).
+- [ ] 15.2 Poskytovatelé AI: seznam, přidání klíče (jen zobrazit formulář) a čtení skenů (OCR opt-in).
+- [ ] 15.3 Integrace: Datové schránky, slovensko.sk, Autogram, Chevron7, rozšíření Chrome, Office, MCP (export konfigurace), zdroje. Každá karta MUSÍ ukázat stav (`domains/integrations/*-card.tsx`).
+- [ ] 15.4 Skills: seznam, detail a import. Skryté skills podle 3.6.
+- [ ] 15.5 Kancelář a styl: jméno advokáta (zdroj pozdravu v 4.1), profil kanceláře a pokyny. Změna MUSÍ se projevit na Dnes.
+- [ ] 15.6 Doplňky Office: průvodce přístupem (`office/office-access-guide.tsx`).
+- [ ] 15.7 Tabelární přehled (nastavení) a Přístup ke složkám: seznam autorizovaných složek.
+- [ ] 15.8 Oprávnění nástrojů: YOLO, Sandbox (Vypnuto/Zapnuto), „Zkontrolovat znovu“, pravidla pro jednotlivé nástroje (Povolit, Nejprve se zeptat, Nikdy nepovolit).
+- [ ] 15.9 Tajné údaje: hodnoty NESMÍ být vidět v otevřené podobě.
+- [ ] 15.10 Soukromí: skrytí okna při sdílení obrazovky (`setContentProtection`). Při zapnutí MUSÍ být okno v záznamu černé, proto testovat na konci.
+- [ ] 15.11 Jazyk: přepnutí čeština → slovenčina → čeština MUSÍ přeložit rozhraní (`i18n/locales/cs.ts`, `sk.ts`).
+- [ ] 15.12 Zobrazení, Oznámení, Aktualizace (kanál alpha-rust) a Obnova.
+- [ ] 15.13 Marketplace/Rozšíření: katalog, nainstalované a aktualizace (`domains/marketplace`).
+- [ ] 15.14 Experimenty (`experimenty-page.tsx`), pokud jsou v menu.
+
+## 16. Nahlášení chyby a podpora
+
+- [ ] 16.1 Video `20-nahlasit`: „Nahlásit chybu nebo nápad“ MUSÍ otevřít formulář (`electron/lawoss-alpha-feedback`, `support-ticket`). Vyplnit „TEST“ a NEODESLAT bez schválení.
+
+## 17. Rust front a parita API (souběžně s videi)
+
+- [ ] 17.1 `GET /lawoss/rust/health` MUSÍ vrátit 200.
+- [ ] 17.2 `GET /workspace/:id/calendar`, `/calendar/rules`, `/calendar/occurrences`, `/calendar/export` a `/lawoss/deadlines/availability` MUSÍ mít `x-lawoss-served-by: rust` a byte shodu s Node (`lawoss/rust/parity/calendar-rules-route.sh`).
+- [ ] 17.3 `POST /workspace/:id/calendar` přes Rust front MUSÍ projít do Node (200, ne 405) (`method_not_allowed_fallback`). `OPTIONS` na nativních cestách MUSÍ vrátit 204.
+- [ ] 17.4 `HEAD` na nativní cestu MUSÍ jít do Node (`native_get`).
+- [ ] 17.5 Opakování událostí: 5 TEST událostí (RRULE, časové zóny, přechod na letní čas) MUSÍ mít v `/occurrences` stejné výskyty jako Node (fixture `lawoss/rust/parity/fixtures-test-app-calendar.ics`).
+- [ ] 17.6 Limit expanze: nekonečné pravidlo MUSÍ skončit nejvýš po 10^6 iteracích (Rust guard, PR #884) a nesmí zaseknout aplikaci.
+
+## 18. Odolnost a regrese
+
+- [ ] 18.1 Restart aplikace uprostřed práce: data (úkoly, poznámky, režim, jazyk) MUSÍ přetrvat.
+- [ ] 18.2 Ukončení Rust serveru (`kill`) MUSÍ přepnout front na Node bez ztráty funkce (`lawoss-rust-variant.mjs`: „front exited, falling back to Node“). Video `21-rust-fallback`.
+- [ ] 18.3 Offline (vypnutá Wi-Fi): lokální funkce (Dnes, Úkoly, Soubory) MUSÍ fungovat a síťové (Komentáře, registry, AI) MUSÍ ukázat chybu bez pádu.
+- [ ] 18.4 Přiblížení Cmd+plus, Cmd+minus a Cmd+0 MUSÍ měnit velikost písma a přetrvat restart; totéž z nabídky Zobrazení → Zvětšit/Zmenšit (`shell/font-zoom.ts`, `NATIVE_MENU_ZOOM_EVENT`).
+- [ ] 18.5 Tlačítka Zpět/Vpřed a „Otevřít jako kartu“ MUSÍ fungovat na stránkách klienta.
+- [ ] 18.6 Skrytí a zobrazení postranního panelu.
+
+## 19. Po testech
+
+- [ ] 19.1 Výsledky do `progress.txt` (datum, video, výsledek, nálezy).
+- [ ] 19.2 Nálezy s příčinou v kódu řešit samostatným PR do `dev` s revizí MČ (ADR 0011).
+- [ ] 19.3 Po pushi do `rust/test-app` zrušit automatický běh `alpha-rust-macos.yml`.
+- [ ] 19.4 Vypnout oprávnění `sshd-keygen-wrapper`, pokud ho uživatel nechce nechat zapnuté.
+
+## 20. Tabulka výsledků
+
+| Bod | Video | Výsledek (OK / CHYBA / PROSTŘEDÍ / SKRYTO) | Poznámka |
+|---|---|---|---|
+| 4.6–4.8 | 03-kalendar-mesic | OK | 2. 1. 2027, úkol TEST 20. 1. viditelný |
+| 6.1–6.6 | 02-ukol-TEST-zalozeni | OK | 2. 1. 2027 |
+| 6.3 | 10-oprava-datum-klavesnici | OK po opravě | PR #886 |
+| 4.10 | 03-kalendar-mesic | SKRYTO | čeká na MČ |
+| … | | | |
