@@ -136,6 +136,21 @@ export function contractPassage(text: string, quote: string): QuoteRange | "elli
   return { start, end };
 }
 
+/**
+ * Číslo bodu, ktoré dopĺňa Word, sa do textu nevkladá. Číslo na začiatku návrhu však môže byť aj suma, počet dní alebo
+ * dátum („30 EUR za každý deň“, „15. januára“), preto sa odreže len to, o čom je isté, že označuje bod.
+ */
+function withoutClauseNumber(proposal: string, quote: string | null, clause: string | undefined): string {
+  const mark = LEAD_MARK.exec(proposal)?.[1];
+  if (!mark) return proposal;
+  const rest = proposal.replace(LEAD_MARK, "");
+  if (mark.endsWith(")") || mark === LEAD_MARK.exec(quote ?? "")?.[1]) return rest;
+  const number = mark.replace(/\.$/, "");
+  const numbersClause = number.includes(".") || (mark.endsWith(".") && /^\p{Lu}/u.test(rest));
+  const named = clause?.match(/\d+(?:\.\d+)*/g)?.some((item) => item === number) === true;
+  return numbersClause && named ? rest : proposal;
+}
+
 type Place = { text: string; next: string; page: number | null; part: "body" | "other"; repeated: boolean };
 
 /** Doslovný text zo súboru na mieste citátu. Bod, ktorý v PDF prechádza na ďalšiu stranu, sa hľadá v oboch naraz. */
@@ -181,7 +196,7 @@ export function reviewContract(input: ContractReviewInput, contract: ContractTex
     }
     let proposal = finding.proposal || null;
     if (place && proposal && finding.kind !== "missing") {
-      if (!LEAD_MARK.test(place.text)) proposal = proposal.replace(LEAD_MARK, "");
+      if (!LEAD_MARK.test(place.text)) proposal = withoutClauseNumber(proposal, quote, finding.clause);
       const mark = proposal.at(-1) ?? "";
       if (END_MARK.test(mark) && place.next === mark) place = { ...place, text: place.text + mark };
       else if (END_MARK.test(place.text) && !/[.,;:!?]$/.test(mark)) proposal += place.text.at(-1);

@@ -97,6 +97,20 @@ describe("znenie, ktoré sa zapíše", () => {
     expect([finding.quote, finding.proposal]).toEqual([DUE.slice(4), DUE.slice(4).replace("90", "30")]);
   });
 
+  // Audit L094-01: odrezané „30“ menilo sumu, ktorá by sa zapísala do zmluvy.
+  test("suma ani dátum na začiatku návrhu nie sú číslo bodu", () => {
+    const sentence = "Zmluvná pokuta je 0,5 % z ceny diela za každý deň omeškania.";
+    const auto = { ...contract, sections: [{ ...contract.sections[0], text: sentence }] };
+    const proposed = (proposal: string, clause = "čl. 9.1", quote = sentence) => card(input({ ...due, clause, quote, proposal }), auto).findings[0].proposal;
+    for (const text of ["30 EUR zaplatí zhotoviteľ za každý deň omeškania.", "15. januára 2027 zaplatí zhotoviteľ pokutu.", "2.5 EUR zaplatí zhotoviteľ za každý deň omeškania."]) {
+      expect(proposed(text)).toBe(text);
+      expect(proposed(text, "čl. 9.1", `9.1 ${sentence}`)).toBe(text);
+    }
+    expect(proposed("9.1 Pokuta je 10 EUR.")).toBe("Pokuta je 10 EUR.");
+    expect(proposed("9. Pokuta je 10 EUR.", "čl. 9")).toBe("Pokuta je 10 EUR.");
+    expect(proposed("a) pokuta je 10 EUR.")).toBe("pokuta je 10 EUR.");
+  });
+
   test("mení sa len to, čo sa líši, a hľadaný text je v odseku raz", () => {
     expect(changeParts(DUE, DUE.replace("90", "30"))).toMatchObject({ head: "4.2 Faktúra je splatná do ", before: "90", after: "30", tail: " dní odo dňa jej doručenia objednávateľovi." });
     expect(smallestChange(DUE, DUE, DUE.replace("90", "30"))).toEqual({ before: "90", after: "30" });
