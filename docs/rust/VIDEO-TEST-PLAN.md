@@ -1,6 +1,6 @@
 # Plán videotestování testovací aplikace LAWOSS Rust
 
-Stav: návrh 2. 1. 2027, sestaveno z kódu větve `rust/test-app` (HEAD `9657ec320`+). Každý bod je samostatně ověřitelný: má video, kroky, očekávaný výsledek a odkaz na kód, ze kterého očekávání plyne.
+Stav: schváleno uživatelem 2. 1. 2027, sestaveno z kódu větve `rust/test-app` (HEAD `9657ec320`+). Každý bod je samostatně ověřitelný: má video, kroky, očekávaný výsledek a odkaz na kód, ze kterého očekávání plyne.
 
 ## 0. Pravidla testování
 
