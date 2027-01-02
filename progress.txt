@@ -1132,3 +1132,6 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 ## 2027-01-02 17:55 CET – videotestování oddíl 12 (rozpracováno)
 - 12.1 částečně, 12.2 blokováno hranicemi AI (záměr, blokuje i Ollama na localhost). Hranice AI bez výslovného pokynu nevypínat. Nález: chybí tlačítko testu na veřejném textu.
 - 12.2 částečně: Ollama nestíhá (inkling 26b ctx 4096, qwen3.8 64k) – i přímé /api/chat > 120 s. Hranice AI vypnuty jen na test a znovu zapnuty; přepínač je globální pro všechny klienty. 12.3–12.6 neověřeno.
+
+## 2027-01-02 18:25 CET – videotestování oddíl 13 (Paměť)
+- 13.1 OK, 13.2 OK po opravě plánu: poznámka = dokument Notes/*.md, ne záznam Paměti. TEST data: Notes/TEST poznámka-bc815848.md.

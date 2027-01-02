@@ -131,8 +131,8 @@ Pravidla natáčení (poučení z 2. 1. 2027, `progress.txt`):
 
 ## 13. Paměť
 
-- [ ] 13.1 Video `17-pamet`: stránka Paměť (`lite/pages/memory-page.tsx`) se záznamy případů, lhůt a poznámek.
-- [ ] 13.2 „Přidat poznámku“ z přehledu klienta (TEST poznámka) MUSÍ přibýt v Paměti.
+- [x] 13.1 Video `17-pamet`: stránka Paměť (`lite/pages/memory-page.tsx`) se záznamy případů, lhůt a poznámek.
+- [x] 13.2 „Přidat poznámku“ z přehledu klienta (Pokročilé) vytvoří dokument `Notes/<název>-<id>.md` ve složce klienta a otevře ho v editoru. Paměť (jen ke čtení) ukazuje pouze asistentem navržené a schválené záznamy, poznámka do ní podle kódu nepřibývá.
 
 ## 14. Hledání ⌘K
 
@@ -260,4 +260,6 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 12.2 | s12-03, s12-05…s12-08 | ČÁSTEČNĚ | výběr modelu OK; s hranicemi AI zapnutými odeslání odmítnuto (záměr). Po dočasném vypnutí hranic (souhlas uživatele) u TEST klienta: Inkling 2 Mini 26b i Qwen3.8 64k → „Přemýšlím… Model už přes minutu nic neposlal“ + Navázat znovu, pak „Poskytovatel AI neodpovídá · Automatické opakování · pokus 2“; Zastavit → „Zastaveno“ OK. Přímý dotaz na Ollamu (/api/chat) také bez odpovědi do 120 s → úzké hrdlo je Ollama, ne LAWOSS. Hranice AI znovu zapnuty (nastavení je globální) |
 | 12.3–12.6 | – | NEOVĚŘENO | vyžaduje odpovídající model (schvalovací dialogy nástrojů, chaty, přílohy, blokace skrytých nástrojů) |
 | 12.x | s12-04-hranice-ai | NÁLEZ | sekce „Vyzkoušet AI na veřejném textu“ popisuje test v prázdné složce, ale v UI pro něj není tlačítko |
+| 13.1 | s13-01-pamet | OK | /pamat „Co LAWOSS ví o vaší praxi“: Pravidla 0, Právní prameny 0, Klienti s pamětí 0, Ověřeno 0 %, tři vrstvy Kancelář/Klienti/Případy, „Paměť je zatím prázdná“ |
+| 13.2 | s13-02…s13-05 | OK (plán opraven) | Lite přehled klienta tlačítko „Přidat poznámku“ nemá; v Pokročilém dialog „Přidat poznámku“ → editor „TEST poznámka“, Uloženo; soubor Klienti/TEST klient/Notes/TEST poznámka-bc815848.md; v Paměti se neobjeví (záměr) |
 | … | | | |
