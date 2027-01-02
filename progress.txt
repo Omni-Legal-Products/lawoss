@@ -1061,3 +1061,13 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - Video nenatočeno: packaged app záměrně maže --remote-debugging-port (remote-debugging.mjs); screencapture/ffmpeg avfoundation
   bez TCC oprávnění nevrací snímky (screencapture tiše nevytvoří soubor, avfoundation visí). Oprávnění se projeví až po restartu hostitelského procesu perplexity CLI.
 - Learnings: UI control bridge (legalwork-ui-control.json) nabízí jen sémantické akce (route.*, session.*), kalendář mezi nimi není; na video je nutný systémový záznam.
+
+## 2027-01-02 11:45 CET – video QA testovací aplikace 0.0.7 (9 videí, ~/lawoss-videa/)
+- Natočeno systémovým screencapture -v (okno 1380×900) a zkontrolováno po snímcích (ffmpeg kontaktní archy).
+- 01 Dnes: Přehled/Měsíc OK. 02 Úkoly: „TEST Natáčení: kontrola lhůty k odvolání“ (20. 1. 2027) založen přes UI, zobrazí se v detailu.
+  03 Kalendář Měsíc: úkol viditelný 20. 1., navigace leden/únor OK. API: export .ics 200 served-by rust (8 VEVENT, obsahuje úkol), occurrences 200 rust.
+  04 Přehled klienta + Případy, 05 Pošta DS (žádná schránka nepřipojena), 06 Hledání „TEST“ najde úkol, 07 Lhůty/Soubory, 08 Komentáře, 09 Nastavení OK.
+- Nálezy: (1) kalendář prostoru (projectCalendar/navCalendar) je v alfě skrytý ALPHA_HIDE_UNADOPTED_UPSTREAM → položky kalendáře (5 TEST událostí + API položka 15. 1.) nejsou v UI vidět, Měsíc ukazuje jen lhůty/úkoly/návrhy;
+  (2) „Připojené složky“ a „Tabelární přehled“ otevřou stránku Přehled klienta; (3) horní „+ Nová úloha“ napoprvé nereagovalo; (4) datum v poli Termín nejde zadat klávesnicí (číslice padají do roku), výběr myší OK;
+  (5) „Zrušit“ v dialogu Nová úloha jednou dialog nezavřel a koncept zůstal.
+- Learnings: TCC přiřazuje příkazy zařízení k /usr/libexec/sshd-keygen-wrapper (Nahrávání obrazovky + Zpřístupnění povolit tomu); první klik po aktivaci okna jen fokusuje; spolehlivé ovládání přes AX (AXPress podle názvu tlačítka) + keystroke/pbcopy pro češtinu.
