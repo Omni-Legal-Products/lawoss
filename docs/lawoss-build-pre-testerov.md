@@ -16,7 +16,18 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `cd7fbc443` má na Macu verziu `0.2.1-alpha.56.gcd7fbc4` a na Windowse `0.2.1-alpha.57.gcd7fbc4`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `c5307a45a` (Mac `0.2.1-alpha.54`, Windows `0.2.1-alpha.55`) sa zmenilo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `70bf76b40` má na Macu verziu `0.2.1-alpha.57.g70bf76b` a na Windowse `0.2.1-alpha.58.g70bf76b`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions. Zostava pre Mac je podpísaná a notarizovaná spoločnosťou Apple, inštalátory pre Windows sú bez podpisu vydavateľa. Oproti predchádzajúcej alfe `cd7fbc443` (Mac `0.2.1-alpha.56`, Windows `0.2.1-alpha.57`) sa zmenilo:
+
+- **Originál vo Worde.** Dokument, ktorý nemáte otvorený v appke, asistent mení v kópii `.redlined.docx`. Ak by chcel zmeniť priamo originál, ukáže kartu **Zmeniť priamo originál?**. Pýta sa vždy, aj v režime YOLO. Po zamietnutí pokračuje v kópii. V alfe `cd7fbc443` zapísal v skúške dvakrát z ôsmich úprav do originálu.
+- **Druhá úprava dokumentu.** Ďalšia kópia dostane voľné číslo a prvú neprepíše.
+- **Kontrola zmluvy a dátum zákona.** Pri podpísanej zmluve sa asistent opýta na deň podpisu. Zmena s overeným paragrafom má v kópii komentár s dňom znenia a dňom kontroly. Komentár uvidí aj protistrana, ak jej kópiu pošlete.
+- **Citácie.** Citovaná veta sa zvýrazní v odseku, na ktorý citácia odkazuje.
+- **PDF.** Poznámky, formuláre a podpis píšu č, ľ, ť a ř správne.
+- **Zmluvy a zákony.** Návrh zmeny neodreže začiatok sumy a porovnanie znení ukáže číslo odseku.
+- **Úlohy a lehoty.** Termín úlohy napíšete celý z klávesnice, rok stačí dvomi číslicami. Lehota je označená za schválenú až po potvrdení jej dátumu.
+- **Chat.** Po vrátení správy a reštarte appky už neostane prázdny.
+
+Z alfy `cd7fbc443` ostáva:
 
 - **Citácie so zdrojom.** Paragraf slovenského alebo českého zákona v odpovedi je odkaz. Kliknutie otvorí úradné znenie v pravom paneli so zvýraznenou citovanou vetou. Pod odpoveďou je zoznam **Citované zdroje** so stavom: text sedí, text nesedí, zdroj sa nenašiel alebo neoverené. „Text sedí“ potvrdzuje len to, že citovaný text v zdroji je.
 - **Súdne rozhodnutia.** Rovnako sa otvoria aj slovenské rozhodnutia, ak máte v Integráciách nainštalovaný doplnok Judikaty SK. České rozhodnutia appka zatiaľ neotvorí.
@@ -204,7 +215,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `cd7fbc443` aj predchádzajúce `c5307a45a`, `a0b79ed45`, `04ced261f`, `016f2cb86`, `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `70bf76b40` aj predchádzajúce `cd7fbc443`, `c5307a45a`, `a0b79ed45`, `04ced261f`, `016f2cb86`, `530ad41ff`, `b6716b6a2`, `dae6938c0`, `2ca0534e7`, `e82e30787`, `aa38d1db0`, `426965eb5`, `0efbdd928`, `99e0aa593`, `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -290,13 +301,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `cd7fbc443` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `70bf76b40` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-0.2.1-alpha.56.gcd7fbc4.dmg` | 718924887 | `27e535b8202b4331e9590f4cbc947dad31fbcce6e080538eff766d15a4d5d56f` |
-| `lawoss-win-x64-0.2.1-alpha.57.gcd7fbc4.exe` | 671596837 | `405c4f4c6536f0152bfdc80c88c6110c27afea8ec6a75ec3da8b23dd15ef0029` |
-| `lawoss-win-arm64-0.2.1-alpha.57.gcd7fbc4.exe` | 639826912 | `1bafd8de47aaa2e8fe150afbec390cf0a3e1a21a8891c64b81a56babb037228c` |
+| `lawoss-mac-arm64-0.2.1-alpha.57.g70bf76b.dmg` | 719341201 | `f7b968ef6742e2e9e5e176a16bfe5de50c77251ccc3174d55ab8059905b766ab` |
+| `lawoss-win-x64-0.2.1-alpha.58.g70bf76b.exe` | 671939641 | `df26762964e4886a9cd3acd7f4de64466d39f0970920ccedf1cf0b79d4590003` |
+| `lawoss-win-arm64-0.2.1-alpha.58.g70bf76b.exe` | 640163724 | `6642c6f9ce1bc9a359e324c23db379f9e0d5938389d49ce62f1483a32e11a81d` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -368,7 +379,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit cd7fbc443](https://github.com/Omni-Legal-Products/lawoss/tree/cd7fbc4430a740be2ef8b95553cef011bf5e3a74).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 70bf76b40](https://github.com/Omni-Legal-Products/lawoss/tree/70bf76b401765fab7ca2761d51386669254f6680).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -377,7 +388,7 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach cd7fbc4430a740be2ef8b95553cef011bf5e3a74
+git switch --detach 70bf76b401765fab7ca2761d51386669254f6680
 pnpm install --frozen-lockfile
 ```
 
