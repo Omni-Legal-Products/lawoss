@@ -244,6 +244,19 @@ export function seriesStartBefore(component: ICAL.Component, start: ICAL.Time, d
   }
   return null;
 }
+// ical.js loops forever on rules whose contraction never matches (DAILY;INTERVAL=7;BYDAY=<other day>,
+// DAILY;BYMONTHDAY=0, WEEKLY;BYWEEKNO=10, YEARLY BYSETPOS without a match). The patched ical.js
+// (patches/ical.js@2.2.1.patch) stops after 10^6 iterations; report that as the expansion limit.
+class EndlessRecurrenceError extends ApiError {
+  constructor() { super(422, "calendar_expansion_limit", "This recurrence exceeds the expansion limit."); }
+}
+function nextOccurrence(iterator: ICAL.RecurExpansion | ReturnType<ICAL.Event["iterator"]>) {
+  try { return iterator.next(); }
+  catch (error) {
+    if (error instanceof Error && error.name === "RecurrenceIterationLimitError") throw new EndlessRecurrenceError();
+    throw error;
+  }
+}
 export function occurrences(item: CalendarItem, projectName: string, from: string, to: string, worker?: CalendarWorker, options: { fromSeriesStart?: boolean } = {}): CalendarOccurrence[] {
   if (item.deletedAt || item.status === "cancelled") return [];
   const { masters, todo } = expandableCalendar(item);
@@ -264,14 +277,14 @@ export function occurrences(item: CalendarItem, projectName: string, from: strin
     // Start at the window instead of the first occurrence of the series (same occurrences from there on).
     const fastStart = options.fromSeriesStart ? null : seriesStartBefore(c, event.startDate, addDays(from, -master.reachDays));
     const scanUntil = addDays(to, master.backwardsDays + 2), iterator = event.iterator(fastStart ?? undefined);
-    let next = iterator.next(), steps = 0;
+    let next = nextOccurrence(iterator), steps = 0;
     while (next) {
       if (++steps > MAX_STEPS) throw new ApiError(422, "calendar_expansion_limit", "This recurrence exceeds the expansion limit.");
       const details = event.getOccurrenceDetails(next);
       emit(details.item.component, todo ? details.endDate : details.startDate, todo ? null : details.endDate, next.toString(), true, todo ? "dtend" : "dtstart", c);
       // A range override can move an occurrence; do not stop solely at its modified date.
       if (next.toString().slice(0, 10) > scanUntil) break;
-      next = iterator.next();
+      next = nextOccurrence(iterator);
     }
   }
   return result;
@@ -290,6 +303,15 @@ export function occurrences(item: CalendarItem, projectName: string, from: strin
       title: typeof title === "string" ? title : item.title, start: startValue, end: endValue, allDay: start.isDate, timeZone: item.timeZone,
       status: item.status, assigneeUserId: item.assigneeUserId, provenance: item.provenance, verified: item.verified, recurring,
       ...(worker ? { participantUserId: worker.userId } : {}) });
+  }
+}
+/** Occurrences for a list or the reminders: one entry with a rule that never ends must not take the others down. */
+export function occurrencesOrSkip(...args: Parameters<typeof occurrences>): CalendarOccurrence[] {
+  try { return occurrences(...args); }
+  catch (error) {
+    if (!(error instanceof EndlessRecurrenceError)) throw error;
+    console.warn(`[calendar] Skipped entry ${args[0].id}: its recurrence rule never ends.`);
+    return [];
   }
 }
 export function exportCalendar(items: CalendarItem[], profile: "calendar" | "native" = "calendar"): string {

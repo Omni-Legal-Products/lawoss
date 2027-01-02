@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ICAL from "ical.js";
 import { CalendarStore } from "./store.js";
-import { occurrences, seriesStartBefore } from "./ical.js";
+import { occurrences, occurrencesOrSkip, seriesStartBefore } from "./ical.js";
 import { dayInZone, zonedInstant } from "./dates.js";
 import { reminderHorizon } from "./service.js";
+import { ApiError } from "../errors.js";
 
 const store = async () => CalendarStore.open(join(await mkdtemp(join(tmpdir(), "calendar-window-test-")), "runtime.sqlite"));
 const calendar = (...events: string[]) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n${events.map(e => `BEGIN:VEVENT\r\nUID:series@test\r\nDTSTAMP:20260901T000000Z\r\nSUMMARY:Series\r\n${e}\r\nEND:VEVENT\r\n`).join("")}END:VCALENDAR\r\n`;
@@ -109,6 +110,41 @@ describe("calendar expansion starts at the requested window", () => {
     const edited = db.patch("project", item.id, { revision: item.revision, title: "Renamed" });
     expect(occurrences(edited, "P", "2026-12-01", "2026-12-03").map(o => o.title)).toEqual(["Renamed", "Renamed"]);
   });
+});
+
+describe("rules ical.js never finishes", () => {
+  // Without patches/ical.js@2.2.1.patch each of these blocked the server's event loop forever.
+  const hanging: Record<string, string> = {
+    "weekly step on another weekday": "DTSTART:20260105T090000Z\r\nRRULE:FREQ=DAILY;INTERVAL=7;BYDAY=TU",
+    "a day of the month that does not exist": "DTSTART:20260105T090000Z\r\nRRULE:FREQ=DAILY;BYMONTHDAY=0",
+    "hourly contraction on an all-day start": "DTSTART;VALUE=DATE:20260105\r\nRRULE:FREQ=HOURLY;BYDAY=TU",
+    "weekly by week number": "DTSTART:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;BYWEEKNO=10",
+  };
+  for (const [name, text] of Object.entries(hanging)) test(`${name} ends with the expansion limit`, () => {
+    const event = new ICAL.Event(ICAL.Component.fromString(calendar(text)).getFirstSubcomponent("vevent")!);
+    const iterator = event.iterator();
+    let error: unknown;
+    try { while (iterator.next()); } catch (e) { error = e; }
+    expect((error as Error | undefined)?.name).toBe("RecurrenceIterationLimitError");
+  }, 60_000);
+
+  test("occurrences report the limit as calendar_expansion_limit", async () => {
+    const db = await store(), [item] = db.import("project", calendar(hanging["weekly step on another weekday"]!), "h.ics");
+    let error: unknown;
+    try { occurrences(item, "P", "2026-12-01", "2026-12-31"); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 422, code: "calendar_expansion_limit" });
+  }, 60_000);
+
+  test("a list skips the entry that never ends and keeps the others", async () => {
+    const db = await store();
+    db.import("project", calendar(hanging["weekly step on another weekday"]!), "h.ics");
+    db.import("other", calendar("DTSTART:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO"), "ok.ics");
+    const items = [...db.list("project"), ...db.list("other")];
+    expect(items).toHaveLength(2);
+    const listed = items.flatMap(item => occurrencesOrSkip(item, "P", "2026-12-01", "2026-12-31"));
+    expect(listed.map(occurrence => occurrence.start.slice(0, 10))).toEqual(["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+  }, 60_000);
 });
 
 describe("time zone conversion", () => {

@@ -3,7 +3,7 @@ import type { CalendarItem } from "@legalwork/types/calendar";
 import { announceSyncChange, onSyncChange } from "../app-sync-events.js";
 import type { ServerConfig } from "../types.js";
 import { addDays } from "./dates.js";
-import { occurrences } from "./ical.js";
+import { occurrencesOrSkip } from "./ical.js";
 import { reminderInstant } from "./reminder-dates.js";
 import { calendarVisible } from "./service.js";
 import { calendarStore, onCalendarItemsChange } from "./store.js";
@@ -47,7 +47,7 @@ async function scan(config: ServerConfig, since: number, now: number) {
     if (!(await calendarVisible(config, workspace))) continue;
     for (const item of store.list(workspace.id)) {
       if (item.status !== "active" || !item.reminders.length) continue;
-      times.push(...reminderTimes(item, occurrences(item, workspace.name || workspace.id, addDays(today, -1), addDays(today, 366))));
+      times.push(...reminderTimes(item, occurrencesOrSkip(item, workspace.name || workspace.id, addDays(today, -1), addDays(today, 366))));
     }
   }
   return dueWindow(times, since, now);

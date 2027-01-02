@@ -8,7 +8,7 @@ import { connectedTaskOrgId } from "../tasks-api.js";
 import { calendarStore } from "./store.js";
 import { addDays, dayInZone } from "./dates.js";
 import { reminderInstant } from "./reminder-dates.js";
-import { occurrences, exportCalendar, itemCalendar, type CalendarWorker } from "./ical.js";
+import { occurrencesOrSkip, exportCalendar, itemCalendar, type CalendarWorker } from "./ical.js";
 
 export async function calendarVisible(config: ServerConfig, workspace: WorkspaceInfo) {
   const link = (await projectSyncStore(config)).linkByWorkspace(workspace.id);
@@ -20,7 +20,7 @@ export async function calendarOccurrences(config: ServerConfig, workspace: Works
   if (to <= from || to > addDays(from, 366)) throw new ApiError(400, "calendar_range", "Choose a date range of at most one year.");
   if (!(await calendarVisible(config, workspace))) return [];
   const store = await calendarStore(config), name = workspace.name || workspace.id;
-  const result = store.list(workspace.id).flatMap(item => occurrences(item, name, from, to));
+  const result = store.list(workspace.id).flatMap(item => occurrencesOrSkip(item, name, from, to));
   const tasks = await datedTasks(config, workspace.id);
   for (const task of tasks) {
     if (!task.dueDate || task.deletedAt || task.status === "cancelled") continue;
@@ -39,7 +39,7 @@ export async function globalCalendarOccurrences(config: ServerConfig, from: stri
   const visible = (await Promise.all(workspaces.map(async workspace => await calendarVisible(config, workspace) ? workspace : null)))
     .filter((workspace): workspace is WorkspaceInfo => workspace !== null);
   const names = new Map(visible.map(workspace => [workspace.id, workspace.displayName || workspace.name || workspace.id]));
-  const result = store ? visible.flatMap(workspace => store.list(workspace.id).flatMap(item => occurrences(item, names.get(workspace.id)!, from, to, sources.worker))) : [];
+  const result = store ? visible.flatMap(workspace => store.list(workspace.id).flatMap(item => occurrencesOrSkip(item, names.get(workspace.id)!, from, to, sources.worker))) : [];
   // Load tasks once for the global view, rather than once per project.
   for (const task of sources.tasks ? await datedTasks(config) : []) {
     if (!task.dueDate || task.deletedAt || task.status === "cancelled") continue;
@@ -113,7 +113,7 @@ export async function collectCalendarReminders(config: ServerConfig, now = Date.
       // A calculated deadline fires at its cutoff, which can lie days away from its date: always the full window.
       const scanned = scan && scan.ical === item.ical && scan.reminders === reminders && item.provenance.kind !== "calculated" && scan.at <= now ? scan.at : null;
       const from = scanned === null ? addDays(today, -30) : maxDay(addDays(today, -30), addDays(new Date(scanned).toISOString().slice(0, 10), -2));
-      for (const occurrence of occurrences(item, workspace.name || workspace.id, from, reminderHorizon(item, today))) {
+      for (const occurrence of occurrencesOrSkip(item, workspace.name || workspace.id, from, reminderHorizon(item, today))) {
         const instant = Date.parse(reminderInstant(occurrence.start, occurrence.timeZone, occurrence.recurring, item.provenance.kind === "calculated" ? item.provenance.calculation : undefined));
         for (const minutes of item.reminders) {
           const at = instant - minutes * 60000;

@@ -28,6 +28,7 @@ patchedDependencies:
   '@univerjs/core@0.25.1': 584b3802a260a3fa35fee9bf7626c0c98abdc144e654ceea95ae5171d106ada4
   '@univerjs/sheets-ui@0.25.1': dd2feab65da7c49f0fdbcd22be72f14d374738e7999d4f1467240cde13c2a3ba
   electron-updater@6.8.3: 888077fedf8e715e8c3ba8d2d29d361b33bbab7ae8b7440d12a5c8f344c5f1c6
+  ical.js@2.2.1: e730f59ea961fe077c887c8a3497334f802501a33fac23ad36067524405f1416
   pptx-react-viewer@3.5.4: ae71f58f97e49015c0b4704b0cc5e00a5f8c955a5005b6858407adee07e9e70b
   smb3-client@0.2.0: 6750c79b7b43bafb5401de9ce8b3aaddd1332b0bc77dccc00e118c2e1d064a9d
 
@@ -514,7 +515,7 @@ importers:
         version: 4.0.3
       ical.js:
         specifier: 2.2.1
-        version: 2.2.1
+        version: 2.2.1(patch_hash=e730f59ea961fe077c887c8a3497334f802501a33fac23ad36067524405f1416)
       image-size:
         specifier: 2.0.4
         version: 2.0.4
@@ -717,7 +718,7 @@ importers:
         version: 4.0.3
       ical.js:
         specifier: 2.2.1
-        version: 2.2.1
+        version: 2.2.1(patch_hash=e730f59ea961fe077c887c8a3497334f802501a33fac23ad36067524405f1416)
       image-size:
         specifier: 2.0.4
         version: 2.0.4
@@ -17923,7 +17924,7 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  ical.js@2.2.1: {}
+  ical.js@2.2.1(patch_hash=e730f59ea961fe077c887c8a3497334f802501a33fac23ad36067524405f1416): {}
 
   iconv-lite@0.6.3:
     dependencies:

@@ -1,0 +1,40 @@
+diff --git a/dist/ical.es5.cjs b/dist/ical.es5.cjs
+index 9179303f198c7e5b95bb5eb4108433b5755cf0d1..278e9a2012e6f4c06f6ab42a01909dc859a54d77 100644
+--- a/dist/ical.es5.cjs
++++ b/dist/ical.es5.cjs
+@@ -4562,7 +4562,15 @@
+         }
+         var valid;
+         var invalid_count = 0;
++        // LAWOSS: stop rules whose contraction can never match (e.g. DAILY;INTERVAL=7;BYDAY=<other day>,
++        // WEEKLY;BYWEEKNO=10) instead of looping forever; the caller reports an expansion limit.
++        var iterations = 0;
+         do {
++          if (++iterations > 1000000) {
++            var limit = new Error("Recurrence rule exceeds the iteration limit");
++            limit.name = "RecurrenceIterationLimitError";
++            throw limit;
++          }
+           valid = 1;
+           switch (this.rule.freq) {
+             case "SECONDLY":
+diff --git a/dist/ical.js b/dist/ical.js
+index be2228f64159a784e9c4550cf121c3deb62d608d..b6e292d275aab69013325a0a5641daaaa939f4c4 100644
+--- a/dist/ical.js
++++ b/dist/ical.js
+@@ -4487,7 +4487,15 @@ class RecurIterator {
+ 
+     let valid;
+     let invalid_count = 0;
++    // LAWOSS: stop rules whose contraction can never match (e.g. DAILY;INTERVAL=7;BYDAY=<other day>,
++    // WEEKLY;BYWEEKNO=10) instead of looping forever; the caller reports an expansion limit.
++    let iterations = 0;
+     do {
++      if (++iterations > 1000000) {
++        const limit = new Error("Recurrence rule exceeds the iteration limit");
++        limit.name = "RecurrenceIterationLimitError";
++        throw limit;
++      }
+       valid = 1;
+ 
+       switch (this.rule.freq) {
