@@ -3188,7 +3188,7 @@ export default {
   "google.scopes_hint": "Každé dodatočné oprávnenie nižšie povoľte alebo zamietnite. Vyžiadajú sa pri najbližšom pripojení účtu Google. Už ste pripojení? Na zmenu sa odpojte a pripojte znova.",
   "google.own_client_hint": "Na zapnutie týchto možností pridajte vyššie vlastného OAuth klienta Google.",
   "debug.legalwork_server": "Server LegalWork",
-  "debug.reset_all_confirm": "Resetovať VŠETKY údaje aplikácie LegalWork? Otvorené chaty a pracovné priestory budú odstránené.",
+  "debug.reset_all_confirm": "Vynulovať nastavenia appky v tomto počítači? Klienti, chaty a súbory ostanú.",
   "debug.reset_onboarding_confirm": "Resetovať iba stav onboardingu?",
   "debug.reset_all_desc": "Resetuje stav LegalWork. Na zobrazenie zmien reštartujte aplikáciu.",
   "debug.reset_onboarding_desc": "Resetuje stav onboardingu. Na zobrazenie zmien reštartujte aplikáciu.",

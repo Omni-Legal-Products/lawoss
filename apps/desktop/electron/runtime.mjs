@@ -693,6 +693,8 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     path.join(path.dirname(app.getPath("exe")), "sidecars"),
   ].filter(Boolean);
 
+  const engineDirs = [process.resourcesPath ? path.join(process.resourcesPath, "opencode-engine") : null, path.join(userDataDir, "engines")].filter(Boolean);
+
   // Office add-in (Word/Excel/PowerPoint) manager. Install/uninstall is driven
   // by the "Office Add-ins" settings tab; startLegalworkServer reads its state
   // so the HTTPS listener comes up on every launch when installed.
@@ -1199,7 +1201,8 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   function processMatchesSidecar(command) {
-    return commandMatchesPackagedSidecar(command, sidecarDirs);
+    // LAWOSS: engine v2 nebeží zo `sidecars`, ale z priečinkov enginu appky.
+    return commandMatchesPackagedSidecar(command, [...sidecarDirs, ...engineDirs]);
   }
 
   function lawossProcessTrees(roots, children) {

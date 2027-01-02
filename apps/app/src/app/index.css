@@ -140,7 +140,7 @@
   --dls-accent: var(--lw-accent);
   --dls-accent-hover: var(--lw-accent-hover);
   --dls-accent-fg: var(--lw-accent-fg);
-  --dls-accent-rgb: 53 53 59;
+  --dls-accent-rgb: var(--lw-accent-rgb); /* LAWOSS: čiarky a tmavý režim, lawoss-tokens.css */
   --dls-secondary-rgb: 108 108 118;
   --dls-text-primary: var(--lw-text-primary);
   --dls-text-secondary: var(--lw-text-secondary);
@@ -587,8 +587,7 @@ select:disabled {
   animation: progress-shimmer 2s infinite linear;
 }
 
-/* Quiet dot ticker (boot / awaiting-token). The theme's own colours: the -rgb
-   triples above are space-separated and light-only, so rgba(var(…), a) is dropped. */
+/* Quiet dot ticker (boot / awaiting-token). The theme's own colours. */
 @keyframes ow-dot-ticker {
   0% {
     background-color: color-mix(in srgb, var(--dls-text-secondary) 22%, transparent);

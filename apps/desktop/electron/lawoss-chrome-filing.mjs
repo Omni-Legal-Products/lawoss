@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
+import { LAWOSS_HOME_DIR_NAME } from "./lawoss-home-workspace.mjs";
 
 export const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const HOST = /^(?:[a-z0-9-]+\.)*slovensko\.sk$/;
@@ -67,6 +68,11 @@ export async function fileSha256(file) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
 }
+
+/** Priečinky, do ktorých sa dá uložiť: interný domovský priestor appky (lawoss-domov) nie je klient. */
+export const filingWorkspaces = workspaces => workspaces
+  .filter(item => path.basename(String(item.path ?? "").trim()) !== LAWOSS_HOME_DIR_NAME)
+  .map(item => ({ id: item.id, path: item.path, remote: item.workspaceType === "remote" }));
 
 /** Lokálny klient LAWOSS, v ktorom je priečinok (najhlbší, ak sú vnorené), a relatívna cesta spisu. */
 export async function matterFor(folder, workspaces) {

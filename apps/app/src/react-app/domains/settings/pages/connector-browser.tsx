@@ -23,6 +23,7 @@ import { resolveBrandIconSrc } from "@/react-app/design-system/extension-icon-sr
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
 import { IntegrationNavigation, integrationSection, type IntegrationSection } from "@/lawoss/domains/integrations/library-navigation";
 import { marketplaceConnector } from "@/lawoss/domains/marketplace/mcp-servers";
+import { McpConfigExportDialog } from "@/lawoss/domains/integrations/mcp-config-export";
 import { ConnectorConfig } from "../connector-config";
 import { connectorStatusQuery } from "../connector-status-query";
 import { CONNECTOR_SETTINGS_CHANGED } from "../connector-write-settings";
@@ -349,6 +350,8 @@ export function ConnectorBrowser(props: ExtensionsViewProps) {
           </div> : null}
         </header>
         {errors.length ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-destructive/5 p-4 text-sm"><p>{t("catalog.load_failed")}</p><Button variant="outline" size="sm" onClick={refresh}>{t("common.refresh")}</Button></div> : null}
+        {/* 🟡 LAWOSS: dôvod, prečo sa konektor neuložil alebo sa zoznam nenačítal; iná obrazovka ho neukáže. */}
+        {mcp.mcpStatus && (selectedId || section === "installed" || section === "available") ? <p role="status" className="whitespace-pre-wrap wrap-break-word rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">{mcp.mcpStatus}</p> : null}
         {selected ? <article className="w-full space-y-8">
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-6">
@@ -387,6 +390,7 @@ export function ConnectorBrowser(props: ExtensionsViewProps) {
           {section === "installed" ? <>
             <div className="grid gap-2 @min-[850px]/integrations:grid-cols-2">{installed.filter(matches).map(row)}</div>
             {!installed.some(matches) ? <p role="status" className="py-4 text-sm text-muted-foreground">{t(loading ? "common.loading" : query ? "catalog.no_matches" : "catalog.no_connections")}</p> : null}
+            {mcp.mcpServers.length ? <div className="flex justify-end"><McpConfigExportDialog entries={mcp.mcpServers} workspaceIdentity={props.workspaceKey?.trim() || props.selectedWorkspaceRoot.split(/[\\/]/).filter(Boolean).pop() || "workspace"} /></div> : null}
           </> : <>
           <nav aria-label={t("catalog.categories")} className="-mx-3 flex flex-wrap gap-1 px-3"><Button size="sm" variant={category === null ? "secondary" : "ghost"} className="shrink-0 rounded-full" onClick={() => setCategory(null)}>{t("catalog.all")}</Button>{categories.map(value => <Button key={value} size="sm" variant={category === value ? "secondary" : "ghost"} className="shrink-0 rounded-full" onClick={() => setCategory(value)}>{categoryLabel(value)}</Button>)}</nav>
 

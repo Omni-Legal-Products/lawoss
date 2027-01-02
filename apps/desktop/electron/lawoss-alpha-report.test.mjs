@@ -397,3 +397,24 @@ test("the Electron handlers redact client folders that only the local server kno
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a comma or bracket in a client or file name does not end the redacted path", () => {
+  const names = ["Novák", "Jan", "ALFA", "s.r.o", "Rozvod", "dedič", "nájom", "Hron"];
+  const root = `${OFFICE}/Hron, a. s. (nájom)`;
+  const clients = createRedactor({ home: HOME, clientRoots: [root], profile: [[PROFILE, "<profile>"]] });
+  for (const file of [
+    `${HOME}/Kancelaria/Novák, Jan/Rozvod Novákovej.pdf`, `${HOME}/Kancelaria/ALFA, s.r.o. (nájom)/zmluva (1).docx`, `${HOME}/Kancelaria/Novák, Jan`,
+    `/Volumes/NAS/ALFA, s.r.o./spis, dedičstvo Novák.pdf`, `D:\\Kancelaria\\Novák, Jan\\a.pdf`, `\\\\server\\share\\ALFA, s.r.o.\\a.pdf`,
+    `${root}/spis, dedičstvo Novák.pdf`, root, `${root}, Jan/a.pdf`,
+  ]) for (const text of [`opened ${file}`, `opened ${file}: ok`, JSON.stringify({ log: `opened ${file}`, next: 1 })]) {
+    const clean = clients.redactText(text);
+    assertClean(clean, { secrets: [], privateTerms: names });
+    if (text.endsWith(": ok")) assert.match(clean, /: ok$/);
+    if (text.startsWith("{")) assert.equal(JSON.parse(clean).next, 1);
+  }
+  // Za súborom ostáva text logu čitateľný, v zozname priečinkov aj ďalší záznam.
+  assert.equal(clients.redactText(`at open (${HOME}/x/app.js:10:5), retry`), "at open (<path>), retry");
+  assert.equal(clients.redactText(`moved ${HOME}/x/a.pdf, took 5 ms`), "moved <path>.pdf, took 5 ms");
+  assert.equal(clients.redactText(`roots ${root}, ${PROFILE}/lawoss-domov`), "roots <client-folder>, <profile>/lawoss-domov");
+  assert.equal(clients.redactText(`client ${root}, ready`), "client <client-folder>, ready");
+});

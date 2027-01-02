@@ -86,6 +86,7 @@ import type {
   BenchmarkWorkType,
 } from "./benchmark-types";
 import { t } from "@/i18n";
+import { dispositionFilename } from "@/lawoss/shell/disposition-filename"; // LAWOSS: „%“ a diakritika v názve súboru
 
 export * from "./benchmark-types";
 
@@ -1751,9 +1752,7 @@ async function requestBinary(
 
   const contentType = response.headers.get("content-type");
   const disposition = response.headers.get("content-disposition") ?? "";
-  const filenameMatch = disposition.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
-  const filenameRaw = filenameMatch?.[1] ?? filenameMatch?.[2] ?? null;
-  const filename = filenameRaw ? decodeURIComponent(filenameRaw) : null;
+  const filename = dispositionFilename(disposition);
   const updatedAtHeader = response.headers.get("x-legalwork-updated-at");
   const parsedUpdatedAt = updatedAtHeader === null ? null : Number(updatedAtHeader);
   const updatedAt = parsedUpdatedAt !== null && Number.isFinite(parsedUpdatedAt) ? parsedUpdatedAt : null;

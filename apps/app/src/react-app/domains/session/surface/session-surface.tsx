@@ -1356,7 +1356,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
       props.workspaceRoot.trim() || undefined,
     );
     if (!aborted) {
-      setError({ message: t("session.stop_failed") });
+      // LAWOSS: `error` sa kreslí len v prázdnom chate, bežiaci chat vždy má správu.
+      toast.error(t("session.stop_failed"));
       return;
     }
     setSending(false);

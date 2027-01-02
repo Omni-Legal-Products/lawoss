@@ -74,8 +74,12 @@ export function CreateProjectModal(props: {
   const fields = editedFields ?? templateFields;
   const quickFields = fields.filter(isProjectQuickAction);
   const detailFields = fields.filter(field => !isProjectQuickAction(field));
-  const setValue = (id: string, value: ProjectField["value"]) =>
-    setEditedFields(current => projectFieldsSchema.parse((current ?? fields).map(field => field.id === id ? { ...field, value } : field)));
+  const setValue = (id: string, value: ProjectField["value"]) => {
+    const change = (items: ProjectField[]) => projectFieldsSchema.parse(items.map(field => field.id === id ? { ...field, value } : field));
+    // LAWOSS: neplatná hodnota musí zlyhať tu, u volajúceho; chyba v aktualizácii stavu by zhodila celú appku.
+    change(fields);
+    setEditedFields(current => change(current ?? fields));
+  };
   const changeTemplate = (id: string | null) => {
     const template = templates.find(item => item.id === id) ?? { id: "none", name: "", fields: [] };
     const next = applyProjectTemplate(fields, template);

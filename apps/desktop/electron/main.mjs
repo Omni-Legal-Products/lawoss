@@ -3702,7 +3702,8 @@ if (!app.requestSingleInstanceLock()) {
     if (earlyWindow) startupMark("window-created");
     await prepareActaportMcpRuntime().catch(() => console.warn("Actaport MCP bundle unavailable. Rebuild LegalWork to enable Actaport."));
     // Recreate the private token bridge before workspace engines reconnect saved MCP entries.
-    await getActaportConnection().environment();
+    // LAWOSS: Actaport je voliteľný, jeho chyba nesmie zastaviť štart appky (rovnako ako riadok vyššie).
+    await getActaportConnection().environment().catch((error) => console.warn("Actaport connection unavailable.", error));
     // In-process mode: importing the embedded server freezes this process for
     // seconds. With the window already open, start it once the renderer has run
     // its bundle (or after 3 s), so the first paint does not wait on that freeze.

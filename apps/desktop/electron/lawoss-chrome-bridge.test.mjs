@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHROME_ORIGIN, createChromeBridge, hostManifest, launcherScript, nativeHostManifestPaths, socketPath, WINDOWS_REGISTRY_KEYS } from "./lawoss-chrome-bridge.mjs";
 import { acceptedRequest, frame, takeFrames } from "./lawoss-chrome-host.mjs";
-import { checkedDownload, createChromeFilingHandlers, fileSha256, matterFor } from "./lawoss-chrome-filing.mjs";
+import { checkedDownload, createChromeFilingHandlers, filingWorkspaces, fileSha256, matterFor } from "./lawoss-chrome-filing.mjs";
 
 const hostFile = fileURLToPath(new URL("./lawoss-chrome-host.mjs", import.meta.url));
 
@@ -62,8 +62,9 @@ test("launcher quoting, manifest and accepted commands", () => {
 
 test("Windows launcher is a .cmd with escaped percent signs and the bundled node.exe; the bridge uses a random named pipe", () => {
   assert.equal(launcherScript({ node: "C:\\Program Files\\LAWOSS\\resources\\node\\node.exe" }, "C:\\Users\\A%B\\host.mjs", "win32"),
-    "@echo off\r\n\"C:\\Program Files\\LAWOSS\\resources\\node\\node.exe\" \"C:\\Users\\A%%B\\host.mjs\" %*\r\n");
-  assert.match(launcherScript({ node: "e.exe", runAsNode: true }, "h", "win32"), /^@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"e.exe"/);
+    "@echo off\r\n\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\r\n\"C:\\Program Files\\LAWOSS\\resources\\node\\node.exe\" \"%~dp0host.mjs\" %*\r\n");
+  assert.match(launcherScript({ node: "C:\\A%B\\e.exe" }, "h", "win32"), /\r\n"C:\\A%%B\\e\.exe" /);
+  assert.match(launcherScript({ node: "e.exe", runAsNode: true }, "h", "win32"), /\r\nset ELECTRON_RUN_AS_NODE=1\r\n"e.exe"/);
   const pipe = socketPath("C:\\data", "C:\\tmp", "win32");
   assert.match(pipe, /^\\\\\.\\pipe\\lawoss-chrome-[0-9a-f]{24}$/);
   assert.notEqual(pipe, socketPath("C:\\data", "C:\\tmp", "win32"));
@@ -94,7 +95,7 @@ test("on Windows enabling registers our manifest in HKCU for Chrome, Edge and Ch
   const written = JSON.parse(await readFile(manifest, "utf8"));
   assert.equal(written.path, path.join(dataDir, "lawoss-chrome-host.cmd"));
   assert.deepEqual(written.allowed_origins, [CHROME_ORIGIN]);
-  assert.match(await readFile(written.path, "utf8"), /^@echo off\r\n"C:\\LAWOSS\\node\.exe" ".*host\.mjs" %\*\r\n$/);
+  assert.match(await readFile(written.path, "utf8"), /\r\n"C:\\LAWOSS\\node\.exe" "%~dp0host\.mjs" %\*\r\n$/);
   const config = JSON.parse(await readFile(path.join(dataDir, "bridge.json"), "utf8"));
   assert.match(config.socket, /^\\\\\.\\pipe\\lawoss-chrome-/);
   assert.deepEqual(await rawSocket(config.socket, JSON.stringify({ token: config.token, request: { command: "status" } })), { status: "ready", app: "LAWOSS", version: "0.0.0-syn" });
@@ -102,12 +103,33 @@ test("on Windows enabling registers our manifest in HKCU for Chrome, Edge and Ch
   await bridge.dispose();
   const again = createChromeBridge({ platform: "win32", dataDir, home: root, registry, node: () => ({ node: "n.exe" }), hostSource: async () => "", handle: async () => ({}) });
   t.after(() => again.dispose());
+  await writeFile(written.path, "starý spúšťač");
   assert.equal(await again.start(), true);
+  assert.match(await readFile(written.path, "utf8"), /"n\.exe" "%~dp0host\.mjs"/);
   assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, "bridge.json"), "utf8")), config);
   keys.set(WINDOWS_REGISTRY_KEYS[1], "C:\\Someone\\else.json");
   assert.equal((await again.disable()).enabled, false);
   assert.deepEqual([...keys.entries()], [[WINDOWS_REGISTRY_KEYS[1], "C:\\Someone\\else.json"]]);
   await assert.rejects(readFile(manifest));
+});
+
+test("the Windows launcher works for an account name with diacritics", { skip: process.platform !== "win32" }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "lw-chr-cmd-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const data = path.join(root, "Ľubomír Šťastný"), runtime = path.join(root, "Programy účtu");
+  await mkdir(data);
+  await symlink(path.dirname(process.execPath), runtime, "junction");
+  const launcher = path.join(data, "lawoss-chrome-host.cmd");
+  await writeFile(path.join(data, "host.mjs"), "process.stdout.write(process.argv[2]);");
+  await writeFile(launcher, launcherScript({ node: path.join(runtime, path.basename(process.execPath)) }, path.join(data, "host.mjs"), "win32"));
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `""${launcher}" ${CHROME_ORIGIN}"`], { stdio: ["ignore", "pipe", "inherit"], windowsVerbatimArguments: true });
+    let text = "";
+    child.stdout.on("data", chunk => { text += chunk; });
+    child.on("error", reject);
+    child.on("close", () => resolve(text));
+  });
+  assert.equal(out, CHROME_ORIGIN);
 });
 
 test("enabling registers only for our extension; Chrome reaches the app only with our origin and token", { skip: process.platform === "win32" }, async t => {
@@ -220,6 +242,11 @@ test("saving asks for the case, shows the hash and stores only after confirmatio
   assert.deepEqual(saved, [{ workspaceId: "w-client", spis: "2026-001", path: await checkedDownload({ path: download, host: "www.slovensko.sk" }, home).then(file => file.path), sha256, host: "www.slovensko.sk" }]);
   assert.match(ui.shown.find(entry => entry[0] === "box")?.[2] ?? "", new RegExp(sha256));
   assert.deepEqual(await handlers.handle({ command: "saveToMatter", download: { path: download, host: "evil.example" } }), { status: "invalid" });
+});
+
+test("the app's internal home folder is never offered as a client", () => {
+  assert.deepEqual(filingWorkspaces([{ id: "home", path: "/Users/a/Library/Application Support/LAWOSS/lawoss-domov" }, { id: "c", path: "/Users/a/Klienti/C001", workspaceType: "local" }, { id: "r", workspaceType: "remote" }]),
+    [{ id: "c", path: "/Users/a/Klienti/C001", remote: false }, { id: "r", path: undefined, remote: true }]);
 });
 
 test("filing signs chosen PDFs (Chevron7 or Autogram) and reveals the folder; files outside a client are refused", async t => {
