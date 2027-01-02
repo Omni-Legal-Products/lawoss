@@ -1144,3 +1144,10 @@ Poučení: (1) `config.workspaces` mění mnoho míst přiřazením; přístupov
 - Learnings: Integrace přepne levé menu – při procházení se vracet přes route.settings.general; dropdowny otevírat jedním klikem (dvojklik zavře).
 - 15.10 OK: „Vždy“ skryje okno, vráceno na „Během nahrávání“ (to screencapture -v nedetekuje). Videa s režimem Vždy nesdílet – zachytí okna pod aplikací.
 - Vydání alpha-rust-v0.0.7: zip z dist-electron (ad-hoc), gh release --target vyžaduje plné SHA; upload 721 MB trvá přes 1 h při ~100 kB/s.
+
+## 2027-01-02 22:00 – Videotest 12.2 s modelem Ajax-9B v llama.cpp
+- Ajax-9B (pewdsiepie) = Qwen3.5 9B + adaptér LoRA; Ollama adaptéry nepodporuje, proto llama.cpp: `llama-server -m ajax-base-Q4_K_M.gguf --lora ajax-adapter-f32.gguf -c 65536 --parallel 1 -fa on --jinja --alias ajax` (~/Models/ajax, SHA-256 ověřeny).
+- Gotcha: agent LAWOSS posílá ~37k tokenů; llama-server potřebuje -c >= 65536 a --parallel 1 (výchozí sloty dělí kontext). Překročení kontextu LAWOSS hlásí jako „Model požadavek odmítl“.
+- Gotcha: nový poskytovatel se v UI objeví až po restartu aplikace.
+- Gotcha: nahrávání `rec` na pozadí se ukončí s koncem bash příkazu; rec + akce + `wait $RP` dávat do jednoho příkazu.
+- Soubory: docs/rust/VIDEO-TEST-PLAN.md, progress.txt.

@@ -274,4 +274,8 @@ Pro každou záložku jedno krátké video `19-nastaveni-<zalozka>`, s otevřen�
 | 15.11 | s15-03, s15-04 | OK | čeština → slovenčina přeloží celé Nastavenia (Poskytovatelia AI, Súkromie, Aktualizácie…) → zpět čeština |
 | 15.12 | s15-aktualizace.png | OK + NÁLEZY | Zobrazení (jazyk, šablony metadat), Oznámení (přepínače úloh a doručování), Aktualizace v0.0.7. NÁLEZ: kanál vydání „Stabilní“ místo alpha-rust a anglická chyba „No suitable published LAWOSS app release is available“; volba jazyka je zdvojená v Jazyk i Zobrazení |
 | 15.13–15.14 | – | NEOVĚŘENO | Marketplace viděn jen v Integracích (oddíl 10); Experimenty v menu nejsou |
+| 12.2b | Chat s modelem Ajax-9B (pewdsiepie, Qwen3.5 9B + adaptér LoRA) přes llama.cpp `llama-server --lora`, poskytovatel „Lokální model › llama.cpp“ | Částečně OK: odpověď česky, věcně 15 dnů, ale chybná citace § 107 o. s. ř. (správně § 204 odst. 1, ověřeno v e-Sbírce, znění od 1. 11. 2026) | s12-07, s12-08, s12-09 |
+| 12.2c | Nález: požadavek agenta má cca 36–37 tis. tokenů; při kontextu 32 768 aplikace hlásí zavádějící „Model požadavek odmítl“ místo „překročen kontext“ (log: request exceeds the available context size) | Chyba UX | s12-08 |
+| 12.2d | Nález: nově přidaný poskytovatel llama.cpp se nezobrazí v seznamu ani ve výběru modelu, dokud se aplikace nerestartuje | Chyba | s12-07 |
+| 12.2e | Výkon na tomto Macu (32 GB): načtení kontextu 36 430 tokenů trvalo 430 s (85 tok/s), generování 6 tok/s; pro agenta LAWOSS je 9B model lokálně pomalý | Informace | – |
 | … | | | |
