@@ -72,6 +72,23 @@ const gate = (signpath, draft) => {
     return result.outputs;
 };
 
+test('empty SignPath with allow_unsigned_internal=false fails closed without unsigned draft outputs', () => {
+    // Predvolený dispatch (allow_unsigned_internal=false) bez SignPath musí skončiť hneď:
+    // žiadny signed=false/draft=true výstup, žiadna cesta k NEPODPÍSANÉ konceptu.
+    for (const allow of ['false', '']) {
+        const result = bash(gateStep.run, {
+            SIGNPATH_PROJECT_SLUG: '',
+            ALLOW_UNSIGNED_INTERNAL: allow,
+            PUBLISH: 'true',
+            DRAFT: 'false',
+        });
+        assert.equal(result.status, 1, result.log);
+        assert.match(result.log, /::error title=SignPath nie je nastavený::/);
+        assert.doesNotMatch(result.log, /::warning title=NEPODPÍSANÝ build::/);
+        assert.deepEqual(result.outputs, {});
+    }
+});
+
 const version = '0.2.9-alpha.6.gabc1234';
 const unsignedPrefix = 'NEPODPÍSANÉ – len interný tím · ';
 const createRelease = (arch, state, existing) => bash(createStep.run, {
